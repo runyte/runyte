@@ -84,7 +84,7 @@ impl KeyHintRow {
             alias_modes: None,
             alias_mode_labels: None,
             target: None,
-            description: namespace.description.into(),
+            description: namespace.description.clone(),
             short_description: None,
             availability: BindingAvailability::Implemented,
             capability: namespace.capability,

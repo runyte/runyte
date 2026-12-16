@@ -109,6 +109,15 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub removed_modes: Option<serde_yaml::Value>,
+    /// A top-level `namespaces`, removed in 0.6: reported, never read, and
+    /// written back as it was. Menu titles are `{ menu: TITLE }` entries.
+    #[serde(
+        default,
+        rename = "namespaces",
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub removed_namespaces: Option<serde_yaml::Value>,
     #[serde(
         default,
         rename = "buffer-types",
@@ -1299,6 +1308,7 @@ impl Default for Config {
             tables: None,
             table_properties: None,
             removed_modes: None,
+            removed_namespaces: None,
             buffer_types: None,
             key_sources: KeySources::default(),
             preset_file: None,

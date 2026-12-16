@@ -90,6 +90,8 @@ notifications:
 # tables:
 #   text-normal:
 #     bind:
+#       F5: { menu: My tools }       # the title of the menu F5 opens
+#       F5 a: select-all
 #       X: extend-line-above
 #       Alt-x: select-line-up
 #       F6: [select-all, yank]       # keeps the selection and mode

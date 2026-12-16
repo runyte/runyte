@@ -99,7 +99,7 @@ src/keymap/named.rs	apply_candidate	5	role adapter: registry construction, admis
 src/keymap/native_preview.rs	is_preset_back	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/native_preview.rs	project	3	role adapter: registry construction, admission or mode-flow validation
 src/keymap/presets.rs	modes	4	role adapter: registry construction, admission or mode-flow validation
-src/keymap/presets.rs	bindings	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/presets.rs	reach	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	admit	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	reference	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	validate_keys	8	role adapter: registry construction, admission or mode-flow validation

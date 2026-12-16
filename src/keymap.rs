@@ -676,13 +676,21 @@ impl Binding {
     }
 }
 
-/// A labelled, non-executable prefix shown as one nested hint row.
+/// A labelled, non-executable prefix shown as one nested hint row: a menu.
+///
+/// A table's `{ menu: TITLE }` entry gives one. Its modes and scope are the
+/// ones the table's bindings get; where there is a named mode, the title of a
+/// prefix is the one the nearest table in the mode's binding chain gives, and
+/// a `null` there drops it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingNamespace {
     pub modes: &'static [Mode],
     pub scope: BindingScope,
     pub sequence: KeySequence,
-    pub description: &'static str,
+    pub description: std::borrow::Cow<'static, str>,
+    /// The table whose `menu` entry this is. `None` for a menu that applies
+    /// by its modes and scope alone.
+    pub table: Option<std::sync::Arc<str>>,
     /// Live active-buffer capability required by this subtree's ordinary
     /// commands. The prefix remains navigable while unavailable so discovery
     /// can explain the state and expose recovery commands.
@@ -767,7 +775,8 @@ impl BindingNamespace {
             modes,
             scope: BindingScope::Global,
             sequence: sequence.into(),
-            description,
+            description: description.into(),
+            table: None,
             capability: None,
         }
     }
@@ -1383,7 +1392,7 @@ impl Keymap {
                     .namespaces_for_scope(mode, scope)
                     .find(|namespace| namespace.sequence.as_slice() == [entry.key])
             {
-                entry.description = namespace.description;
+                entry.description = &namespace.description;
             }
         }
 
@@ -1401,14 +1410,60 @@ impl Keymap {
         mode: Mode,
         scope: BindingScope,
     ) -> impl Iterator<Item = &BindingNamespace> {
+        // The tables the editor reads in this context, nearest first.
+        let chain = self.overrides.1.as_ref().and_then(|tables| {
+            let id = tables.mode_for(mode, scope)?;
+            Some((
+                tables,
+                tables
+                    .graph
+                    .binding_chain(id)
+                    .map(|id| tables.graph.get(id).expect("same graph").name())
+                    .collect::<Vec<_>>(),
+            ))
+        });
         let mut seen = std::collections::HashSet::new();
         self.namespaces.iter().filter(move |namespace| {
-            namespace.is_active_in(mode)
-                && ((!scope.is_merge_review() && namespace.scope == BindingScope::Global)
-                    || scope_includes(scope, namespace.scope))
+            let applies = match (&namespace.table, &chain) {
+                // The nearest table that names the prefix, by a title or by
+                // a null, decides.
+                (Some(table), Some((tables, chain))) => chain
+                    .iter()
+                    .position(|name| **name == **table)
+                    .is_some_and(|at| {
+                        !chain[..at].iter().any(|nearer| {
+                            tables
+                                .removed
+                                .get(*nearer)
+                                .is_some_and(|removed| removed.contains(&namespace.sequence))
+                                || self.namespaces.iter().any(|other| {
+                                    other.sequence == namespace.sequence
+                                        && other.table.as_deref() == Some(*nearer)
+                                })
+                        })
+                    }),
+                _ => {
+                    namespace.is_active_in(mode)
+                        && ((!scope.is_merge_review() && namespace.scope == BindingScope::Global)
+                            || scope_includes(scope, namespace.scope))
+                }
+            };
+            applies
                 && self.has_prefix_in(mode, scope, &namespace.sequence)
                 && seen.insert(&namespace.sequence)
         })
+    }
+
+    /// The title of the menu `sequence` opens in this context, if it has one.
+    pub fn menu_title(
+        &self,
+        mode: Mode,
+        scope: BindingScope,
+        sequence: &KeySequence,
+    ) -> Option<&str> {
+        self.namespaces_for_scope(mode, scope)
+            .find(|namespace| namespace.sequence == *sequence)
+            .map(|namespace| &*namespace.description)
     }
 
     /// What one key does in an open list with `scope`.

@@ -86,6 +86,24 @@ tables.text-normal.bind.F6: unknown command: no-such-action
 
 `:keymap-export` and `:copy-key-binding` write `tables` too.
 
+### Menu titles are entries in a table
+
+In 0.5 the titles of the menus in the key hints, such as "Goto" for `g`, came from a
+`namespaces` section that only the built-in preset could have. In 0.6 a title is an
+entry on the prefix, in the table that has the menu's keys:
+
+```yaml
+tables:
+  modal:
+    bind:
+      Space g: { menu: Git }
+```
+
+Your configuration and your preset files couldn't give a title in 0.5: a `namespaces`
+section there was ignored, or rejected your `keys`. In 0.6 Runyte reports a
+`namespaces` section once and doesn't read it. Write each title as a [`menu`
+entry](key-binding-basics.md#prefixes-and-menus) instead, then delete the section.
+
 ### `keybinds.d/` is no longer read
 
 Runyte 0.5 read every `.yaml` file in a `keybinds.d/` directory beside the

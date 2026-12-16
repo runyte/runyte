@@ -459,8 +459,14 @@ impl App {
         } else {
             match capture.lookup(&capture.sequence) {
                 Lookup::Prefix(_) if capture.sequence.len() < 8 => {
+                    // A menu's title says what the keys after it are for.
+                    let title = capture
+                        .map
+                        .menu_title(capture.mode, capture.scope, &capture.sequence)
+                        .map(|title| format!(" ({title})"))
+                        .unwrap_or_default();
                     self.status(format!(
-                        "Describe key: {} … · Esc cancels",
+                        "Describe key: {}{title} … · Esc cancels",
                         capture.sequence
                     ));
                     self.describe_key = Some(capture);

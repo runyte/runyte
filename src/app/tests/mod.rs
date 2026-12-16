@@ -442,6 +442,7 @@ fn configured_spellings_reach_about_manual_help_and_the_tutorial() {
 mod counted_insert;
 mod key_actions;
 mod keymap_compilation;
+mod menu_titles;
 mod own_presets;
 mod program_undo;
 mod renamed_tables;

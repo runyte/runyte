@@ -43,6 +43,7 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
     fn canonical(lines: impl Iterator<Item = String>) -> Vec<String> {
         let mut result = Vec::new();
         let mut bindings = Vec::new();
+        let mut namespaces = Vec::new();
         for line in lines {
             // Floating panes intentionally replace the old window p/t defaults.
             // Their current behavior is exercised by keymap and floating tests;
@@ -56,6 +57,18 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
                 || line.contains("PreviousDestination")
                 || (line.contains("Editor(OpenTerminal)") && line.contains("role: Compatibility"))
             {
+                continue;
+            }
+            // A menu title now names the table it is in, and the titles come
+            // in the order of their tables.
+            if line.starts_with("BindingNamespace {") {
+                let line = match (line.find(", table: "), line.find(", capability: ")) {
+                    (Some(start), Some(end)) if start < end => {
+                        format!("{}{}", &line[..start], &line[end..])
+                    }
+                    _ => line,
+                };
+                namespaces.push(line);
                 continue;
             }
             if line.starts_with("Binding {") {
@@ -82,6 +95,8 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
                 result.push(line);
             }
         }
+        namespaces.sort();
+        result.extend(namespaces);
         bindings.sort();
         result.extend(bindings);
         result

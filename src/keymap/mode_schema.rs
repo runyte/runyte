@@ -12,9 +12,9 @@ pub struct Property {
 pub const PROPERTIES: &[Property] = &[
     Property {
         name: "bind",
-        values: "Keys, each with what it runs; null removes a key",
+        values: "Keys, each with what it runs or a menu title; null removes a key or a title",
         default: "none",
-        meaning: "The table's own keys. They come before the keys of the tables it borrows from and inherits.",
+        meaning: "The table's own keys. They come before the keys of the tables it borrows from and inherits. `{ menu: TITLE }` on a prefix gives the menu its title, 1–64 UTF-8 bytes, not only spaces, without control characters.",
     },
     Property {
         name: "inherits",

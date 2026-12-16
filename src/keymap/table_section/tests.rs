@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! `tables`: the split the compiler reads, the messages a `tables` document
 //! gets, and the members removed in 0.6.
-use super::{REMOVED_BIND, REMOVED_MODES, normalised, normalised_document};
+use super::{REMOVED_BIND, REMOVED_MODES, REMOVED_NAMESPACES, normalised, normalised_document};
 use crate::config::Config;
 use crate::keymap::{
     configured::{CompiledKeymap, compile_configuration},
@@ -67,10 +67,13 @@ fn a_table_splits_into_its_mode_properties_and_its_keys() {
     // A preset's own `modes` and `keys.bind` are reported and taken out, and
     // what they hold is not read.
     let (document, errors, removed) = normalised_document(
-        serde_yaml::from_str("modes: {a: {}}\nkeys: {preset: vim, bind: {a: {F9: save}}}").unwrap(),
+        serde_yaml::from_str(
+            "modes: {a: {}}\nkeys: {preset: vim, bind: {a: {F9: save}}}\nnamespaces: [{key: g}]",
+        )
+        .unwrap(),
     );
     assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(removed, [REMOVED_MODES, REMOVED_BIND]);
+    assert_eq!(removed, [REMOVED_MODES, REMOVED_BIND, REMOVED_NAMESPACES]);
     assert_eq!(
         document,
         serde_yaml::from_str::<Value>("keys: {preset: vim}").unwrap()
@@ -349,8 +352,8 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
     );
 }
 
-/// `modes` and `keys.bind` were removed in 0.6. Each is reported once, what
-/// it holds is not read, and the rest of the file loads.
+/// `modes`, `namespaces` and `keys.bind` were removed in 0.6. Each is
+/// reported once, what it holds is not read, and the rest of the file loads.
 #[test]
 fn each_removed_member_is_reported_once_and_not_read() {
     let source = "modes: {normal: {display-name: X}}";
@@ -367,6 +370,19 @@ fn each_removed_member_is_reported_once_and_not_read() {
     let source = "keys: {bind: {normal: {F8: save}}}";
     assert_eq!(errors(source), [REMOVED_BIND]);
     assert_eq!(runs(source, "text-normal", "F8"), None);
+    // The section the Runyte preset had in 0.5; the titles stay the preset's.
+    let source =
+        "namespaces: [{scope: global, modes: [normal, select], key: g, description: Elsewhere}]";
+    assert_eq!(errors(source), [REMOVED_NAMESPACES]);
+    let keymap = compiled(source, false).keymap;
+    assert_eq!(
+        keymap.menu_title(
+            crate::command::Mode::Normal,
+            crate::keymap::BindingScope::Global,
+            &crate::keymap::KeySequence::parse("g").unwrap()
+        ),
+        Some("Goto")
+    );
     // Beside `tables` and every other member that still applies.
     let source = "keys: {leader: Ctrl-x, macros: {hi: ihi}, bind: {normal: {F8: save}}}\n\
                   modes: {normal: {display-name: X}}\n\
@@ -406,10 +422,11 @@ fn what_a_removed_member_holds_is_never_read() {
         .collect::<Vec<_>>()
         .join(", ");
     for content in [deep(100), format!("{{{wide}}}"), "7".into(), "~".into()] {
-        let source = format!("modes: {content}\nkeys: {{bind: {content}}}\n");
+        let source =
+            format!("modes: {content}\nkeys: {{bind: {content}}}\nnamespaces: {content}\n");
         assert_eq!(
             errors(&source),
-            [REMOVED_MODES, REMOVED_BIND],
+            [REMOVED_MODES, REMOVED_BIND, REMOVED_NAMESPACES],
             "{}",
             &source[..40]
         );

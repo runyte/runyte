@@ -153,6 +153,23 @@ In Normal and Select, some keys keep their job whatever you bind:
 A prefix or a `rebind` that could never be reached because of this is reported, and
 the key it had before stays.
 
+### Menu titles
+
+A `{ menu: TEXT }` entry gives a prefix its title. These are its rules:
+
+| Rule | Limit |
+| --- | --- |
+| Length | 1 to 64 bytes, and not only spaces |
+| Characters | No control characters, such as a tab or a line break |
+| Members | Only `menu`. It can't have a description or steps. |
+| Where | Any table except `list` and `session-manager`. The overlay lists have no menus. |
+| Key | A key that starts a key of its table, or of a table that inherits it, and runs nothing there |
+
+A title that breaks a rule is reported in the `Key bindings` notification and left out.
+The rest of the table loads. A title counts toward the limit on the number of keys.
+
+`:keymap-export` and `:write-config` write each title as a `menu` entry in its table.
+
 ### Mode properties
 
 Each mode has properties that decide how it behaves. You write them in its table, beside
@@ -164,7 +181,7 @@ and where each comes from, and `Space h k` shows which mode supplied a key.
 <!-- mode-schema:start -->
 | Property | Values | Default | Meaning |
 | --- | --- | --- | --- |
-| `bind` | Keys, each with what it runs; null removes a key | none | The table's own keys. They come before the keys of the tables it borrows from and inherits. |
+| `bind` | Keys, each with what it runs or a menu title; null removes a key or a title | none | The table's own keys. They come before the keys of the tables it borrows from and inherits. `{ menu: TITLE }` on a prefix gives the menu its title, 1–64 UTF-8 bytes, not only spaces, without control characters. |
 | `inherits` | A table name, or null | none | Parent table searched after this table's own keys. |
 | `use-bindings` | Up to 64 table names; null or [] imports none | none | Tables whose own keys are searched in order after this table's keys and before its parent. Does not import properties, parents or further imports. |
 | `unbound-keys` | pass-to-buffer, overwrite, report; null resets to the default | report | Behavior after the whole binding chain has no match. This property is not inherited. |

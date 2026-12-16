@@ -2068,7 +2068,7 @@ mod tests {
                 .filter(|namespace| {
                     namespace.modes.contains(&Mode::Normal) && namespace.sequence == sequence
                 })
-                .map(|namespace| namespace.description)
+                .map(|namespace| &*namespace.description)
                 .collect::<Vec<_>>();
             assert_eq!(names, ["Application commands"], "{leader}");
         }

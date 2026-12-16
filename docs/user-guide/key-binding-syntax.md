@@ -97,7 +97,8 @@ This is what you can write in the place of `BINDING`:
 | `{ if: CONDITION, then: [ACTION], else: [ACTION] }` | Does one thing or [another](key-binding-advanced.md#one-key-with-two-jobs) |
 | `{ macro: MACRO }` | Presses the keys of a named macro |
 | `{ macro-keys: "xd" }` | Presses these keys |
-| `null` | Does nothing. This removes a key. |
+| `{ menu: TEXT }` | Is a [prefix with this title](key-binding-basics.md#prefixes-and-menus) in the key hints. It runs nothing. |
+| `null` | Does nothing. This removes a key, or the title of a menu. |
 
 `ACTION` is a name from the [Action
 reference](actions-reference.md#action-reference), such as `save`, or a

@@ -124,6 +124,21 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
             .or_default()
             .insert(binding.sequence.to_string(), serialized);
     }
+    // Each table's menu titles, as `{ menu: TITLE }` on the prefix.
+    for namespace in &map.namespaces {
+        let Some(owner) = namespace.table.as_deref() else {
+            continue;
+        };
+        if tables.plugin_modes.contains(owner) || tables.graph.id(owner).is_none() {
+            continue;
+        }
+        let mut menu = Mapping::new();
+        menu.insert("menu".into(), namespace.description.to_string().into());
+        bind.entry(owner.into())
+            .or_default()
+            .entry(namespace.sequence.to_string())
+            .or_insert(menu.into());
+    }
     let count: usize = bind.values().map(BTreeMap::len).sum();
     let limit = super::actions::max_bindings();
     if count > limit {

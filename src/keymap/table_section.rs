@@ -9,7 +9,8 @@
 //! is an implementation detail. No file writes it, and the paths below name
 //! every place as `tables` writes it.
 //!
-//! A file's own `modes`, and `bind` under its `keys`, were removed in 0.6.
+//! A file's own `modes` and `namespaces`, and `bind` under its `keys`, were
+//! removed in 0.6.
 //! The split leaves them out, and [`removed_members`] reports each once. Their
 //! content is never read.
 use crate::config::Config;
@@ -36,14 +37,21 @@ pub(crate) const REMOVED_BIND: &str = "keys.bind was removed in 0.6 and is not r
      write each table's keys under bind in the table under tables \
      (see \"Migrating to 0.6\" in the user guide)";
 
+/// The report of a top-level `namespaces`.
+pub(crate) const REMOVED_NAMESPACES: &str = "namespaces was removed in 0.6 and is not read; \
+     give a prefix its title with { menu: TITLE } in its table under tables \
+     (see \"Migrating to 0.6\" in the user guide)";
+
 /// Whether `error` reports a member removed in 0.6, alone or after the name
 /// of a preset file. It leaves out no entry that was read.
 pub(crate) fn is_removed_member(error: &str) -> bool {
-    [REMOVED_MODES, REMOVED_BIND].iter().any(|message| {
-        error
-            .strip_suffix(message)
-            .is_some_and(|before| before.is_empty() || before.ends_with(": "))
-    })
+    [REMOVED_MODES, REMOVED_BIND, REMOVED_NAMESPACES]
+        .iter()
+        .any(|message| {
+            error
+                .strip_suffix(message)
+                .is_some_and(|before| before.is_empty() || before.ends_with(": "))
+        })
 }
 
 /// The path of the keys of table `name`.
@@ -88,20 +96,29 @@ pub(crate) fn source_path(path: &[String]) -> String {
     }
 }
 
-/// What a document has of the members removed in 0.6: its own `modes`, and
-/// `bind` under its `keys`. Only their presence is looked at.
-fn removed(modes: bool, keys: Option<&Value>) -> Vec<String> {
+/// What a document has of the members removed in 0.6: its own `modes` and
+/// `namespaces`, and `bind` under its `keys`. Only their presence is looked
+/// at.
+fn removed(modes: bool, namespaces: bool, keys: Option<&Value>) -> Vec<String> {
     let bind = keys.and_then(|keys| keys.get("bind")).is_some();
-    [(modes, REMOVED_MODES), (bind, REMOVED_BIND)]
-        .into_iter()
-        .filter(|(present, _)| *present)
-        .map(|(_, message)| message.to_owned())
-        .collect()
+    [
+        (modes, REMOVED_MODES),
+        (bind, REMOVED_BIND),
+        (namespaces, REMOVED_NAMESPACES),
+    ]
+    .into_iter()
+    .filter(|(present, _)| *present)
+    .map(|(_, message)| message.to_owned())
+    .collect()
 }
 
 /// The reports of the members removed in 0.6 that `config` still has.
 pub(crate) fn removed_members(config: &Config) -> Vec<String> {
-    removed(config.removed_modes.is_some(), config.keys.as_ref())
+    removed(
+        config.removed_modes.is_some(),
+        config.removed_namespaces.is_some(),
+        config.keys.as_ref(),
+    )
 }
 
 /// Splits `tables` into the mode properties and the keys it stands for. A
@@ -223,7 +240,9 @@ pub(crate) fn normalised_document(mut document: Value) -> (Value, Vec<String>, V
     let Some(members) = document.as_mapping_mut() else {
         return (document, Vec::new(), Vec::new());
     };
-    let removed = removed(members.remove("modes").is_some(), members.get("keys"));
+    let modes = members.remove("modes").is_some();
+    let namespaces = members.remove("namespaces").is_some();
+    let removed = removed(modes, namespaces, members.get("keys"));
     let tables = members.remove("tables");
     let mut keys = members.remove("keys");
     let (modes, errors) = absorb(tables.as_ref(), &mut keys);

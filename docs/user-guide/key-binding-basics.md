@@ -265,8 +265,33 @@ tables:
       F5 b: open-buffer-picker
 ```
 
-Runyte's own menus have titles in the key hints, such as "Goto" for `g`. You can't
-give yours a title yet.
+The key hints show a menu's title on its prefix's row, such as "Goto" for `g`. To give
+your menu one, write `menu` and the title in the place of an action:
+
+```yaml
+tables:
+  text-normal:
+    bind:
+      F5: { menu: My tools }
+      F5 a: select-all
+      F5 b: open-buffer-picker
+```
+
+Now `F5` reads "My tools" in the key hints, in help and in `:describe-key`. Runyte's own
+titles are written the same way, in the `modal` table of the preset.
+
+A title follows the same rules as a key:
+
+| You write | What happens |
+| --- | --- |
+| A title in a shared table, such as `modal` | Every table that inherits it shows the title |
+| Another title for the same prefix in a table that inherits it | That table and the ones that inherit it show yours |
+| `null` on the prefix | The title is gone in that table and the ones that inherit it. The keys in the menu stay. |
+| A title on a key that runs an action | Reported. The title is left out, and the key keeps its action. |
+| A title on a key that starts no key | Reported, and left out |
+
+The [Key binding reference](key-binding-reference.md#menu-titles) lists the limits of a
+title.
 
 #### Replacing a menu in one mode
 

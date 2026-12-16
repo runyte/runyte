@@ -651,6 +651,7 @@ fn apply_candidate(
     let tables = base.overrides.1.as_ref().expect("named graph");
     let mut candidate = base.clone();
     let mut additions = Vec::new();
+    let mut menus = Vec::new();
     for (name, entries) in modes {
         let Some(name) = name.as_str() else {
             continue;
@@ -722,6 +723,7 @@ fn apply_candidate(
         let contexts = contexts.as_slice();
         let mut seen = HashSet::new();
         let mut own = Vec::<KeySequence>::new();
+        let mut own_menus = Vec::<KeySequence>::new();
         for ((source, value), from_preset) in entries
             .into_iter()
             .flatten()
@@ -735,6 +737,29 @@ fn apply_candidate(
                 ));
                 continue;
             };
+            if is_menu(value) {
+                let path = super::table_section::key_path(name, source);
+                match menu_entry(value, source, name, &base) {
+                    Err(reason) => errors.push(format!("{path}: {reason}")),
+                    // A layered preset's title goes under the person's entry
+                    // for the same key.
+                    Ok((sequence, _))
+                        if from_preset
+                            && (own.contains(&sequence) || own_menus.contains(&sequence)) => {}
+                    Ok((sequence, title)) => {
+                        if !from_preset {
+                            own_menus.push(sequence.clone());
+                        }
+                        menus.push(Menu {
+                            table: name.into(),
+                            sequence,
+                            title,
+                            path,
+                        });
+                    }
+                }
+                continue;
+            }
             // A key the person binds, in any spelling, also takes the place of
             // the preset's keys that it begins or that begin it, as a binding
             // does over the built-in keys.
@@ -842,6 +867,10 @@ fn apply_candidate(
                     .entry(name.into())
                     .or_default()
                     .insert(rule.sequence.clone());
+                // A null on a prefix also removes the title the table gave it.
+                candidate.namespaces.retain(|namespace| {
+                    namespace.table.as_deref() != Some(name) || namespace.sequence != rule.sequence
+                });
             } else {
                 tables
                     .removed
@@ -931,6 +960,7 @@ fn apply_candidate(
     additions
         .sort_by_cached_key(|binding| (binding.binding_mode.clone(), binding.sequence.to_string()));
     candidate.bindings.extend(additions);
+    add_menus(&mut candidate, &base, menus, errors);
     let namespaces = std::mem::take(&mut candidate.namespaces);
     candidate.namespaces = namespaces
         .into_iter()
@@ -1003,6 +1033,160 @@ fn apply_candidate(
         return Err(Box::new((candidate, flow)));
     }
     Ok(candidate)
+}
+
+/// The most bytes a menu title has.
+pub(crate) const MAX_MENU_TITLE_BYTES: usize = 64;
+
+/// A `{ menu: TITLE }` entry of a table, read but not yet checked against the
+/// keys the table and the tables that inherit it have.
+struct Menu {
+    table: String,
+    sequence: KeySequence,
+    title: String,
+    /// Where it is written, as messages name it.
+    path: String,
+}
+
+/// Whether `value` is a menu entry rather than a binding.
+fn is_menu(value: &serde_yaml::Value) -> bool {
+    value
+        .as_mapping()
+        .is_some_and(|mapping| mapping.contains_key("menu"))
+}
+
+/// The keys and the title of the menu entry `value` on key `source` in
+/// table `table`.
+fn menu_entry(
+    value: &serde_yaml::Value,
+    source: &str,
+    table: &str,
+    keymap: &super::Keymap,
+) -> Result<(KeySequence, String), String> {
+    let mapping = value.as_mapping().expect("a menu entry is a mapping");
+    if mapping.len() != 1 {
+        return Err("a menu entry has only menu".into());
+    }
+    let title = mapping
+        .get("menu")
+        .and_then(serde_yaml::Value::as_str)
+        .ok_or("menu must be the menu's title, a text")?;
+    if matches!(table, "list" | "session-manager") {
+        return Err("the overlay lists have no menus".into());
+    }
+    valid_title(title)?;
+    let tokens: Vec<_> = source.split_whitespace().collect();
+    if tokens.is_empty() || tokens.len() > 8 {
+        return Err("expected 1 through 8 keys".into());
+    }
+    let sequence = KeySequence::new(
+        tokens
+            .iter()
+            .map(|token| match *token {
+                "Leader" => Ok(keymap.leader()),
+                "Window" => Ok(keymap.window_prefix()),
+                _ => super::Key::parse(token),
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+    );
+    Ok((sequence, title.to_owned()))
+}
+
+/// Whether `title` can be a menu's title.
+pub(crate) fn valid_title(title: &str) -> Result<(), String> {
+    if title.trim().is_empty()
+        || title.len() > MAX_MENU_TITLE_BYTES
+        || title.chars().any(char::is_control)
+    {
+        return Err(format!(
+            "a menu title is 1 through {MAX_MENU_TITLE_BYTES} bytes, not only spaces, without control characters"
+        ));
+    }
+    Ok(())
+}
+
+/// Gives each menu entry its title, once the keys of every table are known.
+/// A title goes on a key that begins a key of its table, or of a table that
+/// inherits it, and that runs nothing in its table. One that does not is
+/// left out and reported.
+fn add_menus(
+    candidate: &mut super::Keymap,
+    base: &super::Keymap,
+    menus: Vec<Menu>,
+    errors: &mut Vec<String>,
+) {
+    if menus.is_empty() {
+        return;
+    }
+    let tables = std::sync::Arc::clone(candidate.overrides.1.as_ref().expect("named graph"));
+    for menu in menus {
+        let id = tables.graph.id(&menu.table).expect("a table of the graph");
+        let sequence = &menu.sequence;
+        let runs = tables
+            .indices(&candidate.bindings, id)
+            .into_iter()
+            .any(|index| candidate.bindings[index].sequence == *sequence);
+        if runs {
+            errors.push(format!(
+                "{}: {sequence} runs an action in table {}; a key that runs an action is no menu",
+                menu.path, menu.table
+            ));
+            continue;
+        }
+        let opens = tables.graph.modes().any(|(mode, _)| {
+            tables
+                .graph
+                .binding_chain(mode)
+                .any(|ancestor| ancestor == id)
+                && tables
+                    .indices(&candidate.bindings, mode)
+                    .into_iter()
+                    .any(|index| {
+                        let binding = &candidate.bindings[index];
+                        binding.sequence.len() > sequence.len()
+                            && binding.sequence.starts_with(sequence)
+                    })
+        });
+        if !opens {
+            errors.push(format!(
+                "{}: no key of table {} or of a table that inherits it begins with {sequence}; the title is left out",
+                menu.path, menu.table
+            ));
+            continue;
+        }
+        let Ok((scope, modes)) = super::presets::reach(&menu.table, &tables) else {
+            continue;
+        };
+        // A capability is the preset's: the menu keeps the one the preset's
+        // title for these keys has, in the table or one it inherits.
+        let capability = base
+            .namespaces
+            .iter()
+            .find(|namespace| {
+                namespace.sequence == *sequence
+                    && namespace.table.as_deref().is_some_and(|table| {
+                        tables.graph.id(table).is_some_and(|table| {
+                            tables
+                                .graph
+                                .binding_chain(id)
+                                .any(|ancestor| ancestor == table)
+                        })
+                    })
+            })
+            .and_then(|namespace| namespace.capability);
+        candidate.namespaces.retain(|namespace| {
+            namespace.table.as_deref() != Some(menu.table.as_str())
+                || namespace.sequence != *sequence
+        });
+        candidate.namespaces.push(super::BindingNamespace {
+            modes,
+            scope,
+            sequence: menu.sequence,
+            description: menu.title.into(),
+            table: Some(menu.table.as_str().into()),
+            capability,
+        });
+    }
 }
 
 /// Without the defaults, a built-in key that every specialized buffer type

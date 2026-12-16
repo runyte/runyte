@@ -50,6 +50,32 @@ tables:
   modal:
     inherits: common
     bind:
+      # Menu titles: the key hints show them for these prefixes.
+      Space: {menu: Application commands}
+      g: {menu: Goto}
+      m: {menu: Match}
+      m i: {menu: Select inside}
+      m a: {menu: Select around}
+      z: {menu: View alignment}
+      Z: {menu: "View alignment, staying open"}
+      Ctrl-w: {menu: Pane commands}
+      Space b: {menu: Buffers}
+      Space c: {menu: Clipboard}
+      Space d: {menu: Directory tree}
+      Space g: {menu: Git}
+      Space l: {menu: Language (LSP)}
+      Space h: {menu: Help}
+      Space m: {menu: Macros}
+      Space o: {menu: Configuration}
+      Space p: {menu: Text layout and whitespace}
+      Space l g: {menu: Language navigation}
+      Space s: {menu: Selections}
+      Space t: {menu: Terminals}
+      Space /: {menu: Look past this buffer}
+      Space w: {menu: Windows}
+      Space x: {menu: Syntax (Tree-sitter)}
+      Space x [: {menu: Previous syntax object}
+      Space x ]: {menu: Next syntax object}
       .: repeat-last-change
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
@@ -397,6 +423,8 @@ tables:
   typing:
     inherits: common
     bind:
+      # Menu title: the key hints show it for this prefix.
+      Ctrl-w: {menu: Move between panes}
       Ctrl-C: clipboard-yank
       Super-c: clipboard-yank # macOS
       Ctrl-v: clipboard-paste

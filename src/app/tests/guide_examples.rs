@@ -385,7 +385,7 @@ fn the_syntax_page_names_what_a_binding_can_be() {
         .take_while(|line| line.starts_with('|'))
         .map(|line| line.split('`').nth(1).unwrap())
         .collect();
-    assert_eq!(forms.len(), 8);
+    assert_eq!(forms.len(), 9);
     for form in forms {
         let binding = form
             .replace(
@@ -396,8 +396,14 @@ fn the_syntax_page_names_what_a_binding_can_be() {
             .replace("TEXT", "Save")
             .replace("CONDITION", "{ mode: select }")
             .replace("MACRO", "greeting");
+        // A menu has keys under its prefix.
+        let under = if form.starts_with("{ menu") {
+            ", F6 a: save"
+        } else {
+            ""
+        };
         let errors = compile(&format!(
-            "keys: {{macros: {{greeting: xd}}}}\ntables: {{text-normal: {{bind: {{F6: {binding}}}}}}}"
+            "keys: {{macros: {{greeting: xd}}}}\ntables: {{text-normal: {{bind: {{F6: {binding}{under}}}}}}}"
         ));
         assert!(errors.is_empty(), "{form}: {errors:?}");
     }
@@ -779,7 +785,15 @@ fn the_readable_runyte_keymap_matches_the_preset_and_loads() {
     expected.sort_by_key(|(name, _)| name.as_str().unwrap().to_owned());
     shown.sort_by_key(|(name, _)| name.as_str().unwrap().to_owned());
     assert_eq!(expected, shown);
-    let internal = ["target", "role", "alias", "alias-modes", "platforms"];
+    // A menu's capability is the preset's too.
+    let internal = [
+        "target",
+        "role",
+        "alias",
+        "alias-modes",
+        "platforms",
+        "capability",
+    ];
     // A configuration can't bind these, so the readable file has them as
     // comments.
     let fixed = [

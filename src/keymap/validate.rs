@@ -414,14 +414,20 @@ pub(super) fn with_input_policy(
             {
                 continue;
             }
-            if !seen_namespaces.insert((mode, namespace.scope, namespace.sequence.clone())) {
+            // Tables give titles one over another; one table gives one.
+            if !seen_namespaces.insert((
+                mode,
+                namespace.scope,
+                namespace.sequence.clone(),
+                namespace.table.clone(),
+            )) {
                 violations.push(Violation {
                     named_mode: None,
                     kind: ViolationKind::NamespaceDuplicate,
                     mode,
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
-                    message: format!("duplicate namespace {}", namespace.sequence),
+                    message: format!("duplicate menu {}", namespace.sequence),
                 });
             }
             let effective = &views[&(mode, namespace.scope)];
@@ -440,7 +446,7 @@ pub(super) fn with_input_policy(
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
                     message: format!(
-                        "namespace {} is executable {}",
+                        "menu {} also runs an action {}",
                         namespace.sequence,
                         namespace_place(overrides, mode, namespace.scope)
                     ),
@@ -455,7 +461,7 @@ pub(super) fn with_input_policy(
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
                     message: format!(
-                        "namespace {} has no reachable binding {}",
+                        "menu {} has no key under it {}",
                         namespace.sequence,
                         namespace_place(overrides, mode, namespace.scope)
                     ),

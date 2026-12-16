@@ -305,7 +305,22 @@ fn combined_bind(
                 let Some(source) = key.as_str() else { continue };
                 // Nothing in the keymap says that a null was accepted. It only
                 // needs a key that can be read.
+                // A menu title is kept when the keymap shows it.
+                let menu = || {
+                    let title = value.get("menu")?.as_str()?;
+                    let sequence = super::actions::sequence_for(source, keymap)?;
+                    keymap
+                        .namespaces
+                        .iter()
+                        .any(|menu| {
+                            menu.table.as_deref() == Some(name)
+                                && menu.sequence == sequence
+                                && menu.description == title
+                        })
+                        .then_some(())
+                };
                 let kept = used.contains(&(from_base, name, source))
+                    || menu().is_some()
                     || (value.is_null()
                         && super::actions::sequence_for(source, keymap).is_some_and(|sequence| {
                             !over
@@ -466,7 +481,6 @@ struct Preset {
     keys: Tables,
     modes: mode_graph::Definitions,
     buffer_types: mode_graph::BufferTypes,
-    namespaces: Vec<Namespace>,
     context_actions: Vec<Context>,
     fast_pane: Tables,
 }
@@ -480,8 +494,6 @@ struct RawPreset {
     tables: Ordered<EmbeddedTable>,
     #[serde(default)]
     buffer_types: mode_graph::BufferTypes,
-    #[serde(default)]
-    namespaces: Vec<Namespace>,
     #[serde(default)]
     context_actions: Vec<Context>,
     #[serde(default)]
@@ -553,7 +565,6 @@ impl TryFrom<RawPreset> for Preset {
         let RawPreset {
             tables,
             buffer_types,
-            namespaces,
             context_actions,
             fast_pane,
         } = raw;
@@ -585,7 +596,6 @@ impl TryFrom<RawPreset> for Preset {
             keys,
             modes,
             buffer_types,
-            namespaces,
             context_actions,
             fast_pane: fast,
         })
@@ -600,6 +610,15 @@ enum BindingDef {
     Detailed(Detail),
     Steps(Vec<StepDef>),
     Action(StepDef),
+    /// `{ menu: TITLE }`: the key is a prefix with this title.
+    Menu(MenuDef),
+}
+/// A menu title, with the capability a preset can mark it with: key hints
+/// show the menu unavailable while the active buffer lacks it.
+#[derive(Debug, PartialEq)]
+struct MenuDef {
+    title: String,
+    capability: Option<Capability>,
 }
 #[derive(Deserialize, Debug, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
@@ -663,16 +682,7 @@ impl<'de> Deserialize<'de> for Availability {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Namespace {
-    scope: String,
-    modes: Vec<Mode>,
-    key: String,
-    description: String,
-    capability: Option<Capability>,
-}
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 enum Capability {
     GitProject,
     LspDocument,
@@ -732,6 +742,8 @@ struct BindingMap {
     then: Option<Vec<StepDef>>,
     #[serde(rename = "else", default, deserialize_with = "super::step::present")]
     otherwise: Option<Vec<StepDef>>,
+    menu: Option<String>,
+    capability: Option<Capability>,
 }
 impl BindingMap {
     fn into_step<E: serde::de::Error>(self) -> Result<StepDef, E> {
@@ -794,6 +806,36 @@ impl<'de> Deserialize<'de> for BindingDef {
                     BindingMap::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
                 if record.platforms.as_ref().is_some_and(Vec::is_empty) {
                     return Err(serde::de::Error::custom("platforms must not be empty"));
+                }
+                if let Some(title) = record.menu.take() {
+                    let capability = record.capability.take();
+                    if record.steps.is_some()
+                        || record.description.is_some()
+                        || record.target.is_some()
+                        || record.role.is_some()
+                        || record.availability.is_some()
+                        || record.alias.is_some()
+                        || record.alias_modes.is_some()
+                        || record.platforms.is_some()
+                        || record.action.is_some()
+                        || record.arg.is_some()
+                        || record.temporary.is_some()
+                        || record.keep_count.is_some()
+                        || record.keep_register.is_some()
+                        || record.command.is_some()
+                        || record.argument.is_some()
+                        || record.condition.is_some()
+                        || record.then.is_some()
+                        || record.otherwise.is_some()
+                    {
+                        return Err(serde::de::Error::custom(
+                            "a menu entry has only menu and capability",
+                        ));
+                    }
+                    return Ok(BindingDef::Menu(MenuDef { title, capability }));
+                }
+                if record.capability.is_some() {
+                    return Err(serde::de::Error::custom("capability requires menu"));
                 }
                 if let Some(steps) = record.steps.take() {
                     if record.keep_count.is_some()
@@ -922,6 +964,7 @@ fn binding(
         BindingDef::Detailed(d) => (d.steps.as_slice(), Some(d)),
         BindingDef::Steps(s) => (s.as_slice(), None),
         BindingDef::Action(s) => (std::slice::from_ref(s), None),
+        BindingDef::Menu(_) => return Err(format!("{key} is a menu, not a binding")),
     };
     let program = program(steps, 0)?;
     program.validate(scope).map_err(str::to_owned)?;
@@ -967,6 +1010,124 @@ fn binding(
     }
     Ok(result)
 }
+/// The scope and the editor modes the keys of table `name` work in: a table
+/// one buffer type's role starts in has that buffer type's scope, any other
+/// the global one.
+pub(super) fn reach(
+    name: &str,
+    tables: &named::Tables,
+) -> Result<(BindingScope, &'static [Mode]), String> {
+    let id = tables
+        .graph
+        .id(name)
+        .ok_or_else(|| format!("missing mode {name}"))?;
+    let (scope, active) = if name == "list" {
+        (BindingScope::Global, vec![Mode::List])
+    } else if name == "session-manager" {
+        (BindingScope::SessionManager, vec![Mode::List])
+    } else {
+        let mut owners = Vec::new();
+        let mut active = Vec::new();
+        for &scope in BindingScope::ALL {
+            if scope == BindingScope::SessionManager {
+                continue;
+            }
+            for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
+                if tables.mode_for(mode, scope).is_some_and(|start| {
+                    tables
+                        .graph
+                        .binding_chain(start)
+                        .any(|ancestor| ancestor == id)
+                }) {
+                    if tables.mode_for(mode, scope) == Some(id) && !owners.contains(&scope) {
+                        owners.push(scope);
+                    }
+                    if !active.contains(&mode) {
+                        active.push(mode);
+                    }
+                }
+            }
+        }
+        (
+            if owners.len() == 1 {
+                owners[0]
+            } else {
+                BindingScope::Global
+            },
+            active,
+        )
+    };
+    Ok((scope, editing_modes(&active)))
+}
+/// `active`, any of the four editing modes and the list mode, as one of the
+/// static groups.
+fn editing_modes(active: &[Mode]) -> &'static [Mode] {
+    use Mode::{Insert as I, List as L, Normal as N, Replace as R, Select as S};
+    const GROUPS: [&[Mode]; 16] = [
+        &[],
+        &[N],
+        &[S],
+        &[N, S],
+        &[I],
+        &[N, I],
+        &[S, I],
+        &[N, S, I],
+        &[R],
+        &[N, R],
+        &[S, R],
+        &[N, S, R],
+        &[I, R],
+        &[N, I, R],
+        &[S, I, R],
+        &[N, S, I, R],
+    ];
+    if active == [L] {
+        return &[L];
+    }
+    let bit = |mode| match mode {
+        N => 1,
+        S => 2,
+        I => 4,
+        R => 8,
+        _ => 0,
+    };
+    GROUPS[active
+        .iter()
+        .map(|&mode| bit(mode))
+        .fold(0, |all, one| all | one)]
+}
+/// The menu titles of the preset's tables.
+fn menus(
+    bind: &'static ModeTable,
+    tables: &named::Tables,
+) -> Result<Vec<BindingNamespace>, String> {
+    let mut result = Vec::new();
+    for (name, entries) in &bind.0 {
+        let mut reached = None;
+        for (key, value) in &entries.0 {
+            let BindingDef::Menu(menu) = value else {
+                continue;
+            };
+            let (scope, modes) = match reached {
+                Some(reached) => reached,
+                None => *reached.insert(reach(name, tables)?),
+            };
+            result.push(BindingNamespace {
+                scope,
+                modes,
+                sequence: KeySequence::parse(key)?,
+                description: menu.title.as_str().into(),
+                table: Some(name.as_str().into()),
+                capability: menu.capability.map(|c| match c {
+                    Capability::GitProject => CommandCapability::GitProject,
+                    Capability::LspDocument => CommandCapability::LspDocument,
+                    Capability::Syntax => CommandCapability::Syntax,
+                }),
+            });
+        }
+    }
+    Ok(result)
+}
 fn bindings(
     bind: &'static ModeTable,
     tables: &named::Tables,
@@ -974,47 +1135,7 @@ fn bindings(
 ) -> Result<Vec<Binding>, String> {
     let mut result = Vec::new();
     for (name, entries) in &bind.0 {
-        let id = tables
-            .graph
-            .id(name)
-            .ok_or_else(|| format!("missing mode {name}"))?;
-        let (scope, active) = if name == "list" {
-            (BindingScope::Global, vec![Mode::List])
-        } else if name == "session-manager" {
-            (BindingScope::SessionManager, vec![Mode::List])
-        } else {
-            let mut owners = Vec::new();
-            let mut active = Vec::new();
-            for &scope in BindingScope::ALL {
-                if scope == BindingScope::SessionManager {
-                    continue;
-                }
-                for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
-                    if tables.mode_for(mode, scope).is_some_and(|start| {
-                        tables
-                            .graph
-                            .binding_chain(start)
-                            .any(|ancestor| ancestor == id)
-                    }) {
-                        if tables.mode_for(mode, scope) == Some(id) && !owners.contains(&scope) {
-                            owners.push(scope);
-                        }
-                        if !active.contains(&mode) {
-                            active.push(mode);
-                        }
-                    }
-                }
-            }
-            (
-                if owners.len() == 1 {
-                    owners[0]
-                } else {
-                    BindingScope::Global
-                },
-                active,
-            )
-        };
-        let active = modes(&active)?;
+        let (scope, active) = reach(name, tables)?;
         let first = *active
             .first()
             .ok_or_else(|| format!("preset mode {name} is unreachable"))?;
@@ -1025,6 +1146,9 @@ fn bindings(
                     .as_ref()
                     .is_some_and(|allowed| !allowed.contains(&platform))
             {
+                continue;
+            }
+            if matches!(value, BindingDef::Menu(_)) {
                 continue;
             }
             let mut binding = binding(value, scope, first, key)?;
@@ -1084,23 +1208,16 @@ fn compile_for_platform(
         });
         bindings.extend(replacements);
     }
-    let namespaces = document
-        .namespaces
-        .iter()
-        .map(|n| {
-            Ok(BindingNamespace {
-                scope: scope(&n.scope)?,
-                modes: modes(&n.modes)?,
-                sequence: KeySequence::parse(&n.key)?,
-                description: &n.description,
-                capability: n.capability.map(|c| match c {
-                    Capability::GitProject => CommandCapability::GitProject,
-                    Capability::LspDocument => CommandCapability::LspDocument,
-                    Capability::Syntax => CommandCapability::Syntax,
-                }),
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let mut namespaces = menus(&document.keys.bind, &tables)?;
+    if fast {
+        let replacements = menus(&document.fast_pane.bind, &tables)?;
+        namespaces.retain(|n| {
+            !replacements
+                .iter()
+                .any(|r| r.sequence == n.sequence && r.table == n.table)
+        });
+        namespaces.extend(replacements);
+    }
     let contexts = document
         .context_actions
         .iter()

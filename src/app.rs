@@ -5771,9 +5771,10 @@ struct KeymapConfiguration {
     fragment_errors: Vec<String>,
     keys: Option<OrderedKeymapValue>,
     tables: Option<OrderedKeymapValue>,
-    /// Whether the removed `modes` is there, which is reported. What it
-    /// holds is not read.
+    /// Whether the removed `modes` and `namespaces` are there, which is
+    /// reported. What they hold is not read.
     removed_modes: bool,
+    removed_namespaces: bool,
     buffer_types: Option<OrderedKeymapValue>,
 }
 impl From<&Config> for KeymapConfiguration {
@@ -5799,6 +5800,7 @@ impl From<&Config> for KeymapConfiguration {
             keys: config.keys.clone().map(OrderedKeymapValue),
             tables: config.tables.clone().map(OrderedKeymapValue),
             removed_modes: config.removed_modes.is_some(),
+            removed_namespaces: config.removed_namespaces.is_some(),
             buffer_types: config.buffer_types.clone().map(OrderedKeymapValue),
         }
     }
@@ -5892,6 +5894,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
         || config.keys.is_some()
         || config.tables.is_some()
         || config.removed_modes.is_some()
+        || config.removed_namespaces.is_some()
         || config.buffer_types.is_some()
         || !config.macro_errors.is_empty()
         || !config.fragment_errors.is_empty())

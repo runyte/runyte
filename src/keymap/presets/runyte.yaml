@@ -136,6 +136,32 @@ tables:
   modal:
     inherits: common
     bind:
+      # Menu titles: the key hints show them for these prefixes.
+      Space: {menu: Application commands}
+      g: {menu: Goto}
+      m: {menu: Match}
+      m i: {menu: Select inside}
+      m a: {menu: Select around}
+      z: {menu: View alignment}
+      Z: {menu: "View alignment, staying open"}
+      Ctrl-w: {menu: Pane commands}
+      Space b: {menu: Buffers}
+      Space c: {menu: Clipboard}
+      Space d: {menu: Directory tree}
+      Space g: {menu: Git, capability: GitProject}
+      Space l: {menu: Language (LSP), capability: LspDocument}
+      Space h: {menu: Help}
+      Space m: {menu: Macros}
+      Space o: {menu: Configuration}
+      Space p: {menu: Text layout and whitespace}
+      Space l g: {menu: Language navigation, capability: LspDocument}
+      Space s: {menu: Selections}
+      Space t: {menu: Terminals}
+      Space /: {menu: Look past this buffer}
+      Space w: {menu: Windows}
+      Space x: {menu: Syntax (Tree-sitter), capability: Syntax}
+      Space x [: {menu: Previous syntax object, capability: Syntax}
+      Space x ]: {menu: Next syntax object, capability: Syntax}
       .: repeat-last-change
       Esc:
         steps:
@@ -809,6 +835,8 @@ tables:
   typing:
     inherits: common
     bind:
+      # Menu title: the key hints show it for this prefix.
+      Ctrl-w: {menu: Move between panes}
       Ctrl-C: clipboard-yank
       Super-c:
         steps:
@@ -2280,169 +2308,6 @@ tables:
       Ctrl-o: session-open-directory
       Ctrl-e: session-open-destinations
       Ctrl-g: git-worktrees
-namespaces:
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space
-    description: Application commands
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: g
-    description: Goto
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: m
-    description: Match
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: m i
-    description: Select inside
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: m a
-    description: Select around
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: z
-    description: View alignment
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Z
-    description: View alignment, staying open
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Ctrl-w
-    description: Pane commands
-  - scope: global
-    modes:
-      - insert
-      - replace
-    key: Ctrl-w
-    description: Move between panes
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space b
-    description: Buffers
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space c
-    description: Clipboard
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space d
-    description: Directory tree
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space g
-    description: Git
-    capability: GitProject
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space l
-    description: Language (LSP)
-    capability: LspDocument
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space h
-    description: Help
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space m
-    description: Macros
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space o
-    description: Configuration
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space p
-    description: Text layout and whitespace
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space l g
-    description: Language navigation
-    capability: LspDocument
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space s
-    description: Selections
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space t
-    description: Terminals
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space /
-    description: Look past this buffer
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space w
-    description: Windows
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space x
-    description: Syntax (Tree-sitter)
-    capability: Syntax
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space x [
-    description: Previous syntax object
-    capability: Syntax
-  - scope: global
-    modes:
-      - normal
-      - select
-    key: Space x ]
-    description: Next syntax object
-    capability: Syntax
 context-actions:
   - scope: git-branches
     key: m
