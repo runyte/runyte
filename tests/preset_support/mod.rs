@@ -45,6 +45,11 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
         let mut bindings = Vec::new();
         let mut namespaces = Vec::new();
         for line in lines {
+            // Stage 4d repeats the fast pane keys `Ctrl-j` and `Ctrl-k` in
+            // `text-typing`, over its own, which terminals don't inherit.
+            if line.contains("binding_mode: Some(\"text-typing\")") && line.contains("role: Fast") {
+                continue;
+            }
             // Stage 4c writes the leader's roles in lists and merge reviews
             // as entries on `Leader` alone, which the frozen preset did as
             // built-in rewrites to Esc.

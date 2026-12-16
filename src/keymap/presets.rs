@@ -1041,8 +1041,11 @@ fn binding(
         if let Some(description) = &d.description {
             result.description = description.as_str().into();
         }
-        if d.when.is_some() && mode != Mode::List {
-            return Err(actions::WHEN_ONLY_IN_LISTS.into());
+        if let Some(reason) = d
+            .when
+            .and_then(|when| when.refused_in(mode, result.sequence.len()))
+        {
+            return Err(reason.into());
         }
         result.when = d.when;
         result.role = match d.role {
@@ -1084,6 +1087,7 @@ pub(super) fn reach(
         (BindingScope::SessionManager, vec![Mode::List])
     } else {
         let mut owners = Vec::new();
+        let mut reaching = Vec::new();
         let mut active = Vec::new();
         for &scope in BindingScope::ALL {
             if scope == BindingScope::SessionManager {
@@ -1099,17 +1103,21 @@ pub(super) fn reach(
                     if tables.mode_for(mode, scope) == Some(id) && !owners.contains(&scope) {
                         owners.push(scope);
                     }
+                    if !reaching.contains(&scope) {
+                        reaching.push(scope);
+                    }
                     if !active.contains(&mode) {
                         active.push(mode);
                     }
                 }
             }
         }
+        // A shared table only one buffer type reads, as `terminal-typing`
+        // is, has that buffer type's scope too.
         (
-            if owners.len() == 1 {
-                owners[0]
-            } else {
-                BindingScope::Global
+            match (owners.as_slice(), reaching.as_slice()) {
+                ([owner], _) | ([], [owner]) => *owner,
+                _ => BindingScope::Global,
             },
             active,
         )
@@ -1698,6 +1706,13 @@ mod tests {
                             rows.sort();
                             rows
                         };
+                        // Scopes have no shared typing tables: a terminal
+                        // would inherit every text editing key, and text the
+                        // fast pane keys of `typing` beside those
+                        // `text-typing` puts over its own (stage 4d).
+                        if matches!(mode, Mode::Insert | Mode::Replace) {
+                            continue;
+                        }
                         assert_eq!(
                             rows(named),
                             rows(legacy),

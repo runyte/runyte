@@ -263,8 +263,8 @@ fn the_vim_modes_have_the_roles_and_parents_the_diagram_shows() {
             false,
             "text-select visual vim-nav modal common",
         ),
-        ("text-insert", Insert, true, "typing common"),
-        ("text-replace", Replace, true, "typing common"),
+        ("text-insert", Insert, true, "text-typing typing common"),
+        ("text-replace", Replace, true, "text-typing typing common"),
     ] {
         let id = graph.id(mode).unwrap();
         assert_eq!(graph.editing_role("text", id), Some(role), "{mode}");

@@ -3660,7 +3660,7 @@ mod tests {
             (
                 "list",
                 "{steps: [list-next], when: busy}",
-                Some("unknown condition \"busy\" for when; use input-empty"),
+                Some("unknown condition \"busy\" for when; use input-empty, persistent-session"),
             ),
             (
                 "list",
@@ -3671,12 +3671,19 @@ mod tests {
             (
                 "text-normal",
                 "{steps: [save], when: input-empty}",
-                Some(super::super::actions::WHEN_ONLY_IN_LISTS),
+                Some("read only in the overlay lists"),
             ),
             (
                 "git-merge-input-normal",
                 "{steps: [git-review-next], when: input-empty}",
-                Some(super::super::actions::WHEN_ONLY_IN_LISTS),
+                Some("read only in the overlay lists"),
+            ),
+            // A persistent session, on a one-key entry of a typing table.
+            ("typing", "{steps: [save], when: persistent-session}", None),
+            (
+                "text-normal",
+                "{steps: [save], when: persistent-session}",
+                Some("read only in the typing tables"),
             ),
         ] {
             let compiled = configured(&format!(
@@ -3691,10 +3698,7 @@ mod tests {
                         .iter()
                         .find(|binding| binding.sequence == KeySequence::parse("F6").unwrap())
                         .unwrap();
-                    assert_eq!(
-                        binding.when,
-                        Some(super::super::program::EntryCondition::InputEmpty)
-                    );
+                    assert!(binding.when.is_some(), "{value}");
                 }
                 Some(error) => {
                     assert_eq!(compiled.errors.len(), 1, "{value}: {:?}", compiled.errors);

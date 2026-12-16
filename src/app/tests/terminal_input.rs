@@ -83,6 +83,27 @@ fn explicit_session_action_in_standalone_reports_unavailable_without_child_input
     );
 }
 
+/// `Shift-Left` and `Shift-Right` are entries only in a persistent session:
+/// outside one, text Insert does nothing with them and a terminal's program
+/// gets them, rather than either reporting that there is no session.
+#[test]
+#[cfg(any(unix, windows))]
+fn session_keys_are_entries_only_in_a_persistent_session() {
+    let (mut app, terminal) = terminal_app("{}");
+    let before = app.terminals.get(terminal).unwrap().input_generation();
+    send(&mut app, "Shift-Left");
+    assert_ne!(app.status, "session navigation needs mux mode");
+    assert_eq!(
+        app.terminals.get(terminal).unwrap().input_generation(),
+        before + 1
+    );
+    app.panes.get_mut(&app.active_pane).unwrap().terminal = None;
+    app.status.clear();
+    send(&mut app, "Shift-Right");
+    assert_eq!(app.mode, Mode::Insert);
+    assert!(app.status.is_empty(), "{}", app.status);
+}
+
 /// What help leaves out of the terminal page is exactly what review refuses
 /// with "needs a buffer"; every other command is either consumed by review or
 /// passed on to ordinary dispatch, never refused.

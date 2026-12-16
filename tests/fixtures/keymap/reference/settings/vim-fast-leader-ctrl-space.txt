@@ -284,9 +284,6 @@ Ctrl-h => pane-focus-left # Focus the pane to the left
 Ctrl-j => pane-focus-down # Focus the pane below
 Ctrl-k => pane-focus-up # Focus the pane above
 Ctrl-l => pane-focus-right # Focus the pane to the right
-Ctrl-s => save # Write the active buffer
-Shift-Left => session-previous-running # Visit the previous running persistent session
-Shift-Right => session-next-running # Visit the next running persistent session
 [bindings in every mode but: case-pending, change-pending, delete-pending, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, reindent-pending, session-manager, unindent-pending, uppercase-pending, visual-line, yank-pending]
 Ctrl-4 => [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}] # Fit selection for Normal mode
 Ctrl-\ => [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}] # Fit selection for Normal mode
@@ -308,9 +305,6 @@ Ctrl-w l => pane-focus-right # Focus the pane to the right
 Ctrl-w n => open-navigator # Navigate open buffers and terminals
 Ctrl-w p => pane-floating-toggle-all # Show or hide all floating panes
 Ctrl-w x => pane-swap # Swap this pane's content with the previously focused pane
-[bindings in every mode but: case-pending, change-pending, delete-pending, directory-tree-normal, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, reindent-pending, session-manager, unindent-pending, uppercase-pending, yank-pending]
-PageDown => view-page-down # Move one page down
-PageUp => view-page-up # Move one page up
 [bindings in every mode but: case-pending, change-pending, delete-pending, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, reindent-pending, session-manager, text-insert, text-replace, unindent-pending, uppercase-pending, yank-pending]
 Ctrl-w Ctrl-s => pane-split-horizontal # Create a stacked split
 Ctrl-w Ctrl-v => pane-split-vertical # Create a side-by-side split
@@ -319,10 +313,14 @@ Ctrl-w s => pane-split-horizontal # Create a stacked split
 Ctrl-w t => terminal-floating-toggle # Toggle the last floating terminal
 Ctrl-w v => pane-split-vertical # Create a side-by-side split
 Ctrl-w z => toggle-zen # Toggle the centred, maximized writing view
+[bindings in every mode but: case-pending, change-pending, delete-pending, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, reindent-pending, session-manager, terminal-insert, terminal-replace, unindent-pending, uppercase-pending, yank-pending]
+Ctrl-s => save # Write the active buffer
 [bindings in every mode but: case-pending, change-pending, delete-pending, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, media-normal, media-select, reindent-pending, session-manager, unindent-pending, uppercase-pending, yank-pending]
 Ctrl-C => clipboard-yank # Yank to the system clipboard
-Ctrl-c => toggle-comments # Comment or uncomment the selected lines
 Super-c => clipboard-yank # Yank to the system clipboard [macos]
+[bindings in every mode but: case-pending, change-pending, delete-pending, directory-tree-normal, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, reindent-pending, session-manager, terminal-insert, terminal-replace, unindent-pending, uppercase-pending, yank-pending]
+PageDown => view-page-down # Move one page down
+PageUp => view-page-up # Move one page up
 [bindings in every mode but: case-pending, change-pending, delete-pending, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, reindent-pending, session-manager, terminal-insert, terminal-replace, text-insert, text-replace, unindent-pending, uppercase-pending, yank-pending]
 & => selections-align # Pad with spaces so every cursor shares the rightmost column
 Alt-( => selection-rotate-contents-backward # Rotate selected text backward
@@ -462,6 +460,8 @@ Ctrl-i => jump-forward # Jump to the next position
 Ctrl-w Ctrl-o => pane-only # Close every pane except the active pane
 Ctrl-w c => pane-close # Close the active pane
 Ctrl-w o => pane-only # Close every pane except the active pane
+Shift-Left => session-previous-running # Visit the previous running persistent session
+Shift-Right => session-next-running # Visit the next running persistent session
 Z Ctrl-b => view-page-up # Move one page up
 Z Ctrl-d => view-page-down-half # Move half a page down
 Z Ctrl-f => view-page-down # Move one page down
@@ -501,6 +501,8 @@ z j => view-scroll-down # Scroll the view down
 z k => view-scroll-up # Scroll the view up
 z m => view-align-middle # Center the cursor column in the view
 | => shell-pipe # Pipe the selection through a shell command (Unsupported("use :pipe <shell-command>"))
+[bindings in every mode but: case-pending, change-pending, delete-pending, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, media-normal, media-select, reindent-pending, session-manager, terminal-insert, terminal-replace, unindent-pending, uppercase-pending, yank-pending]
+Ctrl-c => toggle-comments # Comment or uncomment the selected lines
 [bindings in every mode but: case-pending, change-pending, delete-pending, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, indent-pending, list, lowercase-pending, reindent-pending, session-manager, terminal-insert, terminal-normal, terminal-replace, text-insert, text-replace, unindent-pending, uppercase-pending, yank-pending]
 ( => selection-rotate-backward # Make the previous selection primary
 ) => selection-rotate-forward # Make the next selection primary
@@ -758,11 +760,6 @@ n => {action: search-cursor-repeat, exclusive: true} # search-cursor-repeat
 [bindings in: case-pending, change-pending, indent-pending, lowercase-pending, reindent-pending, unindent-pending, uppercase-pending, yank-pending]
 $ => [move-line-end-down, {action: move-right-on-line, count: none, exclusive: true}] # move-line-end-down → move-right-on-line
 End => [move-line-end-down, {action: move-right-on-line, count: none, exclusive: true}] # move-line-end-down → move-right-on-line
-[bindings in: media-normal, media-select, pdf-pages-normal, pdf-pages-select, terminal-insert, terminal-replace, text-insert, text-replace]
-End => move-line-end # Move to line end
-Home => move-line-start # Move to line start
-Left => move-left # Move left
-Right => move-right # Move right
 [bindings in: case-pending, indent-pending, lowercase-pending, reindent-pending, unindent-pending, uppercase-pending, yank-pending]
 W => select-long-word-for-operator # select-long-word-for-operator
 w => select-word-for-operator # select-word-for-operator
@@ -773,9 +770,11 @@ Enter => git-review-enter # Inspect a change or activate the selected review act
 Left => git-review-left # Select Approve in the review footer
 Right => git-review-right # Select Cancel in the review footer
 Up => git-review-previous # Select the previous review row or action
-[bindings in: pdf-pages-normal, pdf-pages-select, terminal-insert, terminal-replace, text-insert, text-replace]
-Down => move-down # Move down
-Up => move-up # Move up
+[bindings in: media-normal, media-select, pdf-pages-normal, pdf-pages-select, text-insert, text-replace]
+End => move-line-end # Move to line end
+Home => move-line-start # Move to line start
+Left => move-left # Move left
+Right => move-right # Move right
 [bindings in: directory-tree-normal, media-normal, media-select, pdf-pages-normal, pdf-pages-select]
 Ctrl-d => view-page-down-half # Move half a page down
 Ctrl-u => view-page-up-half # Move half a page up
@@ -833,20 +832,12 @@ z b => view-align-bottom # Align the cursor line at the bottom
 z t => view-align-top # Align the cursor line at the top
 z z => view-align-center # Center the cursor line in the view
 ~ => [toggle-case, {action: mode-enter, arg: normal}] # Switch case of the selection
+[bindings in: pdf-pages-normal, pdf-pages-select, text-insert, text-replace]
+Down => move-down # Move down
+Up => move-up # Move up
 [bindings in: terminal-insert, terminal-replace, text-insert, text-replace]
-Alt-Backspace => delete-word-backward # Delete the previous word
-Alt-Delete => delete-word-forward # Delete the next word
-Alt-v => clipboard-paste # Paste an image or text from the clipboard
-Backspace => delete-char-backward # Delete the previous character
-Ctrl-u => delete-to-line-start # Delete to the start of the line
-Ctrl-v => clipboard-paste # Paste an image or text from the clipboard
-Ctrl-x => trigger-completion # Ask the language server for completions
-Delete => delete-char-forward # Delete the next character
-Enter => insert-newline # Insert a new line
-Esc => [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}] # Fit selection for Normal mode
-Shift-BackTab => insert-other-indent # Insert the other indentation style
-Shift-Backspace => delete-char-backward # Delete the previous character
-Tab => insert-indent # Insert configured indentation
+Shift-Left => session-previous-running # Visit the previous running persistent session (when persistent-session)
+Shift-Right => session-next-running # Visit the next running persistent session (when persistent-session)
 [bindings in: git-blame-normal, git-log-normal, git-network-normal]
 Enter => git-open-commit # Open the commit on this log, network or blame row
 [bindings in: directory-normal, directory-tree-normal]
@@ -913,6 +904,20 @@ j => move-down # Move down
 k => move-up # Move up
 q => {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]} # Return to Normal mode or open the containing directory
 y => [yank, selection-collapse, {action: mode-enter, arg: normal}] # Yank the selection or character
+[bindings in: text-insert, text-replace]
+Alt-Backspace => delete-word-backward # Delete the previous word
+Alt-Delete => delete-word-forward # Delete the next word
+Alt-v => clipboard-paste # Paste an image or text from the clipboard
+Backspace => delete-char-backward # Delete the previous character
+Ctrl-u => delete-to-line-start # Delete to the start of the line
+Ctrl-v => clipboard-paste # Paste an image or text from the clipboard
+Ctrl-x => trigger-completion # Ask the language server for completions
+Delete => delete-char-forward # Delete the next character
+Enter => insert-newline # Insert a new line
+Esc => [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}] # Fit selection for Normal mode
+Shift-BackTab => insert-other-indent # Insert the other indentation style
+Shift-Backspace => delete-char-backward # Delete the previous character
+Tab => insert-indent # Insert configured indentation
 [bindings in: visual-block, visual-line]
 v => {action: mode-enter, arg: select} # mode-enter select
 [bindings in: case-pending]

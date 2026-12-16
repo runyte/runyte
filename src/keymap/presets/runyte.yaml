@@ -826,6 +826,8 @@ key-tables:
   # No keys here: a person's keys for every Git list go in this table.
   git-lists:
     inherits: modal
+  # Every typing mode, terminals included: what is bound here is taken
+  # from a terminal's program. Text editing keys are in text-typing.
   typing:
     inherits: common
     bind:
@@ -836,8 +838,6 @@ key-tables:
         steps:
           - clipboard-yank
         platforms: [macos]
-      Ctrl-v: clipboard-paste
-      Alt-v: clipboard-paste
       Window n:
         steps:
           - open-navigator
@@ -854,8 +854,14 @@ key-tables:
         steps:
           - session-previous
         role: compatibility
-      Shift-Left: session-previous-running
-      Shift-Right: session-next-running
+      Shift-Left:
+        steps:
+          - session-previous-running
+        when: persistent-session
+      Shift-Right:
+        steps:
+          - session-next-running
+        when: persistent-session
       Window x:
         steps:
           - pane-swap
@@ -908,12 +914,6 @@ key-tables:
         steps:
           - pane-focus-right
         role: compatibility
-      Esc:
-        steps:
-          - fit-selection-for-normal-mode
-          - action: mode-enter
-            arg: normal
-        target: fit-selection-for-normal-mode
       Ctrl-\:
         steps:
           - fit-selection-for-normal-mode
@@ -927,6 +927,18 @@ key-tables:
             arg: normal
         target: fit-selection-for-normal-mode
         role: compatibility
+  # Typing text into a buffer; terminals don't inherit these.
+  text-typing:
+    inherits: typing
+    bind:
+      Ctrl-v: clipboard-paste
+      Alt-v: clipboard-paste
+      Esc:
+        steps:
+          - fit-selection-for-normal-mode
+          - action: mode-enter
+            arg: normal
+        target: fit-selection-for-normal-mode
       Alt-Backspace: delete-word-backward
       Alt-Delete: delete-word-forward
       Ctrl-u: delete-to-line-start
@@ -968,12 +980,12 @@ key-tables:
   text-insert:
     motions: move
     display-name: INS
-    inherits: typing
+    inherits: text-typing
     unbound-keys: pass-to-buffer
   text-replace:
     motions: move
     display-name: REP
-    inherits: typing
+    inherits: text-typing
     unbound-keys: overwrite
   media-normal:
     display-name: NOR
@@ -1356,12 +1368,11 @@ key-tables:
     motions: extend
     display-name: SEL
     inherits: terminal-normal
-  terminal-insert:
-    motions: move
-    display-name: INS
+  # Typing into a terminal's program: only what is bound here or in
+  # typing is taken from it, and every other key goes to the program.
+  terminal-typing:
     inherits: typing
-    unbound-keys: pass-to-buffer
-    bind: &terminal-insert-keys
+    bind:
       Window t: terminal-floating-toggle
       Window v:
         steps:
@@ -1387,12 +1398,16 @@ key-tables:
         steps:
           - toggle-zen
         role: compatibility
+  terminal-insert:
+    motions: move
+    display-name: INS
+    inherits: terminal-typing
+    unbound-keys: pass-to-buffer
   terminal-replace:
     motions: move
     display-name: REP
-    inherits: typing
+    inherits: terminal-typing
     unbound-keys: overwrite
-    bind: *terminal-insert-keys
   git-worktrees-normal:
     display-name: NOR
     motions: select
@@ -2697,6 +2712,20 @@ fast-pane:
             - pane-focus-right
           role: fast
           alias: Window l
+    # Over text-typing's own Ctrl-j and Ctrl-k, which come before the
+    # ones text inherits from typing.
+    text-typing:
+      bind:
+        Ctrl-j:
+          steps:
+            - pane-focus-down
+          role: fast
+          alias: Window j
+        Ctrl-k:
+          steps:
+            - pane-focus-up
+          role: fast
+          alias: Window k
     typing:
       bind:
         Ctrl-h:

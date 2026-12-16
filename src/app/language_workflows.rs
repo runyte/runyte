@@ -2926,9 +2926,38 @@ impl App {
 
     /// Whether `binding`'s `when:` condition holds in the open list.
     pub(super) fn list_entry_holds(&self, binding: &Binding) -> bool {
-        match binding.when {
-            None => true,
-            Some(crate::keymap::program::EntryCondition::InputEmpty) => self.list_input_empty(),
+        binding
+            .when
+            .is_none_or(|when| self.entry_condition_holds(when))
+    }
+
+    /// Whether an entry's `when:` condition holds now.
+    pub(super) fn entry_condition_holds(
+        &self,
+        when: crate::keymap::program::EntryCondition,
+    ) -> bool {
+        use crate::keymap::program::EntryCondition;
+        match when {
+            EntryCondition::InputEmpty => self.list_input_empty(),
+            EntryCondition::PersistentSession => self.persistent_session,
+        }
+    }
+
+    /// Whether `key`, pressed with nothing pending, names an entry of the
+    /// current table whose condition does not hold, so that the table has no
+    /// entry for it.
+    pub(super) fn key_entry_does_not_hold(&self, key: KeyStroke) -> bool {
+        let Some(mode) = self.current_binding_mode() else {
+            return false;
+        };
+        match self.keymap.lookup_named(
+            mode,
+            &crate::keymap::KeySequence::from(key.canonical_for_binding()),
+        ) {
+            crate::keymap::Lookup::Exact(binding) => binding
+                .when
+                .is_some_and(|when| !self.entry_condition_holds(when)),
+            _ => false,
         }
     }
 

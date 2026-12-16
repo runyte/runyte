@@ -98,6 +98,7 @@ src/keymap/native_preview.rs	is_preset_back	1	role adapter: registry constructio
 src/keymap/native_preview.rs	project	3	role adapter: registry construction, admission or mode-flow validation
 src/keymap/presets.rs	modes	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/presets.rs	reach	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/program.rs	refused_in	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	admit	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	reference	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	validate_keys	6	role adapter: registry construction, admission or mode-flow validation

@@ -449,6 +449,8 @@ key-tables:
       MatchAround a: [select-syntax-parameter, {action: mode-enter, arg: select}]
   git-lists: {inherits: modal} # no keys here: for your own in all the Git lists
   # Insert, Replace and terminal input.
+  # Every typing mode, terminals included. A key bound here is taken
+  # from a terminal's program.
   typing:
     inherits: common
     bind:
@@ -456,14 +458,12 @@ key-tables:
       Window: {menu: Move between panes}
       Ctrl-C: clipboard-yank
       Super-c: clipboard-yank # macOS
-      Ctrl-v: clipboard-paste
-      Alt-v: clipboard-paste
       Window n: open-navigator
       Window p: pane-floating-toggle-all
       Window P: pane-floating-new
       Window a: session-previous
-      Shift-Left: session-previous-running
-      Shift-Right: session-next-running
+      Shift-Left: {steps: [session-previous-running], when: persistent-session}
+      Shift-Right: {steps: [session-next-running], when: persistent-session}
       Window x: pane-swap
       Window H: pane-move-left
       Window J: pane-move-down
@@ -477,9 +477,15 @@ key-tables:
       Window Ctrl-k: pane-focus-up
       Window l: pane-focus-right
       Window Ctrl-l: pane-focus-right
-      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       Ctrl-4: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  # Typing text into a buffer. Terminals don't inherit these.
+  text-typing:
+    inherits: typing
+    bind:
+      Ctrl-v: clipboard-paste
+      Alt-v: clipboard-paste
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       Alt-Backspace: delete-word-backward
       Alt-Delete: delete-word-forward
       Ctrl-u: delete-to-line-start
@@ -504,8 +510,8 @@ key-tables:
       Ctrl-s: save
   text-normal: {inherits: modal, motions: select, display-name: NOR}
   text-select: {inherits: text-normal, motions: extend, display-name: SEL}
-  text-insert: {inherits: typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
-  text-replace: {inherits: typing, motions: move, display-name: REP, unbound-keys: overwrite}
+  text-insert: {inherits: text-typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
+  text-replace: {inherits: text-typing, motions: move, display-name: REP, unbound-keys: overwrite}
   # Images.
   media-normal:
     inherits: modal
@@ -742,11 +748,10 @@ key-tables:
       Clipboard p: terminal-clipboard-paste-text
       Clipboard P: terminal-clipboard-paste-text
   terminal-select: {inherits: terminal-normal, motions: extend, display-name: SEL}
-  terminal-insert:
+  # Typing into a terminal's program. Only what is bound here or in typing
+  # is taken from it.
+  terminal-typing:
     inherits: typing
-    motions: move
-    display-name: INS
-    unbound-keys: pass-to-buffer
     bind:
       Window t: terminal-floating-toggle
       Window v: pane-split-vertical
@@ -755,19 +760,8 @@ key-tables:
       Window Ctrl-s: pane-split-horizontal
       Window f: toggle-fullscreen
       Window z: toggle-zen
-  terminal-replace:
-    inherits: typing
-    motions: move
-    display-name: REP
-    unbound-keys: overwrite
-    bind:
-      Window t: terminal-floating-toggle
-      Window v: pane-split-vertical
-      Window Ctrl-v: pane-split-vertical
-      Window s: pane-split-horizontal
-      Window Ctrl-s: pane-split-horizontal
-      Window f: toggle-fullscreen
-      Window z: toggle-zen
+  terminal-insert: {inherits: terminal-typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
+  terminal-replace: {inherits: terminal-typing, motions: move, display-name: REP, unbound-keys: overwrite}
   git-worktrees-normal:
     inherits: git-lists
     display-name: NOR

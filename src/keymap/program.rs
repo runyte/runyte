@@ -98,14 +98,17 @@ impl Condition {
 pub enum EntryCondition {
     /// The surface reading the key has no text field, or an empty one.
     InputEmpty,
+    /// The editor runs in a persistent session.
+    PersistentSession,
 }
 
 impl EntryCondition {
-    pub const NAMES: &[&str] = &["input-empty"];
+    pub const NAMES: &[&str] = &["input-empty", "persistent-session"];
 
     pub fn parse(name: &str) -> Result<Self, String> {
         match name {
             "input-empty" => Ok(Self::InputEmpty),
+            "persistent-session" => Ok(Self::PersistentSession),
             _ => Err(format!(
                 "unknown condition {name:?} for when; use {}",
                 Self::NAMES.join(", ")
@@ -116,6 +119,27 @@ impl EntryCondition {
     pub const fn name(self) -> &'static str {
         match self {
             Self::InputEmpty => "input-empty",
+            Self::PersistentSession => "persistent-session",
+        }
+    }
+
+    /// Why the condition can't be written on an entry of `mode` with
+    /// `keys` many keys, if it can't: each is read only where a later stage
+    /// has not yet given it a meaning elsewhere. `input-empty` holds in the
+    /// overlay lists, and `persistent-session` on a one-key entry of a
+    /// typing table, where it is read when the key is pressed.
+    pub fn refused_in(self, mode: Mode, keys: usize) -> Option<&'static str> {
+        match self {
+            Self::InputEmpty if mode != Mode::List => Some(
+                "when: input-empty is read only in the overlay lists for now: list, session-manager and tables that inherit them",
+            ),
+            Self::PersistentSession if !matches!(mode, Mode::Insert | Mode::Replace) => Some(
+                "when: persistent-session is read only in the typing tables for now: typing and the tables that inherit it",
+            ),
+            Self::PersistentSession if keys != 1 => {
+                Some("when: persistent-session is read only on an entry of one key for now")
+            }
+            _ => None,
         }
     }
 }

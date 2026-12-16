@@ -1078,8 +1078,8 @@ pub(super) fn parse_rule_in(
         });
     }
     let when = entry_condition(value)?;
-    if when.is_some() && mode != Mode::List {
-        return Err(WHEN_ONLY_IN_LISTS.into());
+    if let Some(reason) = when.and_then(|when| when.refused_in(mode, sequence.len())) {
+        return Err(reason.into());
     }
     let authored_description = if value.get("steps").is_some() {
         let map = value.as_mapping().unwrap();
@@ -1175,10 +1175,6 @@ pub(super) fn parse_rule_in(
         when,
     })
 }
-
-/// Why `when:` is refused outside the overlay lists, the one place it means
-/// something yet.
-pub(super) const WHEN_ONLY_IN_LISTS: &str = "when is read only in the overlay lists for now: list, session-manager and tables that inherit them";
 
 /// The `when:` member of the mapping form of a binding, beside `steps`.
 pub(super) fn entry_condition(

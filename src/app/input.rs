@@ -2349,6 +2349,16 @@ impl App {
             return self.handle_editor_input(InputEvent::Key(key));
         }
 
+        // An entry whose condition does not hold is no entry, so its key does
+        // what an unbound key does: a terminal's program gets it below, and
+        // text does nothing with a key that types no character.
+        if self.grammar.pending_sequence().is_empty()
+            && self.active_terminal().is_none()
+            && self.key_entry_does_not_hold(key)
+        {
+            return Ok(());
+        }
+
         // A pending sequence is already owned by the editor grammar.
         if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
             && let Some(id) = self.active_terminal()

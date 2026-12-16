@@ -1591,7 +1591,7 @@ mod tests {
     #[test]
     fn configured_insert_bindings_and_live_indent_descriptions_reach_help() {
         let config: crate::config::Config = serde_yaml::from_str(
-            "key-tables: {typing: {bind: {Ctrl-x: null, F12: trigger-completion}}}\n",
+            "key-tables: {text-typing: {bind: {Ctrl-x: null, F12: trigger-completion}}}\n",
         )
         .unwrap();
         let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());

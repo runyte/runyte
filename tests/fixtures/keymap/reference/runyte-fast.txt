@@ -260,7 +260,6 @@ Ctrl-h => pane-focus-left # Focus the pane to the left
 Ctrl-j => pane-focus-down # Focus the pane below
 Ctrl-k => pane-focus-up # Focus the pane above
 Ctrl-l => pane-focus-right # Focus the pane to the right
-Ctrl-s => save # Write the active buffer
 Ctrl-w Ctrl-h => pane-focus-left # Focus the pane to the left
 Ctrl-w Ctrl-j => pane-focus-down # Focus the pane below
 Ctrl-w Ctrl-k => pane-focus-up # Focus the pane above
@@ -278,8 +277,6 @@ Ctrl-w l => pane-focus-right # Focus the pane to the right
 Ctrl-w n => open-navigator # Navigate open buffers and terminals
 Ctrl-w p => pane-floating-toggle-all # Show or hide all floating panes
 Ctrl-w x => pane-swap # Swap this pane's content with the previously focused pane
-Shift-Left => session-previous-running # Visit the previous running persistent session
-Shift-Right => session-next-running # Visit the next running persistent session
 [bindings in every mode but: git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager, text-insert, text-replace]
 Ctrl-w Ctrl-s => pane-split-horizontal # Create a stacked split
 Ctrl-w Ctrl-v => pane-split-vertical # Create a side-by-side split
@@ -288,17 +285,11 @@ Ctrl-w s => pane-split-horizontal # Create a stacked split
 Ctrl-w t => terminal-floating-toggle # Toggle the last floating terminal
 Ctrl-w v => pane-split-vertical # Create a side-by-side split
 Ctrl-w z => toggle-zen # Toggle the centred, maximized writing view
+[bindings in every mode but: git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager, terminal-insert, terminal-replace]
+Ctrl-s => save # Write the active buffer
 [bindings in every mode but: git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, media-normal, media-select, session-manager]
 Ctrl-C => clipboard-yank # Yank to the system clipboard
-Ctrl-c => toggle-comments # Comment or uncomment the selected lines
 Super-c => clipboard-yank # Yank to the system clipboard [macos]
-[bindings in every mode but: directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager]
-End => move-line-end # Move to line end
-Home => move-line-start # Move to line start
-Left => move-left # Move left
-PageDown => view-page-down # Move one page down
-PageUp => view-page-up # Move one page up
-Right => move-right # Move right
 [bindings in every mode but: git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager, terminal-insert, terminal-replace, text-insert, text-replace]
 " => register-select # Select a register
 $ => move-line-end # Move to line end
@@ -339,6 +330,8 @@ J => join-lines # Join the selected lines, or the line below, with a space
 L => goto-window-bottom # Move to the bottom of the view
 M => goto-window-center # Move to the center of the view
 R => [{action: mode-enter, arg: replace}, selection-collapse-head] # Replace text from each selection head
+Shift-Left => session-previous-running # Visit the previous running persistent session
+Shift-Right => session-next-running # Visit the next running persistent session
 Space / / => search-workspace-regex # Search the workspace with a regular expression
 Space / a => open-all-files-picker # Open the finder over the project, including files Git ignores
 Space / f => open-file-picker # Open the finder over the project's files, buffers, and terminals
@@ -520,9 +513,15 @@ z t => view-align-top # Align the cursor line at the top
 z z => view-align-center # Center the cursor line in the view
 | => shell-pipe # Pipe the selection through a shell command (Unsupported("use :pipe <shell-command>"))
 ~ => [toggle-case, {action: mode-enter, arg: normal}] # Switch case of the selection
-[bindings in every mode but: directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, media-normal, media-select, session-manager]
-Down => move-down # Move down
-Up => move-up # Move up
+[bindings in every mode but: git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, media-normal, media-select, session-manager, terminal-insert, terminal-replace]
+Ctrl-c => toggle-comments # Comment or uncomment the selected lines
+[bindings in every mode but: directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager, terminal-insert, terminal-replace]
+End => move-line-end # Move to line end
+Home => move-line-start # Move to line start
+Left => move-left # Move left
+PageDown => view-page-down # Move one page down
+PageUp => view-page-up # Move one page up
+Right => move-right # Move right
 [bindings in every mode but: git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager, terminal-insert, terminal-normal, terminal-replace, terminal-select, text-insert, text-replace]
 ( => selection-rotate-backward # Make the previous selection primary
 ) => selection-rotate-forward # Make the next selection primary
@@ -591,8 +590,9 @@ m r => [surround-replace, {action: mode-enter, arg: normal}] # Replace the surro
 m s => [surround-add, {action: mode-enter, arg: normal}] # Surround selections with a pair
 r => [replace-char, {action: mode-enter, arg: normal}] # Replace selection with a character
 v => {if: {mode: select}, then: [selection-collapse, {action: mode-enter, arg: normal}], else: [{action: mode-enter, arg: select}]} # Toggle Select; collapse when leaving
-[bindings in every mode but: directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, media-normal, media-select, pdf-pages-normal, pdf-pages-select, session-manager]
-Esc => [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}] # Fit selection for Normal mode
+[bindings in every mode but: directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, media-normal, media-select, session-manager, terminal-insert, terminal-replace]
+Down => move-down # Move down
+Up => move-up # Move up
 [bindings in every mode but: git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, media-normal, media-select, session-manager, terminal-insert, terminal-normal, terminal-replace, terminal-select, text-insert, text-replace]
 y => [yank, selection-collapse, {action: mode-enter, arg: normal}] # Yank the selection or character
 [bindings in every mode but: directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager, terminal-insert, terminal-normal, terminal-replace, terminal-select, text-insert, text-replace]
@@ -603,6 +603,8 @@ s => search # Search for text, ignoring case
 [bindings in every mode but: directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, media-normal, media-select, session-manager, terminal-insert, terminal-replace, text-insert, text-replace]
 j => move-down # Move down
 k => move-up # Move up
+[bindings in every mode but: directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, media-normal, media-select, pdf-pages-normal, pdf-pages-select, session-manager, terminal-insert, terminal-replace]
+Esc => [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}] # Fit selection for Normal mode
 [bindings in every mode but: directory-normal, directory-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager, terminal-insert, terminal-normal, terminal-replace, terminal-select, text-insert, text-replace]
 p => [paste-after-or-replace, {action: mode-enter, arg: normal}] # Replace the selection, or paste after the caret
 [bindings in every mode but: directory-normal, directory-select, directory-tree-normal, directory-tree-select, git-merge-detail-normal, git-merge-detail-select, git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select, list, session-manager, terminal-insert, terminal-replace, text-insert, text-replace]
@@ -625,18 +627,8 @@ Enter => git-diff # Show the active file's unstaged diff
 [bindings in: git-merge-input-normal, git-merge-input-select, git-merge-review-normal, git-merge-review-select]
 Esc => git-review-cancel # Cancel this Git review
 [bindings in: terminal-insert, terminal-replace, text-insert, text-replace]
-Alt-Backspace => delete-word-backward # Delete the previous word
-Alt-Delete => delete-word-forward # Delete the next word
-Alt-v => clipboard-paste # Paste an image or text from the clipboard
-Backspace => delete-char-backward # Delete the previous character
-Ctrl-u => delete-to-line-start # Delete to the start of the line
-Ctrl-v => clipboard-paste # Paste an image or text from the clipboard
-Ctrl-x => trigger-completion # Ask the language server for completions
-Delete => delete-char-forward # Delete the next character
-Enter => insert-newline # Insert a new line
-Shift-BackTab => insert-other-indent # Insert the other indentation style
-Shift-Backspace => delete-char-backward # Delete the previous character
-Tab => insert-indent # Insert configured indentation
+Shift-Left => session-previous-running # Visit the previous running persistent session (when persistent-session)
+Shift-Right => session-next-running # Visit the next running persistent session (when persistent-session)
 [bindings in: directory-normal, directory-select]
 - => directory-open-parent # Open the parent directory
 ? => directory-toggle-details # Show or hide file details in the explorer
@@ -773,6 +765,19 @@ p => [terminal-paste, {action: mode-enter, arg: insert}] # Send register text to
 s => terminal-search # Search captured terminal output
 u => terminal-undo-paste # Ask the child to erase the last paste
 y => [yank, {action: mode-enter, arg: normal}] # Yank the selection or character
+[bindings in: text-insert, text-replace]
+Alt-Backspace => delete-word-backward # Delete the previous word
+Alt-Delete => delete-word-forward # Delete the next word
+Alt-v => clipboard-paste # Paste an image or text from the clipboard
+Backspace => delete-char-backward # Delete the previous character
+Ctrl-u => delete-to-line-start # Delete to the start of the line
+Ctrl-v => clipboard-paste # Paste an image or text from the clipboard
+Ctrl-x => trigger-completion # Ask the language server for completions
+Delete => delete-char-forward # Delete the next character
+Enter => insert-newline # Insert a new line
+Shift-BackTab => insert-other-indent # Insert the other indentation style
+Shift-Backspace => delete-char-backward # Delete the previous character
+Tab => insert-indent # Insert configured indentation
 [bindings in: workspace-search-normal, workspace-search-select]
 Enter => search-open-workspace-result # Open the workspace-search result on this line
 [bindings in: session-manager]

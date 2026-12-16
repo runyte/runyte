@@ -140,7 +140,9 @@ shows how these fit together, and the next table gives the parent of every table
 | `vim-normal` | - | `vim-nav`, which inherits `modal` |
 | `visual` | - | `vim-visual-objects`, which inherits `vim-visual-base`, which inherits `vim-nav` |
 | `visual-line`, `visual-block` | - | `text-select` |
-| `text-insert`, `text-replace`, `terminal-insert`, `terminal-replace` | `typing` | `typing` |
+| `text-typing`, `terminal-typing` | `typing` | `typing` |
+| `text-insert`, `text-replace` | `text-typing` | `text-typing` |
+| `terminal-insert`, `terminal-replace` | `terminal-typing` | `terminal-typing` |
 | `markdown-normal` | `text-normal` | `text-normal` |
 | `git-conflict-markdown-normal` | `markdown-normal` | `markdown-normal` |
 | `media-normal`, `pdf-pages-normal` | `modal` | `modal` |
