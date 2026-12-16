@@ -362,3 +362,36 @@ fn help_macros_flow_preserves_the_underlying_editable_view() {
     assert_eq!(text(&app), "x");
     fs::remove_dir_all(directory).unwrap();
 }
+
+/// A key table entry naming a plugin command is written as written and
+/// loads back, with or without the plugin.
+#[test]
+fn write_config_keeps_plugin_command_entries_as_written() {
+    let directory = scratch("plugin");
+    let mut app = editor(
+        &directory,
+        "key-tables:\n  text-normal:\n    bind:\n      F11:\n        action: plugin.case.upper\n        arg: a b\n      F12: plugin.case.upper\n",
+    );
+    let target = directory.join("written.yaml");
+    app.execute_command(&format!("write-config {}", target.display()))
+        .unwrap();
+    assert!(!app.status_error, "{}", app.status);
+    let text = fs::read_to_string(&target).unwrap();
+    assert!(
+        text.contains(
+            "key-tables:\n  text-normal:\n    bind:\n      F11:\n        action: plugin.case.upper\n        arg: a b\n      F12: plugin.case.upper\n"
+        ),
+        "{text}"
+    );
+    let reloaded = editor(&directory, &text);
+    let program = |app: &App, key: &str| match app.keymap().lookup(
+        Mode::Normal,
+        &crate::keymap::KeySequence::parse(key).unwrap(),
+    ) {
+        crate::keymap::Lookup::Exact(binding) => binding.program.clone(),
+        _ => panic!("{key} is bound"),
+    };
+    for key in ["F11", "F12"] {
+        assert_eq!(program(&reloaded, key), program(&app, key), "{key}");
+    }
+}

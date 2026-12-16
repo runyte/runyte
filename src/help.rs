@@ -384,7 +384,7 @@ pub(crate) fn render_document(
     keymap: &Keymap,
     read_only: bool,
 ) -> HelpDocument {
-    render_document_with_descriptions(topic, grammar, scope, keymap, read_only, None, |_| None)
+    render_document_with_descriptions(topic, grammar, scope, keymap, read_only, None, &Static)
 }
 
 /// What a running plugin contributes to help for one of its views.
@@ -417,6 +417,26 @@ impl PluginPage<'_> {
     }
 }
 
+/// What the running editor knows about a binding that the keymap does not.
+pub(crate) trait LiveBindings {
+    /// The label a running plugin gives the command `target` names.
+    fn description(&self, target: crate::keymap::BindingTarget) -> Option<String>;
+    /// Why the plugin command a key table names cannot run now.
+    fn plugin_unavailable(&self, name: crate::command::PluginCommandName) -> Option<String>;
+}
+
+/// The keymap alone, with nothing running.
+pub(crate) struct Static;
+
+impl LiveBindings for Static {
+    fn description(&self, _: crate::keymap::BindingTarget) -> Option<String> {
+        None
+    }
+    fn plugin_unavailable(&self, _: crate::command::PluginCommandName) -> Option<String> {
+        None
+    }
+}
+
 pub(crate) fn render_document_with_descriptions(
     topic: HelpTopic,
     grammar: GrammarKind,
@@ -424,8 +444,18 @@ pub(crate) fn render_document_with_descriptions(
     keymap: &Keymap,
     read_only: bool,
     plugin: Option<&PluginPage<'_>>,
-    description: impl Fn(crate::keymap::BindingTarget) -> Option<String>,
+    live: &dyn LiveBindings,
 ) -> HelpDocument {
+    let description = |target| live.description(target);
+    // A key a table gives a plugin command says why it cannot run now.
+    let marked =
+        |binding: &crate::keymap::Binding, detail: std::borrow::Cow<'static, str>| match binding
+            .plugin_commands()
+            .find_map(|name| live.plugin_unavailable(name))
+        {
+            Some(reason) => std::borrow::Cow::Owned(format!("{detail} (unavailable: {reason})")),
+            None => detail,
+        };
     // Normal and Select bind the same sequences to the same commands, so
     // either answers for both. `normal_and_select_bind_the_same_sequences` in
     // keymap.rs fails if that stops being true, since this would then be
@@ -633,6 +663,7 @@ pub(crate) fn render_document_with_descriptions(
                     label.as_deref().unwrap_or(&binding.description),
                 ),
             );
+            let detail = marked(binding, detail.into_owned().into());
             // A plugin wrote this description, and Runyte validates it for
             // length and control characters, not for braces.
             let plugin = matches!(binding.target, BindingTarget::Plugin(_))
@@ -742,7 +773,12 @@ pub(crate) fn render_document_with_descriptions(
                 let (detail, configured) =
                     match keymap.lookup_in(mode, scope, &KeySequence::from(entry.key)) {
                         Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => (
-                            platform_description(binding.target, entry.description),
+                            marked(
+                                binding,
+                                platform_description(binding.target, entry.description)
+                                    .into_owned()
+                                    .into(),
+                            ),
                             matches!(binding.target, BindingTarget::Plugin(_))
                                 || binding.configured_actions
                                 || !binding.is_plain_action(),
@@ -1081,7 +1117,8 @@ fn hides_a_refusal(
         .any(|binding| match binding.target {
             crate::keymap::BindingTarget::Editor(command) => command.is_mutating(),
             crate::keymap::BindingTarget::Colon(_) => false,
-            crate::keymap::BindingTarget::Plugin(_) => true,
+            crate::keymap::BindingTarget::Plugin(_)
+            | crate::keymap::BindingTarget::PluginName(_) => true,
         })
 }
 
@@ -2114,7 +2151,7 @@ mod tests {
             default_keymap(),
             true,
             Some(page),
-            |_| None,
+            &Static,
         )
     }
 

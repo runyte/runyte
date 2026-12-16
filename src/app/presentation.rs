@@ -1276,7 +1276,7 @@ impl App {
             self.keymap(),
             self.active_buffer().is_read_only(),
             plugin.as_ref(),
-            |target| self.plugin_binding_description(target).map(str::to_owned),
+            self,
         );
         let mut text = document.text().to_owned();
         if let Some(id) = self.current_binding_mode()

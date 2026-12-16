@@ -3167,7 +3167,9 @@ impl App {
                 self.open_git_worktrees();
                 Ok(())
             }
-            BindingTarget::Colon(_) | BindingTarget::Plugin(_) => Ok(()),
+            BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => {
+                Ok(())
+            }
         }
     }
 

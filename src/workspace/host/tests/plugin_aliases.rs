@@ -284,8 +284,11 @@ fn view_default_bindings_require_negotiation_and_respect_configuration() {
         .unwrap();
         let registered = host.app.plugins.commands.values().next().unwrap();
         assert_eq!(
-            registered.binding,
-            Some(crate::keymap::KeySequence::parse(configured.unwrap_or("-")).unwrap())
+            registered
+                .binding
+                .as_ref()
+                .or(registered.default_binding.as_ref()),
+            Some(&crate::keymap::KeySequence::parse(configured.unwrap_or("-")).unwrap())
         );
         assert!(
             host.app

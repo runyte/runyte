@@ -79,6 +79,7 @@ impl Action {
                 CommandId::Editor(command) => BindingTarget::Editor(command),
                 CommandId::Colon(command) => BindingTarget::Colon(command),
                 CommandId::Plugin(id) => BindingTarget::Plugin(id),
+                CommandId::PluginName(name) => BindingTarget::PluginName(name),
             },
         }
     }
@@ -151,6 +152,29 @@ pub(super) fn resolve_action(
     bypass_global_admission: bool,
 ) -> Result<(Action, String), String> {
     super::step::validate_action(name, argument).map_err(str::to_owned)?;
+    if let Some(plugin) = command::PluginCommandName::parse_action(name) {
+        let plugin = plugin?;
+        if !bypass_global_admission && !matches!(mode, Mode::Normal | Mode::Select) {
+            return Err("plugin commands require normal or select mode".into());
+        }
+        // Looked up when the key is pressed: the plugin need not run now.
+        let action = match argument {
+            None => Action::Target(BindingTarget::PluginName(plugin)),
+            Some(argument) => Action::Invocation(
+                CommandInvocation::from_parts(
+                    CommandId::PluginName(plugin),
+                    command::InvocationParameters::OptionalText(Some(argument.into())),
+                    command::CommandExecutionContext::default(),
+                )
+                .map_err(|error| error.to_string())?,
+            ),
+        };
+        let label = match argument {
+            Some(argument) => format!("{name} {argument}"),
+            None => name.to_owned(),
+        };
+        return Ok((action, label));
+    }
     let editor = EditorCommand::ALL
         .iter()
         .copied()
@@ -328,7 +352,7 @@ fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
         && binding.sequence.len() <= 8
         && !is_reserved(mode, &binding.sequence)
         && match binding.target {
-            BindingTarget::Plugin(_) => false,
+            BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => false,
             // What `parse_action` decides for an editor action's bare name,
             // without searching the command inventory for it.
             BindingTarget::Editor(command) => editor_modes(command).contains(&mode),
@@ -373,15 +397,20 @@ fn is_default(binding: &Binding, mode: Mode) -> bool {
         && matches!(mode, Mode::Insert | Mode::Replace)
         && binding.is_active_in(mode)
     {
-        return !matches!(binding.target, BindingTarget::Plugin(_));
+        return !matches!(
+            binding.target,
+            BindingTarget::Plugin(_) | BindingTarget::PluginName(_)
+        );
     }
     binding.scope == BindingScope::Global
         && binding.is_active_in(mode)
         && if binding.availability == BindingAvailability::Implemented {
             has_configurable_target(binding, mode)
         } else {
-            !matches!(binding.target, BindingTarget::Plugin(_))
-                && !is_reserved(mode, &binding.sequence)
+            !matches!(
+                binding.target,
+                BindingTarget::Plugin(_) | BindingTarget::PluginName(_)
+            ) && !is_reserved(mode, &binding.sequence)
         }
 }
 
@@ -1523,7 +1552,7 @@ step of a program, even when you give it `arg`.
 pub fn reference() -> String {
     use std::fmt::Write;
     let mut out = String::from(
-        "# Bindable actions\n\nUse these names under `bind` in a table.\nThe Modes column lists the modes an action can be bound in. A key bound\nin a mode also works in the modes that inherit it, such as Select from Normal in\nthe Runyte preset. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
+        "# Bindable actions\n\nUse these names under `bind` in a table.\nThe Modes column lists the modes an action can be bound in. A key bound\nin a mode also works in the modes that inherit it, such as Select from Normal in\nthe Runyte preset. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. A plugin command is bound by its full name\nwithout the colon, such as `plugin.case.uppercase`, in Normal and Select; it is last.\n",
     );
     for &category in command::CommandCategory::ALL {
         let commands = EditorCommand::ALL

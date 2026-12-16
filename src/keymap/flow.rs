@@ -617,10 +617,27 @@ impl Analysis<'_> {
                 target.name()
             ));
         }
+        // A plugin command a table names runs where a colon command does: in
+        // the editor's Normal and Select tables, never in a list or a review,
+        // which run only their own actions.
+        if let CommandId::PluginName(_) = id
+            && (!matches!(mode, Mode::Normal | Mode::Select) || self.reviews(s))
+        {
+            let place = if self.reviews(s) {
+                scope.name().to_owned()
+            } else {
+                format!("{} {}", scope.name(), actions::mode_name(mode))
+            };
+            return Err(format!(
+                "{} is unavailable in {}; a plugin command runs from a Normal or Select table",
+                target.name(),
+                self.place(s, &place)
+            ));
+        }
         let policy = match id {
             CommandId::Editor(command) => Some(command.action_policy()),
             CommandId::Colon(command) => Some(command.action_policy()),
-            CommandId::Plugin(_) => None,
+            CommandId::Plugin(_) | CommandId::PluginName(_) => None,
         };
         if let Some(policy) = policy {
             let scoped = self

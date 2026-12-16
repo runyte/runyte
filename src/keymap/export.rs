@@ -4,7 +4,7 @@ use super::{Binding, BindingAvailability, BindingTarget, Keymap};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
-const HEADER: &str = "# Effective Runyte keymap; load on top of the same preset, platform and fast-pane setting.\n# Planned/unsupported bindings and preset teaching metadata are omitted.\n# Structural UI ownership remains external.\n# Plugin registrations and bindings are excluded; retain plugins[].bindings separately.\n";
+const HEADER: &str = "# Effective Runyte keymap; load on top of the same preset, platform and fast-pane setting.\n# Planned/unsupported bindings and preset teaching metadata are omitted.\n# Structural UI ownership remains external.\n# Keys plugins register and plugins[].bindings are excluded; table entries naming plugin commands are kept.\n";
 
 /// A binding's keys as written: with the variables they use, as the export
 /// loads them back under the variables it writes.

@@ -798,11 +798,13 @@ impl RunyteGrammar {
     ) -> Result<EditorIntent, CommandInvocationError> {
         match target {
             BindingTarget::Editor(command) => self.editor_binding_intent(command, availability),
-            BindingTarget::Colon(_) | BindingTarget::Plugin(_) if availability.is_implemented() => {
+            BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_)
+                if availability.is_implemented() =>
+            {
                 self.count = None;
                 Ok(EditorIntent::Command(target.invocation()?))
             }
-            BindingTarget::Colon(_) | BindingTarget::Plugin(_) => {
+            BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => {
                 self.count = None;
                 Ok(EditorIntent::Notice(GrammarNotice::UnavailableBinding {
                     target,

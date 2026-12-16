@@ -45,6 +45,9 @@ pub struct KeyHintRow {
     pub availability: BindingAvailability,
     pub capability: Option<CommandCapability>,
     pub unavailable_reason: Option<String>,
+    /// The plugin commands the row's binding names, looked up when its key is
+    /// pressed. The frontend marks the row while one of them cannot run.
+    pub plugin_commands: Vec<crate::command::PluginCommandName>,
     pub role: BindingRole,
     pub exact: bool,
     pub namespace: bool,
@@ -70,6 +73,7 @@ impl KeyHintRow {
             availability: binding.availability,
             capability: binding.action_capability(),
             unavailable_reason: None,
+            plugin_commands: binding.plugin_commands().collect(),
             role: binding.role,
             exact,
             namespace: false,
@@ -89,6 +93,7 @@ impl KeyHintRow {
             availability: BindingAvailability::Implemented,
             capability: namespace.capability,
             unavailable_reason: None,
+            plugin_commands: Vec::new(),
             role: BindingRole::Primary,
             exact: false,
             namespace: true,
@@ -110,6 +115,7 @@ impl KeyHintRow {
             availability: BindingAvailability::Implemented,
             capability: None,
             unavailable_reason: None,
+            plugin_commands: Vec::new(),
             role: members
                 .iter()
                 .map(|binding| binding.role)
@@ -123,6 +129,10 @@ impl KeyHintRow {
     /// Applies one active-buffer capability snapshot to this presentation row.
     /// Platform refusal takes precedence; other planned/unsupported metadata remains authoritative.
     pub fn apply_capabilities(&mut self, capabilities: &AppCapabilitySnapshot) {
+        // Set from the plugin registry, which this snapshot does not cover.
+        if !self.plugin_commands.is_empty() && self.unavailable_reason.is_some() {
+            return;
+        }
         if let Some(reason) = self
             .target
             .and_then(|target| target.id().platform_unavailable())
@@ -1124,7 +1134,7 @@ mod tests {
             .map(BindingTarget::Editor)
             .chain(COMMANDS.iter().filter_map(|spec| match spec.id {
                 CommandId::Colon(command) => Some(BindingTarget::Colon(command)),
-                CommandId::Editor(_) | CommandId::Plugin(_) => None,
+                CommandId::Editor(_) | CommandId::Plugin(_) | CommandId::PluginName(_) => None,
             }))
             .collect::<Vec<_>>();
         assert_eq!(targets.len(), 564, "the command inventory changed");
@@ -1141,6 +1151,7 @@ mod tests {
                 availability: BindingAvailability::Implemented,
                 capability: target.id().capability(),
                 unavailable_reason: None,
+                plugin_commands: Vec::new(),
                 role: BindingRole::Primary,
                 exact: true,
                 namespace: false,
@@ -1272,7 +1283,7 @@ mod tests {
             let target = match id {
                 CommandId::Editor(command) => BindingTarget::Editor(command),
                 CommandId::Colon(command) => BindingTarget::Colon(command),
-                CommandId::Plugin(_) => continue,
+                CommandId::Plugin(_) | CommandId::PluginName(_) => continue,
             };
             let mut row = KeyHintRow::from_binding(
                 &Binding::implemented(&[Mode::Normal], KeySequence::from(Key::char('x')), target),

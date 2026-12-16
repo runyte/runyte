@@ -219,6 +219,7 @@ pub(super) fn commands(
                 local: name.into(),
                 description: name.into(),
                 binding: None,
+                default_binding: None,
                 context: api::CommandContext::View,
             },
         );

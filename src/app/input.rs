@@ -2740,6 +2740,29 @@ impl App {
                     }
                 });
             let resuming_program = self.grammar.program_description().is_some();
+            // A key whose binding names a plugin command that is not running
+            // says so and runs none of its steps. It falls through to nothing:
+            // the binding is the key's meaning whether or not the plugin runs.
+            if let InputEvent::Key(key) = &input
+                && !resuming_program
+                && self.grammar.awaiting_character().is_none()
+            {
+                let mut sequence = self.grammar.pending_sequence().clone();
+                sequence.push(*key);
+                let refusal = match self.lookup_active_binding(&sequence) {
+                    crate::keymap::Lookup::Exact(binding) => {
+                        self.binding_plugin_unavailable(binding)
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = refusal {
+                    self.grammar.reset();
+                    self.drop_register_prefix();
+                    self.action_failed(reason);
+                    self.report_input_feedback();
+                    return Ok(());
+                }
+            }
             let context = GrammarContext::new(self.mode, self.key_binding_scope(), &self.keymap)
                 .with_binding_mode(self.current_binding_mode())
                 .with_submode(self.submode_return.is_some())
@@ -5287,6 +5310,13 @@ impl App {
             };
             return self.invoke_plugin_arguments(id, arguments);
         }
+        if let CommandId::PluginName(name) = id {
+            let arguments = match &parameters {
+                InvocationParameters::OptionalText(Some(text)) => text.as_str(),
+                _ => "",
+            };
+            return self.invoke_named_plugin(name, arguments);
+        }
         if let Some(unavailable) = unavailable {
             let CommandId::Editor(command) = id else {
                 unreachable!("only editor registry bindings carry availability")
@@ -5352,7 +5382,9 @@ impl App {
             _ => CommandOutcomeHint::Infer,
         };
         let execution_result = match id {
-            CommandId::Plugin(_) => unreachable!("handled before interactive dispatch"),
+            CommandId::Plugin(_) | CommandId::PluginName(_) => {
+                unreachable!("handled before interactive dispatch")
+            }
             CommandId::Editor(command) => {
                 self.execute_editor_invocation(command, parameters, execution)
             }

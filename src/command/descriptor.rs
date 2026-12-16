@@ -290,7 +290,7 @@ impl ActionDescriptor {
         let target = match self.id {
             CommandId::Editor(c) => BindingTarget::Editor(c),
             CommandId::Colon(c) => BindingTarget::Colon(c),
-            CommandId::Plugin(_) => return None,
+            CommandId::Plugin(_) | CommandId::PluginName(_) => return None,
         };
         admission::admits(scope, target).then(|| {
             self.view_overrides

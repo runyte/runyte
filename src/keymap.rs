@@ -159,6 +159,8 @@ pub enum BindingRole {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BindingTarget {
     Plugin(u64),
+    /// A plugin command a key table names, looked up when the key is pressed.
+    PluginName(crate::command::PluginCommandName),
     Editor(EditorCommand),
     Colon(ColonCommand),
 }
@@ -167,6 +169,7 @@ impl BindingTarget {
     pub const fn id(self) -> CommandId {
         match self {
             Self::Plugin(id) => CommandId::Plugin(id),
+            Self::PluginName(name) => CommandId::PluginName(name),
             Self::Editor(command) => CommandId::Editor(command),
             Self::Colon(command) => CommandId::Colon(command),
         }
@@ -182,6 +185,7 @@ impl BindingTarget {
     pub fn name(self) -> &'static str {
         match self {
             Self::Plugin(_) => "plugin",
+            Self::PluginName(name) => name.as_str(),
             Self::Editor(command) => command.metadata().name,
             Self::Colon(command) => {
                 crate::command::command_spec(CommandId::Colon(command))
@@ -195,6 +199,11 @@ impl BindingTarget {
         match self {
             Self::Plugin(id) => CommandInvocation::from_parts(
                 CommandId::Plugin(id),
+                crate::command::InvocationParameters::None,
+                Default::default(),
+            ),
+            Self::PluginName(name) => CommandInvocation::from_parts(
+                CommandId::PluginName(name),
                 crate::command::InvocationParameters::None,
                 Default::default(),
             ),
@@ -501,6 +510,18 @@ impl Binding {
                 .join(" → ")
                 .into()
         }
+    }
+
+    /// The plugin commands this binding names, at any step and on any path.
+    pub(crate) fn plugin_commands(
+        &self,
+    ) -> impl Iterator<Item = crate::command::PluginCommandName> + '_ {
+        self.program
+            .iter()
+            .filter_map(|action| match action.target() {
+                BindingTarget::PluginName(name) => Some(name),
+                _ => None,
+            })
     }
 
     /// Capability needed by a configured action or the ordinary target.
@@ -1064,6 +1085,30 @@ impl Keymap {
             };
         }
         keymap
+    }
+
+    /// Whether a key table entry binds `sequence` to the plugin command
+    /// `name` and nothing else.
+    pub(crate) fn table_runs_only(&self, sequence: &KeySequence, name: &str) -> bool {
+        self.bindings.iter().any(|binding| {
+            binding.configured_actions
+                && binding.sequence == *sequence
+                && binding.program.len() == 1
+                && matches!(binding.program.get(0).map(actions::Action::target),
+                    Some(BindingTarget::PluginName(bound)) if bound.as_str() == name)
+        })
+    }
+
+    /// The full names of the plugin commands a key table entry names, at any
+    /// step. Such a command keeps no negotiated default key or primary
+    /// `Enter`.
+    pub(crate) fn table_plugin_commands(&self) -> std::collections::HashSet<&'static str> {
+        self.bindings
+            .iter()
+            .filter(|binding| binding.configured_actions)
+            .flat_map(Binding::plugin_commands)
+            .map(crate::command::PluginCommandName::as_str)
+            .collect()
     }
 
     pub(crate) fn with_plugin_bindings(&self, bindings: Vec<Binding>) -> anyhow::Result<Self> {

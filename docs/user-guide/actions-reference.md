@@ -54,7 +54,8 @@ The Modes column lists the modes an action can be bound in. A key bound
 in a mode also works in the modes that inherit it, such as Select from Normal in
 the Runyte preset. Position is `any` when another
 action may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,
-the count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.
+the count is dropped silently and the binding runs. A plugin command is bound by its full name
+without the colon, such as `plugin.case.uppercase`, in Normal and Select; it is last.
 
 ### Application actions
 

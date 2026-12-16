@@ -81,7 +81,7 @@ impl App {
         if !self.editor_mode {
             return None;
         }
-        let unavailable = matches!(id, CommandId::Plugin(_))
+        let unavailable = matches!(id, CommandId::Plugin(_) | CommandId::PluginName(_))
             || matches!(
                 id.capability(),
                 Some(

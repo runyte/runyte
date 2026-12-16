@@ -504,6 +504,13 @@ impl App {
                         binding.description,
                         discovery::display::binding_availability(binding.availability)
                     ));
+                    // Looked up when the key is pressed, so the answer is now's.
+                    for name in binding.plugin_commands() {
+                        let state = self
+                            .plugin_command_unavailable(name)
+                            .unwrap_or_else(|| "registered".to_owned());
+                        text.push_str(&format!("Plugin command: {name} ({state})\n"));
+                    }
                     // The keys section that supplies the binding, with the
                     // keys of `key-tables` under `bind`.
                     let preset_file = binding

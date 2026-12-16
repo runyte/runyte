@@ -237,6 +237,7 @@ mod plugin_provider_save_preview;
 mod plugin_provider_saves;
 mod plugin_recovery;
 mod plugin_rich_views;
+mod plugin_table_commands;
 #[cfg(unix)]
 mod plugin_terminal_handoffs;
 mod plugin_validation;

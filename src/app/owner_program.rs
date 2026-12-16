@@ -187,7 +187,7 @@ impl App {
             CommandId::Editor(EditorCommand::ModeEnter) => return None,
             CommandId::Editor(command) => command.action_policy().global_binding_modes,
             CommandId::Colon(command) => command.action_policy().global_binding_modes,
-            CommandId::Plugin(_) => return Some(target),
+            CommandId::Plugin(_) | CommandId::PluginName(_) => return Some(target),
         };
         let admitted = |mode: Mode| {
             modes.contains(&mode)

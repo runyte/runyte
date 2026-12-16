@@ -359,7 +359,7 @@ pub(crate) fn binding_yaml_from(
     map: &Keymap,
 ) -> Result<String, String> {
     if matches!(binding.target, BindingTarget::Plugin(_)) {
-        return Err("Plugin bindings use plugins[].bindings".into());
+        return Err("Keys a plugin registers come from the plugin or plugins[].bindings".into());
     }
     let value = if let Some(mac) = &binding.macro_binding {
         mac.yaml()
@@ -428,7 +428,7 @@ pub fn admitted_here(id: CommandId, mode: Mode, scope: BindingScope) -> bool {
                 && crate::keymap::admits_scoped_action(scope, mode, c.metadata().name).is_some()
         }
         CommandId::Colon(c) => c.action_policy().global_binding_modes.contains(&mode),
-        CommandId::Plugin(_) => false,
+        CommandId::Plugin(_) | CommandId::PluginName(_) => false,
     }
 }
 

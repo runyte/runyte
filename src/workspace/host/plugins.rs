@@ -124,14 +124,19 @@ impl WorkspaceHost {
                 .bindings
                 .get(&registration.name)
                 .map(|s| KeySequence::parse(s))
-                .or_else(|| default_binding.map(Ok))
-                .or_else(|| registration.primary.then(|| KeySequence::parse("Enter")))
                 .transpose()
                 .map_err(anyhow::Error::msg)?;
             ensure!(
                 binding.as_ref().is_none_or(|b| b.len() <= 8),
                 "plugin binding exceeds 8 keys"
             );
+            // Applied only while neither `plugins[].bindings` nor a key table
+            // binds the command; see `App::plugin_keymaps`.
+            let default_binding = default_binding.or_else(|| {
+                registration
+                    .primary
+                    .then(|| KeySequence::parse("Enter").expect("Enter is a key"))
+            });
             next_command = next_command
                 .checked_add(1)
                 .ok_or_else(|| anyhow::anyhow!("Plugin command identities exhausted"))?;
@@ -157,6 +162,7 @@ impl WorkspaceHost {
                     local: registration.name.clone(),
                     description: registration.description.clone(),
                     binding,
+                    default_binding,
                     context: registration.context,
                 },
             );
@@ -188,6 +194,7 @@ impl WorkspaceHost {
                 local: "stop".into(),
                 description: "Stop plugin and cancel pending work".into(),
                 binding: None,
+                default_binding: None,
                 context: plugin::application::CommandContext::Workspace,
             },
         );
