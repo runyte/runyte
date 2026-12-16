@@ -347,6 +347,17 @@ impl Owner {
             Self::BufferActions | Self::TerminalActions | Self::SessionActions
         )
     }
+    /// The owners of a plugin's input surface (`plugins.input`).
+    pub fn is_plugin_input(self) -> bool {
+        matches!(
+            self,
+            Self::PluginConfirmation
+                | Self::PluginPicker
+                | Self::PluginForm
+                | Self::PluginChoice
+                | Self::PluginPathCompletion
+        )
+    }
     pub fn is_picker(self) -> bool {
         matches!(self, Self::FilePicker | Self::Finder)
     }

@@ -473,7 +473,6 @@ mod confirmation_repeat;
 #[cfg(target_os = "linux")]
 mod control_decisions;
 mod control_families;
-#[cfg(target_os = "linux")]
 mod control_plugin;
 mod control_router;
 mod control_sequences;

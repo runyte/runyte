@@ -888,3 +888,47 @@ fn an_unchecked_approving_sequence_only_spends_the_prefix() {
         ));
     }
 }
+
+/// The review's prefix ends where the router's do: when the window loses
+/// focus or no frontend is attached, and when a pane preview above the
+/// review reads a key, which also shows its own prefix rather than the
+/// review's.
+#[test]
+fn focus_loss_and_a_pane_preview_above_drop_the_review_prefix() {
+    let pending = |app: &App| {
+        !app.context_ui
+            .surface
+            .as_ref()
+            .unwrap()
+            .pending_keys
+            .is_empty()
+    };
+    let mut app = long_grant(41);
+    present(&mut app, 1);
+    press(&mut app, KeyCode::Char('g'));
+    assert!(pending(&app));
+    assert!(app.cancel_frontend_input(), "something was pending");
+    assert!(!pending(&app));
+    assert_eq!(app.live_pending_display(), None);
+    press(&mut app, KeyCode::Char('e'));
+    assert_eq!(app.context_ui.surface.as_ref().unwrap().top, 0, "e alone");
+
+    let mut app = long_grant(41);
+    app.split(crate::layout::Axis::Horizontal, None).unwrap();
+    app.prepare_view(crate::ui::frame_geometry(ratatui::layout::Rect::new(
+        0, 0, 100, 32,
+    )));
+    present(&mut app, 1);
+    press(&mut app, KeyCode::Char('g'));
+    app.begin_resize();
+    assert!(app.pane_resize.is_some());
+    assert_eq!(
+        app.live_pending_display(),
+        None,
+        "the preview reads keys, not the review"
+    );
+    press(&mut app, KeyCode::Escape);
+    assert!(app.pane_resize.is_none(), "the preview took the key");
+    assert!(app.context_overlay_active());
+    assert!(!pending(&app));
+}

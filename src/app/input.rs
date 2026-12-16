@@ -862,8 +862,10 @@ impl App {
         }
         // Text, a paste or a pointer event ends a pending control sequence.
         self.drop_pending_control_for(&input);
-        // Pane geometry resolves its own sequences (`control_input`).
+        // Pane geometry resolves its own sequences (`control_input`). A key
+        // it reads spends a context review's prefix beneath it.
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            self.drop_context_review_prefix();
             return self.handle_input_inner(input, false);
         }
         if self.context_overlay_active() {

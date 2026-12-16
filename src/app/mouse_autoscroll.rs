@@ -29,7 +29,8 @@ impl App {
     /// draws a frame without them.
     pub fn cancel_frontend_input(&mut self) -> bool {
         let pending = self.pending_control.take().is_some();
-        self.cancel_pointer_drag() || pending
+        let review = self.drop_context_review_prefix();
+        self.cancel_pointer_drag() || pending || review
     }
 
     /// Ends a pointer gesture when keyboard input or attachment loss takes over.

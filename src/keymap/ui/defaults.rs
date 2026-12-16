@@ -429,8 +429,10 @@ pub(crate) const TABLES: &[TableDecl] = &[
         hints: &[],
     },
     // Its keys are written out rather than inherited from `confirmation`:
-    // a plugin's confirmation does not take sequences, so no compound entry
-    // of `confirmation` may reach it, and the leader stays out (D25).
+    // the leader stays out (D25), and its approval rules are its own (only
+    // the physical frontend submits to a plugin, every key of a sequence
+    // fresh and presented), so no entry written for `confirmation` reaches
+    // it.
     TableDecl {
         id: TableId::PluginConfirmation,
         parents: NONE,

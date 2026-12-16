@@ -533,15 +533,18 @@ fn a_confirmation_retargeted_in_place_drops_the_prefix() {
 }
 
 /// Every routed control is opened through its setter, which bumps the
-/// control epoch: no other assignment exists in the editor's source.
+/// control epoch: no other assignment exists in the editor's source or in
+/// the workspace host, which opens plugin surfaces.
 #[test]
 fn routed_controls_are_opened_only_through_their_setters() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![root.join("app.rs")];
-    for entry in fs::read_dir(root.join("app")).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|extension| extension == "rs") {
-            files.push(path);
+    let mut files = vec![root.join("app.rs"), root.join("workspace/host.rs")];
+    for directory in ["app", "workspace/host"] {
+        for entry in fs::read_dir(root.join(directory)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|extension| extension == "rs") {
+                files.push(path);
+            }
         }
     }
     let mut found = Vec::new();
@@ -549,18 +552,27 @@ fn routed_controls_are_opened_only_through_their_setters() {
         let source = fs::read_to_string(&path).unwrap();
         let source = source.replace(char::is_whitespace, "");
         for field in super::super::control_input::ROUTED_CONTROL_FIELDS {
-            for form in [
-                format!("self.{field}=Some("),
-                format!("self.{field}.replace("),
-                format!("self.{field}.insert("),
-                format!("self.{field}.get_or_insert"),
-            ] {
-                // The setters themselves are written with `$field`, or for
-                // the session choosers once each in their setter.
-                let allowed = usize::from(field.starts_with("session_navigation."));
-                let count = source.matches(&form).count();
-                if count > allowed {
-                    found.push(format!("{}: {form} ×{count}", path.display()));
+            // The editor's own fields, and the host's `self.app`.
+            for receiver in ["self", "self.app"] {
+                for form in [
+                    format!("{receiver}.{field}=Some("),
+                    format!("{receiver}.{field}.replace("),
+                    format!("{receiver}.{field}.insert("),
+                    format!("{receiver}.{field}.get_or_insert"),
+                ] {
+                    // The setters themselves are written with `$field`, or
+                    // for the session choosers once each in their setter,
+                    // and for the plugin surface in `open_plugin_input`.
+                    let allowed = usize::from(
+                        receiver == "self"
+                            && (field.starts_with("session_navigation.")
+                                || *field == "plugins.input"
+                                    && path.ends_with("app/plugin_interaction.rs")),
+                    );
+                    let count = source.matches(&form).count();
+                    if count > allowed {
+                        found.push(format!("{}: {form} ×{count}", path.display()));
+                    }
                 }
             }
         }

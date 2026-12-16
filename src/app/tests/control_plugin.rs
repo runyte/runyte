@@ -8,7 +8,10 @@
 //! surface sends when it closes (`input_finished`).
 //!
 //! No built-in plugin table has a sequence; the tests give them entries
-//! through the checked seam.
+//! through the checked seam. They run on every platform: the physical-input
+//! flag decides the native handoff only on Windows, where the `handoff`
+//! values asserted here depend on it, and the flag itself is asserted at
+//! each step everywhere (`note_physical`).
 
 use super::*;
 use crate::{
@@ -116,11 +119,15 @@ fn fresh_physical_keys_complete_a_sequence_at_the_plugin_confirmation() {
     );
     assert_eq!(physical_steps(), [true], "the key's authority, at its step");
     assert!(!app.plugin_physical_input);
-    // The other way out.
+    // The other way out: a sequence whose first step does not accept
+    // carries no physical authority.
     let (mut app, _root) = confirmation("control-plugin-cancel");
+    app.after_control_step = Some(note_physical);
     stroke(&mut app, "Ctrl-g");
     stroke(&mut app, "Ctrl-n");
     assert_eq!(sent(&app), Some((false, "{}".into(), false, false)));
+    assert_eq!(physical_steps(), [false]);
+    assert!(!app.plugin_physical_input);
 }
 
 /// A single key sends the plugin exactly what it did before the table had
@@ -496,4 +503,54 @@ fn inherited_sequences_reach_the_plugin_form_and_picker() {
         stroke(&mut app, "Ctrl-y");
         assert_eq!(sent(&app).map(|sent| sent.0), Some(true), "{table:?}");
     }
+}
+
+/// `input-empty` at the plugin controls reads what can be typed there: the
+/// picker's filter, or the selected text field; a boolean or choice field
+/// takes no text, so nothing is typed in it.
+#[test]
+fn input_empty_reads_the_plugin_filter_and_the_selected_field() {
+    use crate::keymap::ui::Condition;
+    const PICKER_EMPTY: &[Decl] = &[
+        Decl::new("Leader", None),
+        Decl::new("F5", Some(Cancel)).when(Condition::InputEmpty),
+    ];
+    const FORM_EMPTY: &[Decl] = &[
+        Decl::new("Any-Tab", Some(Next)),
+        Decl::new("F5", Some(Cancel)).when(Condition::InputEmpty),
+    ];
+    let (mut app, root) = project("control-plugin-picker-empty");
+    with_entries(&mut app, &[(TableId::PluginPicker, PICKER_EMPTY)]);
+    super::control_router::plugin_picker(&mut app, &root);
+    app.handle_input(InputEvent::Text("a".into())).unwrap();
+    stroke(&mut app, "F5");
+    assert_eq!(sent(&app), None, "a filter is typed");
+    stroke(&mut app, "Backspace");
+    assert_eq!(picker_state(&mut app).filter, "");
+    stroke(&mut app, "F5");
+    assert_eq!(sent(&app).map(|sent| sent.0), Some(false));
+
+    let (mut app, _root) = project("control-plugin-form-empty");
+    with_entries(&mut app, &[(TableId::PluginForm, FORM_EMPTY)]);
+    let flag = Field {
+        kind: crate::plugin::interaction::Kind::Boolean,
+        ..Field::text("flag", "Flag".into())
+    };
+    super::control_router::plugin_surface(
+        &mut app,
+        vec![Field::text("name", "Name".into()), flag],
+        false,
+        None,
+    );
+    app.handle_input(InputEvent::Text("x".into())).unwrap();
+    stroke(&mut app, "F5");
+    assert_eq!(sent(&app), None, "the text field holds text");
+    stroke(&mut app, "Tab");
+    assert_eq!(app.plugins.input.as_ref().unwrap().selected, 1);
+    stroke(&mut app, "F5");
+    assert_eq!(
+        sent(&app).map(|sent| sent.0),
+        Some(false),
+        "nothing is typed in a boolean field"
+    );
 }

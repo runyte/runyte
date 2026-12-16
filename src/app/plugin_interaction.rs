@@ -153,6 +153,29 @@ impl App {
         self.plugins.input = Some(surface);
     }
 
+    /// Whether nothing is typed where the plugin surface takes text, for the
+    /// `input-empty` condition: the picker's filter, or the selected text
+    /// field. A confirmation, or a boolean or choice field, takes no text,
+    /// so nothing is typed there.
+    pub(super) fn plugin_input_empty(&self) -> bool {
+        let Some(surface) = self.plugins.input.as_ref() else {
+            return true;
+        };
+        if surface.confirmation {
+            return true;
+        }
+        if let Some(picker) = &surface.picker {
+            return picker.filter.is_empty();
+        }
+        match (
+            &surface.fields[surface.selected].kind,
+            &surface.values[surface.selected],
+        ) {
+            (Kind::Boolean | Kind::Choice, _) | (_, Value::Boolean(_)) => true,
+            (_, Value::Text(value)) => value.is_empty(),
+        }
+    }
+
     pub fn plugin_input_active(&self) -> bool {
         self.plugins.input.is_some()
     }
@@ -275,9 +298,22 @@ impl App {
         &self,
         key: crate::input::KeyStroke,
     ) -> Option<(crate::keymap::ui::Owner, crate::keymap::ui::Action)> {
-        let hints = !self.plugin_path_hints().is_empty();
-        let partial = hints && self.plugins.input.as_ref().is_some_and(|surface| matches!(&surface.values[surface.selected], Value::Text(value) if self.plugin_enter_accepts_path_hint(value)));
-        self.plugin_input_route(key, hints, partial)
+        let (hints, partial) = self.plugin_hint_state();
+        self.plugin_input_route(key, !hints.is_empty(), partial)
+    }
+
+    /// The path completions the form shows now, and whether Enter would
+    /// complete a prefix of one rather than submit: what layers path
+    /// completion over the form for the next key. Read once per key
+    /// (`handle_plugin_frontend_input`), since it reads the filesystem.
+    pub(super) fn plugin_hint_state(&self) -> (Vec<super::PathHint>, bool) {
+        let hints = self.plugin_path_hints();
+        let partial = !hints.is_empty()
+            && self.plugins.input.as_ref().is_some_and(|surface| {
+                matches!(&surface.values[surface.selected], Value::Text(value)
+                    if self.plugin_enter_accepts_path_hint(value))
+            });
+        (hints, partial)
     }
 
     pub(super) fn plugin_input_requires_presented_approval(
@@ -318,14 +354,16 @@ impl App {
             })
     }
 
-    pub(super) fn handle_plugin_input(&mut self, input: InputEvent, fresh: bool) {
+    /// Reads one input at the plugin surface as a single key, with the
+    /// path completions the caller read for it (`plugin_hint_state`).
+    pub(super) fn handle_plugin_input(
+        &mut self,
+        input: InputEvent,
+        fresh: bool,
+        hints: Vec<super::PathHint>,
+        enter_accepts_hint: bool,
+    ) {
         self.cancel_plugin_validation_intent();
-        let hints = self.plugin_path_hints();
-        let enter_accepts_hint = !hints.is_empty()
-            && self.plugins.input.as_ref().is_some_and(|surface| {
-                matches!(&surface.values[surface.selected], Value::Text(value)
-                    if self.plugin_enter_accepts_path_hint(value))
-            });
         use crate::keymap::ui::{Action, Owner};
         let route = match &input {
             InputEvent::Key(key) => {

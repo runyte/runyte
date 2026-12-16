@@ -254,12 +254,15 @@ macro_rules! control_setters {
         }
 
         /// Every routed control field, for the source scan; the session
-        /// choosers have their setters in `workspace_workflows`.
+        /// choosers have their setters in `workspace_workflows`, and the
+        /// plugin surface its setter `open_plugin_input`, which the host
+        /// calls.
         #[cfg(test)]
         pub(super) const ROUTED_CONTROL_FIELDS: &[&str] = &[
             $(stringify!($field),)*
             "session_navigation.inventory",
             "session_navigation.directory",
+            "plugins.input",
         ];
     };
 }
@@ -576,6 +579,8 @@ impl App {
                 .is_some_and(|picker| picker.query.is_empty())
         } else if owner.is_prompt() {
             self.command.is_empty()
+        } else if owner.is_plugin_input() {
+            self.plugin_input_empty()
         } else {
             self.space_dismisses_input_overlay()
         };
@@ -988,17 +993,20 @@ impl App {
         // Every input cancels a queued validation intent, a prefix key's
         // included, as every key did before.
         self.cancel_plugin_validation_intent();
-        if let InputEvent::Key(key) = input {
-            if !fresh && self.live_pending().is_some() {
-                self.drop_pending_control();
-                // The surface read the key, as for a refused held
-                // submission.
-                if let Some(surface) = self.plugins.input.as_mut() {
-                    surface.context.foreground = self.plugins.foreground_generation;
-                }
-                return Ok(());
+        if matches!(input, InputEvent::Key(_)) && !fresh && self.live_pending().is_some() {
+            self.drop_pending_control();
+            // The surface read the key, as for a refused held
+            // submission.
+            if let Some(surface) = self.plugins.input.as_mut() {
+                surface.context.foreground = self.plugins.foreground_generation;
             }
-            match self.plugin_routed_owner(key) {
+            return Ok(());
+        }
+        // The path completions are read once for the key: they read the
+        // filesystem, and nothing below changes them before the executor.
+        let (hints, partial) = self.plugin_hint_state();
+        if let InputEvent::Key(key) = input {
+            match self.plugin_routed_owner(key, !hints.is_empty(), partial) {
                 Some(owner) if fresh => {
                     self.plugin_physical_input =
                         self.control_action(owner, key) == Some(Action::Accept);
@@ -1009,20 +1017,20 @@ impl App {
                 _ => self.drop_pending_control(),
             }
         }
-        self.handle_plugin_input(input, fresh);
+        self.handle_plugin_input(input, fresh, hints, partial);
         Ok(())
     }
 
     /// The plugin owner whose sequences `key` is read against: the surface's
     /// owner when it takes compound bindings and path completion does not
     /// claim the key.
-    fn plugin_routed_owner(&self, key: KeyStroke) -> Option<Owner> {
+    fn plugin_routed_owner(&self, key: KeyStroke, hints: bool, partial: bool) -> Option<Owner> {
         let owner = self
             .plugin_input_ui_owner()
             .filter(|owner| owner.runs_compound())?;
         let layered = owner == Owner::PluginForm
             && self
-                .plugin_effective_input_route(key)
+                .plugin_input_route(key, hints, partial)
                 .is_some_and(|(owner, _)| owner == Owner::PluginPathCompletion);
         (!layered).then_some(owner)
     }
@@ -1033,9 +1041,11 @@ impl App {
     pub(super) fn plugin_key_in_sequence(&self, key: KeyStroke) -> bool {
         self.live_pending()
             .is_some_and(|pending| pending.instance.surface == Surface::Plugin)
-            || self
-                .plugin_routed_owner(key)
-                .is_some_and(|owner| self.control_key_in_sequence(owner, key))
+            || {
+                let (hints, partial) = self.plugin_hint_state();
+                self.plugin_routed_owner(key, !hints.is_empty(), partial)
+                    .is_some_and(|owner| self.control_key_in_sequence(owner, key))
+            }
     }
 
     /// Drops a pending prefix.
@@ -1055,8 +1065,11 @@ impl App {
     /// they were typed at reads keys.
     pub(crate) fn pending_control_display(&self) -> Option<String> {
         // The context review keeps its own prefix, on its surface, which
-        // a replaced review does not inherit.
-        if let Some(surface) = self.context_ui.surface.as_ref() {
+        // a replaced review does not inherit; it is shown while the review
+        // reads keys, below pane geometry (row 1) and above everything else.
+        if let Some(surface) = self.context_ui.surface.as_ref()
+            && !self.surface_open(Surface::PaneGeometry)
+        {
             return (!surface.pending_keys.is_empty()).then(|| {
                 format!(
                     "{} … ({}; Esc drops the keys)",

@@ -348,6 +348,16 @@ impl App {
         }
     }
 
+    /// Drops a pending prefix at the context review, as the router's are
+    /// dropped on focus loss and detach (`cancel_frontend_input`) and by a
+    /// control that reads keys above it. Returns whether one was pending.
+    pub(crate) fn drop_context_review_prefix(&mut self) -> bool {
+        self.context_ui
+            .surface
+            .as_mut()
+            .is_some_and(|surface| !std::mem::take(&mut surface.pending_keys).is_empty())
+    }
+
     pub fn context_overlay_active(&self) -> bool {
         self.context_ui.surface.is_some()
     }
