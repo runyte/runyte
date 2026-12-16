@@ -18,7 +18,9 @@
 //!
 //! Not recorded: a merge review other than one that inspects conflict sides,
 //! because every other plan needs a live Git repository whose commit
-//! identities change from run to run. The record was made before the
+//! identities change from run to run; and the session directory chooser
+//! with a filter typed, whose rows are whatever directories the machine
+//! has. The record was made before the
 //! control dispatch order became one description
 //! (`src/app/control_input.rs`); it must stay as it is through any change
 //! that only reorganises that order. If a change is meant to alter what a
@@ -63,6 +65,7 @@ const KEYS: &[&str] = &[
     "Backspace",
     "F8",
     "Alt-x",
+    "Super-x",
 ];
 
 type Open = fn(&mut App, &std::path::Path);
@@ -172,6 +175,58 @@ fn command_prompt(app: &mut App, _: &std::path::Path) {
 
 fn search_prompt(app: &mut App, _: &std::path::Path) {
     stroke(app, "/");
+}
+
+/// Types `a` into whatever reads text.
+fn typed(app: &mut App, _: &std::path::Path) {
+    stroke(app, "a");
+}
+
+fn path_prompt(app: &mut App, _: &std::path::Path) {
+    app.open_prompt(PromptKind::FinderPath);
+}
+
+fn program_prompt(app: &mut App, _: &std::path::Path) {
+    app.open_prompt(PromptKind::ExternalProgram);
+}
+
+fn directory_picker(app: &mut App, _: &std::path::Path) {
+    app.open_directory_picker().unwrap();
+}
+
+fn branch_switch(app: &mut App, root: &std::path::Path) {
+    app.git_branch_switch = Some(BranchSwitchConfirmation {
+        repository: Repository::new(root),
+        action: BranchSwitch::Checkout {
+            branch: "topic".into(),
+        },
+        input: String::new(),
+        cursor: 0,
+    });
+}
+
+fn worktree_removal(app: &mut App, root: &std::path::Path, authorization: DeletionAuthorization) {
+    app.git_worktree_removal = Some(WorktreeRemovalConfirmation {
+        plan: crate::git::WorktreeRemovalPlan {
+            path: root.join("linked"),
+            head: Some("a".repeat(40)),
+            branch: Some("topic".into()),
+            upstream: None,
+            detached_retained: false,
+            required_authorization: authorization,
+        },
+        session: None,
+        input: String::new(),
+        cursor: 0,
+    });
+}
+
+fn worktree_removal_untyped(app: &mut App, root: &std::path::Path) {
+    worktree_removal(app, root, DeletionAuthorization::Enter);
+}
+
+fn worktree_removal_typed(app: &mut App, root: &std::path::Path) {
+    worktree_removal(app, root, DeletionAuthorization::Typed);
 }
 
 fn jump(app: &mut App, _: &std::path::Path) {
@@ -758,6 +813,29 @@ fn states() -> Vec<(&'static str, Vec<Open>)> {
             vec![buffer_list, |app, _| stroke(app, "a"), stash],
         ),
         ("list-close+filter+stash", vec![list_close_filtered, stash]),
+        // The controls that take text, empty and with text typed (5e).
+        ("command-prompt+text", vec![command_prompt, typed]),
+        ("search-prompt+text", vec![search_prompt, typed]),
+        ("path-prompt", vec![path_prompt]),
+        ("path-prompt+text", vec![path_prompt, typed]),
+        ("program-prompt", vec![program_prompt]),
+        ("program-prompt+text", vec![program_prompt, typed]),
+        ("file-picker+query", vec![file_picker, typed]),
+        ("directory-picker", vec![directory_picker]),
+        ("directory-picker+query", vec![directory_picker, typed]),
+        ("session-inventory+filter", vec![session_inventory, typed]),
+        ("branch-switch", vec![branch_switch]),
+        ("branch-switch+text", vec![branch_switch, typed]),
+        (
+            "branch-deletion-typed+text",
+            vec![branch_deletion_typed, typed],
+        ),
+        ("worktree-removal", vec![worktree_removal_untyped]),
+        ("worktree-removal-typed", vec![worktree_removal_typed]),
+        (
+            "worktree-removal-typed+text",
+            vec![worktree_removal_typed, typed],
+        ),
     ]
 }
 
@@ -857,6 +935,20 @@ fn observe(app: &mut App, root: &std::path::Path) -> String {
     }
     if let Some(preview) = &app.placement_preview {
         line.push_str(&format!(" placement[{}]", preview.describe()));
+    }
+    let typed = [
+        app.git_branch_switch
+            .as_ref()
+            .map(|confirmation| &confirmation.input),
+        app.git_branch_deletion
+            .as_ref()
+            .map(|confirmation| &confirmation.input),
+        app.git_worktree_removal
+            .as_ref()
+            .map(|confirmation| &confirmation.input),
+    ];
+    if let Some(input) = typed.into_iter().flatten().find(|input| !input.is_empty()) {
+        line.push_str(&format!(" typed={input:?}"));
     }
     if let Some(menu) = &app.terminal_action_menu {
         line.push_str(&format!(
