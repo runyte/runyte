@@ -177,6 +177,24 @@ fn search_prompt(app: &mut App, _: &std::path::Path) {
     stroke(app, "/");
 }
 
+/// The terminal list over one terminal record; no program is started.
+fn terminal_list(app: &mut App, _: &std::path::Path) {
+    app.terminals.insert_test_session(80, 24);
+    app.open_terminal_list();
+}
+
+/// A report list: rows to read, no filter.
+fn report_list(app: &mut App, _: &std::path::Path) {
+    let mut picker = ListPicker::new(
+        "Report",
+        (0..12)
+            .map(|index| PickerItem::new(format!("row {index}"), "", index))
+            .collect(),
+    );
+    picker.purpose = crate::picker::ListPurpose::Report;
+    app.list = Some(picker);
+}
+
 /// Types `a` into whatever reads text.
 fn typed(app: &mut App, _: &std::path::Path) {
     stroke(app, "a");
@@ -813,6 +831,26 @@ fn states() -> Vec<(&'static str, Vec<Open>)> {
             vec![buffer_list, |app, _| stroke(app, "a"), stash],
         ),
         ("list-close+filter+stash", vec![list_close_filtered, stash]),
+        // The overlay lists, empty and with a filter typed (5h).
+        (
+            "session-manager",
+            vec![|app, root| session_manager(app, root, true)],
+        ),
+        (
+            "session-manager+filter",
+            // A filter no temporary path matches, so that the row is the
+            // same on every run.
+            vec![|app, root| session_manager(app, root, true), |app, _| {
+                stroke(app, "ζ")
+            }],
+        ),
+        ("terminal-list", vec![terminal_list]),
+        ("report-list", vec![report_list]),
+        ("report-list+filter", vec![report_list, typed]),
+        (
+            "buffer-list+filter-cleared",
+            vec![buffer_list, typed, |app, _| stroke(app, "Backspace")],
+        ),
         // The controls that take text, empty and with text typed (5e).
         ("command-prompt+text", vec![command_prompt, typed]),
         ("search-prompt+text", vec![search_prompt, typed]),
@@ -1018,6 +1056,15 @@ fn record() -> String {
             (app, root)
         };
         let (mut app, root) = start();
+        // Every state but these opens a control or leaves Normal mode: an
+        // opener that silently did nothing would record the editor's keys
+        // under another name.
+        assert!(
+            matches!(name, "editor" | "tab")
+                || !open_controls(&app).is_empty()
+                || app.mode != Mode::Normal,
+            "{name}: its openers opened nothing"
+        );
         lines.push(format!("{name} | (open) | {}", observe(&mut app, &root)));
         for spelling in KEYS {
             let key = KeyStroke::parse(spelling).unwrap();
