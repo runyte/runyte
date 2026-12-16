@@ -6,18 +6,18 @@
 use super::{
     ActionEntry, App, Assoc, BTreeMap, Buffer, BufferAction, BufferKind, Change, ChangeSync,
     Completion, CompletionSource, CompletionState, DocumentEdit, DocumentState, Encoding,
-    FailureClass, HashMap, HashSet, HoverState, KeyCode, KeyStroke, ListAction, ListPicker,
-    ListPurpose, LspCommand, LspEvent, LspHandle, LspRange, Mode, Modifiers, Offset,
-    PATH_COMPLETION_ITEM_LIMIT_PER_ROOT, Path, PathBuf, PendingRequest, PickerItem, PromptKind,
-    Range, RequestKind, Response, Result, SPECIAL_BUFFER_RETENTION_LIMIT, SearchMode, Selection,
-    SelectionSemantics, ServerId, ServerState, SignatureContext, SignatureState, Text,
-    TextDocumentContentChangeEvent, TrackedRequest, Transaction, WORD_COMPLETION_ITEM_LIMIT,
-    WorkspaceMatch, WorkspaceSearchEvent, WorkspaceSearchRequest, WorkspaceSearchService,
-    WorkspaceSearchSnapshot, WorkspaceSearchTarget, buffer_language, checked_lsp_range,
-    display_path, edit_summary, from_lsp_position, from_lsp_range, identifier_bounds,
-    inside_server_ending, is_word_completion_character, language_completion_prefix_start,
-    open_or_new, path_token_before, push_matching_words, response_name, row_is_not_before,
-    to_lsp_position, word_token_before, workspace_edit_path_identity,
+    FailureClass, HashMap, HashSet, HoverState, KeyStroke, ListAction, ListPicker, ListPurpose,
+    LspCommand, LspEvent, LspHandle, LspRange, Mode, Offset, PATH_COMPLETION_ITEM_LIMIT_PER_ROOT,
+    Path, PathBuf, PendingRequest, PickerItem, PromptKind, Range, RequestKind, Response, Result,
+    SPECIAL_BUFFER_RETENTION_LIMIT, SearchMode, Selection, SelectionSemantics, ServerId,
+    ServerState, SignatureContext, SignatureState, Text, TextDocumentContentChangeEvent,
+    TrackedRequest, Transaction, WORD_COMPLETION_ITEM_LIMIT, WorkspaceMatch, WorkspaceSearchEvent,
+    WorkspaceSearchRequest, WorkspaceSearchService, WorkspaceSearchSnapshot, WorkspaceSearchTarget,
+    buffer_language, checked_lsp_range, display_path, edit_summary, from_lsp_position,
+    from_lsp_range, identifier_bounds, inside_server_ending, is_word_completion_character,
+    language_completion_prefix_start, open_or_new, path_token_before, push_matching_words,
+    response_name, row_is_not_before, to_lsp_position, word_token_before,
+    workspace_edit_path_identity,
 };
 #[cfg(any(unix, windows))]
 use crate::command::ColonCommand;
@@ -2745,29 +2745,24 @@ impl App {
             return Ok(());
         }
         let mut preview_changed = false;
-        match key.code {
-            KeyCode::Char(character)
-                if !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                #[cfg(any(unix, windows))]
-                if ('1'..='9').contains(&character) && self.session_number_shortcut_is_armed() {
-                    self.attach_numbered_session(character);
-                    return Ok(());
-                }
-                // Session-number admission above must run before filtering.
-                #[cfg_attr(not(any(unix, windows)), allow(clippy::collapsible_match))]
-                if self
-                    .list
-                    .as_ref()
-                    .is_some_and(ListPicker::accepts_filter_input)
-                {
-                    self.list.as_mut().unwrap().push_filter(character);
-                    preview_changed = true;
-                }
+        // A character types as it does in every control that takes text:
+        // with Super, Meta or Hyper it types nothing, and can be bound.
+        if let Some(character) = crate::keymap::ui::typed_character(key) {
+            #[cfg(any(unix, windows))]
+            if ('1'..='9').contains(&character) && self.session_number_shortcut_is_armed() {
+                self.attach_numbered_session(character);
+                return Ok(());
             }
-            _ => {}
+            // Session-number admission above must run before filtering.
+            #[cfg_attr(not(any(unix, windows)), allow(clippy::collapsible_if))]
+            if self
+                .list
+                .as_ref()
+                .is_some_and(ListPicker::accepts_filter_input)
+            {
+                self.list.as_mut().unwrap().push_filter(character);
+                preview_changed = true;
+            }
         }
         if preview_changed {
             self.list_selection_changed();

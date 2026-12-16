@@ -96,9 +96,7 @@ impl App {
                         .as_ref()
                         .is_some_and(|list| list.accepts_filter_input())
                         && self.list_binding_for(key).is_none()
-                        && !key
-                            .modifiers
-                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
+                        && crate::keymap::ui::typed_character(key).is_some()
                 }
                 surface => self
                     .surface_owner(surface)
