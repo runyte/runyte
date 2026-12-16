@@ -847,6 +847,112 @@ fn recorded(name: &str) -> String {
     .replace("\r\n", "\n")
 }
 
+/// Non-default key settings, each dumped for both presets and both fast-pane
+/// settings: the name of its dumps and the `keys` members it writes. Key
+/// variables replace the members that move the leader and the window key;
+/// the commit that does so changes the members written here, and must leave
+/// these dumps as they are.
+const SETTINGS: [(&str, &str); 3] = [
+    ("leader-ctrl-space", "leader: Ctrl-Space"),
+    ("leader-f12", "leader: F12"),
+    ("window-ctrl-q", "window: Ctrl-q"),
+];
+
+/// The dump of `preset` and `fast` under the setting `setting` of
+/// [`SETTINGS`], merged over the platforms.
+fn setting_dump(setting: &str, preset: &str, fast: bool) -> String {
+    let members = SETTINGS
+        .iter()
+        .find(|(name, _)| *name == setting)
+        .expect("a setting")
+        .1;
+    let source = format!("keys: {{preset: {preset}, {members}}}");
+    let compiled = PLATFORMS
+        .iter()
+        .map(|&(platform, name)| {
+            let runyte = compile_for_platform(&DOCUMENT, fast, platform).expect("Runyte preset");
+            let config: crate::config::Config =
+                serde_yaml::from_str(&source).expect("configuration");
+            let compiled = super::super::configured::compile_configuration(&config, &runyte);
+            assert!(compiled.errors.is_empty(), "{name}: {:?}", compiled.errors);
+            (name, compiled.keymap)
+        })
+        .collect::<Compiled>();
+    let mut dump = dump_of(preset, fast, &compiled);
+    dump.title = format!("{} Setting {setting}.", title(preset, fast));
+    render(&dump)
+}
+
+/// The recorded dump of a setting, with line endings as a Windows checkout
+/// may have them.
+fn recorded_setting(name: &str) -> String {
+    macro_rules! settings {
+        ($($file:literal),* $(,)?) => {
+            match name {
+                $($file => include_str!(concat!(
+                    "../../../tests/fixtures/keymap/reference/settings/",
+                    $file
+                )),)*
+                _ => panic!("no recorded dump {DIRECTORY}/settings/{name}"),
+            }
+        };
+    }
+    settings!(
+        "runyte-leader-ctrl-space.txt",
+        "runyte-fast-leader-ctrl-space.txt",
+        "vim-leader-ctrl-space.txt",
+        "vim-fast-leader-ctrl-space.txt",
+        "runyte-leader-f12.txt",
+        "runyte-fast-leader-f12.txt",
+        "vim-leader-f12.txt",
+        "vim-fast-leader-f12.txt",
+        "runyte-window-ctrl-q.txt",
+        "runyte-fast-window-ctrl-q.txt",
+        "vim-window-ctrl-q.txt",
+        "vim-fast-window-ctrl-q.txt",
+    )
+    .replace("\r\n", "\n")
+}
+
+fn check_setting(setting: &str) {
+    for preset in ["runyte", "vim"] {
+        for fast in [false, true] {
+            let name = format!("{preset}{}-{setting}.txt", if fast { "-fast" } else { "" });
+            let actual = setting_dump(setting, preset, fast);
+            if let Some(directory) = std::env::var_os(VARIABLE) {
+                let directory = std::path::PathBuf::from(directory).join("settings");
+                std::fs::create_dir_all(&directory).expect("dump directory");
+                std::fs::write(directory.join(&name), &actual).expect("dump written");
+                continue;
+            }
+            compare(
+                &format!("settings/{name}"),
+                &actual,
+                &recorded_setting(&name),
+            );
+        }
+    }
+    assert!(
+        std::env::var_os(VARIABLE).is_none(),
+        "wrote the dumps of {setting}; this run compared nothing. Unset {VARIABLE} and run the tests again."
+    );
+}
+
+#[test]
+fn a_leader_on_ctrl_space_matches_its_reference_dumps() {
+    check_setting("leader-ctrl-space");
+}
+
+#[test]
+fn a_leader_on_f12_matches_its_reference_dumps() {
+    check_setting("leader-f12");
+}
+
+#[test]
+fn a_window_key_on_ctrl_q_matches_its_reference_dumps() {
+    check_setting("window-ctrl-q");
+}
+
 fn check_preset(preset: &str, fast: bool) {
     let name = file_name(preset, fast);
     let actual = render(&dump(preset, fast));
