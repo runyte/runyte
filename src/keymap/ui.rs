@@ -1460,6 +1460,50 @@ impl Bindings {
     }
 }
 
+/// The built-in control tables as they are written, one row per table for
+/// its parents and one per entry, in declaration order, for the reference
+/// dump: `TABLE | inherits | PARENTS`, and `TABLE | KEYS | STEPS`, with
+/// `| when CONDITION` for an entry that has one.
+#[cfg(test)]
+pub(crate) fn table_rows() -> Vec<String> {
+    let mut rows = Vec::new();
+    for declared in defaults::TABLES {
+        let name = declared.id.name();
+        let parents = declared
+            .parents
+            .iter()
+            .map(|parent| parent.name())
+            .collect::<Vec<_>>();
+        rows.push(format!(
+            "{name} | inherits | {}",
+            if parents.is_empty() {
+                "nothing".to_owned()
+            } else {
+                parents.join(", ")
+            }
+        ));
+        for entry in declared.entries {
+            let steps = match entry.action {
+                None => "null".to_owned(),
+                Some(first) => std::iter::once(first)
+                    .chain(entry.then.iter().copied())
+                    .map(Action::name)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            };
+            let mut row = format!("{name} | {} | {steps}", entry.spelling);
+            if let Some(condition) = entry.when {
+                row.push_str(&format!(" | when {}", condition.name()));
+            }
+            if entry.yields {
+                row.push_str(" | yields to an entry written for its key");
+            }
+            rows.push(row);
+        }
+    }
+    rows
+}
+
 /// Every single control key `candidates` bind, with the first step, under
 /// every condition and with variables applying.
 fn enumerate(candidates: &Candidates) -> Vec<(KeyStroke, Action)> {

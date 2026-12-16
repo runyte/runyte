@@ -1,3 +1,230 @@
+[control-tables]
+navigation | inherits | nothing
+navigation | Any-Down | next
+navigation | Any-Ctrl-n | next
+navigation | Any-Up | previous
+navigation | Any-Ctrl-p | previous
+navigation | Any-BackTab | previous
+navigation | Any-PageDown | page-down
+navigation | Any-Ctrl-d | page-down
+navigation | Any-PageUp | page-up
+navigation | Any-Ctrl-u | page-up
+navigation | Any-Home | first
+navigation | Any-End | last
+menu | inherits | navigation
+menu | j | next
+menu | k | previous
+menu | Any-Enter | accept
+menu | Any-Tab | cancel
+menu | Any-Esc | cancel
+menu | Any-Ctrl-c | cancel
+menu | Leader | cancel
+context-actions | inherits | menu
+path-actions | inherits | menu
+program-actions | inherits | menu
+list-actions | inherits | menu
+list-actions | Any-Tab | back
+question | inherits | menu
+question | Any-Tab | next
+path | inherits | menu
+path | Any-Tab | open-actions
+plugin-manager-actions | inherits | nothing
+plugin-manager-actions | Any-Esc | cancel
+plugin-manager-actions | Any-Ctrl-c | cancel
+plugin-manager-actions | Leader | cancel | when input-empty
+prompt | inherits | nothing
+prompt | Any-Enter | accept
+prompt | Any-Esc | cancel
+prompt | Any-Ctrl-c | cancel
+prompt | Any-Ctrl-s | save
+prompt | Any-Left | move-left
+prompt | Any-Ctrl-b | move-left
+prompt | Any-Right | move-right
+prompt | Any-Ctrl-f | move-right
+prompt | Any-Home | move-start
+prompt | Any-Ctrl-a | move-start
+prompt | Any-End | move-end
+prompt | Any-Ctrl-e | move-end
+prompt | Alt-b | word-left
+prompt | Alt-f | word-right
+prompt | Any-Ctrl-h | delete-backward
+prompt | Any-Ctrl-d | delete-forward
+prompt | Any-Ctrl-w | delete-word-backward
+prompt | Any-Ctrl-u | delete-to-start
+prompt | Any-Ctrl-k | delete-to-end
+prompt | Any-Backspace | backspace
+prompt | Any-Delete | delete
+prompt | Any-Down | next
+prompt | Any-Up | previous
+prompt | Any-BackTab | previous
+prompt | Any-Tab | complete
+command-prompt | inherits | prompt
+command-prompt | Any-Home | first
+command-prompt | Any-End | last
+program-prompt | inherits | prompt
+program-prompt | Any-Tab | open-actions
+text-confirmation | inherits | prompt
+text-confirmation | Leader | cancel | when input-empty
+plugin-form | inherits | prompt
+plugin-form | Any-Tab | next
+plugin-choice | inherits | plugin-form
+plugin-choice | Space | toggle-selection
+picker | inherits | navigation, prompt
+picker | Any-Ctrl-s | split-horizontal
+picker | Any-Ctrl-v | split-vertical
+picker | Any-Ctrl-t | toggle-preview
+picker | Tab | toggle-mode
+picker | Any-Tab | next
+picker | Leader | cancel | when input-empty
+session-picker | inherits | picker
+session-picker | Any-Tab | enter-directory
+session-picker | Leader | null
+plugin-picker | inherits | picker
+plugin-picker | Leader | null
+confirmation | inherits | nothing
+confirmation | Any-Enter | accept
+confirmation | Any-Esc | cancel
+confirmation | Any-Ctrl-c | cancel
+confirmation | Leader | cancel
+filesystem-confirmation | inherits | confirmation, navigation
+filesystem-confirmation | P | accept-permanent
+tree-destination | inherits | confirmation
+tree-destination | Any-Backspace | backspace
+provider-overwrite | inherits | confirmation
+provider-overwrite | Leader | cancel | yields to an entry written for its key
+plugin-confirmation | inherits | nothing
+plugin-confirmation | Any-Enter | accept
+plugin-confirmation | Any-Esc | cancel
+plugin-confirmation | Any-Ctrl-c | cancel
+tree-delete | inherits | nothing
+tree-delete | y | yes
+tree-delete | Y | yes
+tree-delete | n | no
+tree-delete | N | no
+tree-delete | Any-Enter | cancel
+tree-delete | Any-Esc | cancel
+tree-delete | Leader | cancel
+pane-preview | inherits | nothing
+pane-preview | Tab | next
+pane-preview | Shift-Tab | previous
+pane-preview | Enter | accept
+pane-preview | Esc | cancel
+pane-preview | u | back
+pane-preview | h | move-left
+pane-preview | Left | move-left
+pane-preview | l | move-right
+pane-preview | Right | move-right
+pane-preview | k | move-up
+pane-preview | Up | move-up
+pane-preview | j | move-down
+pane-preview | Down | move-down
+pane-preview | H | extend-left
+pane-preview | Shift-Left | extend-left
+pane-preview | L | extend-right
+pane-preview | Shift-Right | extend-right
+pane-preview | K | extend-up
+pane-preview | Shift-Up | extend-up
+pane-preview | J | extend-down
+pane-preview | Shift-Down | extend-down
+pane-merge | inherits | pane-preview
+pane-merge | Backspace | back
+pane-merge | h | extend-left
+pane-merge | Left | extend-left
+pane-merge | l | extend-right
+pane-merge | Right | extend-right
+pane-merge | k | extend-up
+pane-merge | Up | extend-up
+pane-merge | j | extend-down
+pane-merge | Down | extend-down
+completion | inherits | nothing
+completion | Any-Esc | cancel-or-continue
+completion | Any-Down | next
+completion | Any-Ctrl-n | next
+completion | Any-Up | previous
+completion | Any-Ctrl-p | previous
+completion | Any-Tab | accept
+completion | Any-Enter | dismiss-and-continue
+completion | Any-Ctrl-c | cancel
+plugin-path-completion | inherits | nothing
+plugin-path-completion | Tab | accept
+plugin-path-completion | Enter | accept-or-continue
+plugin-path-completion | Up | previous
+plugin-path-completion | Down | next
+context-review | inherits | nothing
+context-review | Down | next
+context-review | Up | previous
+context-review | Tab | toggle-selection
+context-review | Any-BackTab | toggle-selection
+context-review | Enter | accept
+context-review | Esc | cancel
+context-review | Home | first
+context-review | End | last
+context-review | PageUp | page-up
+context-review | Ctrl-b | page-up
+context-review | PageDown | page-down
+context-review | Ctrl-f | page-down
+context-review | Ctrl-u | half-page-up
+context-review | Ctrl-d | half-page-down
+context-review | g g | first
+context-review | G | last
+context-review | g e | last
+context-review | z PageUp | page-up
+context-review | z Ctrl-b | page-up
+context-review | z PageDown | page-down
+context-review | z Ctrl-f | page-down
+context-review | z Ctrl-u | half-page-up
+context-review | z Ctrl-d | half-page-down
+context-review | Z PageUp | page-up
+context-review | Z Ctrl-b | page-up
+context-review | Z PageDown | page-down
+context-review | Z Ctrl-f | page-down
+context-review | Z Ctrl-u | half-page-up
+context-review | Z Ctrl-d | half-page-down
+prefix | inherits | nothing
+prefix | Any-Esc | cancel
+prefix | Any-Backspace | back
+prefix | Ctrl-n | next
+prefix | Down | next
+prefix | Ctrl-p | previous
+prefix | Up | previous
+character-input | inherits | nothing
+character-input | Any-Esc | cancel
+macro-running | inherits | nothing
+macro-running | Any-Esc | cancel
+macro-running | Ctrl-c | cancel
+hover | inherits | nothing
+hover | Enter | accept
+context-launcher | inherits | nothing
+context-launcher | Tab | open-actions
+merge-acknowledgment | inherits | nothing
+merge-acknowledgment | Any-Backspace | backspace
+merge-acknowledgment | Any-Delete | delete
+merge-acknowledgment | Any-Left | move-left
+merge-acknowledgment | Any-Right | move-right
+merge-prefix | inherits | nothing
+merge-prefix | Any-Esc | reset-and-continue
+native-window | inherits | nothing
+native-window | Ctrl-+ | font-increase
+native-window | Ctrl-= | font-increase
+native-window | Ctrl-- | font-decrease
+native-window | Ctrl-V | paste-text
+native-preview | inherits | nothing
+native-preview | Ctrl-Left | forward-pane
+native-preview | Ctrl-Right | forward-pane
+native-preview | Ctrl-Up | forward-pane
+native-preview | Ctrl-Down | forward-pane
+native-preview | Ctrl-h | forward-pane
+native-preview | Ctrl-j | forward-pane
+native-preview | Ctrl-k | forward-pane
+native-preview | Ctrl-l | forward-pane
+native-preview | Any-Esc | back
+native-preview | Any-Ctrl-c | copy
+native-preview | Any-Super-c | copy
+native-preview | Any-Ctrl-C | copy
+native-preview | Any-Super-C | copy
+native-preview | Any-Space | keep-open-and-continue
+native-preview | Any-: | keep-open-and-continue
+native-preview | Any-Ctrl-w | keep-open-and-continue
 [ui]
 pane-resize | BackTab | Shift | previous
 pane-resize | Down | Shift | extend-down

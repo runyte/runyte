@@ -14,10 +14,12 @@
 //!   those modes (the key sequence and the program, macro, description and
 //!   availability it runs), the titled prefixes each context shows with the
 //!   capability their menu needs, and the context actions.
-//! - `ui-pointer.txt` holds the built-in UI owner keys (`keys.ui`) and the
+//! - `ui-pointer.txt` holds the built-in control tables as they are written
+//!   (`[control-tables]`), what each control's keys do (`[ui]`), and the
 //!   pointer gestures (`pointer`). They do not depend on the preset;
 //!   the test checks that the Vim preset leaves them as the Runyte preset
-//!   has them.
+//!   has them. `ui-leader-f12.txt` holds what each control's keys do with
+//!   the leader on `F12`, where the leader's entries apply.
 //!
 //! Only modes the editor can be in are recorded: the mode of a context, and
 //! every mode a `mode-enter` step or an `after-each` program of such a mode
@@ -403,6 +405,18 @@ fn combinations(all: &BTreeSet<u8>, spell: impl Fn(Modifiers) -> String) -> Stri
 /// preset.
 fn ui_and_pointer(map: &Keymap) -> String {
     let mut lines = Vec::new();
+    lines.push("[control-tables]".to_owned());
+    lines.extend(ui::table_rows());
+    lines.extend(ui_rows(map));
+    lines.push("[pointer]".to_owned());
+    lines.extend(pointer_rows(map));
+    lines.join("\n") + "\n"
+}
+
+/// What each control's keys do, `[ui]` and one row per owner, action and
+/// key code.
+fn ui_rows(map: &Keymap) -> Vec<String> {
+    let mut lines = Vec::new();
     lines.push("[ui]".to_owned());
     for owner in ui::Owner::ALL {
         // One row per owner, action and key code, with the modifier
@@ -450,7 +464,12 @@ fn ui_and_pointer(map: &Keymap) -> String {
         rows.sort();
         lines.extend(rows);
     }
-    lines.push("[pointer]".to_owned());
+    lines
+}
+
+/// The pointer rows of [`ui_and_pointer`].
+fn pointer_rows(map: &Keymap) -> Vec<String> {
+    let mut lines = Vec::new();
     for action in pointer_actions::Action::ALL {
         for trigger in pointer_actions::Trigger::ALL {
             let bits = (0..64u8)
@@ -472,7 +491,7 @@ fn ui_and_pointer(map: &Keymap) -> String {
             }
         }
     }
-    lines.join("\n") + "\n"
+    lines
 }
 
 type Compiled = Vec<(&'static str, Arc<Keymap>)>;
@@ -863,6 +882,9 @@ fn recorded(name: &str) -> String {
         "ui-pointer.txt" => {
             include_str!("../../../tests/fixtures/keymap/reference/ui-pointer.txt")
         }
+        "ui-leader-f12.txt" => {
+            include_str!("../../../tests/fixtures/keymap/reference/ui-leader-f12.txt")
+        }
         _ => panic!("no recorded dump {DIRECTORY}/{name}"),
     }
     .replace("\r\n", "\n")
@@ -1028,6 +1050,23 @@ fn the_ui_and_pointer_defaults_match_their_reference_dump() {
     }
     write("ui-pointer.txt", &text);
     compare("ui-pointer.txt", &text, &recorded("ui-pointer.txt"));
+}
+
+/// What the controls' keys do with the leader moved: the leader's entries
+/// follow it, and nothing else changes.
+#[test]
+fn the_controls_with_a_moved_leader_match_their_reference_dump() {
+    let config: crate::config::Config =
+        serde_yaml::from_str("keys: {variables: {Leader: F12}}").expect("configuration");
+    let compiled =
+        super::super::configured::compile_configuration(&config, &super::super::keymap_for(false));
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let text = ui_rows(&compiled.keymap).join("\n") + "\n";
+    if cfg!(target_os = "macos") {
+        return;
+    }
+    write("ui-leader-f12.txt", &text);
+    compare("ui-leader-f12.txt", &text, &recorded("ui-leader-f12.txt"));
 }
 
 #[test]
