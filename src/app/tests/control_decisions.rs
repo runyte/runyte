@@ -302,8 +302,14 @@ fn navigation_steps_at_the_reload_run_on_one_surface() {
 #[test]
 fn plugin_owners_refuse_sequences_and_the_review_approves_with_one_key_and_step() {
     const SEQUENCE: &[Decl] = &[Decl::new("Ctrl-g Ctrl-y", Some(Accept))];
+    // The plugin confirmation takes them, through the router.
+    Bindings::with_test_entries(
+        &[],
+        &[(TableId::PluginConfirmation, SEQUENCE)],
+        KeyStroke::char(' '),
+    )
+    .unwrap();
     for table in [
-        TableId::PluginConfirmation,
         TableId::PluginPathCompletion,
         TableId::PluginPicker,
         TableId::PluginForm,
@@ -407,24 +413,32 @@ fn a_pane_preview_over_a_decision_asks_for_no_presented_frame() {
     assert!(app.plugins.provider_overwrite.is_some());
 }
 
+/// Path completion, layered over the form, reads single keys: a sequence
+/// in its table, which validation refuses, is never run from an unchecked
+/// one either.
 #[test]
 fn an_owner_that_refuses_sequences_cannot_run_one_from_an_unchecked_table() {
     const SEQUENCE: &[Decl] = &[
-        Decl::new("Any-Enter", Some(Accept)),
-        Decl::new("Any-Esc", Some(Cancel)),
+        Decl::new("Tab", Some(Accept)),
+        Decl::new("Enter", Some(AcceptOrContinue)),
         Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
     ];
     let (mut app, root) = project("control-decision-unchecked-plugin");
     let ui = Bindings::with_unchecked_entries(
-        &[(TableId::PluginConfirmation, SEQUENCE)],
+        &[(TableId::PluginPathCompletion, SEQUENCE)],
         KeyStroke::char(' '),
     )
     .unwrap();
     app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
-    super::control_router::plugin_confirmation(&mut app, &root);
+    super::control_router::plugin_path_completion(&mut app, &root);
     stroke(&mut app, "Ctrl-g");
     stroke(&mut app, "Ctrl-y");
-    assert!(app.plugins.input.is_some(), "not accepted");
+    let surface = app.plugins.input.as_ref().unwrap();
+    assert_eq!(
+        surface.values[0],
+        crate::plugin::interaction::Value::Text("zeta".into()),
+        "nothing completed"
+    );
     assert!(app.plugins.input_finished.is_empty());
     assert_eq!(app.pending_control, None);
 }

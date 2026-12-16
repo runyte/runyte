@@ -608,7 +608,7 @@ pub(super) fn plugin_confirmation(app: &mut App, _: &std::path::Path) {
 }
 
 /// A plugin surface over the active pane, as `begin` opens one.
-fn plugin_surface(
+pub(super) fn plugin_surface(
     app: &mut App,
     fields: Vec<Field>,
     confirmation: bool,
@@ -641,7 +641,7 @@ fn plugin_surface(
     });
 }
 
-fn plugin_form(app: &mut App, _: &std::path::Path) {
+pub(super) fn plugin_form(app: &mut App, _: &std::path::Path) {
     plugin_surface(
         app,
         vec![
@@ -661,7 +661,7 @@ fn plugin_choice(app: &mut App, _: &std::path::Path) {
     plugin_surface(app, vec![choice], false, None);
 }
 
-fn plugin_picker(app: &mut App, _: &std::path::Path) {
+pub(super) fn plugin_picker(app: &mut App, _: &std::path::Path) {
     let items = ["alpha", "beta", "gamma"]
         .into_iter()
         .enumerate()
@@ -680,7 +680,7 @@ fn plugin_picker(app: &mut App, _: &std::path::Path) {
 /// A form whose second field completes local paths, with a prefix typed
 /// that two entries of the project root share: path completion is layered
 /// over the form (`plugin-path-completion`).
-fn plugin_path_completion(app: &mut App, root: &std::path::Path) {
+pub(super) fn plugin_path_completion(app: &mut App, root: &std::path::Path) {
     std::fs::write(root.join("zeta-one"), "fixture").unwrap();
     std::fs::write(root.join("zeta-two"), "fixture").unwrap();
     app.project_root = root.to_owned();

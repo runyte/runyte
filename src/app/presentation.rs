@@ -1855,8 +1855,11 @@ impl App {
             return self.provider_accept_key(*key) || self.control_key_in_sequence(owner, *key);
         }
         if self.plugins.input.is_some() {
+            // A plugin control that takes sequences holds every key of one
+            // to its frame, as the provider decisions do.
             return self.macro_replay.is_none()
-                && self.plugin_input_requires_presented_approval(*key);
+                && (self.plugin_input_requires_presented_approval(*key)
+                    || self.plugin_key_in_sequence(*key));
         }
         if self.merge_review_reads_keys() {
             return matches!(

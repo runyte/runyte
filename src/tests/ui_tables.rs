@@ -1683,9 +1683,12 @@ fn control_entries_are_validated_when_tables_are_built() {
     // Only the controls the router runs take compound bindings.
     const MENU_SEQUENCE: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Next))];
     assert!(tables_with(TableId::Question, MENU_SEQUENCE).is_ok());
+    // The plugin owners run them since 5f, but path completion, layered
+    // over the form, reads single keys.
     const PLUGIN_SEQUENCE: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Accept))];
+    assert!(tables_with(TableId::PluginConfirmation, PLUGIN_SEQUENCE).is_ok());
     refused(
-        TableId::PluginConfirmation,
+        TableId::PluginPathCompletion,
         PLUGIN_SEQUENCE,
         "does not take sequences",
     );

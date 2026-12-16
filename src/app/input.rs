@@ -921,12 +921,11 @@ impl App {
             return Ok(());
         }
         if self.plugins.input.is_some() {
-            self.drop_pending_control();
             self.last_interaction = Instant::now();
             let previous = self.plugin_physical_input;
-            self.handle_plugin_input(input, fresh);
+            let result = self.handle_plugin_frontend_input(input, fresh);
             self.plugin_physical_input = previous;
-            return Ok(());
+            return result;
         }
         if self.list_close.is_some() && !fresh {
             self.drop_pending_control();

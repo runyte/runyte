@@ -398,15 +398,17 @@ impl Owner {
     /// nothing, and where a picker's `accept` in a binding of several keys
     /// or steps is refused once its rows changed; and `context-review` (5f),
     /// whose sequences are its scrolling keys: its approving actions take one
-    /// key and its entries one action (`approves_alone`). To come:
+    /// key and its entries one action (`approves_alone`); and
+    /// `plugin-confirmation` (5f), whose every key of a sequence must be
+    /// physical, fresh and presented, as at the provider decisions
+    /// (`App::handle_plugin_frontend_input`). To come:
     ///
     /// - 5h: `plugin-manager-actions`, which is not a menu but the return
     ///   key of a filtered list and goes with the list layer;
-    /// - not yet, by decision in 5f: the five plugin owners, whose one
-    ///   executor layers path completion over the form, reads typed text and
-    ///   computes the physical-submission flag and validation from the single
-    ///   key;
-    /// - never: the single-key controls (`single_key`).
+    /// - 5f: `plugin-picker`, `plugin-form` and `plugin-choice`;
+    /// - never: `plugin-path-completion`, layered over the form, which
+    ///   reads single keys before the form's sequences, and the single-key
+    ///   controls (`single_key`).
     ///
     /// A table's entries reach every owner that inherits it, so validation
     /// refuses a compound entry in a table one of whose owners cannot run
@@ -447,6 +449,7 @@ impl Owner {
                 | Self::SessionInventory
                 | Self::TextConfirmation
                 | Self::ContextReview
+                | Self::PluginConfirmation
         )
     }
     /// The controls whose approving actions take a single key and whose

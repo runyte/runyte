@@ -49,7 +49,8 @@
 //!
 //! The router resolves keys for row 1 (`Surface::PaneGeometry`), rows 4 and
 //! 5 (`Surface::Provider`, physical fresh keys only:
-//! `handle_provider_input`), rows 11 to 17 (`Surface::ALL`) and row 23
+//! `handle_provider_input`), row 7 (`Surface::Plugin`, likewise:
+//! `handle_plugin_frontend_input`), rows 11 to 17 (`Surface::ALL`) and row 23
 //! (`Surface::Prompt`, asked by `handle_key_stroke` after the rows between);
 //! the other rows of the first layer drop a pending prefix before they read
 //! a key, and rows 18 to 22, 24 and 25 are not controls of the router. Of
@@ -70,8 +71,12 @@
 //! does not continue is read and classified alone (`control_structural`),
 //! and held, by nobody. A menu's choice keys (the context actions'
 //! letters, the path menu's `r` and `s`) are read raw and never start or
-//! continue a sequence (`menu_choice_key`). Plugin input (row 7) does not
-//! take sequences (`Owner::runs_compound`). The context review (row 2)
+//! continue a sequence (`menu_choice_key`). Plugin input (row 7) takes
+//! sequences at the owners that run compound bindings
+//! (`Owner::runs_compound`); their single keys of one step, and every key
+//! path completion claims (it is layered over the form and reads single
+//! keys), go to its executor (`handle_plugin_input`), and the steps of a
+//! longer binding run through `plugin_step`. The context review (row 2)
 //! resolves its own sequences, in its executor (`handle_context_input`):
 //! they are its scrolling keys, since its approving actions take one key
 //! and every entry runs one action (`Owner::approves_alone`); its choice
@@ -183,10 +188,11 @@
 //! - It is also dropped outright: by a key no control reads
 //!   (`handle_key_stroke`), in every first-layer branch of
 //!   `handle_frontend_input_owned` and `handle_replayed_input` below pane
-//!   geometry, but for the provider surfaces' physical keys (context review,
-//!   macro replay, a repeated provider acceptance, the provider surfaces'
-//!   stale latch, plugin input, the list-close repeat drop, and every
-//!   replayed key at a provider surface), on input
+//!   geometry, but for the provider and plugin surfaces' physical keys
+//!   (context review, macro replay, a repeated provider acceptance, the
+//!   provider surfaces' stale latch, a key at a plugin owner that reads
+//!   single keys or that path completion claims, the list-close repeat
+//!   drop, and every replayed key at a provider or plugin surface), on input
 //!   that is not a key (text, paste, a pointer press, which the pane
 //!   previews otherwise ignore), when the window
 //!   loses focus or no frontend is attached (`cancel_frontend_input`, which
@@ -208,12 +214,13 @@
 //! unpainted frame refuses it, and a replayed one is refused where a
 //! replayed single key is. No key before it carries any authority.
 //!
-//! The provider decisions, which only the physical frontend may approve,
-//! ask more of a sequence: every key of it must come from the frontend
-//! (`handle_frontend_input_owned`; a replay never reaches them and a macro
-//! cannot run while one is open), fresh (a repeat drops the prefix and
-//! starts none) and presented (`control_key_in_sequence` holds a prefix's
-//! keys to the presented-frame gate as well). Plugins, the context
+//! The provider decisions and the plugin controls, which only the physical
+//! frontend may approve, ask more of a sequence: every key of it must come
+//! from the frontend (`handle_frontend_input_owned`; a replay never reaches
+//! them and a macro cannot run while one is open), fresh (a repeat drops
+//! the prefix and starts none) and presented (`control_key_in_sequence`
+//! and `plugin_key_in_sequence` hold a prefix's keys to the presented-frame
+//! gate as well). Plugins, the context
 //! protocol and MCP have no path to editor keys at all.
 //!
 //! Macro recording stores every key event, a prefix's included, so a
@@ -294,6 +301,11 @@ pub(super) enum Surface {
     /// The four prompts of `Mode::Command`, row 23 of the stack: below the
     /// second layer, and not in `ALL`.
     Prompt,
+    /// `plugins.input`, row 7 of the first layer, read in
+    /// `handle_plugin_frontend_input`; not in `ALL`. Its owner follows the
+    /// surface and the selected field (`plugin_input_ui_owner`); path
+    /// completion, layered over the form, reads single keys before it.
+    Plugin,
     Provider,
     SessionInventory,
     SessionDirectory,
@@ -405,6 +417,14 @@ impl App {
     pub(super) fn reading_surface(&self) -> Option<Surface> {
         if self.surface_open(Surface::PaneGeometry) {
             Some(Surface::PaneGeometry)
+        } else if self.surface_open(Surface::Plugin)
+            && !self.surface_open(Surface::Provider)
+            && !self.context_overlay_active()
+            && self.macro_replay.is_none()
+        {
+            // Row 7, below the context review, macro replay and the
+            // provider decisions.
+            Some(Surface::Plugin)
         } else {
             self.key_surface().or_else(|| {
                 // Jump labels and a character operand read keys before a
@@ -430,6 +450,7 @@ impl App {
         match surface {
             PaneGeometry => self.pane_resize.is_some() || self.placement_preview.is_some(),
             Prompt => self.mode == crate::app::Mode::Command,
+            Plugin => self.plugins.input.is_some(),
             Provider => {
                 self.plugins.provider_reload.is_some() || self.plugins.provider_overwrite.is_some()
             }
@@ -484,6 +505,7 @@ impl App {
         Some(match surface {
             PaneGeometry => return self.pane_geometry_owner(),
             Prompt => self.prompt_ui_owner(),
+            Plugin => return self.plugin_input_ui_owner(),
             Provider => return self.provider_ui_owner(),
             MergeReview => return None,
             SessionInventory => Owner::SessionInventory,
@@ -514,6 +536,9 @@ impl App {
             // ahead of this layer; `key_surface` never returns it.
             PaneGeometry => Ok(()),
             Prompt => self.handle_command(key),
+            // The plugin and provider surfaces read their keys in the first
+            // layer (`handle_plugin_frontend_input`, `handle_provider_input`).
+            Plugin => Ok(()),
             Provider => Ok(()),
             SessionInventory => self.handle_session_inventory_key(key),
             SessionDirectory => self.handle_session_directory_key(key),
@@ -938,6 +963,81 @@ impl App {
         Ok(())
     }
 
+    /// The plugin controls take keys as the provider decisions do: only the
+    /// physical frontend's (`handle_frontend_input_owned`; a replay never
+    /// reaches them, and a macro cannot run while one is open), and a
+    /// sequence only from fresh ones. A key the system repeats starts no
+    /// sequence; one that arrives while a prefix is pending is read by
+    /// nobody and drops the prefix, since read alone it could submit what
+    /// the person was not typing; otherwise it is read alone, as before. The
+    /// host admits each key of a sequence only on a presented frame
+    /// (`plugin_key_in_sequence`). Whether a key submits with physical
+    /// authority (`plugin_physical_input`) is decided from that key, with
+    /// the prefix it completes, before any step runs; only the first step
+    /// carries it, and an approving action is only ever a first step.
+    ///
+    /// Path completion is layered over the form and reads single keys
+    /// (`Owner::runs_compound`): a key it claims drops a pending prefix and
+    /// goes to it. The plugin sees none of this: it receives only what
+    /// `finish_plugin_input` sends when a surface closes.
+    pub(super) fn handle_plugin_frontend_input(
+        &mut self,
+        input: InputEvent,
+        fresh: bool,
+    ) -> Result<()> {
+        // Every input cancels a queued validation intent, a prefix key's
+        // included, as every key did before.
+        self.cancel_plugin_validation_intent();
+        if let InputEvent::Key(key) = input {
+            if !fresh && self.live_pending().is_some() {
+                self.drop_pending_control();
+                // The surface read the key, as for a refused held
+                // submission.
+                if let Some(surface) = self.plugins.input.as_mut() {
+                    surface.context.foreground = self.plugins.foreground_generation;
+                }
+                return Ok(());
+            }
+            match self.plugin_routed_owner(key) {
+                Some(owner) if fresh => {
+                    self.plugin_physical_input =
+                        self.control_action(owner, key) == Some(Action::Accept);
+                    if self.route_control_key(Surface::Plugin, key)? {
+                        return Ok(());
+                    }
+                }
+                _ => self.drop_pending_control(),
+            }
+        }
+        self.handle_plugin_input(input, fresh);
+        Ok(())
+    }
+
+    /// The plugin owner whose sequences `key` is read against: the surface's
+    /// owner when it takes compound bindings and path completion does not
+    /// claim the key.
+    fn plugin_routed_owner(&self, key: KeyStroke) -> Option<Owner> {
+        let owner = self
+            .plugin_input_ui_owner()
+            .filter(|owner| owner.runs_compound())?;
+        let layered = owner == Owner::PluginForm
+            && self
+                .plugin_effective_input_route(key)
+                .is_some_and(|(owner, _)| owner == Owner::PluginPathCompletion);
+        (!layered).then_some(owner)
+    }
+
+    /// Whether `key` would start, extend or complete a sequence at the
+    /// plugin control reading keys: every such key waits for a presented
+    /// frame there, a prefix's included, as at the provider decisions.
+    pub(super) fn plugin_key_in_sequence(&self, key: KeyStroke) -> bool {
+        self.live_pending()
+            .is_some_and(|pending| pending.instance.surface == Surface::Plugin)
+            || self
+                .plugin_routed_owner(key)
+                .is_some_and(|owner| self.control_key_in_sequence(owner, key))
+    }
+
     /// Drops a pending prefix.
     pub(crate) fn drop_pending_control(&mut self) {
         self.pending_control = None;
@@ -1196,6 +1296,10 @@ impl App {
             Surface::SessionDirectory => self.session_directory_step(action)?,
             Surface::Picker => self.picker_step(action)?,
             Surface::Prompt => self.prompt_step(action)?,
+            Surface::Plugin => match action {
+                Some(action) => self.plugin_step(action),
+                None => return Ok(Step::Unsupported),
+            },
             _ => return Ok(Step::Unsupported),
         }
         Ok(Step::Ran)

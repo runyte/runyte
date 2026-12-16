@@ -146,6 +146,13 @@ impl App {
             .collect()
     }
 
+    /// Opens a plugin input surface. It is a new control instance, so no
+    /// prefix typed at an earlier control applies to it.
+    pub(crate) fn open_plugin_input(&mut self, surface: Surface) {
+        self.note_control_opened();
+        self.plugins.input = Some(surface);
+    }
+
     pub fn plugin_input_active(&self) -> bool {
         self.plugins.input.is_some()
     }
@@ -281,7 +288,7 @@ impl App {
         // Filesystem completion can disappear between host admission and input
         // dispatch. A masked submission key still requires a presented frame.
         self.plugin_input_ui_owner()
-            .is_some_and(|owner| self.control_lookup(owner, key) == Some(Action::Accept))
+            .is_some_and(|owner| self.control_action(owner, key) == Some(Action::Accept))
             || self
                 .plugin_effective_input_route(key)
                 .is_some_and(|(owner, action)| {
@@ -339,6 +346,33 @@ impl App {
             return;
         }
         self.plugin_physical_input = fresh && submission;
+        self.plugin_act(route, Some(input), &hints);
+    }
+
+    /// Runs one action of the plugin control reading keys, as a step of a
+    /// binding of several keys or steps (`control_input`). The route is
+    /// evaluated again for each step: the owner is the one reading keys
+    /// now, which the router has checked is the one the binding was typed
+    /// at. A step brings no key, so it types nothing, and it never reaches
+    /// path completion, which reads single keys only.
+    pub(super) fn plugin_step(&mut self, action: crate::keymap::ui::Action) {
+        let Some(owner) = self.plugin_input_ui_owner() else {
+            return;
+        };
+        self.plugin_act(Some((owner, action)), None, &[]);
+    }
+
+    /// Applies `route` to the open plugin surface, and types `input`'s text
+    /// where no action applies. Whether this approves with physical
+    /// authority was decided from the key before (`plugin_physical_input`).
+    fn plugin_act(
+        &mut self,
+        route: Option<(crate::keymap::ui::Owner, crate::keymap::ui::Action)>,
+        input: Option<InputEvent>,
+        hints: &[super::PathHint],
+    ) {
+        use crate::keymap::ui::{Action, Owner};
+        let action = route.map(|(_, action)| action);
         let foreground = self.plugins.foreground_generation;
         let Some(surface) = self.plugins.input.as_mut() else {
             return;
@@ -377,8 +411,8 @@ impl App {
                 }
                 input => {
                     let text = match input {
-                        InputEvent::Text(text) => text,
-                        InputEvent::Key(key)
+                        Some(InputEvent::Text(text)) => text,
+                        Some(InputEvent::Key(key))
                             if key.modifiers.is_empty() || key.modifiers == Modifiers::SHIFT =>
                         {
                             match key.code {
@@ -504,34 +538,36 @@ impl App {
                         }
                     }
                 } else if let Value::Text(value) = &mut surface.values[i] {
-                    let text = match input {
-                        InputEvent::Text(text) => Some(text),
-                        InputEvent::Key(key) => match action {
-                            Some(Action::Backspace) => {
-                                prompt_backspace(value, &mut surface.cursor);
-                                None
-                            }
-                            Some(Action::Delete) => {
-                                prompt_delete(value, surface.cursor);
-                                None
-                            }
-                            Some(Action::MoveLeft) => {
-                                surface.cursor = prompt_left(value, surface.cursor);
-                                None
-                            }
-                            Some(Action::MoveRight) => {
-                                surface.cursor = prompt_right(value, surface.cursor);
-                                None
-                            }
-                            Some(Action::MoveStart) => {
-                                surface.cursor = 0;
-                                None
-                            }
-                            Some(Action::MoveEnd) => {
-                                surface.cursor = value.chars().count();
-                                None
-                            }
-                            _ => match key.code {
+                    // A key's action is applied first; only a key without
+                    // one, or pasted text, types. Text input has no action.
+                    let text = match action {
+                        Some(Action::Backspace) => {
+                            prompt_backspace(value, &mut surface.cursor);
+                            None
+                        }
+                        Some(Action::Delete) => {
+                            prompt_delete(value, surface.cursor);
+                            None
+                        }
+                        Some(Action::MoveLeft) => {
+                            surface.cursor = prompt_left(value, surface.cursor);
+                            None
+                        }
+                        Some(Action::MoveRight) => {
+                            surface.cursor = prompt_right(value, surface.cursor);
+                            None
+                        }
+                        Some(Action::MoveStart) => {
+                            surface.cursor = 0;
+                            None
+                        }
+                        Some(Action::MoveEnd) => {
+                            surface.cursor = value.chars().count();
+                            None
+                        }
+                        _ => match input {
+                            Some(InputEvent::Text(text)) => Some(text),
+                            Some(InputEvent::Key(key)) => match key.code {
                                 KeyCode::Char(c)
                                     if key.modifiers.is_empty()
                                         || key.modifiers == Modifiers::SHIFT =>
@@ -540,8 +576,8 @@ impl App {
                                 }
                                 _ => None,
                             },
+                            _ => None,
                         },
-                        _ => None,
                     };
                     if let Some(text) = text {
                         match field.validate_text_insertion(value, &text) {

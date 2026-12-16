@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The plugin controls through the input router. Only the physical
+//! frontend may submit to a plugin, so every key of a sequence there must be
+//! the frontend's own, fresh and presented, as at the provider decisions:
+//! these tests supply each key position from every other source and check
+//! that none completes a binding. The plugin itself receives only what a
+//! surface sends when it closes (`input_finished`).
+//!
+//! No built-in plugin table has a sequence; the tests give them entries
+//! through the checked seam.
+
+use super::*;
+use crate::{
+    keymap::ui::{Action::*, Bindings, Decl, TableId},
+    plugin::interaction::Value,
+    test_support::TestRuntimeRoot,
+};
+use std::cell::Cell;
+
+const CONFIRMATION: &[Decl] = &[
+    Decl::new("Any-Enter", Some(Accept)),
+    Decl::new("Any-Esc", Some(Cancel)),
+    Decl::new("Any-Ctrl-c", Some(Cancel)),
+    Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
+    Decl::new("Ctrl-g Ctrl-n", Some(Cancel)),
+];
+
+fn project(label: &str) -> (App, TestRuntimeRoot) {
+    let root = TestRuntimeRoot::new(label).unwrap();
+    let mut app = App::new_in_isolated_project(
+        &*root,
+        HostPorts::isolated(Box::new(MemoryClipboard(Arc::new(Mutex::new(
+            String::new(),
+        ))))),
+    )
+    .unwrap();
+    seed(&mut app, "alpha\n");
+    (app, root)
+}
+
+fn with_entries(app: &mut App, entries: &[(TableId, &'static [Decl])]) {
+    let ui = Bindings::with_test_entries(&[], entries, KeyStroke::char(' ')).unwrap();
+    app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+}
+
+/// A plugin confirmation over a test table with sequences.
+fn confirmation(label: &str) -> (App, TestRuntimeRoot) {
+    let (mut app, root) = project(label);
+    with_entries(&mut app, &[(TableId::PluginConfirmation, CONFIRMATION)]);
+    super::control_router::plugin_confirmation(&mut app, &root);
+    (app, root)
+}
+
+fn key(spelling: &str) -> InputEvent {
+    InputEvent::Key(KeyStroke::parse(spelling).unwrap())
+}
+
+fn stroke(app: &mut App, spelling: &str) {
+    app.handle_input(key(spelling)).unwrap();
+}
+
+fn repeated(app: &mut App, spelling: &str) {
+    app.handle_repeated_input(key(spelling)).unwrap();
+}
+
+/// What the plugin was sent, if the surface closed: whether it was
+/// accepted, its values, and the context's foreground and native-handoff
+/// flags.
+fn sent(app: &App) -> Option<(bool, String, bool, bool)> {
+    app.plugins
+        .input_finished
+        .last()
+        .map(|(_, context, submission)| {
+            (
+                submission.accepted,
+                format!("{:?}", submission.values),
+                context.foreground_allowed,
+                context.native_handoff_allowed,
+            )
+        })
+}
+
+thread_local! {
+    /// The physical-input flag as each step of a binding found it.
+    static PHYSICAL: Cell<Vec<bool>> = const { Cell::new(Vec::new()) };
+}
+
+fn note_physical(app: &mut App) {
+    let physical = app.plugin_physical_input;
+    PHYSICAL.with(|steps| {
+        let mut seen = steps.take();
+        seen.push(physical);
+        steps.set(seen);
+    });
+}
+
+fn physical_steps() -> Vec<bool> {
+    PHYSICAL.with(Cell::take)
+}
+
+#[test]
+fn fresh_physical_keys_complete_a_sequence_at_the_plugin_confirmation() {
+    let (mut app, _root) = confirmation("control-plugin-fresh");
+    app.after_control_step = Some(note_physical);
+    stroke(&mut app, "Ctrl-g");
+    assert_eq!(sent(&app), None, "a prefix decides nothing");
+    assert_eq!(
+        app.live_pending_display().as_deref(),
+        Some("Ctrl-g … (plugin-confirmation; Esc drops the keys)")
+    );
+    stroke(&mut app, "Ctrl-y");
+    assert_eq!(
+        sent(&app),
+        Some((true, r#"{"choice": Boolean(true)}"#.into(), true, true))
+    );
+    assert_eq!(physical_steps(), [true], "the key's authority, at its step");
+    assert!(!app.plugin_physical_input);
+    // The other way out.
+    let (mut app, _root) = confirmation("control-plugin-cancel");
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "Ctrl-n");
+    assert_eq!(sent(&app), Some((false, "{}".into(), false, false)));
+}
+
+/// A single key sends the plugin exactly what it did before the table had
+/// sequences.
+#[test]
+fn a_single_key_sends_what_it_sent_before() {
+    for spelling in ["Enter", "Shift-Enter", "Esc", "Ctrl-c"] {
+        let (mut app, root) = project("control-plugin-single-before");
+        super::control_router::plugin_confirmation(&mut app, &root);
+        stroke(&mut app, spelling);
+        let before = sent(&app);
+        assert!(before.is_some(), "{spelling}");
+        let (mut app, _root) = confirmation("control-plugin-single-after");
+        stroke(&mut app, spelling);
+        assert_eq!(sent(&app), before, "{spelling}");
+    }
+}
+
+#[test]
+fn held_replayed_pasted_and_replaced_keys_complete_no_plugin_sequence() {
+    let undecided = |app: &App, case: &str| {
+        assert_eq!(sent(app), None, "{case}");
+        assert!(app.plugins.input.is_some(), "{case}");
+        assert_eq!(app.pending_control, None, "{case}");
+    };
+    // A held completing key.
+    let (mut app, _root) = confirmation("control-plugin-held-last");
+    stroke(&mut app, "Ctrl-g");
+    repeated(&mut app, "Ctrl-y");
+    undecided(&app, "held Ctrl-y");
+    // A held first key leaves nothing for a fresh second one.
+    let (mut app, _root) = confirmation("control-plugin-held-first");
+    repeated(&mut app, "Ctrl-g");
+    stroke(&mut app, "Ctrl-y");
+    undecided(&app, "held Ctrl-g");
+    // A held key after a prefix is read by nobody, even one that would
+    // submit alone; a fresh one still does.
+    let (mut app, _root) = confirmation("control-plugin-held-after-prefix");
+    stroke(&mut app, "Ctrl-g");
+    repeated(&mut app, "Enter");
+    undecided(&app, "Ctrl-g, held Enter");
+    stroke(&mut app, "Enter");
+    assert_eq!(sent(&app).map(|sent| sent.0), Some(true));
+    // A replayed key at either position.
+    let (mut app, _root) = confirmation("control-plugin-replayed-last");
+    stroke(&mut app, "Ctrl-g");
+    app.handle_replayed_input(key("Ctrl-y")).unwrap();
+    undecided(&app, "replayed Ctrl-y");
+    let (mut app, _root) = confirmation("control-plugin-replayed-first");
+    app.handle_replayed_input(key("Ctrl-g")).unwrap();
+    stroke(&mut app, "Ctrl-y");
+    undecided(&app, "replayed Ctrl-g");
+    // Text, a paste or a pointer press between the keys ends the prefix.
+    for input in [
+        InputEvent::Text("y".into()),
+        InputEvent::ClipboardPaste,
+        InputEvent::Pointer(crate::input::PointerEvent {
+            column: 1,
+            row: 1,
+            kind: crate::input::PointerEventKind::Down(crate::input::PointerButton::Left),
+            modifiers: Modifiers::NONE,
+        }),
+    ] {
+        let (mut app, _root) = confirmation("control-plugin-text");
+        stroke(&mut app, "Ctrl-g");
+        app.handle_input(input.clone()).unwrap();
+        assert_eq!(app.pending_control, None, "{input:?}");
+        stroke(&mut app, "Ctrl-y");
+        assert_ne!(sent(&app).map(|sent| sent.0), Some(true), "{input:?}");
+    }
+}
+
+#[test]
+fn every_key_of_a_plugin_sequence_waits_for_its_frame() {
+    let (app, _root) = confirmation("control-plugin-presented-gate");
+    assert!(app.input_requires_presented_approval(&key("Ctrl-g")));
+    assert!(!app.input_requires_presented_approval(&key("Down")));
+    let mut host = crate::workspace::WorkspaceHost::new(app);
+    host.defer_frontend_presentation(true);
+    let geometry = crate::ui::frame_geometry(ratatui::layout::Rect::new(0, 0, 100, 32));
+    let deliver = |host: &mut crate::workspace::WorkspaceHost, spelling: &str, presented| {
+        let input = key(spelling);
+        let accepted = host.accepts_frontend_input(&input, Some(presented), false);
+        if accepted {
+            host.execute_frontend_input(input, false).unwrap();
+        }
+        accepted
+    };
+    let stale = host.prepare_frame(geometry).id;
+    let painted = host.prepare_frame(geometry).id;
+    assert!(!deliver(&mut host, "Ctrl-g", stale), "the first key");
+    assert!(host.app().pending_control.is_none());
+    assert!(deliver(&mut host, "Ctrl-g", painted));
+    let shown = host.prepare_frame(geometry).id;
+    assert!(!deliver(&mut host, "Ctrl-y", painted), "the completing key");
+    assert_eq!(sent(host.app()), None);
+    assert!(deliver(&mut host, "Ctrl-y", shown));
+    assert_eq!(sent(host.app()).map(|sent| sent.0), Some(true));
+}
+
+/// The plugin closes its surface and opens an identical one while a prefix
+/// is pending: a new instance, which the prefix does not reach.
+#[test]
+fn a_surface_the_plugin_replaces_under_a_prefix_drops_it() {
+    let (mut app, root) = confirmation("control-plugin-replaced");
+    stroke(&mut app, "Ctrl-g");
+    assert!(app.live_pending_display().is_some());
+    app.cancel_plugin_input(7, Some("u:test"));
+    app.plugins.input_finished.clear();
+    let surface = {
+        super::control_router::plugin_confirmation(&mut app, &root);
+        app.plugins.input.take().unwrap()
+    };
+    app.open_plugin_input(surface);
+    assert_eq!(app.live_pending_display(), None);
+    assert!(!app.input_requires_presented_approval(&key("Ctrl-y")));
+    stroke(&mut app, "Ctrl-y");
+    assert_eq!(sent(&app), None, "Ctrl-y alone is no answer");
+    assert!(app.plugins.input.is_some());
+}
+
+/// A key that does not continue the prefix only drops it, and says so.
+#[test]
+fn a_key_that_does_not_continue_a_plugin_prefix_only_drops_it() {
+    let (mut app, _root) = confirmation("control-plugin-unbound");
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "x");
+    assert_eq!(app.pending_control, None);
+    assert_eq!(app.status, "Ctrl-g x is not bound here");
+    assert_eq!(sent(&app), None);
+    assert_eq!(
+        app.plugins.input.as_ref().unwrap().values,
+        [Value::Text(String::new())]
+    );
+    // `Esc` drops the prefix too, without cancelling.
+    stroke(&mut app, "Ctrl-g");
+    stroke(&mut app, "Esc");
+    assert_eq!(app.pending_control, None);
+    assert_eq!(sent(&app), None);
+    assert!(app.plugins.input.is_some());
+}
