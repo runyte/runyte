@@ -950,13 +950,6 @@ impl Keymap {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_fixture_bindings(mut self, bindings: Vec<Binding>) -> Self {
-        self.bindings = bindings;
-        self.rebuild_lookup_index();
-        self
-    }
-
-    #[cfg(test)]
     pub(crate) fn named_fixture(bindings: Vec<Binding>) -> Self {
         let mut map = default_keymap().clone();
         map.bindings = bindings

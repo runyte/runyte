@@ -387,9 +387,16 @@ context-review | Down | none | next
 context-review | End | none | last
 context-review | Enter | none | accept
 context-review | Esc | none | cancel
+context-review | G | none | last
 context-review | Home | none | first
+context-review | PageDown | none | page-down
+context-review | PageUp | none | page-up
 context-review | Tab | none | toggle-selection
 context-review | Up | none | previous
+context-review | b | Ctrl | page-up
+context-review | d | Ctrl | half-page-down
+context-review | f | Ctrl | page-down
+context-review | u | Ctrl | half-page-up
 list-close | BackTab | Shift, Ctrl-Shift, Alt-Shift, Ctrl-Alt-Shift, Super-Shift, Ctrl-Super-Shift, Alt-Super-Shift, Ctrl-Alt-Super-Shift, Shift-Hyper, Ctrl-Shift-Hyper, Alt-Shift-Hyper, Ctrl-Alt-Shift-Hyper, Super-Shift-Hyper, Ctrl-Super-Shift-Hyper, Alt-Super-Shift-Hyper, Ctrl-Alt-Super-Shift-Hyper, Shift-Meta, Ctrl-Shift-Meta, Alt-Shift-Meta, Ctrl-Alt-Shift-Meta, Super-Shift-Meta, Ctrl-Super-Shift-Meta, Alt-Super-Shift-Meta, Ctrl-Alt-Super-Shift-Meta, Shift-Hyper-Meta, Ctrl-Shift-Hyper-Meta, Alt-Shift-Hyper-Meta, Ctrl-Alt-Shift-Hyper-Meta, Super-Shift-Hyper-Meta, Ctrl-Super-Shift-Hyper-Meta, Alt-Super-Shift-Hyper-Meta, Ctrl-Alt-Super-Shift-Hyper-Meta | previous
 list-close | Down | any modifiers | next
 list-close | Enter | any modifiers | accept

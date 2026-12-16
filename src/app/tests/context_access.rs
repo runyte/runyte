@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::{
+    command::Mode,
     config::Config,
     input::{KeyStroke, Modifiers},
+    keymap::Binding,
 };
 
 /// A grant review for `agent` with `details` below its toggles.
@@ -506,48 +508,6 @@ fn agent_bind_is_no_longer_a_command() {
 }
 
 #[test]
-fn review_scroll_uses_the_live_registry_and_its_hint_spellings() {
-    use crate::keymap::{Keymap, default_keymap};
-    use std::{collections::HashMap, sync::Arc};
-    let defaults = default_keymap();
-    let old = KeySequence::parse("Ctrl-d").unwrap();
-    let new = KeySequence::parse("Ctrl-j").unwrap();
-    let mut bindings = defaults.bindings().to_vec();
-    let mut spellings = HashMap::new();
-    for binding in &mut bindings {
-        spellings.insert(binding.sequence.clone(), binding.sequence.clone());
-        if let Some(alias) = &binding.alias {
-            spellings.insert(alias.clone(), alias.clone());
-        }
-        if binding.sequence == old && binding.target == BindingTarget::Editor(Command::HalfPageDown)
-        {
-            binding.sequence = new.clone();
-        }
-    }
-    spellings.insert(old, new);
-    let keymap = Keymap::new(bindings).unwrap().with_spelling_metadata(
-        std::sync::Arc::new(crate::keymap::variables::Variables::fallback()),
-        spellings,
-    );
-    let mut app = long_grant(41);
-    app.set_keymap(Arc::new(keymap));
-    present(&mut app, 1);
-    app.handle_input(InputEvent::Key(KeyStroke::ctrl('d')))
-        .unwrap();
-    assert_eq!(app.context_ui.surface.as_ref().unwrap().top, 0);
-    app.handle_input(InputEvent::Key(KeyStroke::ctrl('j')))
-        .unwrap();
-    assert_eq!(app.context_ui.surface.as_ref().unwrap().top, 5);
-    assert!(
-        app.context_overlay()
-            .unwrap()
-            .rows
-            .iter()
-            .any(|row| row.label.contains("Ctrl-u/Ctrl-j scroll"))
-    );
-}
-
-#[test]
 fn a_refreshed_agent_channel_page_shows_its_newest_message() {
     let page = |count: usize| {
         let mut page = String::from("Agent channel\n\nMessages\n\n");
@@ -642,124 +602,6 @@ fn configured_context_review_acceptance_requires_fresh_presented_physical_input(
 }
 
 #[test]
-fn configured_context_review_preserves_motion_prefix_ownership_and_fallbacks() {
-    let mut app = long_grant(41);
-    configure_review(
-        &mut app,
-        "ui: {context-review: {accept: [F8], cancel: [F10]}}",
-    );
-    present(&mut app, 1);
-    for spent in [
-        KeyStroke::new(KeyCode::Up, Modifiers::ALT),
-        KeyStroke::plain(KeyCode::Enter),
-    ] {
-        press(&mut app, KeyCode::Char('g'));
-        app.handle_input(InputEvent::Key(spent)).unwrap();
-        assert!(
-            app.context_ui
-                .surface
-                .as_ref()
-                .unwrap()
-                .pending_keys
-                .is_empty()
-        );
-        press(&mut app, KeyCode::Char('e'));
-        assert_eq!(app.context_ui.surface.as_ref().unwrap().top, 0);
-    }
-    press(&mut app, KeyCode::Char('g'));
-    press(&mut app, KeyCode::Function(8));
-    assert!(
-        !app.context_overlay_active(),
-        "owned acceptance spends pending motion and selects Reject"
-    );
-
-    let mut app = long_grant(41);
-    // Existing approved registry motions can differ from factory spellings.
-    app.set_keymap(std::sync::Arc::new(
-        crate::keymap::Keymap::new(vec![Binding::implemented(
-            &[Mode::Normal],
-            KeyStroke::plain(KeyCode::Home),
-            Command::HalfPageDown,
-        )])
-        .unwrap(),
-    ));
-    present(&mut app, 1);
-    press(&mut app, KeyCode::Home);
-    assert_eq!(
-        app.context_ui.surface.as_ref().unwrap().top,
-        5,
-        "approved motion precedes the default Home fallback"
-    );
-    configure_review(&mut app, "ui: {context-review: {first: [Home]}}");
-    press(&mut app, KeyCode::Home);
-    assert_eq!(
-        app.context_ui.surface.as_ref().unwrap().top,
-        0,
-        "an explicitly authored UI action takes ownership"
-    );
-    configure_review(&mut app, "ui: {context-review: {first: []}}");
-    press(&mut app, KeyCode::Home);
-    assert_eq!(
-        app.context_ui.surface.as_ref().unwrap().top,
-        5,
-        "removing the fallback retains independently configured motions"
-    );
-}
-
-#[test]
-fn context_review_hints_exclude_ui_owned_motion_strokes_and_prefix_tails() {
-    let mut app = long_grant(41);
-    let mut bindings = app.keymap.bindings().to_vec();
-    for binding in &mut bindings {
-        if binding.sequence == KeySequence::parse("g g").unwrap() {
-            binding.sequence = KeySequence::parse("g F8").unwrap();
-            // Written as keys, so that recompiling keeps the move.
-            binding.authored = None;
-        }
-    }
-    app.set_keymap(std::sync::Arc::new(
-        app.keymap.as_ref().clone().with_fixture_bindings(bindings),
-    ));
-    configure_review(
-        &mut app,
-        "ui: {context-review: {accept: [Ctrl-u, F8], cancel: [F10]}}",
-    );
-    present(&mut app, 1);
-    let overlay = app.context_overlay().unwrap();
-    let scroll = overlay
-        .rows
-        .iter()
-        .find(|row| row.label.starts_with("Lines "))
-        .unwrap();
-    assert!(
-        scroll.label.contains("unbound/Ctrl-d scroll"),
-        "{}",
-        scroll.label
-    );
-    assert!(!scroll.label.contains("g F8"));
-    assert!(
-        scroll.label.contains("Home/G first/last"),
-        "{}",
-        scroll.label
-    );
-    assert_eq!(overlay.actions[1].key_hint, "Ctrl-u");
-    app.context_ui.surface.as_mut().unwrap().accept_selected = true;
-    press(&mut app, KeyCode::Char('g'));
-    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Function(8))))
-        .unwrap();
-    assert!(
-        app.context_ui
-            .surface
-            .as_ref()
-            .unwrap()
-            .pending_keys
-            .is_empty()
-    );
-    assert!(app.context_ui.decision.is_none());
-    assert_eq!(app.context_ui.surface.as_ref().unwrap().top, 0);
-}
-
-#[test]
 fn configured_review_scroll_actions_replace_inherited_motions_without_granting_authority() {
     let mut app = long_grant(41);
     configure_review(
@@ -802,52 +644,6 @@ fn configured_review_scroll_actions_replace_inherited_motions_without_granting_a
     app.handle_input(InputEvent::Key(KeyStroke::ctrl('d')))
         .unwrap();
     assert_eq!(app.context_ui.surface.as_ref().unwrap().top, 0);
-}
-
-#[test]
-fn removed_review_motion_cannot_fall_through_to_structural_revoke() {
-    let mut app = long_grant(41);
-    app.set_keymap(std::sync::Arc::new(
-        crate::keymap::Keymap::new(vec![Binding::implemented(
-            &[Mode::Normal],
-            KeyStroke::char('x'),
-            Command::HalfPageDown,
-        )])
-        .unwrap(),
-    ));
-    configure_review(&mut app, "ui: {context-review: {half-page-down: []}}");
-    present(&mut app, 1);
-    let input = InputEvent::Key(KeyStroke::char('x'));
-    assert!(!app.input_requires_presented_approval(&input));
-    app.handle_input(input).unwrap();
-    assert!(app.context_ui.decision.is_none());
-    assert_eq!(app.context_ui.surface.as_ref().unwrap().top, 0);
-    assert!(
-        app.context_overlay()
-            .unwrap()
-            .rows
-            .iter()
-            .any(|row| row.label.contains("unbound Revoke"))
-    );
-}
-
-#[test]
-fn review_navigation_never_grants_a_programs_other_steps() {
-    let mut binding = crate::keymap::Binding::implemented(
-        &[crate::command::Mode::Normal],
-        crate::keymap::Key::char('G'),
-        crate::command::EditorCommand::MoveFileEnd,
-    );
-    assert_eq!(
-        super::review_motion(&binding),
-        Some(crate::command::EditorCommand::MoveFileEnd)
-    );
-    binding.program = crate::keymap::program::Program::new(vec![
-        crate::keymap::actions::Action::Editor(crate::command::EditorCommand::MoveFileEnd),
-        crate::keymap::actions::Action::Editor(crate::command::EditorCommand::Yank),
-    ])
-    .unwrap();
-    assert_eq!(super::review_motion(&binding), None);
 }
 
 /// The review's scrolling keys with the built-in keys: each sequence from
@@ -893,4 +689,76 @@ fn the_review_scrolls_with_the_default_keys() {
         assert_eq!(surface.top, expected, "{keys}");
         assert!(surface.pending_keys.is_empty(), "{keys}");
     }
+}
+
+/// The review reads its own table: a Normal motion rebound elsewhere does
+/// not reach it, and a key the Normal table gives a motion stays the
+/// review's choice key.
+#[test]
+fn the_review_reads_its_own_table_not_the_normal_one() {
+    let mut app = long_grant(41);
+    app.set_keymap(std::sync::Arc::new(
+        crate::keymap::Keymap::new(vec![
+            Binding::implemented(&[Mode::Normal], KeyStroke::ctrl('j'), Command::HalfPageDown),
+            Binding::implemented(&[Mode::Normal], KeyStroke::char('x'), Command::HalfPageDown),
+        ])
+        .unwrap(),
+    ));
+    present(&mut app, 1);
+    let top = |app: &App| app.context_ui.surface.as_ref().unwrap().top;
+    app.handle_input(InputEvent::Key(KeyStroke::ctrl('j')))
+        .unwrap();
+    assert_eq!(top(&app), 0, "a Normal motion does not scroll the review");
+    app.handle_input(InputEvent::Key(KeyStroke::ctrl('d')))
+        .unwrap();
+    assert_eq!(top(&app), 5, "the review's own Ctrl-d");
+    assert!(app.context_overlay().unwrap().rows.iter().any(|row| {
+        row.label
+            .contains("Ctrl-u/Ctrl-d scroll · g g/G first/last")
+    }));
+    let x = InputEvent::Key(KeyStroke::char('x'));
+    assert!(app.input_requires_presented_approval(&x), "x revokes");
+}
+
+/// A person's review keys replace the built-in ones, and a key that does
+/// not continue a prefix only spends it, an approving one included.
+#[test]
+fn configured_review_keys_and_a_spent_prefix() {
+    let mut app = long_grant(41);
+    configure_review(
+        &mut app,
+        "ui: {context-review: {accept: [F8], cancel: [F10], half-page-up: [F5]}}",
+    );
+    present(&mut app, 1);
+    let pending = |app: &App| {
+        !app.context_ui
+            .surface
+            .as_ref()
+            .unwrap()
+            .pending_keys
+            .is_empty()
+    };
+    press(&mut app, KeyCode::Char('g'));
+    assert!(pending(&app));
+    app.handle_input(InputEvent::Key(KeyStroke::new(KeyCode::Up, Modifiers::ALT)))
+        .unwrap();
+    assert!(!pending(&app));
+    press(&mut app, KeyCode::Char('e'));
+    assert_eq!(app.context_ui.surface.as_ref().unwrap().top, 0, "e alone");
+    press(&mut app, KeyCode::Char('g'));
+    press(&mut app, KeyCode::Function(8));
+    assert!(app.context_overlay_active(), "the prefix only goes");
+    assert!(!pending(&app));
+    assert!(app.context_ui.decision.is_none());
+    assert!(
+        app.context_overlay()
+            .unwrap()
+            .rows
+            .iter()
+            .any(|row| row.label.contains("F5/Ctrl-d scroll"))
+    );
+    // A held key starts no prefix.
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::char('g')))
+        .unwrap();
+    assert!(!pending(&app));
 }

@@ -48,8 +48,7 @@ fn representative_target_consumers_have_reviewed_dispatch_contracts() {
         ("directory_tree.rs", "tree_legend", 1),
         ("search_history.rs", "binding_label", 1),
         // Lists and merge reviews run whole programs through owner_program.rs.
-        // Native approval navigation explicitly refuses configured/non-plain bindings.
-        ("context_access.rs", "review_motion", 1),
+        // The context review reads its own control table, not editor targets.
     ]
     .into_iter()
     .map(|(file, function, count)| ((file.to_owned(), function.to_owned()), count))

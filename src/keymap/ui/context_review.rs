@@ -1,43 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
-use super::{Action, Bindings, Owner};
-use crate::input::{KeyCode, KeyStroke};
-
-/// Choice keys historically spend a pending review motion, including removed
-/// aliases and modifier combinations with no action. Other keys try the narrow
-/// editor motion registry before their UI fallback.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Route {
-    Owned(Option<Action>),
-    ReviewThenFallback(Option<Action>),
-}
-
-impl Bindings {
-    pub(crate) fn context_review_route(&self, key: KeyStroke) -> Route {
-        let key = key.canonical_for_binding();
-        let entry = self.lookup_entry_unconditional(Owner::ContextReview, key);
-        let action = entry.map(|(action, _)| action);
-        if entry.is_some_and(|(_, origin)| origin == super::Origin::Person)
-            || matches!(
-                key.code,
-                KeyCode::Up
-                    | KeyCode::Down
-                    | KeyCode::Tab
-                    | KeyCode::BackTab
-                    | KeyCode::Enter
-                    | KeyCode::Escape
-            )
-        {
-            Route::Owned(action)
-        } else {
-            Route::ReviewThenFallback(action)
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::input::Modifiers;
+    use super::super::{Action, Bindings, Owner};
+    use crate::input::{KeyCode, KeyStroke, Modifiers};
     use crate::keymap::ui::legacy::context_review_action as legacy_action;
     use crate::keymap::ui::table::fold_tab;
 

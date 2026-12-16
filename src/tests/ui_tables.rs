@@ -63,6 +63,7 @@ const NAMED: [KeyCode; 12] = [
 /// (`option_key`).
 fn approved(owner: Owner, key: KeyStroke, old: &legacy::Bindings) -> Option<Option<Action>> {
     option_key(owner, key)
+        .or_else(|| review_scroll(owner, key))
         .or_else(|| shared_parent(owner, key))
         .or_else(|| normalised(owner, key, old))
 }
@@ -78,6 +79,52 @@ fn option_key(owner: Owner, key: KeyStroke) -> Option<Option<Action>> {
         (Owner::TreeDelete, KeyCode::Char('y' | 'Y')) => Some(Some(Yes)),
         (Owner::TreeDelete, KeyCode::Char('n' | 'N')) => Some(Some(No)),
         (Owner::FilesystemConfirmation, KeyCode::Char('P')) => Some(Some(AcceptPermanent)),
+        _ => None,
+    }
+}
+
+/// The context review's scrolling keys, which 0.5 read from the Normal
+/// table and its own table declares since 5f: exact.
+fn review_scroll(owner: Owner, key: KeyStroke) -> Option<Option<Action>> {
+    if owner != Owner::ContextReview {
+        return None;
+    }
+    let key = control_key(key);
+    let ctrl = key.modifiers == Modifiers::CONTROL;
+    match key.code {
+        KeyCode::PageUp if key.modifiers.is_empty() => Some(Some(PageUp)),
+        KeyCode::PageDown if key.modifiers.is_empty() => Some(Some(PageDown)),
+        KeyCode::Char('b') if ctrl => Some(Some(PageUp)),
+        KeyCode::Char('f') if ctrl => Some(Some(PageDown)),
+        KeyCode::Char('u') if ctrl => Some(Some(HalfPageUp)),
+        KeyCode::Char('d') if ctrl => Some(Some(HalfPageDown)),
+        KeyCode::Char('G') if key.modifiers.is_empty() => Some(Some(Last)),
+        _ => None,
+    }
+}
+
+/// The context review's scrolling actions, whose labels gained its own
+/// scrolling keys (5f).
+fn review_scroll_action(owner: Owner, action: Action) -> bool {
+    owner == Owner::ContextReview
+        && matches!(
+            action,
+            PageUp | PageDown | HalfPageUp | HalfPageDown | First | Last
+        )
+}
+
+/// The context review's scrolling labels: its single keys, in table order.
+fn review_scroll_label(owner: Owner, action: Action) -> Option<&'static [&'static str]> {
+    if owner != Owner::ContextReview {
+        return None;
+    }
+    match action {
+        First => Some(&["Home"]),
+        Last => Some(&["End", "G"]),
+        PageUp => Some(&["PageUp", "Ctrl-b"]),
+        PageDown => Some(&["PageDown", "Ctrl-f"]),
+        HalfPageUp => Some(&["Ctrl-u"]),
+        HalfPageDown => Some(&["Ctrl-d"]),
         _ => None,
     }
 }
@@ -666,7 +713,7 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
         let new = Bindings::with_leader(leader);
         for owner in Owner::ALL {
             for &action in owner.actions() {
-                if option_key_action(owner, action) {
+                if option_key_action(owner, action) || review_scroll_action(owner, action) {
                     // The option keys are in the label now; every key it
                     // names does what it says.
                     for active in [true, false] {
@@ -725,6 +772,7 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
             assert_eq!(
                 built_in.owners[&owner].labels[&action],
                 option_key_label(owner, action)
+                    .or_else(|| review_scroll_label(owner, action))
                     .or_else(|| shared_parent_label(owner, action))
                     .unwrap_or(legacy::labels(owner, action)),
                 "{owner:?} {action:?}"
@@ -786,7 +834,9 @@ fn assert_compiled_alike(source: &str, leader: KeyStroke, extra: Option<KeyStrok
             );
             // D25 changed the built-in hints of these owners; the labels test
             // covers them, and a person's list still shows as written.
-            if (inherits_shared_keys(owner) || option_key_action(owner, action))
+            if (inherits_shared_keys(owner)
+                || option_key_action(owner, action)
+                || review_scroll_action(owner, action))
                 && !old.explicitly_configured(owner, action)
             {
                 continue;

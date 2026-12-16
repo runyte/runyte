@@ -17,7 +17,7 @@
 //! | # | Open state | Reads keys | Unbound keys |
 //! | --- | --- | --- | --- |
 //! | 1 | `pane_resize`, `placement_preview` | pane geometry (`pane-resize`, `pane-move`, `pane-merge`) | blocks |
-//! | 2 | `context_ui.surface` | `context-review`; scroll motions are borrowed from the Normal table | blocks |
+//! | 2 | `context_ui.surface` | `context-review`, scrolling keys included (its own table) | blocks |
 //! | 3 | `macro_replay` | `macro-replay`: its cancel key; every other key reports progress | blocks |
 //! | 4 | `plugins.provider_reload` (latched before synchronisation) | `provider-reload`, only with approval | blocks |
 //! | 5 | `plugins.provider_overwrite` (latched) | `provider-overwrite`, only with approval | blocks |
@@ -70,8 +70,13 @@
 //! does not continue is read and classified alone (`control_structural`),
 //! and held, by nobody. A menu's choice keys (the context actions'
 //! letters, the path menu's `r` and `s`) are read raw and never start or
-//! continue a sequence (`menu_choice_key`). Plugin input (row 7) and the context review (row 2) do not take sequences
-//! (`Owner::runs_compound`).
+//! continue a sequence (`menu_choice_key`). Plugin input (row 7) does not
+//! take sequences (`Owner::runs_compound`). The context review (row 2)
+//! resolves its own sequences, in its executor (`handle_context_input`):
+//! they are its scrolling keys, since its approving actions take one key
+//! and every entry runs one action (`Owner::approves_alone`); its choice
+//! keys `x r n 1 2` are read raw, and a key that does not continue a
+//! prefix only spends it.
 //!
 //! # Text
 //!

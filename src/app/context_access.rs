@@ -7,9 +7,9 @@
 
 use super::App;
 use crate::{
-    command::{EditorCommand as Command, Mode},
+    command::EditorCommand as Command,
     input::{InputEvent, KeyCode, KeyStroke},
-    keymap::{Binding, BindingTarget, KeySequence, Lookup},
+    keymap::KeySequence,
     snapshot::*,
     workspace::context::wire::Permission,
 };
@@ -427,48 +427,42 @@ impl App {
         };
         let key = key.canonical_for_binding();
         let enough_room = self.context_ui.width >= 80 && self.context_ui.height >= 22;
-        use crate::keymap::ui::{Action, ContextReviewRoute};
-        let route = self.keymap.ui().context_review_route(key);
-        let action = match route {
-            ContextReviewRoute::Owned(action) | ContextReviewRoute::ReviewThenFallback(action) => {
-                action
+        use crate::keymap::ui::{Action, Conditions, Owner, Resolution};
+        // The review's own table, scrolling sequences included; it no
+        // longer reads the Normal table.
+        pending.push(key);
+        let action = match self.keymap.ui().resolve(
+            Owner::ContextReview,
+            pending.as_slice(),
+            Conditions::ALL,
+        ) {
+            Resolution::Pending => {
+                // A held key starts no prefix.
+                if continuing || !self.repeated_key {
+                    surface.pending_keys = pending;
+                }
+                self.context_ui.surface = Some(surface);
+                return;
             }
+            // Validation keeps approving actions to single keys here; one
+            // that escaped it approves nothing.
+            Resolution::Bound(binding)
+                if continuing
+                    && binding
+                        .action
+                        .is_some_and(|action| Owner::ContextReview.approves(action)) =>
+            {
+                None
+            }
+            Resolution::Bound(binding) => binding.action,
+            // A key that does not continue the prefix spends it, a choice
+            // key included, as in 0.5.
+            Resolution::Unbound if continuing => {
+                self.context_ui.surface = Some(surface);
+                return;
+            }
+            Resolution::Unbound => None,
         };
-        if matches!(route, ContextReviewRoute::ReviewThenFallback(_)) {
-            pending.push(key);
-            let binding = match self.keymap().lookup(Mode::Normal, &pending) {
-                Lookup::Exact(binding) => Some(binding),
-                Lookup::ExactAndPrefix { exact, .. } => Some(exact),
-                Lookup::Prefix(bindings) => {
-                    if bindings
-                        .iter()
-                        .any(|binding| review_motion(binding).is_some())
-                    {
-                        surface.pending_keys = pending;
-                    }
-                    None
-                }
-                Lookup::NoMatch => None,
-            };
-            if let Some(command) = binding.and_then(review_motion) {
-                let action = review_action(command);
-                // Replaced inherited motions still own their old keys. They
-                // cannot fall through into structural revoke or option input.
-                if !self
-                    .keymap
-                    .ui()
-                    .explicitly_configured(crate::keymap::ui::Owner::ContextReview, action)
-                {
-                    surface.scroll_to(review_top(action, surface.top, rows), rows);
-                }
-                self.context_ui.surface = Some(surface);
-                return;
-            }
-            if continuing || !surface.pending_keys.is_empty() {
-                self.context_ui.surface = Some(surface);
-                return;
-            }
-        }
         match (action, key.code) {
             (Some(Action::Cancel), _) => return,
             (Some(Action::ToggleSelection), _) => {
@@ -544,38 +538,45 @@ impl App {
 
     pub(super) fn context_accept_key(&self, key: KeyStroke) -> bool {
         self.context_overlay_active()
-            && self.keymap.ui().context_review_route(key)
-                == crate::keymap::ui::ContextReviewRoute::Owned(Some(
-                    crate::keymap::ui::Action::Accept,
-                ))
-    }
-
-    fn context_structural_key(&self, key: KeyStroke) -> bool {
-        use crate::keymap::ui::ContextReviewRoute;
-        let key = key.canonical_for_binding();
-        if !key.modifiers.is_empty()
-            || !matches!(key.code, KeyCode::Char('x' | 'r' | 'n' | '1' | '2'))
-            || self
+            && self
                 .context_ui
                 .surface
                 .as_ref()
-                .is_none_or(|s| !s.pending_keys.is_empty())
-            || !matches!(
-                self.keymap.ui().context_review_route(key),
-                ContextReviewRoute::ReviewThenFallback(None)
+                .is_some_and(|surface| surface.pending_keys.is_empty())
+            && self.context_review_action(key) == Some(crate::keymap::ui::Action::Accept)
+    }
+
+    /// What `key` alone does at the review, from its own table.
+    fn context_review_action(&self, key: KeyStroke) -> Option<crate::keymap::ui::Action> {
+        match self.keymap.ui().resolve(
+            crate::keymap::ui::Owner::ContextReview,
+            &[key.canonical_for_binding()],
+            crate::keymap::ui::Conditions::ALL,
+        ) {
+            crate::keymap::ui::Resolution::Bound(binding) => binding.action,
+            _ => None,
+        }
+    }
+
+    /// A choice key (`x r n 1 2`) read now: plain, bound to nothing at the
+    /// review, starting no sequence, and no prefix pending.
+    fn context_structural_key(&self, key: KeyStroke) -> bool {
+        let key = key.canonical_for_binding();
+        key.modifiers.is_empty()
+            && matches!(key.code, KeyCode::Char('x' | 'r' | 'n' | '1' | '2'))
+            && self
+                .context_ui
+                .surface
+                .as_ref()
+                .is_some_and(|surface| surface.pending_keys.is_empty())
+            && matches!(
+                self.keymap.ui().resolve(
+                    crate::keymap::ui::Owner::ContextReview,
+                    &[key],
+                    crate::keymap::ui::Conditions::ALL,
+                ),
+                crate::keymap::ui::Resolution::Unbound
             )
-        {
-            return false;
-        }
-        match self.keymap.lookup(Mode::Normal, &KeySequence::from(key)) {
-            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
-                review_motion(binding).is_none()
-            }
-            Lookup::Prefix(bindings) => !bindings
-                .iter()
-                .any(|binding| review_motion(binding).is_some()),
-            Lookup::NoMatch => true,
-        }
     }
 
     pub(super) fn context_input_requires_presented_approval(&self, key: KeyStroke) -> bool {
@@ -584,82 +585,15 @@ impl App {
                 && self.context_structural_key(key))
     }
 
+    /// The key the review's own table scrolls by for `command`'s action.
     fn context_review_motion_keys(&self, command: Command) -> String {
-        use crate::keymap::ui::{Action, ContextReviewRoute, Owner};
-        let fallback = match command {
-            Command::MoveFileStart => Some(Action::First),
-            Command::MoveFileEnd => Some(Action::Last),
-            _ => None,
-        };
-        let action = review_action(command);
-        if self
-            .keymap
+        self.keymap
             .ui()
-            .explicitly_configured(Owner::ContextReview, action)
-        {
-            return self
-                .keymap
-                .ui()
-                .compact_label(Owner::ContextReview, action, 1);
-        }
-        for binding in self.keymap.bindings_for_mode(Mode::Normal) {
-            if review_motion(binding) != Some(command) {
-                continue;
-            }
-            let keys = binding.sequence.as_slice();
-            let mut reachable = false;
-            for (index, key) in keys.iter().enumerate() {
-                if matches!(
-                    self.keymap.ui().context_review_route(*key),
-                    ContextReviewRoute::Owned(_)
-                ) {
-                    break;
-                }
-                match self.keymap.lookup(
-                    Mode::Normal,
-                    &KeySequence::new(keys[..=index].iter().copied()),
-                ) {
-                    Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
-                        reachable =
-                            index + 1 == keys.len() && review_motion(binding) == Some(command);
-                        break;
-                    }
-                    Lookup::Prefix(bindings)
-                        if bindings.iter().any(|b| review_motion(b).is_some()) => {}
-                    _ => break,
-                }
-            }
-            if reachable {
-                return binding.sequence.to_string();
-            }
-        }
-        if let Some(action) = fallback {
-            // The plain Home/End fallbacks run only after the narrow motion
-            // registry has declined the key, exactly as in dispatch.
-            let code = if action == Action::First {
-                KeyCode::Home
-            } else {
-                KeyCode::End
-            };
-            let key = KeyStroke::plain(code);
-            if self.keymap.ui().context_review_route(key)
-                == ContextReviewRoute::ReviewThenFallback(Some(action))
-            {
-                let idle = match self.keymap.lookup(Mode::Normal, &KeySequence::from(key)) {
-                    Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
-                        review_motion(binding).is_none()
-                    }
-                    Lookup::Prefix(bindings) => {
-                        !bindings.iter().any(|b| review_motion(b).is_some())
-                    }
-                    Lookup::NoMatch => true,
-                };
-                if idle {
-                    return key.label();
-                }
-            }
-        }
-        "unbound".into()
+            .shortest_spelling(
+                crate::keymap::ui::Owner::ContextReview,
+                review_action(command),
+            )
+            .unwrap_or_else(|| "unbound".into())
     }
 
     pub(crate) fn context_overlay(&self) -> Option<OverlaySnapshot> {
@@ -860,23 +794,5 @@ fn review_top(action: crate::keymap::ui::Action, top: usize, rows: usize) -> usi
         Action::First => 0,
         Action::Last => usize::MAX,
         _ => unreachable!("only scrolling actions reach review_top"),
-    }
-}
-
-/// Navigation is shared with the editor registry without granting editor action authority.
-fn review_motion(binding: &Binding) -> Option<Command> {
-    if binding.configured_actions || !binding.is_plain_action() {
-        return None;
-    }
-    match binding.target {
-        BindingTarget::Editor(
-            command @ (Command::PageUp
-            | Command::PageDown
-            | Command::HalfPageUp
-            | Command::HalfPageDown
-            | Command::MoveFileStart
-            | Command::MoveFileEnd),
-        ) => Some(command),
-        _ => None,
     }
 }

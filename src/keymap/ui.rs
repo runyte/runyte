@@ -152,10 +152,9 @@ mod confirmation;
 mod context_review;
 mod defaults;
 mod grammar;
-mod table;
-pub(crate) use context_review::Route as ContextReviewRoute;
 mod merge;
 mod picker;
+mod table;
 pub(crate) use merge::Input as MergeInput;
 #[cfg(test)]
 pub(crate) mod legacy;
@@ -397,15 +396,16 @@ impl Owner {
     /// `session-inventory` and `text-confirmation` (5e), whose typed text
     /// is never part of a sequence (`typed_character`), whose steps type
     /// nothing, and where a picker's `accept` in a binding of several keys
-    /// or steps is refused once its rows changed. To come:
+    /// or steps is refused once its rows changed; and `context-review` (5f),
+    /// whose sequences are its scrolling keys: its approving actions take one
+    /// key and its entries one action (`approves_alone`). To come:
     ///
     /// - 5h: `plugin-manager-actions`, which is not a menu but the return
     ///   key of a filtered list and goes with the list layer;
     /// - not yet, by decision in 5f: the five plugin owners, whose one
     ///   executor layers path completion over the form, reads typed text and
     ///   computes the physical-submission flag and validation from the single
-    ///   key; and `context-review`, which borrows editing motions with a
-    ///   prefix of its own and literal option keys (maintainer decision M5);
+    ///   key;
     /// - never: the single-key controls (`single_key`).
     ///
     /// A table's entries reach every owner that inherits it, so validation
@@ -446,7 +446,16 @@ impl Owner {
                 | Self::SessionDirectory
                 | Self::SessionInventory
                 | Self::TextConfirmation
+                | Self::ContextReview
         )
+    }
+    /// The controls whose approving actions take a single key and whose
+    /// entries run one action each: the context review, whose sequences are
+    /// its scrolling keys. Its approval needs physical, fresh, presented
+    /// input, which its executor checks per key, and it decides on one
+    /// action per key.
+    pub(crate) fn approves_alone(self) -> bool {
+        self == Self::ContextReview
     }
     /// Whether keys typed into this control can be text: a key that types a
     /// character there types it, so no literal entry may use one.
@@ -1183,6 +1192,27 @@ impl Bindings {
                     .condition
                     .is_none_or(|condition| conditions.holds(condition))
             })
+    }
+
+    /// The shortest spelling, sequences included, of an entry of `owner`
+    /// that runs `action` alone and that the keys it is written for reach;
+    /// ties go to the first in spelling order. For hints that name one key.
+    pub(crate) fn shortest_spelling(&self, owner: Owner, action: Action) -> Option<String> {
+        self.owners[&owner]
+            .candidates
+            .all()
+            .filter(|candidate| candidate.action == Some(action) && candidate.then.is_empty())
+            .filter(|candidate| {
+                let keys = std::iter::once(candidate.first.key)
+                    .chain(candidate.rest.iter().map(|key| key.key))
+                    .collect::<Vec<_>>();
+                matches!(
+                    self.resolve(owner, &keys, Conditions::ALL),
+                    Resolution::Bound(found) if found.action == Some(action)
+                )
+            })
+            .map(|candidate| candidate.label())
+            .min_by(|left, right| left.len().cmp(&right.len()).then_with(|| left.cmp(right)))
     }
 
     /// Whether `key` is an option key of `owner`: an entry of that one key

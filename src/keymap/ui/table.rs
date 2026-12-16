@@ -1043,6 +1043,16 @@ impl Candidates {
                         first.label()
                     ));
                 }
+                if owner.approves_alone()
+                    && (!first.then.is_empty()
+                        || !first.rest.is_empty()
+                            && first.action.is_some_and(|action| owner.approves(action)))
+                {
+                    return Err(format!(
+                        "{}: this control approves with one key and runs one action per entry",
+                        first.label()
+                    ));
+                }
                 if compound && !owner.runs_compound() {
                     return Err(format!(
                         "{}: this control does not take sequences or several steps yet",

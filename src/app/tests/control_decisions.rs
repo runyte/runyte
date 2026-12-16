@@ -308,7 +308,6 @@ fn plugin_and_context_review_owners_refuse_sequences() {
         TableId::PluginPicker,
         TableId::PluginForm,
         TableId::PluginChoice,
-        TableId::ContextReview,
     ] {
         let error = Bindings::with_test_entries(&[], &[(table, SEQUENCE)], KeyStroke::char(' '))
             .unwrap_err();
@@ -317,6 +316,25 @@ fn plugin_and_context_review_owners_refuse_sequences() {
             "{table:?}: {error}"
         );
     }
+    // The context review takes sequences for its scrolling keys only: an
+    // approving action, or several steps, takes one key there.
+    const STEPS: &[Decl] = &[Decl::new("F9", Some(Next)).then(&[Previous])];
+    for entries in [SEQUENCE, STEPS] {
+        let error = Bindings::with_test_entries(
+            &[],
+            &[(TableId::ContextReview, entries)],
+            KeyStroke::char(' '),
+        )
+        .unwrap_err();
+        assert!(error.contains("approves with one key"), "{error}");
+    }
+    const SCROLL: &[Decl] = &[Decl::new("Ctrl-g Ctrl-d", Some(HalfPageDown))];
+    Bindings::with_test_entries(
+        &[],
+        &[(TableId::ContextReview, SCROLL)],
+        KeyStroke::char(' '),
+    )
+    .unwrap();
 }
 
 #[test]
