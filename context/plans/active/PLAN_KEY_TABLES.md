@@ -785,3 +785,39 @@ implementing or reviewing work and recorded here when taken. Recorded so far:
 - Stage 8 records a release startup measurement for the preset layout of
   stage 2 (about 0.6 ms of debug parse time), and raises the timeout of the
   development test job if the suite's growth requires it.
+- Prompts, pickers, session pickers and typed confirmations (5d, 5e): the
+  rule that the key which opened a control does not answer it applies to
+  sequences too. A pending prefix is shown appended to the tree's question.
+  A prompt's answer key is shown by its letter when it has one, otherwise by
+  its shortest spelling. An option key is a key that resolves alone to an
+  option action. Hints read the leader where entries written with it apply.
+  Prompts get no leader entries. `session-directory` with a filter is left
+  out of the characterisation record.
+- One text rule for the controls that take text: a character key without
+  Ctrl, Alt, Super, Meta or Hyper types. With Super, Meta or Hyper it types
+  nothing and can be bound, where 0.5's prompts and pickers typed it. The
+  plugin manager's return key follows the same rule; the list filter beneath
+  it keeps typing those characters until lists join the router (5h).
+- Text, a paste or a control character read under a pending prefix drops the
+  prefix and is typed or handled as if no prefix were pending, without a
+  "not bound" report.
+- Accepting a prompt or a typed confirmation approves. A held key completes
+  no approving sequence at any routed control, and a held choice key or
+  plugin-manager return key after a prefix is read by nobody. A held single
+  `Enter` at a prompt still runs, and replayed keys are not refused at
+  prompts, because macros replay prompts.
+- The picker guard compares the rows themselves, not a revision counter: a
+  file row is its scan and entry, a finder file row the scan its rows were
+  ranked against and the entry, a resource row its target and kind. Query,
+  selection and scores are left out. In a binding of several keys or steps,
+  a step that opens a row first publishes an answer pacing held back and is
+  refused when the rows differ from those at the binding's first key. A
+  single key computes nothing and behaves as in 0.5.
+- The session-manager state of the characterisation record types a filter no
+  temporary path matches, so its rows are the same on every run. Every
+  recorded state asserts that its opening step opened something.
+- Lists gain sequences (5h) through the editing keymap's list tables, after
+  key variables land: sequences up to the control limit, no key of one may
+  type, the leader drops only a pending prefix, the rows' identity joins the
+  control signature, and steps that act on the selection are refused when the
+  rows changed. No overlay-list action approves by itself.
