@@ -213,6 +213,63 @@ mod sequences {
             "next, next"
         );
     }
+
+    /// The key that opened the close question answers it through no
+    /// binding: not one of one key and several steps, which the router runs,
+    /// and not a sequence it starts.
+    #[test]
+    fn the_opening_key_answers_the_close_question_through_no_binding() {
+        const OPENING: &[Decl] = &[
+            Decl::new("Any-Tab", Some(Next)),
+            Decl::new("Any-Esc", Some(Cancel)),
+            Decl::new("Delete", Some(Accept)).then(&[Next]),
+            Decl::new("Ctrl-g Ctrl-y", Some(Accept)),
+        ];
+        const STARTED: &[Decl] = &[
+            Decl::new("Any-Tab", Some(Next)),
+            Decl::new("Delete Delete", Some(Accept)),
+        ];
+        for (label, table) in [
+            ("close-opening-steps", OPENING),
+            ("close-opening-seq", STARTED),
+        ] {
+            let (mut app, _root) = project(label);
+            let ui = Bindings::with_unchecked_entries(
+                &[(TableId::Question, table)],
+                KeyStroke::char(' '),
+            )
+            .unwrap();
+            app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+            assert!(app.active_buffer().dirty);
+            app.open_buffer_picker();
+            stroke(&mut app, "Delete");
+            let close = app.list_close.as_ref().unwrap();
+            assert_eq!(close.opened_by, Some(KeyStroke::parse("Delete").unwrap()));
+            assert_eq!(close.labels()[2], "Discard changes and close");
+            stroke(&mut app, "Tab");
+            stroke(&mut app, "Tab");
+            stroke(&mut app, "Delete");
+            stroke(&mut app, "Delete");
+            assert_eq!(app.list_close.as_ref().map(|close| close.selected), Some(2));
+            assert!(!app.closed_buffers.contains(&0), "{label}: edits kept");
+            assert_eq!(app.pending_control, None);
+        }
+        // Another binding still answers.
+        let (mut app, _root) = project("close-opening-other");
+        let ui =
+            Bindings::with_unchecked_entries(&[(TableId::Question, OPENING)], KeyStroke::char(' '))
+                .unwrap();
+        app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
+        app.open_buffer_picker();
+        stroke(&mut app, "Delete");
+        stroke(&mut app, "Ctrl-g");
+        stroke(&mut app, "Ctrl-y");
+        assert!(
+            app.list_close.is_none(),
+            "Cancel is selected: nothing closes"
+        );
+        assert!(!app.closed_buffers.contains(&0));
+    }
 }
 
 /// D27: the leader cancels an ordinary confirmation whatever is typed

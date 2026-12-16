@@ -57,13 +57,15 @@
 //! 1), the provider decisions (rows 4 and 5), every confirmation of row 14
 //! but the three that read a typed name (`text-confirmation`: branch
 //! switch, branch deletion, worktree removal) and the close question, whose
-//! single keys keep the checks of the key that opened it (its sequences run
-//! through `run_control_step` all the same), the action menus (row 15),
+//! single keys of one step its executor runs (both paths apply its
+//! opening-key checks, `list_close_refuses`), the action menus (row 15),
 //! and the buffer, terminal and session menus over the list (row 17). The
-//! confirmations' option keys (`y Y n N` at the tree's delete question, `P`
-//! at the filesystem confirmation) are entries that never start or continue
-//! a sequence; one read after a prefix it does not continue is read and
-//! classified alone, and held, by nobody. A menu's choice keys (the context actions'
+//! confirmations' option keys (by default `y Y n N` at the tree's delete
+//! question, `P` at the filesystem confirmation) are entries: whichever
+//! keys the table binds alone to an option action (`Bindings::option_key`)
+//! never continue a sequence (validation), and one read after a prefix it
+//! does not continue is read and classified alone (`control_structural`),
+//! and held, by nobody. A menu's choice keys (the context actions'
 //! letters, the path menu's `r` and `s`) are read raw and never start or
 //! continue a sequence (`menu_choice_key`). Plugin input (row 7) and the
 //! context review (row 2) do not take sequences (`Owner::runs_compound`).
@@ -833,6 +835,20 @@ impl App {
         keys.push(key);
         let conditions = self.control_conditions(owner);
         let resolution = self.keymap.ui().resolve(owner, &keys, conditions);
+        // The close question's opening-key checks hold for every binding,
+        // whichever path runs it.
+        if surface == Surface::ListClose {
+            let first = match &resolution {
+                Resolution::Bound(binding) => Some(binding.action),
+                Resolution::Pending => Some(None),
+                Resolution::Unbound => None,
+            };
+            if let Some(first) = first
+                && self.list_close_refuses(&keys, first)
+            {
+                return Ok(true);
+            }
+        }
         match resolution {
             // A held key does not start a sequence: it would alternate
             // between starting a prefix and dropping it.
