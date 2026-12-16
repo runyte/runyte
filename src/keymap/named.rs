@@ -150,15 +150,6 @@ pub(super) fn role_target_errors(map: &super::Keymap) -> Vec<String> {
 }
 
 impl Tables {
-    /// Whether a list or merge review runs the bindings of `id`, even one that
-    /// inherits from it.
-    pub fn owned(&self, id: ModeId) -> bool {
-        self.contexts(id).iter().any(|&(mode, scope)| {
-            mode == Mode::List
-                || (scope.is_merge_review() && self.mode_for(mode, scope) == Some(id))
-        })
-    }
-
     /// The mode a failure belongs to: the one whose `after-each` failed, or the
     /// one the key was pressed in.
     pub fn mistaken_mode(&self, failure: &super::flow::Failure) -> ModeId {
