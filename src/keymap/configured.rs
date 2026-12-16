@@ -1341,6 +1341,10 @@ fn parse_variables(value: Option<&Value>, errors: &mut Vec<String>) -> Vec<(Stri
     declared
 }
 
+/// How the report of a variable nothing uses ends. The variable is still
+/// declared, so the report rejects no entry.
+const UNUSED_VARIABLE: &str = " is not used by any key, menu title or other variable";
+
 /// The reports of the variables the configuration declares that nothing
 /// uses: no key of its tables, no menu title and no other variable. A name
 /// nothing uses is most often a misspelled override.
@@ -1376,12 +1380,7 @@ fn unused_variables(
             variables.get(name).is_some_and(|variable| !variable.preset)
                 && !used.contains(name.as_str())
         })
-        .map(|(name, _)| {
-            format!(
-                "{} is not used by any key, menu title or other variable",
-                variable_path(name)
-            )
-        })
+        .map(|(name, _)| format!("{}{UNUSED_VARIABLE}", variable_path(name)))
         .collect()
 }
 
@@ -1532,6 +1531,8 @@ pub(crate) fn has_mistake(errors: &[String], error: &str) -> bool {
 pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> usize {
     errors
         .into_iter()
+        // A variable nothing uses is reported and kept.
+        .filter(|error| !error.ends_with(UNUSED_VARIABLE))
         .map(|error| {
             if let Some((entry, _)) = error.split_once(" rejected:") {
                 entry
@@ -2983,6 +2984,30 @@ mod tests {
             compiled.errors,
             ["keys.variables rejected: at most 256 variables"]
         );
+    }
+
+    #[test]
+    fn a_variable_nothing_uses_is_reported_and_rejects_nothing() {
+        let compiled = configured(
+            "keys: {variables: {Leadr: Ctrl-x, Tools: F5, Used: F6}}\ntables: {text-normal: {bind: {Used a: select-all}}}\n",
+        );
+        assert_eq!(
+            compiled.errors,
+            [
+                "keys.variables.Leadr is not used by any key, menu title or other variable",
+                "keys.variables.Tools is not used by any key, menu title or other variable",
+            ]
+        );
+        assert_eq!(compiled.keymap.leader(), Key::char(' '));
+        assert_eq!(
+            rejected_entry_count(compiled.errors.iter().map(String::as_str)),
+            0
+        );
+        // A variable that another uses is used.
+        let chained = configured(
+            "keys: {variables: {Base: F5, Tools: Base t}}\ntables: {text-normal: {bind: {Tools a: select-all}}}\n",
+        );
+        assert!(chained.errors.is_empty(), "{:?}", chained.errors);
     }
 
     #[test]
