@@ -70,7 +70,7 @@ Repository-local skills live in `skills/`; read the relevant skill's `SKILL.md` 
   such as `modal` and `typing`, the list tables, and the 38 built-in **control
   tables** of prompts, menus and other **controls**, which the code calls UI
   owners. A **key variable** under `keys.variables` names a key sequence, such
-  as `Leader`. See `context/plans/active/PLAN_KEY_TABLES.md`.
+  as `Leader`. See `context/plans/completed/PLAN_KEY_TABLES.md`.
 
 ## Storage boundary
 
