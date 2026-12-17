@@ -559,14 +559,13 @@ fn a_held_key_approves_no_merge() {
 }
 
 #[test]
-#[cfg(not(windows))]
 fn a_held_key_stops_no_plugin() {
     use crate::plugin::manager::{Action, Phase};
     let manager = |yaml: &str| {
         let config: Config = serde_yaml::from_str(yaml).unwrap();
         let mut app = App::new(config, None).unwrap();
         assert!(app.key_configuration_errors().is_empty());
-        app.update_plugin_manager(vec![plugin_manager::entry(
+        app.update_plugin_manager(vec![plugin_manager_entry(
             0,
             "alpha",
             Phase::Running,

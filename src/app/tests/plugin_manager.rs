@@ -1,25 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use super::plugin_manager_entry as entry;
 use super::*;
-use crate::plugin::manager::{Action, Entry, Intent, Phase};
-
-pub(super) fn entry(index: usize, id: &str, phase: Phase, owner: Option<usize>) -> Entry {
-    Entry {
-        config_index: index,
-        configured_id: id.into(),
-        enabled: phase != Phase::Disabled,
-        valid: true,
-        phase,
-        owner,
-        granted: vec!["views".into(), "jobs".into()],
-        jobs: 1,
-        activities: 2,
-        helpers: 3,
-        cleanup: 0,
-        diagnostic: None,
-        compatibility: "Host 0.3.0; runyte-1; effective >=0.3.0, <0.4.0".into(),
-    }
-}
+use crate::plugin::manager::{Action, Intent, Phase};
 
 #[test]
 fn plugin_manager_refresh_preserves_filtered_identity_without_idle_or_hidden_redraw() {

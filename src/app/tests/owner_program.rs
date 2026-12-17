@@ -131,13 +131,12 @@ fn conditions_choose_the_steps_of_a_list_binding() {
     assert_eq!(selected(&app), 0);
 }
 
-#[cfg(not(windows))]
 #[test]
 fn a_list_binding_ends_where_another_list_opens() {
     let mut app = editor("      F6: [list-accept, list-next]\n      F7: [list-next, list-next]\n");
     app.update_plugin_manager(vec![
-        super::plugin_manager::entry(0, "alpha", crate::plugin::manager::Phase::Running, Some(1)),
-        super::plugin_manager::entry(1, "beta", crate::plugin::manager::Phase::Running, Some(2)),
+        plugin_manager_entry(0, "alpha", crate::plugin::manager::Phase::Running, Some(1)),
+        plugin_manager_entry(1, "beta", crate::plugin::manager::Phase::Running, Some(2)),
     ]);
     app.execute_command("plugins").unwrap();
     keys(&mut app, "F6");
@@ -1259,7 +1258,7 @@ fn a_session_list_rebuilt_with_the_same_sessions_keeps_a_prefix() {
 #[test]
 fn a_plugin_manager_refreshed_with_the_same_plugins_keeps_a_prefix() {
     use crate::plugin::manager::Phase;
-    let entry = super::plugin_manager::entry;
+    let entry = plugin_manager_entry;
     let mut app = editor("      F5 F6: [list-last]\n");
     let mut entries = vec![
         entry(0, "alpha", Phase::Running, Some(1)),
@@ -1285,7 +1284,7 @@ fn a_plugin_manager_refreshed_with_the_same_plugins_keeps_a_prefix() {
 fn under_a_prefix_the_plugin_managers_return_key_drops_only_the_prefix() {
     use crate::plugin::manager::Phase;
     let mut app = editor("      F5 F6: [list-last]\n");
-    app.update_plugin_manager(vec![super::plugin_manager::entry(
+    app.update_plugin_manager(vec![plugin_manager_entry(
         0,
         "alpha",
         Phase::Running,
@@ -1343,7 +1342,7 @@ fn the_session_manager_binds_meta_digits() {
 fn a_held_key_completes_no_list_sequence_that_decides_a_plugin() {
     use crate::plugin::manager::Phase;
     let mut app = editor("      F5 F6: [list-accept]\n");
-    app.update_plugin_manager(vec![super::plugin_manager::entry(
+    app.update_plugin_manager(vec![plugin_manager_entry(
         0,
         "alpha",
         Phase::Running,

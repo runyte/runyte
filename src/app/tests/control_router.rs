@@ -234,6 +234,8 @@ fn worktree_removal(app: &mut App, root: &std::path::Path, authorization: Deleti
             required_authorization: authorization,
         },
         session: None,
+        #[cfg(windows)]
+        reviewed_live: None,
         input: String::new(),
         cursor: 0,
     });

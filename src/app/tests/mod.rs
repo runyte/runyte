@@ -316,6 +316,32 @@ fn close_test_terminals(app: &mut App) {
         cleanup();
     }
 }
+
+/// A `:plugins` row as the host publishes it, for tests that drive the plugin
+/// manager's list without starting a plugin.
+fn plugin_manager_entry(
+    index: usize,
+    id: &str,
+    phase: crate::plugin::manager::Phase,
+    owner: Option<usize>,
+) -> crate::plugin::manager::Entry {
+    crate::plugin::manager::Entry {
+        config_index: index,
+        configured_id: id.into(),
+        enabled: phase != crate::plugin::manager::Phase::Disabled,
+        valid: true,
+        phase,
+        owner,
+        granted: vec!["views".into(), "jobs".into()],
+        jobs: 1,
+        activities: 2,
+        helpers: 3,
+        cleanup: 0,
+        diagnostic: None,
+        compatibility: "Host 0.3.0; runyte-1; effective >=0.3.0, <0.4.0".into(),
+    }
+}
+
 #[test]
 fn configured_leader_is_owned_by_the_app_and_space_becomes_insertable() {
     let config = Config {

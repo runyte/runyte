@@ -7,7 +7,6 @@
 use super::*;
 use crate::{
     git::{Repository, StashMutation},
-    terminal::SentTextUndo,
     test_support::TestRuntimeRoot,
 };
 
@@ -194,6 +193,8 @@ fn a_paste_under_a_control_does_not_reach_the_list_filter_beneath() {
 #[cfg(unix)]
 #[test]
 fn a_paste_under_a_control_does_not_reach_the_terminal_beneath() {
+    use crate::terminal::SentTextUndo;
+
     for (name, open, still_open) in controls() {
         let (mut app, root) = project("paste-terminal");
         open(&mut app, &root);
