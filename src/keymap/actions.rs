@@ -186,7 +186,7 @@ pub(super) fn resolve_action(
             .any(|command| command.metadata().name == rest)
             || command::resolve_command(rest).is_some())
     {
-        return Err(format!("write {rest} without the colon"));
+        return Err(format!("write {rest:?} without the colon"));
     }
     let editor = EditorCommand::ALL
         .iter()

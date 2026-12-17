@@ -146,11 +146,11 @@ fn malformed_names_aliases_and_misplaced_entries_are_refused_one_by_one() {
         ),
         (
             "key-tables: {text-normal: {bind: {F12: ':write'}}}",
-            "write write without the colon",
+            "write \"write\" without the colon",
         ),
         (
             "key-tables: {text-normal: {bind: {F12: ':move-right'}}}",
-            "write move-right without the colon",
+            "write \"move-right\" without the colon",
         ),
         (
             "key-tables: {text-normal: {bind: {F12: '::plugin.case.upper'}}}",
