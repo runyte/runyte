@@ -916,3 +916,29 @@ fn a_preset_files_key_with_its_own_variables_meets_a_moved_variable() {
     assert_eq!(runs(&keymap, "text-normal", "F5").as_deref(), Some("save"));
     assert!(runs(&keymap, "text-normal", "g e").is_some());
 }
+
+/// A mistake in a preset's control table is reported once, under the
+/// preset file's name, and the rest of the table stands.
+#[test]
+fn a_mistake_in_a_preset_s_control_table_is_reported_once() {
+    let directory = Directory::new(
+        "keys: {preset: mine}\n",
+        &[(
+            "mine",
+            "key-tables: {completion: {bind: {F5 F6: next, F7: accept}}}\n",
+        )],
+    );
+    let (keymap, errors) = directory.compiled();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("presets.d/mine.yaml: key-tables.completion.bind.F5 F6: "),
+        "{errors:?}"
+    );
+    assert_eq!(
+        keymap.ui().lookup(
+            crate::keymap::ui::Owner::Completion,
+            KeyStroke::plain(KeyCode::Function(7))
+        ),
+        Some(crate::keymap::ui::Action::Accept)
+    );
+}

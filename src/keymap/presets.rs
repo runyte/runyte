@@ -245,6 +245,19 @@ pub(super) fn combined(
         keys = own.clone();
     }
     let own_bind = keys.remove("bind");
+    // The file's control entries that compiled, as written: those it got
+    // wrong were reported with its name and are not the person's to repeat.
+    if keys.remove(super::ui::CONTROL_TABLES).is_some() {
+        let controls = keymap
+            .ui()
+            .export()
+            .into_iter()
+            .map(|(table, bind)| (Value::from(table), Value::Mapping(bind)))
+            .collect::<Mapping>();
+        if !controls.is_empty() {
+            keys.insert(super::ui::CONTROL_TABLES.into(), controls.into());
+        }
+    }
     let start = if keymap.defaults_disabled {
         Base::Empty
     } else {
