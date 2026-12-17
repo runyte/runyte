@@ -237,23 +237,37 @@ pub(super) fn validate_keys(
         return Err("leading counts remain structural input".into());
     }
 
-    if sequence.as_slice().iter().skip(1).any(|key| {
+    let modal = matches!(mode, Mode::Normal | Mode::Select);
+    if let Some(key) = sequence.as_slice().iter().skip(1).find(|key| {
         if scope.is_merge_review() {
             base.ui()
-                .lookup_unconditional(super::ui::Owner::MergePrefix, *key)
+                .lookup_unconditional(super::ui::Owner::MergePrefix, **key)
                 .is_some()
         } else {
             !value.is_null()
-                && if matches!(mode, Mode::Normal | Mode::Select) {
+                && if modal {
                     base.ui()
-                        .lookup_unconditional(super::ui::Owner::GrammarPrefix, *key)
+                        .lookup_unconditional(super::ui::Owner::GrammarPrefix, **key)
                         .is_some()
                 } else {
                     matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
                 }
         }
     }) {
-        return Err("key is owned by overlay dismissal or prefix cancellation".into());
+        // What the key does after the first, and what the person can do.
+        return Err(if scope.is_merge_review() {
+            format!(
+                "after the first key, {key} starts the review's keys again; use another key there, or move it in key-tables.merge-prefix.bind"
+            )
+        } else if modal {
+            format!(
+                "after the first key, {key} cancels or steps back in an unfinished key sequence; use another key there, or move that role in key-tables.prefix.bind"
+            )
+        } else {
+            format!(
+                "after the first key, {key} drops an unfinished key sequence here; use another key there"
+            )
+        });
     }
 
     // Digits are the structural session numbers, as typed: with Ctrl, Alt,

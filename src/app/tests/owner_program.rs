@@ -992,12 +992,13 @@ fn a_list_runs_a_sequence_and_shows_its_prefix_with_hints() {
     );
     keys(&mut app, "F5");
     assert_eq!(selected(&app), 0);
+    // The prefix's own title shows, as a control's does.
     assert_eq!(
         pending(&app).as_deref(),
-        Some("F5 … (list; Esc drops the keys)")
+        Some("F5 … Rows (list; Esc drops the keys)")
     );
     let hints = app.list_prefix_hints().unwrap();
-    assert_eq!(hints.title, "Keys: F5 …");
+    assert_eq!(hints.title, "Keys: F5 … Rows");
     assert!(
         hints.rows.iter().any(|row| row.label == "F5 F6"),
         "{:?}",
@@ -1170,7 +1171,7 @@ fn a_list_entry_follows_the_text_rule_and_the_limit() {
         ),
         (
             "F5 Esc: list-next",
-            "key-tables.list.bind.F5 Esc: key is owned by overlay dismissal or prefix cancellation",
+            "key-tables.list.bind.F5 Esc: after the first key, Esc drops an unfinished key sequence here; use another key there",
         ),
     ] {
         let config: Config =
@@ -1456,4 +1457,18 @@ fn list_sequences_give_no_advice() {
     );
     assert_eq!(compiled.errors, [""; 0]);
     assert_eq!(compiled.advice, [""; 0]);
+}
+
+/// A list's prefix hints do not scroll, so the keys that scroll the
+/// editing modes' hints are free after the first key of a list sequence.
+#[test]
+fn a_list_sequence_may_continue_with_the_hint_scroll_keys() {
+    let mut app = list(
+        "      Ctrl-g Ctrl-n: [list-next, list-next]\n      Ctrl-g Down: list-last\n",
+        9,
+    );
+    keys(&mut app, "Ctrl-g Ctrl-n");
+    assert_eq!(selected(&app), 2);
+    keys(&mut app, "Ctrl-g Down");
+    assert_eq!(selected(&app), 8);
 }

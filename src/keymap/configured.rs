@@ -1644,13 +1644,17 @@ fn leave_out_broken_list_entries(
             .or_else(|| {
                 keys.iter()
                     .skip(1)
-                    .any(|key| {
+                    .find(|key| {
                         matches!(
                             key.code,
                             crate::input::KeyCode::Escape | crate::input::KeyCode::Backspace
                         )
                     })
-                    .then(|| "key is owned by overlay dismissal or prefix cancellation".to_owned())
+                    .map(|key| {
+                        format!(
+                            "after the first key, {key} drops an unfinished key sequence in a list; use another key there"
+                        )
+                    })
             });
         let Some(reason) = reason else {
             return true;
@@ -3528,7 +3532,7 @@ mod tests {
             ));
             assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
             assert!(
-                compiled.errors[0].contains("hint-scroll"),
+                compiled.errors[0].contains("Ctrl-n scrolls the key hints"),
                 "{:?}",
                 compiled.errors
             );

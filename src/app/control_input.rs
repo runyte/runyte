@@ -1123,17 +1123,30 @@ impl App {
             }
             None => "list",
         };
-        // A control's prefix with the title the person gave it.
-        let title = pending
-            .instance
-            .owner
-            .and_then(|owner| self.keymap.ui().title(owner, &pending.keys))
-            .map(|title| format!(" {title}"))
-            .unwrap_or_default();
+        // A prefix with the title the person gave it, a list's from its
+        // list table.
+        let title = match pending.instance.owner {
+            Some(owner) => self.keymap.ui().title(owner, &pending.keys),
+            None => self.list_prefix_title(&pending.keys),
+        }
+        .map(|title| format!(" {title}"))
+        .unwrap_or_default();
         Some(format!(
             "{} …{title} ({table}; Esc drops the keys)",
             spell(&pending.keys),
         ))
+    }
+
+    /// The title of a prefix of the open list's table, `{ menu: TITLE }`.
+    pub(crate) fn list_prefix_title(&self, keys: &[KeyStroke]) -> Option<&str> {
+        let scope = self.list_binding_scope();
+        self.keymap.menu_title(
+            crate::command::Mode::List,
+            scope,
+            self.keymap
+                .named_mode_for(crate::command::Mode::List, scope),
+            &crate::keymap::KeySequence::new(keys.iter().copied()),
+        )
     }
 
     /// Resolves `key` for the control of `surface` when that control has

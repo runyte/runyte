@@ -3964,7 +3964,10 @@ impl App {
             layout: OverlayLayout::Bottom,
             legend: Vec::new(),
             actions: vec![OverlayAction::new("Esc", "drop the keys")],
-            title: format!("Keys: {} …", state.display_pending()),
+            title: match self.list_prefix_title(keys) {
+                Some(title) => format!("Keys: {} … {title}", state.display_pending()),
+                None => format!("Keys: {} …", state.display_pending()),
+            },
             query: String::new(),
             query_placeholder: String::new(),
             column_header: None,

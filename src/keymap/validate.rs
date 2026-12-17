@@ -326,25 +326,23 @@ pub(super) fn with_input_policy(
                         ),
                     });
                 }
-                // Discovery observes every prefix, while typing too, so its
-                // scroll keys are reserved after the first key of any.
-                let hint_reservation = !scope.is_merge_review()
+                // Discovery observes every prefix of the editing modes, while
+                // typing too, so its scroll keys are reserved after the first
+                // key of any there. A list's prefix hints do not scroll, and
+                // a merge review reads its own keys.
+                let hint_reservation = mode != Mode::List
+                    && !scope.is_merge_review()
                     && binding.sequence.as_slice().iter().skip(1).any(|key| {
                         policy.is_some_and(|ui| ui.unconditional_hint_action(*key).is_some())
                     });
                 if modal_reservation || hint_reservation {
                     violations.push(Violation {
-                    named_mode: None,
+                        named_mode: None,
                         kind: ViolationKind::ReservedGrammarKey,
                         mode,
                         scope,
                         sequences: vec![binding.sequence.clone()],
-                        message: format!(
-                            "{} uses a reserved count, prefix-cancellation, or hint-scroll key in {} {:?}",
-                            binding.sequence,
-                            mode.label(),
-                            scope
-                        ),
+                        message: reserved_key_message(&binding.sequence, scope, policy),
                     });
                 }
                 if let Some(previous) = by_sequence.insert(&binding.sequence, binding) {
@@ -582,6 +580,46 @@ pub fn assert_valid(keymap: &super::Keymap) {
             .collect::<Vec<_>>()
             .join("; ")
     );
+}
+
+/// Why `sequence` cannot have a key the editor reserves while a key
+/// sequence is pending, and what the person can do instead.
+fn reserved_key_message(
+    sequence: &KeySequence,
+    scope: BindingScope,
+    policy: Option<&super::ui::Bindings>,
+) -> String {
+    use super::ui::{Action, Owner};
+    let keys = sequence.as_slice();
+    if scope != BindingScope::DirectoryTree
+        && keys.first().is_some_and(|key| {
+            key.modifiers.is_empty() && matches!(key.code, KeyCode::Char('1'..='9'))
+        })
+    {
+        return format!(
+            "{sequence}: a digit first starts a count in Normal and Select; begin the sequence with another key"
+        );
+    }
+    let found = keys.iter().skip(1).find_map(|key| {
+        let ui = policy?;
+        let what = match ui.lookup_unconditional(Owner::GrammarPrefix, *key) {
+            Some(Action::Cancel) => "cancels an unfinished key sequence",
+            Some(Action::Back) => "steps back in an unfinished key sequence",
+            _ => match ui.unconditional_hint_action(*key)? {
+                Action::Next | Action::Previous => "scrolls the key hints",
+                _ => return None,
+            },
+        };
+        Some((*key, what))
+    });
+    match found {
+        Some((key, what)) => format!(
+            "{sequence}: after the first key, {key} {what}; use another key there, or give that role another key in key-tables.prefix.bind"
+        ),
+        None => {
+            format!("{sequence} uses a key the editor reserves while a key sequence is pending")
+        }
+    }
 }
 
 #[cfg(test)]
