@@ -5876,9 +5876,20 @@ impl KeymapMemo {
 /// key hints reading the same registry after a reload.
 pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
     static MEMO: KeymapMemo = KeymapMemo::new();
-    MEMO.get_or_init(KeymapConfiguration::from(config), || {
-        compile_configured_keymaps_uncached(config)
-    })
+    let key = KeymapConfiguration::from(config);
+    let compile = |key| MEMO.get_or_init(key, || compile_configured_keymaps_uncached(config));
+    // Tests run side by side, each on a thread of its own, and between them
+    // compile far more configurations than the memo keeps. Each test keeps
+    // what it compiled for itself too, where no other test reads it.
+    #[cfg(test)]
+    {
+        thread_local! {
+            static TEST_MEMO: KeymapMemo = const { KeymapMemo::new() };
+        }
+        TEST_MEMO.with(|memo| memo.get_or_init(key.clone(), || compile(key)))
+    }
+    #[cfg(not(test))]
+    compile(key)
 }
 
 fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {

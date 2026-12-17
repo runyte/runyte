@@ -496,6 +496,19 @@ fn pointer_rows(map: &Keymap) -> Vec<String> {
 
 type Compiled = Vec<(&'static str, Arc<Keymap>)>;
 
+/// The Runyte preset as it compiles for `platform`, compiled once for every
+/// dump that goes over it.
+fn platform_preset(fast: bool, platform: Platform) -> &'static Keymap {
+    static CACHE: [OnceLock<Keymap>; 2 * PLATFORMS.len()] =
+        [const { OnceLock::new() }; 2 * PLATFORMS.len()];
+    let slot = PLATFORMS
+        .iter()
+        .position(|&(each, _)| each == platform)
+        .expect("a platform of the dumps");
+    CACHE[2 * slot + usize::from(fast)]
+        .get_or_init(|| compile_for_platform(&DOCUMENT, fast, platform).expect("Runyte preset"))
+}
+
 /// The keymaps of one preset and fast-pane setting, one per platform,
 /// compiled once for every test that reads them.
 fn compile(preset: &str, fast: bool) -> &'static Compiled {
@@ -509,17 +522,15 @@ fn compile(preset: &str, fast: bool) -> &'static Compiled {
         PLATFORMS
             .iter()
             .map(|&(platform, name)| {
-                let runyte =
-                    compile_for_platform(&DOCUMENT, fast, platform).expect("Runyte preset");
+                let runyte = platform_preset(fast, platform);
                 let map = if preset == "vim" {
                     let config: crate::config::Config =
                         serde_yaml::from_str("keys: {preset: vim}").expect("configuration");
-                    let compiled =
-                        super::super::configured::compile_configuration(&config, &runyte);
+                    let compiled = super::super::configured::compile_configuration(&config, runyte);
                     assert!(compiled.errors.is_empty(), "{name}: {:?}", compiled.errors);
                     compiled.keymap
                 } else {
-                    Arc::new(runyte)
+                    Arc::new(runyte.clone())
                 };
                 (name, map)
             })
@@ -912,10 +923,10 @@ fn setting_dump(setting: &str, preset: &str, fast: bool) -> String {
     let compiled = PLATFORMS
         .iter()
         .map(|&(platform, name)| {
-            let runyte = compile_for_platform(&DOCUMENT, fast, platform).expect("Runyte preset");
+            let runyte = platform_preset(fast, platform);
             let config: crate::config::Config =
                 serde_yaml::from_str(&source).expect("configuration");
-            let compiled = super::super::configured::compile_configuration(&config, &runyte);
+            let compiled = super::super::configured::compile_configuration(&config, runyte);
             assert!(compiled.errors.is_empty(), "{name}: {:?}", compiled.errors);
             (name, compiled.keymap)
         })
