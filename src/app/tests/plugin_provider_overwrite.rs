@@ -465,3 +465,20 @@ fn stale_provider_remapped_acceptance_cannot_authorize_an_unrelated_plugin_comma
         !cfg!(windows)
     );
 }
+
+/// A leader on `Shift-Enter`, which the editing tables refuse but the
+/// controls take, cancels the overwrite: the leader's exact key comes
+/// before the confirmation's `Any-Enter`, and only `Enter` still accepts.
+#[test]
+fn a_control_only_shift_enter_leader_cancels_the_overwrite() {
+    let (mut app, intent) = fixture("write");
+    app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
+    configure_overwrite(&mut app, "variables: {Leader: Shift-Enter}");
+    show(&mut app, &intent, true).unwrap();
+    app.handle_input(InputEvent::Key(KeyStroke::parse("Shift-Enter").unwrap()))
+        .unwrap();
+    assert!(app.plugins.provider_overwrite.is_none());
+    let decisions = app.take_provider_overwrite_decisions();
+    assert_eq!(decisions.len(), 1);
+    assert!(decisions[0].context.is_none(), "cancelled, not accepted");
+}

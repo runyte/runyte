@@ -1101,17 +1101,23 @@ impl App {
             && !self.surface_open(Surface::PaneGeometry)
         {
             return (!surface.pending_keys.is_empty()).then(|| {
+                let title = self
+                    .keymap
+                    .ui()
+                    .title(Owner::ContextReview, surface.pending_keys.as_slice())
+                    .map(|title| format!(" {title}"))
+                    .unwrap_or_default();
                 format!(
-                    "{} … ({}; Esc drops the keys)",
+                    "{} …{title} ({}; Esc drops the keys)",
                     spell(surface.pending_keys.as_slice()),
-                    Owner::ContextReview.name()
+                    Owner::ContextReview.table_name()
                 )
             });
         }
         let pending = self.live_pending()?;
-        // A list's prefix is shown under its table's name.
+        // A prefix is shown under the name of the table it is written in.
         let table = match pending.instance.owner {
-            Some(owner) => owner.name(),
+            Some(owner) => owner.table_name(),
             None if self.list_binding_scope() == crate::keymap::BindingScope::SessionManager => {
                 "session-manager"
             }

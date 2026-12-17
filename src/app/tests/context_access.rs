@@ -936,3 +936,18 @@ fn focus_loss_and_a_pane_preview_above_drop_the_review_prefix() {
     assert!(app.context_overlay_active());
     assert!(!pending(&app));
 }
+
+/// A title the person gives a prefix of the review shows with its keys.
+#[test]
+fn the_review_s_pending_line_shows_the_person_s_title() {
+    let mut app = ready();
+    configure_review(
+        &mut app,
+        "control-tables: {context-review: {g: {menu: Go}}}",
+    );
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(
+        app.live_pending_display().as_deref(),
+        Some("g … Go (context-review; Esc drops the keys)")
+    );
+}

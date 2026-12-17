@@ -209,7 +209,7 @@ fn menu_defaults_preserve_every_legacy_modifier_combination() {
 fn a_table_drops_the_leader_entry_it_inherits_with_null() {
     for (leader, spelling) in [
         (KeyStroke::char('r'), "r"),
-        (KeyStroke::plain(KeyCode::Escape), "Esc"),
+        (KeyStroke::plain(KeyCode::Down), "Down"),
     ] {
         let defaults = with_leader(leader);
         assert_eq!(
@@ -218,9 +218,9 @@ fn a_table_drops_the_leader_entry_it_inherits_with_null() {
         );
         let (map, errors) = configured_under("path-actions: {Leader: null}", spelling);
         assert!(errors.is_empty(), "{errors:?}");
-        // What the literal entries say is left: menu's Tab cancels, and the
-        // path menu reads its letters raw.
-        let expected = (leader.code == KeyCode::Escape).then_some(Action::Cancel);
+        // What the literal entries say is left: the navigation keys' `Any-Down`
+        // moves, and the path menu reads its letters raw.
+        let expected = (leader.code == KeyCode::Down).then_some(Action::Next);
         assert_eq!(map.lookup(Owner::PathActions, leader), expected);
         assert_eq!(
             map.lookup(Owner::ContextActions, leader),
@@ -1284,7 +1284,11 @@ fn a_person_s_sequences_steps_and_conditions_resolve_where_the_control_takes_the
         ),
         (
             "hover: {F5 F6: accept}",
-            "this control reads one key and runs one action per entry",
+            "key-tables.hover.bind.F5 F6: this control reads one key and runs one action per entry: it passes the keys it does not bind on to the editor",
+        ),
+        (
+            "prefix: {F5: [cancel, back]}",
+            "this control reads one key and runs one action per entry: it acts on the editor's own pending key sequence",
         ),
         (
             "plugin-manager-actions: {F5 F6: cancel}",
@@ -1439,7 +1443,8 @@ fn a_leader_that_breaks_a_control_s_rule_leaves_out_that_table_s_entry_with_advi
     assert_eq!(
         compiled.advice,
         [
-            "Leader in control table plugin-manager-actions would be F12 F11: this control does not take sequences or several steps; the entry was left out. Write Leader: null in key-tables.plugin-manager-actions.bind to leave it out yourself, or bind another key there"
+            "Leader in control table plugin-manager-actions would be F12 F11: this control does not take sequences or several steps; the entry was left out. Write Leader: null in key-tables.plugin-manager-actions.bind to leave it out yourself, or bind another key there",
+            "Leader in control table native-preview would be F12 F11: this control reads one key and runs one action per entry: the desktop window reads its keys itself; the entry was left out. Write Leader: null in key-tables.native-preview.bind to leave it out yourself, or bind another key there",
         ]
     );
     let keys = [
@@ -1454,8 +1459,151 @@ fn a_leader_that_breaks_a_control_s_rule_leaves_out_that_table_s_entry_with_advi
         Resolution::Bound(binding) if binding.action == Some(Action::Cancel)
     ));
     // The person's own entry for those keys in that table silences it.
-    let section: serde_yaml::Value =
-        serde_yaml::from_str("plugin-manager-actions: {Leader: null}").unwrap();
+    let section: serde_yaml::Value = serde_yaml::from_str(
+        "plugin-manager-actions: {Leader: null}\nnative-preview: {Leader: null}",
+    )
+    .unwrap();
     let compiled = compile(Some(&section), &variables).expect("no conflict");
     assert!(compiled.advice.is_empty(), "{:?}", compiled.advice);
+    // One that was itself refused says nothing: the advice stays.
+    let section: serde_yaml::Value =
+        serde_yaml::from_str("plugin-manager-actions: {'F12 F11': cancel}").unwrap();
+    let compiled = compile(Some(&section), &variables).expect("no conflict");
+    assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+    assert!(
+        compiled
+            .advice
+            .iter()
+            .any(|line| line.starts_with("Leader in control table plugin-manager-actions")),
+        "{:?}",
+        compiled.advice
+    );
+}
+
+/// A choice key stays a choice through a variable of the person's: only a
+/// built-in entry spelled with a variable, the leader's, stands on one.
+#[test]
+fn a_person_s_variable_cannot_put_an_entry_on_a_choice_key() {
+    for (table, owner, choice) in [
+        ("context-review", Owner::ContextReview, 'x'),
+        ("path-actions", Owner::PathActions, 'r'),
+    ] {
+        let (map, errors) = configured_with(
+            &format!("{table}: {{Pick: accept}}"),
+            &format!("variables: {{Pick: {choice}}}"),
+        );
+        assert_eq!(errors.len(), 1, "{table}: {errors:?}");
+        assert!(
+            errors[0].starts_with(&format!("key-tables.{table}.bind.Pick: ")),
+            "{errors:?}"
+        );
+        assert!(errors[0].contains("choice or input"), "{errors:?}");
+        assert_ne!(
+            map.lookup(owner, KeyStroke::char(choice)),
+            Some(Action::Accept),
+            "{table}"
+        );
+    }
+    // A moved leader is the built-in entry, and still cancels on one.
+    let map = with_leader(KeyStroke::char('r'));
+    assert_eq!(
+        map.lookup(Owner::PathActions, KeyStroke::char('r')),
+        Some(Action::Cancel)
+    );
+}
+
+/// A table holding only a title keeps it, and an export writes it.
+#[test]
+fn a_table_with_only_a_title_keeps_it() {
+    let (map, errors) = configured("context-review: {g: {menu: Go}}");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        map.title(Owner::ContextReview, &[KeyStroke::char('g')]),
+        Some("Go")
+    );
+    let exported = map.export();
+    assert_eq!(exported.len(), 1, "{exported:?}");
+    assert_eq!(exported[0].0, "context-review");
+}
+
+/// A person's entry in a parent table that a built-in entry of a table
+/// inheriting it decides otherwise is reported once, naming those tables.
+#[test]
+fn an_entry_a_child_table_hides_is_advised_once() {
+    let config: crate::config::Config =
+        serde_yaml::from_str("key-tables: {prompt: {bind: {Tab: accept}}}").unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let hidden = compiled
+        .advice
+        .iter()
+        .filter(|line| line.starts_with("key-tables.prompt.bind.Tab: "))
+        .collect::<Vec<_>>();
+    assert_eq!(hidden.len(), 1, "{:?}", compiled.advice);
+    assert!(hidden[0].contains("picker"), "{hidden:?}");
+    // Where the child agrees, nothing is said.
+    let config: crate::config::Config =
+        serde_yaml::from_str("key-tables: {menu: {bind: {F5: cancel}}}").unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.advice.is_empty(), "{:?}", compiled.advice);
+}
+
+/// The document preview keeps the source's leader and window key, wherever
+/// they are.
+#[test]
+fn the_preview_keeps_the_leader_and_the_window_key_open() {
+    let map = Bindings::default();
+    for key in [
+        KeyStroke::char(' '),
+        KeyStroke::ctrl('w'),
+        KeyStroke::char(':'),
+    ] {
+        assert_eq!(
+            map.lookup(Owner::NativePreview, key),
+            Some(Action::KeepOpenAndContinue),
+            "{key:?}"
+        );
+    }
+    let map = with_leader(KeyStroke::plain(KeyCode::Function(12)));
+    assert_eq!(
+        map.lookup(
+            Owner::NativePreview,
+            KeyStroke::plain(KeyCode::Function(12))
+        ),
+        Some(Action::KeepOpenAndContinue)
+    );
+    assert_eq!(map.lookup(Owner::NativePreview, KeyStroke::char(' ')), None);
+}
+
+/// An editing table or a buffer type that names a control table is told
+/// that the name is one.
+#[test]
+fn a_mode_naming_a_control_table_is_told_what_it_is() {
+    for (source, says) in [
+        (
+            "key-tables: {mine: {inherits: prompt}}",
+            "key-tables.mine.inherits names control table \"prompt\"",
+        ),
+        (
+            "key-tables: {mine: {use-bindings: [menu]}}",
+            "key-tables.mine.use-bindings names control table \"menu\"",
+        ),
+        (
+            "buffer-types: {text: {normal: picker}}",
+            "buffer-types.text.normal names control table \"picker\"",
+        ),
+    ] {
+        let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert!(
+            compiled.errors.iter().any(|error| error.contains(says)),
+            "{source}: {:?}",
+            compiled.errors
+        );
+    }
 }

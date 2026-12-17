@@ -102,7 +102,7 @@ fn draft(app: &App) -> Layout {
 fn a_two_key_sequence_moves_the_edge_once() {
     let (mut app, _root) = resizing("control-family-pane-two-keys");
     stroke(&mut app, "g");
-    assert_eq!(message(&app), "g … (pane-resize; Esc drops the keys)");
+    assert_eq!(message(&app), "g … (pane-preview; Esc drops the keys)");
     assert_eq!(draft(&app), app.layout, "a prefix does nothing yet");
     stroke(&mut app, "l");
     assert_eq!(draft(&app), layout_after("l"));
@@ -273,7 +273,7 @@ fn a_floating_resize_and_a_move_run_sequences_too() {
     assert_eq!(after.width, before.width + 2, "grow, grow, accept");
     app.begin_placement_preview(true);
     stroke(&mut app, "g");
-    assert_eq!(message(&app), "g … (pane-move; Esc drops the keys)");
+    assert_eq!(message(&app), "g … (pane-preview; Esc drops the keys)");
     stroke(&mut app, "l");
     stroke(&mut app, "Enter");
     let moved = app

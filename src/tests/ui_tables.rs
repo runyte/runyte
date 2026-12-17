@@ -36,8 +36,18 @@ fn with_leader(spelling: &str) -> Option<Bindings> {
 /// The leaders of [`LEADERS`] that land on another entry's keys in the
 /// leader entry's table or a nearer one: `j` and `k` on the menus' own,
 /// `Enter` on the menus' accept, `Tab` on the list menus' back, `Backspace`
-/// on the tree destination's.
-const CONFLICTING_LEADERS: [&str; 5] = ["j", "k", "Enter", "Tab", "Backspace"];
+/// on the tree destination's, and `Esc`, `Ctrl-c` and `Ctrl-Down` on the
+/// document preview's back, copy and pane keys.
+const CONFLICTING_LEADERS: [&str; 8] = [
+    "j",
+    "k",
+    "Enter",
+    "Tab",
+    "Backspace",
+    "Esc",
+    "Ctrl-c",
+    "Ctrl-Down",
+];
 
 /// The control tables `source` writes as `TABLE: { KEY: STEPS }`, loaded as
 /// `key-tables.TABLE.bind` in a configuration, and what was wrong.
@@ -369,9 +379,11 @@ fn built_in_tables_parse_validate_and_cover_every_owner() {
             !chain.contains(&TableId::Navigation) || chain[0] != TableId::Navigation,
             "navigation is no control's own table"
         );
+        // The document preview's leader entry keeps it open (item 5 of the
+        // 5i review), where 0.5 kept `Space` open whatever the leader was.
         assert_eq!(
             tables.leader(owner).is_some(),
-            legacy::inherits_leader(owner),
+            legacy::inherits_leader(owner) || owner == Owner::NativePreview,
             "{owner:?} takes the leader exactly as in 0.5"
         );
     }
@@ -424,7 +436,8 @@ fn leader_entries_record_the_condition_their_callers_evaluate() {
             | Owner::StashConfirmation
             | Owner::FilesystemConfirmation
             | Owner::TreeDestination
-            | Owner::TreeDelete => Some(None),
+            | Owner::TreeDelete
+            | Owner::NativePreview => Some(None),
             Owner::TextConfirmation
             | Owner::PluginManagerActions
             | Owner::FilePicker
@@ -433,7 +446,12 @@ fn leader_entries_record_the_condition_their_callers_evaluate() {
         };
         let entry = tables.leader(owner);
         assert_eq!(entry.map(|entry| entry.condition), expected, "{owner:?}");
-        assert!(entry.is_none_or(|entry| entry.action == Cancel));
+        let action = if owner == Owner::NativePreview {
+            KeepOpenAndContinue
+        } else {
+            Cancel
+        };
+        assert!(entry.is_none_or(|entry| entry.action == action));
     }
 }
 
@@ -642,6 +660,16 @@ fn compare_with_0_5(
                 {
                     continue;
                 }
+                // The preview keeps the leader and the window key open, as
+                // the variables are and exactly, where 0.5 kept `Space` and
+                // `Ctrl-w` open with any modifiers;
+                // `the_preview_keeps_the_leader_and_the_window_key_open`.
+                if owner == Owner::NativePreview
+                    && (found == Some(KeepOpenAndContinue) || expected == Some(KeepOpenAndContinue))
+                    && key.code != KeyCode::Char(':')
+                {
+                    continue;
+                }
                 assert_eq!(
                     found, expected,
                     "{owner:?} {key:?} leader {spelling} active {active}"
@@ -772,9 +800,13 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
         };
         for owner in Owner::ALL {
             for &action in owner.actions() {
-                if option_key_action(owner, action) || review_scroll_action(owner, action) {
-                    // The option keys are in the label now; every key it
-                    // names does what it says.
+                if option_key_action(owner, action)
+                    || review_scroll_action(owner, action)
+                    || (owner, action) == (Owner::NativePreview, KeepOpenAndContinue)
+                {
+                    // The option keys are in the label now, and the
+                    // preview's leader and window key move with them; every
+                    // key it names does what it says.
                     for active in [true, false] {
                         let label = new.label_with_variables(owner, action, active);
                         for label in label.split('/').filter(|label| *label != "unbound") {
@@ -842,6 +874,11 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
                 option_key_label(owner, action)
                     .or_else(|| review_scroll_label(owner, action))
                     .or_else(|| shared_parent_label(owner, action))
+                    // Without the variables the preview keeps only `:`.
+                    .or_else(|| {
+                        ((owner, action) == (Owner::NativePreview, KeepOpenAndContinue))
+                            .then_some(&[":"][..])
+                    })
                     .unwrap_or(legacy::labels(owner, action)),
                 "{owner:?} {action:?}"
             );
@@ -991,7 +1028,12 @@ fn shifted_preview_fallbacks_follow_the_entries_that_ignore_modifiers() {
         let Some(action) = map.lookup(Owner::NativePreview, key) else {
             continue;
         };
-        if action == ForwardPane || !matches!(key.code, KeyCode::Char(_)) {
+        // The leader's and the window key's entries are exact, as the
+        // variables are.
+        if action == ForwardPane
+            || !matches!(key.code, KeyCode::Char(_))
+            || action == KeepOpenAndContinue && key.code != KeyCode::Char(':')
+        {
             continue;
         }
         let shifted = KeyStroke::new(key.code, key.modifiers | Modifiers::SHIFT);
@@ -1375,4 +1417,165 @@ fn every_declared_hint_names_a_key_that_does_what_it_says() {
             }
         }
     }
+}
+
+/// The keys the approval property is probed with: the approving keys of
+/// the confirmations, their modified forms, option letters, the leader's
+/// key and keys nothing binds.
+const APPROVAL_PROBES: [&str; 12] = [
+    "Enter",
+    "Shift-Enter",
+    "Ctrl-Enter",
+    "Esc",
+    "Tab",
+    "Space",
+    "y",
+    "Y",
+    "P",
+    "Ctrl-c",
+    "F5",
+    "Alt-y",
+];
+
+/// The keys that approve for some owner.
+fn approving(map: &Bindings) -> Vec<(Owner, KeyStroke)> {
+    let mut found = Vec::new();
+    for owner in Owner::ALL {
+        for probe in APPROVAL_PROBES {
+            let probe = key(probe);
+            if map
+                .lookup(owner, probe)
+                .is_some_and(|action| owner.approves(action))
+            {
+                found.push((owner, probe));
+            }
+        }
+    }
+    found
+}
+
+/// A person's entry that approves nothing, a `null`, an `Any-` entry or a
+/// moved variable never makes a key approve that did not before, in any
+/// control table.
+#[test]
+fn a_person_s_key_cannot_widen_an_approval() {
+    let before = approving(&Bindings::default());
+    let widened = |map: &Bindings, what: &str| {
+        for (owner, probe) in approving(map) {
+            assert!(
+                before.contains(&(owner, probe)),
+                "{what}: {probe:?} approves in {} now",
+                owner.name()
+            );
+        }
+    };
+    let tables = Tables::built_in().unwrap();
+    for &id in TableId::ALL {
+        let owners = tables.owners_of(id);
+        // An action of the table's controls that none of them approves with.
+        let Some(action) = owners
+            .iter()
+            .flat_map(|owner| owner.actions().iter().copied())
+            .find(|action| !owners.iter().any(|owner| owner.approves(*action)))
+        else {
+            continue;
+        };
+        for probe in ["Enter", "Shift-Enter", "y", "P", "Space", "F5"] {
+            for value in [action.name(), "null"] {
+                for spelling in [probe.to_owned(), format!("Any-{probe}")] {
+                    let source = format!("{}: {{'{spelling}': {value}}}", id.name());
+                    let section: serde_yaml::Value = serde_yaml::from_str(&source).unwrap();
+                    let variables = crate::keymap::variables::Variables::fallback();
+                    if let Ok(compiled) = compile(Some(&section), &variables) {
+                        widened(&compiled.bindings, &source);
+                    }
+                }
+            }
+        }
+    }
+    for probe in APPROVAL_PROBES {
+        if let Some(map) = with_leader(probe) {
+            widened(&map, &format!("Leader: {probe}"));
+        }
+    }
+}
+
+/// The same broken tables report the same errors in the same order, the
+/// order the entries are written in.
+#[test]
+fn a_broken_table_reports_in_the_order_written() {
+    let source = "menu: {F5 F6: no-such, 'Ctrl-g x': next, F7: [next, accept], F8 F9: next, F8: cancel}\nhover: {F5 F6: accept, F7: [accept, accept]}\nprompt: {'Ctrl-g a': accept, 'Ctrl-g b': accept}";
+    let section: serde_yaml::Value = serde_yaml::from_str(source).unwrap();
+    let variables = crate::keymap::variables::Variables::fallback();
+    let first = compile(Some(&section), &variables).unwrap().errors;
+    assert!(first.len() >= 5, "{first:?}");
+    for _ in 0..8 {
+        assert_eq!(compile(Some(&section), &variables).unwrap().errors, first);
+    }
+    // Source order: the menu's entries, then hover's, then the prompt's.
+    let position = |path: &str| {
+        first
+            .iter()
+            .position(|error| error.starts_with(path))
+            .unwrap_or_else(|| panic!("{path}: {first:?}"))
+    };
+    assert!(position("key-tables.menu.bind.F5 F6") < position("key-tables.hover.bind"));
+    assert!(position("key-tables.hover.bind") < position("key-tables.prompt.bind"));
+}
+
+/// A large configuration with many refused entries settles in a bounded
+/// number of passes: the work does not grow with the entries refused.
+#[test]
+fn a_large_broken_configuration_settles_in_bounded_work() {
+    use std::fmt::Write;
+    let mut source = String::new();
+    let modifiers = [
+        "",
+        "Ctrl-",
+        "Alt-",
+        "Shift-",
+        "Ctrl-Alt-",
+        "Ctrl-Shift-",
+        "Alt-Shift-",
+    ];
+    for (index, (table, action)) in [
+        ("menu", "next"),
+        ("prompt", "move-end"),
+        ("picker", "next"),
+        ("confirmation", "cancel"),
+        ("question", "next"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        writeln!(source, "{table}:").unwrap();
+        for n in 0..250 {
+            // Every other entry ends with a letter, which types in the
+            // prompts and is a choice or input elsewhere: refused. The
+            // confirmation takes no sequences, so all of its are refused.
+            let pair = n / 2;
+            let first = if pair < 84 { "Ctrl-" } else { "Ctrl-Alt-" };
+            let second = format!("{}F{}", modifiers[pair % 7], pair / 7 % 12 + 1);
+            let last = if n % 2 == 0 { "x" } else { "F12" };
+            writeln!(
+                source,
+                "  '{first}F{} {second} {last}': {action}",
+                index + 1
+            )
+            .unwrap();
+        }
+    }
+    let section: serde_yaml::Value = serde_yaml::from_str(&source).unwrap();
+    let variables = crate::keymap::variables::Variables::fallback();
+    table::BUILDS.with(|builds| builds.set(0));
+    let compiled = compile(Some(&section), &variables).unwrap();
+    let builds = table::BUILDS.with(std::cell::Cell::get);
+    assert!(!compiled.errors.is_empty());
+    // Each pass builds every owner once; settling, the advice and the
+    // bindings take a few passes, whatever the number of entries.
+    assert!(
+        builds <= (SETTLE_PASSES + 3) * Owner::ALL.len(),
+        "{builds} builds for {} errors",
+        compiled.errors.len()
+    );
 }

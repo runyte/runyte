@@ -503,16 +503,16 @@ native-preview | : | none, Ctrl, Alt, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ct
 native-preview | C | Ctrl, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Super-Hyper, Ctrl-Super-Hyper, Alt-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Super-Meta, Ctrl-Super-Meta, Alt-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta, Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | copy
 native-preview | Down | Ctrl | forward-pane
 native-preview | Esc | any modifiers | back
+native-preview | F12 | none | keep-open-and-continue (leader active only)
 native-preview | Left | Ctrl | forward-pane
 native-preview | Right | Ctrl | forward-pane
-native-preview | Space | none, Ctrl, Alt, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ctrl-Alt-Super, Hyper, Ctrl-Hyper, Alt-Hyper, Ctrl-Alt-Hyper, Super-Hyper, Ctrl-Super-Hyper, Alt-Super-Hyper, Ctrl-Alt-Super-Hyper, Meta, Ctrl-Meta, Alt-Meta, Ctrl-Alt-Meta, Super-Meta, Ctrl-Super-Meta, Alt-Super-Meta, Ctrl-Alt-Super-Meta, Hyper-Meta, Ctrl-Hyper-Meta, Alt-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta, Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | keep-open-and-continue
 native-preview | Up | Ctrl | forward-pane
 native-preview | c | Ctrl, Ctrl-Alt, Super, Ctrl-Super, Alt-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Super-Hyper, Ctrl-Super-Hyper, Alt-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Super-Meta, Ctrl-Super-Meta, Alt-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Super-Hyper-Meta, Ctrl-Super-Hyper-Meta, Alt-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | copy
 native-preview | h | Ctrl | forward-pane
 native-preview | j | Ctrl | forward-pane
 native-preview | k | Ctrl | forward-pane
 native-preview | l | Ctrl | forward-pane
-native-preview | w | Ctrl, Ctrl-Alt, Ctrl-Super, Ctrl-Alt-Super, Ctrl-Hyper, Ctrl-Alt-Hyper, Ctrl-Super-Hyper, Ctrl-Alt-Super-Hyper, Ctrl-Meta, Ctrl-Alt-Meta, Ctrl-Super-Meta, Ctrl-Alt-Super-Meta, Ctrl-Hyper-Meta, Ctrl-Alt-Hyper-Meta, Ctrl-Super-Hyper-Meta, Ctrl-Alt-Super-Hyper-Meta | keep-open-and-continue
+native-preview | w | Ctrl | keep-open-and-continue (leader active only)
 grammar-prefix | Backspace | any modifiers | back
 grammar-prefix | Esc | any modifiers | cancel
 key-hints | Down | none | next

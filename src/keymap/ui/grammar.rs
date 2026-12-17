@@ -253,9 +253,29 @@ mod tests {
                 .label(Owner::GrammarPrefix, Action::Cancel),
             "Esc"
         );
-        // In the table they share, an entry for cancel reaches the key
-        // hints too, which skip it and keep their own Ctrl-n.
-        compile("control-tables: {prefix: {Ctrl-q: cancel}}");
+        // Both owners read `prefix`: the key hints skip an entry for cancel,
+        // which is no action of theirs, so they still scroll with Ctrl-n and
+        // the two controls would treat one key differently; the person's
+        // entries in the table were left out together. Giving up the hints'
+        // Ctrl-n in the same table lets the prefix control have it.
+        assert_eq!(
+            compiled
+                .keymap
+                .ui()
+                .lookup_unconditional(Owner::KeyHints, KeyStroke::ctrl('n')),
+            Some(Action::Next)
+        );
+        let map = compile("control-tables: {prefix: {Ctrl-n: cancel, Any-Ctrl-n: null}}");
+        let ui = map.ui();
+        assert_eq!(
+            ui.lookup_unconditional(Owner::GrammarPrefix, KeyStroke::ctrl('n')),
+            Some(Action::Cancel)
+        );
+        assert_eq!(
+            ui.lookup_unconditional(Owner::KeyHints, KeyStroke::ctrl('n')),
+            None
+        );
+        assert_eq!(ui.label(Owner::GrammarPrefix, Action::Cancel), "Ctrl-n/Esc");
     }
     #[test]
     fn root_prefix_control_aliases_start_discovery_before_they_cancel() {

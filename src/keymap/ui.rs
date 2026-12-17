@@ -236,6 +236,12 @@ pub enum Owner {
 }
 
 impl Owner {
+    /// The name of the control table a person writes this control's keys
+    /// in, which other controls may share.
+    pub(crate) fn table_name(self) -> &'static str {
+        defaults::table_of(self).name()
+    }
+
     pub(super) const ALL: [Self; 45] = [
         Self::PaneResize,
         Self::PaneMove,
@@ -379,21 +385,27 @@ impl Owner {
     /// merge review, or resolve keys in the frontend (native window and
     /// preview).
     pub(crate) fn single_key(self) -> bool {
-        matches!(
-            self,
-            Self::GrammarPrefix
-                | Self::CharacterInput
-                | Self::KeyHints
-                | Self::ContextLauncher
-                | Self::MacroReplay
-                | Self::Completion
-                | Self::Hover
-                | Self::MergeAcknowledgment
-                | Self::MergePrefix
-                | Self::NativeWindow
-                | Self::NativePreview
-        )
+        self.single_key_reason().is_some()
     }
+
+    /// Why this control reads one key and runs one action per entry (D20),
+    /// or `None` for a control that takes sequences and steps.
+    pub(crate) fn single_key_reason(self) -> Option<&'static str> {
+        Some(match self {
+            Self::GrammarPrefix | Self::CharacterInput | Self::KeyHints => {
+                "it acts on the editor's own pending key sequence"
+            }
+            Self::ContextLauncher | Self::MacroReplay | Self::Completion | Self::Hover => {
+                "it passes the keys it does not bind on to the editor"
+            }
+            Self::MergeAcknowledgment | Self::MergePrefix => {
+                "it works beside the merge review's own keys"
+            }
+            Self::NativeWindow | Self::NativePreview => "the desktop window reads its keys itself",
+            _ => return None,
+        })
+    }
+
     /// Whether this control's bindings may be sequences or run several
     /// steps: the input router resolves its keys and runs every action of
     /// every surface it reads keys at (`src/app/control_input.rs`,
@@ -1611,8 +1623,15 @@ impl OwnerBindings {
             };
         }
         let labels = Arc::new(labels_in(&candidates, &built_in, When::ALL));
-        let labels_without_variables =
-            variables.then(|| Arc::new(labels_in(&candidates, &built_in, When::WITHOUT_VARIABLES)));
+        // Without a person's entry, the labels without the variables are
+        // the built-in tables' own.
+        let labels_without_variables = variables.then(|| {
+            if person {
+                Arc::new(labels_in(&candidates, &built_in, When::WITHOUT_VARIABLES))
+            } else {
+                built_in.clone()
+            }
+        });
         Self {
             candidates: Arc::new(candidates),
             labels,
@@ -1782,110 +1801,173 @@ fn settle_person(
     errors: &mut Vec<String>,
     advice: &mut Vec<String>,
 ) -> Option<VariableConflict> {
-    // Each pass takes one entry out, so the passes are bounded by the
-    // entries there are.
-    let bound = person.sources.len() + TableId::ALL.len() + 1;
-    for _ in 0..bound {
-        let failure = Owner::ALL.into_iter().find_map(|owner| {
-            Candidates::build(tables, person, owner, keys, left_out)
-                .check(owner)
-                .err()
-                .map(|failure| (owner, failure))
-        });
-        let (owner, failure) = failure?;
-        // The person's latest entry among those blamed goes.
-        if let Some(source) = failure
-            .sources
-            .iter()
-            .filter_map(|source| match source {
-                table::Source::Person(source) => Some(*source),
-                _ => None,
-            })
-            .max()
-        {
-            let (table, spelling) = person.sources[source].clone();
-            let control = if table_owner_name(table) == owner.name() {
-                String::new()
-            } else {
-                format!("in {}, ", owner.name())
-            };
-            errors.push(format!(
-                "{}: {control}{}",
-                super::table_section::key_path(table.name(), &spelling),
-                failure.reason
-            ));
-            person.remove(source);
+    // Each pass checks every owner once and settles everything it found:
+    // first the person's entries blamed, all of them, then the built-in
+    // variable entries. Taking entries out only reveals built-in entries,
+    // which stand on their own, so a few passes settle any configuration.
+    for _ in 0..SETTLE_PASSES {
+        let mut blamed: Vec<(usize, Owner, table::Failure)> = Vec::new();
+        let mut variables: Vec<(Owner, table::Failure)> = Vec::new();
+        for owner in Owner::ALL {
+            let candidates = Candidates::build(tables, person, owner, keys, left_out);
+            for failure in candidates.failures(owner) {
+                // The person's latest entry among those blamed goes.
+                let source = failure
+                    .sources
+                    .iter()
+                    .filter_map(|source| match source {
+                        table::Source::Person(source) => Some(*source),
+                        _ => None,
+                    })
+                    .max();
+                match source {
+                    Some(source) => {
+                        if !blamed.iter().any(|(blamed, ..)| *blamed == source) {
+                            blamed.push((source, owner, failure));
+                        }
+                    }
+                    None => variables.push((owner, failure)),
+                }
+            }
+        }
+        if !blamed.is_empty() {
+            blamed.sort_by_key(|(source, ..)| *source);
+            for (source, owner, failure) in blamed {
+                let (table, spelling) = person.sources[source].clone();
+                let control = if table.name() == owner.name() {
+                    String::new()
+                } else {
+                    format!("in {}, ", owner.name())
+                };
+                errors.push(format!(
+                    "{}: {control}{}",
+                    super::table_section::key_path(table.name(), &spelling),
+                    failure.reason
+                ));
+                person.remove(source);
+            }
             continue;
         }
-        let variable = failure.sources.iter().find_map(|source| match source {
-            table::Source::Variable(name, table) => Some((name.clone(), *table)),
-            _ => None,
-        });
-        let Some((name, table)) = variable else {
-            // Built-in entries alone always stand; nothing to take out.
-            errors.push(format!(
-                "control tables could not be checked: {}: {failure}",
-                owner.name()
-            ));
+        if variables.is_empty() {
             return None;
-        };
-        let spelled = keys
-            .get(&name)
-            .map(|keys| {
-                keys.iter()
-                    .map(|key| key.label())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .unwrap_or_default();
-        if failure.conflict {
-            return Some(VariableConflict {
-                reason: format!(
-                    "{name} in control table {} would be {spelled}, where {}",
-                    table.name(),
-                    failure.reason
-                ),
-                name,
-            });
         }
-        left_out.insert((name.clone(), table));
-        // The person's own entry for the same keys in that table says what
-        // is wanted there.
-        let written = person.sources.iter().any(|(id, spelling)| {
-            *id == table
-                && (spelling.as_ref() == name.as_ref()
-                    || KeySequence::parse(spelling).is_ok_and(|sequence| {
-                        keys.get(&name).is_some_and(|keys| {
-                            sequence
-                                .as_slice()
-                                .iter()
-                                .map(|key| control_key(*key))
-                                .eq(keys.iter().map(|key| control_key(*key)))
-                        })
-                    }))
-        });
-        if !written {
-            let control = if table_owner_name(table) == owner.name() {
-                String::new()
-            } else {
-                format!("in {}, ", owner.name())
+        let mut settled = false;
+        for (owner, failure) in variables {
+            let variable = failure.sources.iter().find_map(|source| match source {
+                table::Source::Variable(name, table) => Some((name.clone(), *table)),
+                _ => None,
+            });
+            let Some((name, table)) = variable else {
+                // Built-in entries alone always stand; nothing to take out.
+                errors.push(format!(
+                    "control tables could not be checked: {}: {failure}",
+                    owner.name()
+                ));
+                return None;
             };
-            advice.push(format!(
-                "{name} in control table {} would be {spelled}: {control}{}; the entry was left out. \
-                 Write {name}: null in {} to leave it out yourself, or bind another key there",
-                table.name(),
-                failure.reason,
-                super::table_section::keys_path(table.name())
-            ));
+            if left_out.contains(&(name.clone(), table)) {
+                continue;
+            }
+            let spelled = keys
+                .get(&name)
+                .map(|keys| {
+                    keys.iter()
+                        .map(|key| key.label())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_default();
+            if failure.conflict {
+                return Some(VariableConflict {
+                    reason: format!(
+                        "{name} in control table {} would be {spelled}, where {}",
+                        table.name(),
+                        failure.reason
+                    ),
+                    name,
+                });
+            }
+            left_out.insert((name.clone(), table));
+            settled = true;
+            // The person's own entry for the same keys in that table, one
+            // that still stands, says what is wanted there.
+            let written = keys
+                .get(&name)
+                .is_some_and(|keys| person.writes(table, &name, keys));
+            if !written {
+                let control = if table.name() == owner.name() {
+                    String::new()
+                } else {
+                    format!("in {}, ", owner.name())
+                };
+                advice.push(format!(
+                    "{name} in control table {} would be {spelled}: {control}{}; the entry was left out. \
+                     Write {name}: null in {} to leave it out yourself, or bind another key there",
+                    table.name(),
+                    failure.reason,
+                    super::table_section::keys_path(table.name())
+                ));
+            }
+        }
+        if !settled {
+            return None;
         }
     }
+    errors.push(format!(
+        "control tables rejected: not settled after {SETTLE_PASSES} passes; the built-in entries were kept"
+    ));
+    *person = table::PersonTables::default();
     None
 }
 
-/// The name of the owner a table stands for when one owner has it, so that
-/// a report names the control only where it adds something.
-fn table_owner_name(table: TableId) -> &'static str {
-    table.name()
+/// At most this many passes settle a person's control tables; see
+/// [`settle_person`].
+const SETTLE_PASSES: usize = 8;
+
+/// One line of advice per entry of the person's in a parent table that a
+/// built-in entry of a table inheriting it decides instead, naming those
+/// tables, as the editing tables report a person's key the preset hides.
+fn hidden_by_children(
+    tables: &Tables,
+    person: &table::PersonTables,
+    keys: &table::VariableKeys,
+    left_out: &HashSet<(Arc<str>, TableId)>,
+) -> Vec<String> {
+    let mut hidden = std::collections::BTreeMap::<usize, std::collections::BTreeSet<&str>>::new();
+    for owner in Owner::ALL {
+        let chain = tables.chain(owner);
+        for (source, depth) in
+            Candidates::build(tables, person, owner, keys, left_out).hidden_person_entries()
+        {
+            hidden
+                .entry(source)
+                .or_default()
+                .insert(chain[usize::from(depth)].name());
+        }
+    }
+    hidden
+        .into_iter()
+        .map(|(source, children)| {
+            let (table, spelling) = &person.sources[source];
+            let children = children.into_iter().collect::<Vec<_>>();
+            let shown = match children.as_slice() {
+                [one] => (*one).to_owned(),
+                [rest @ .., last] if children.len() <= 3 => {
+                    format!("{} and {last}", rest.join(", "))
+                }
+                _ => format!(
+                    "{} and {} more tables",
+                    children[..2].join(", "),
+                    children.len() - 2
+                ),
+            };
+            format!(
+                "{}: the built-in entry for these keys in {shown} comes first there; \
+                 to change the key there, write it in that table",
+                super::table_section::key_path(table.name(), spelling)
+            )
+        })
+        .collect()
 }
 
 /// The keys of the variables the entries in effect are spelled with alone.
@@ -1924,7 +2006,10 @@ pub(crate) fn compile(
     let mut advice = Vec::new();
     let mut person = parse::tables(section, variables, &mut errors, &mut advice);
     let keys = variable_keys(variables, &person);
-    if person.is_empty() && keys == table::leader_keys(KeyStroke::char(' ')) {
+    if person.is_empty()
+        && person.titles.is_empty()
+        && keys == table::leader_keys(KeyStroke::char(' '))
+    {
         return Ok(Compiled {
             bindings: Bindings::default(),
             errors,
@@ -1942,6 +2027,7 @@ pub(crate) fn compile(
     ) {
         return Err(conflict);
     }
+    advice.extend(hidden_by_children(&TABLES, &person, &keys, &left_out));
     let bindings = Bindings::build(&TABLES, &person, &keys, &left_out, |owner| {
         Bindings::built_in().owners[&owner].labels.clone()
     });

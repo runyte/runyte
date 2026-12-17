@@ -656,9 +656,12 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Super-c", Copy),
             bind("Any-Ctrl-C", Copy),
             bind("Any-Super-C", Copy),
-            bind("Any-Space", KeepOpenAndContinue),
+            // The source's leader and window key keep the preview open,
+            // wherever they are; a variable takes no modifiers, so these
+            // match exactly, as the keys do in the source.
+            bind("Leader", KeepOpenAndContinue),
             bind("Any-:", KeepOpenAndContinue),
-            bind("Any-Ctrl-w", KeepOpenAndContinue),
+            bind("Window", KeepOpenAndContinue),
         ],
         hints: &[(Copy, &["Ctrl-c", "Super-c"])],
     },

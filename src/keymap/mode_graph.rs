@@ -577,8 +577,9 @@ impl ModeGraph {
             if let Some(parent) = &properties.inherits {
                 let parent_id = graph.id(parent).ok_or_else(|| {
                     format!(
-                        "{} names missing table {parent:?}",
-                        super::table_section::property_path(name, "inherits")
+                        "{} names {}",
+                        super::table_section::property_path(name, "inherits"),
+                        missing_table(parent)
                     )
                 })?;
                 graph.modes[id.index].parent = Some(parent_id);
@@ -621,8 +622,9 @@ impl ModeGraph {
             for imported in imports {
                 if graph.id(imported).is_none() {
                     return Err(format!(
-                        "{} names missing table {imported:?}",
-                        super::table_section::property_path(name, "use-bindings")
+                        "{} names {}",
+                        super::table_section::property_path(name, "use-bindings"),
+                        missing_table(imported)
                     ));
                 }
             }
@@ -694,8 +696,9 @@ impl ModeGraph {
             };
             if graph.id(name).is_none() {
                 return Err(format!(
-                    "buffer-types.{DEFAULT_ROLES}.{} names missing table {name:?}",
-                    role.name()
+                    "buffer-types.{DEFAULT_ROLES}.{} names {}",
+                    role.name(),
+                    missing_table(name)
                 ));
             }
             if matches!(name.as_str(), "list" | "session-manager") {
@@ -750,8 +753,9 @@ impl ModeGraph {
             for (role, (name, from_default)) in names {
                 let id = graph.id(&name).ok_or_else(|| {
                     format!(
-                        "buffer-types.{kind}.{} names missing table {name:?}",
-                        role.name()
+                        "buffer-types.{kind}.{} names {}",
+                        role.name(),
+                        missing_table(&name)
                     )
                 })?;
                 if matches!(name.as_str(), "list" | "session-manager") {
@@ -873,6 +877,17 @@ impl ModeGraph {
         std::iter::successors(self.get(mode).map(|_| mode), |id| {
             self.get(*id).and_then(BindingMode::parent)
         })
+    }
+}
+
+/// What a mode property or a buffer type names that is no table a mode can
+/// use: a control table, which holds the keys of a prompt, menu or other
+/// control and is read by that control alone, or a missing one.
+fn missing_table(name: &str) -> String {
+    if super::ui::TableId::from_name(name).is_some() {
+        format!("control table {name:?}, which only its control reads; a mode cannot use it")
+    } else {
+        format!("missing table {name:?}")
     }
 }
 

@@ -123,7 +123,8 @@ fn item(
                 let member = member.as_str().unwrap_or_default();
                 if !matches!(member, "steps" | "action" | "when") {
                     return Err(format!(
-                        "unknown member {member:?}; a control entry has steps or action, and when"
+                        "unknown member \"{}\"; a control entry has steps or action, and when",
+                        crate::keymap::pointer_tables::shown(member)
                     ));
                 }
             }
@@ -181,7 +182,8 @@ fn action(id: TableId, owners: &[Owner], name: &str) -> Result<Action, String> {
             names.sort_unstable();
             names.dedup();
             format!(
-                "{name:?} is no action of {}; its actions are {}",
+                "\"{}\" is no action of {}; its actions are {}",
+                crate::keymap::pointer_tables::shown(name),
                 id.name(),
                 names.join(", ")
             )

@@ -396,7 +396,9 @@ fn explicit_null_key_configuration_is_reported_instead_of_treated_as_absent() {
 fn variant_specific_key_rejection_is_named_once_before_settings_change() {
     let config = Config {
         keys: Some(
-            serde_yaml::from_str("variables: {Leader: Ctrl-h}\n")
+            // The leader would meet the document preview's Ctrl-h in both
+            // variants; the Goto menu meets only the fast pane keys.
+            serde_yaml::from_str("variables: {Goto: Ctrl-h}\n")
                 .expect("valid raw key configuration"),
         ),
         ..Config::default()

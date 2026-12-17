@@ -276,7 +276,7 @@ fn target(region: Region, gesture: Gesture, value: &Value) -> Result<Option<Targ
 /// reordering ones that menu titles reject, with the joiner and the tag
 /// characters, so that it reads as it is written; and cut to the length of
 /// a gesture spelling, so that no message grows with what a file holds.
-fn shown(name: &str) -> String {
+pub(crate) fn shown(name: &str) -> String {
     let hidden = |character: char| {
         let code = u32::from(character);
         character.is_control()

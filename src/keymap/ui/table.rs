@@ -429,17 +429,25 @@ pub(crate) struct Tables {
     tables: Vec<Table>,
 }
 
-/// The built-in `Leader` on `Space`, as the built-in tables are checked.
+/// The built-in keys of the variables the built-in tables are spelled
+/// with, `Leader` on `Space` and `Window` on `Ctrl-w`, as the built-in
+/// tables are checked.
 fn space_leader() -> VariableKeys {
     leader_keys(KeyStroke::char(' '))
 }
 
-/// `Leader` on one key.
+/// `Leader` on one key, and `Window` on its built-in `Ctrl-w`.
 pub(crate) fn leader_keys(leader: KeyStroke) -> VariableKeys {
-    HashMap::from([(
-        Arc::from(super::super::variables::LEADER),
-        Box::from([leader]) as Box<[KeyStroke]>,
-    )])
+    HashMap::from([
+        (
+            Arc::from(super::super::variables::LEADER),
+            Box::from([leader]) as Box<[KeyStroke]>,
+        ),
+        (
+            Arc::from(super::super::variables::WINDOW),
+            Box::from([KeyStroke::ctrl('w')]) as Box<[KeyStroke]>,
+        ),
+    ])
 }
 
 impl Tables {
@@ -839,6 +847,20 @@ impl PersonTables {
         }
     }
 
+    /// Whether an entry of table `id` that still stands is spelled with the
+    /// variable `name` alone or written for `keys`, the variable's keys.
+    pub(crate) fn writes(&self, id: TableId, name: &str, keys: &[KeyStroke]) -> bool {
+        let Some(table) = self.tables.get(&id) else {
+            return false;
+        };
+        table.variables.iter().any(|entry| &*entry.variable == name)
+            || table.entries.iter().any(|entry| {
+                std::iter::once(entry.first().key)
+                    .chain(entry.rest.iter().map(|key| key.key))
+                    .eq(keys.iter().map(|key| control_key(*key)))
+            })
+    }
+
     /// Every entry, in no particular order, with its table.
     pub(crate) fn entries(&self) -> impl Iterator<Item = (TableId, &Entry)> + '_ {
         self.tables
@@ -988,15 +1010,14 @@ impl Candidate {
     }
 }
 
-/// Whether `literal`, an entry of a nearer table, hides the variable entry
-/// `variable` under the variable's built-in keys too: then the built-in
-/// tables already mean it, as the plugin choice field's `Space` over the
-/// prompt's leader, and a moved variable that is hidden there as well is no
-/// conflict. A preset key in an inheriting table that hides a moved menu is
-/// exempt on the same terms (stage 4a).
+/// Whether `literal`, an entry of a nearer table, would hide the variable
+/// entry `variable` on the variable's built-in keys too. Such an entry is
+/// what the built-in tables already mean there, so it is no conflict when
+/// the variable moves, as a preset key in an inheriting table that hides a
+/// menu already under the preset's own value is exempt (stage 4a).
 fn hidden_by_default(variable: &Candidate, literal: &Candidate) -> bool {
-    // The built-in control tables spell only `Leader`, whose built-in key
-    // is `Space`.
+    // The variables the built-in control tables are spelled with, on their
+    // built-in keys.
     static DEFAULTS: std::sync::OnceLock<VariableKeys> = std::sync::OnceLock::new();
     let Source::Variable(name, _) = &variable.source else {
         return false;
@@ -1028,8 +1049,9 @@ pub(crate) enum Resolution<'a> {
 
 /// Why an owner's candidates cannot stand: the entries to blame and what
 /// they break. A conflict is two entries of one table that disagree, or a
-/// variable entry that lands on the keys another entry of its table is
-/// written for; anything else breaks a rule of the control.
+/// built-in variable entry that lands on the keys another built-in entry is
+/// written for, in its table or a nearer one; anything else breaks a rule
+/// of the control.
 #[derive(Clone, Debug)]
 pub(crate) struct Failure {
     pub(crate) sources: Vec<Source>,
@@ -1039,10 +1061,32 @@ pub(crate) struct Failure {
     pub(crate) conflict: bool,
 }
 
+impl Failure {
+    /// The earliest of the person's entries it blames, `usize::MAX` for
+    /// none: the order failures are reported in.
+    fn first_person(&self) -> usize {
+        self.sources
+            .iter()
+            .filter_map(|source| match source {
+                Source::Person(source) => Some(*source),
+                _ => None,
+            })
+            .min()
+            .unwrap_or(usize::MAX)
+    }
+}
+
 impl std::fmt::Display for Failure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(formatter, "{}: {}", self.label, self.reason)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread built an owner's candidates: the work a
+    /// configuration costs, for tests that bound it.
+    pub(crate) static BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// An owner's entries, arranged per key code of their first key in the
@@ -1068,6 +1112,8 @@ impl Candidates {
         keys: &VariableKeys,
         left_out: &HashSet<(Arc<str>, TableId)>,
     ) -> Self {
+        #[cfg(test)]
+        BUILDS.with(|builds| builds.set(builds.get() + 1));
         let chain = tables.chain(owner);
         let mut all = Vec::new();
         let mut decided: Vec<Arc<str>> = Vec::new();
@@ -1258,6 +1304,30 @@ impl Candidates {
         self.by_code.keys().copied()
     }
 
+    /// The person's entries in a parent table that a built-in entry of a
+    /// nearer table decides otherwise, wherever every condition holds: each
+    /// entry's source and the depth of the table that hides it.
+    pub(crate) fn hidden_person_entries(&self) -> Vec<(usize, u8)> {
+        let mut hidden = Vec::new();
+        for candidate in self.all() {
+            let Source::Person(source) = candidate.source else {
+                continue;
+            };
+            if candidate.depth() == 0 {
+                continue;
+            }
+            let keys = candidate.keys().map(|key| key.key).collect::<Vec<_>>();
+            if let Resolution::Bound(found) = self.resolve(&keys, When::ALL)
+                && found.origin == Origin::BuiltIn
+                && found.depth() < candidate.depth()
+                && found.steps().ne(candidate.steps())
+            {
+                hidden.push((source, found.depth()));
+            }
+        }
+        hidden
+    }
+
     /// Every candidate, in no particular order.
     pub(crate) fn all(&self) -> impl Iterator<Item = &Candidate> + '_ {
         self.by_code
@@ -1292,6 +1362,17 @@ impl Candidates {
     ///   hide it.
     /// - Only a first step may approve.
     pub(crate) fn check(&self, owner: Owner) -> Result<(), Failure> {
+        match self.failures(owner).into_iter().next() {
+            Some(failure) => Err(failure),
+            None => Ok(()),
+        }
+    }
+
+    /// Every entry that breaks a rule of [`Candidates::check`], at most one
+    /// failure per entry, in a fixed order: the person's entries in the
+    /// order written, then built-in ones by their keys.
+    pub(crate) fn failures(&self, owner: Owner) -> Vec<Failure> {
+        let mut failures = Vec::new();
         let rule = |candidate: &Candidate, reason: String| Failure {
             sources: vec![candidate.source.clone()],
             label: candidate.label(),
@@ -1304,7 +1385,7 @@ impl Candidates {
             .map(|candidate| candidate.first)
             .collect::<Vec<_>>();
         for candidates in self.by_code.values() {
-            for (index, first) in candidates.iter().enumerate() {
+            'candidate: for (index, first) in candidates.iter().enumerate() {
                 let compound = !first.rest.is_empty() || !first.then.is_empty();
                 // Conflicts come first: they decide which entry is to blame.
                 for second in &candidates[index + 1..] {
@@ -1348,12 +1429,15 @@ impl Candidates {
                         .then_some("start with the same key at different ranks")
                     };
                     if let Some(error) = error {
-                        return Err(Failure {
-                            sources: vec![first.source.clone(), second.source.clone()],
-                            label: first.label(),
-                            reason: format!("{} and {} {error}", first.label(), second.label()),
-                            conflict: true,
-                        });
+                        {
+                            failures.push(Failure {
+                                sources: vec![first.source.clone(), second.source.clone()],
+                                label: first.label(),
+                                reason: format!("{} and {} {error}", first.label(), second.label()),
+                                conflict: true,
+                            });
+                            continue 'candidate;
+                        }
                     }
                     // A variable's keys landing on keys written for another
                     // action in its own table, or in a nearer table that
@@ -1373,43 +1457,58 @@ impl Candidates {
                         } else {
                             "null".into()
                         };
-                        return Err(Failure {
-                            sources: vec![first.source.clone(), second.source.clone()],
-                            label: first.label(),
-                            reason: if same {
-                                format!("{} is written for {steps} there", other.label())
-                            } else {
-                                format!(
-                                    "{} for {steps} there begins or continues them",
-                                    other.label()
-                                )
-                            },
-                            conflict: true,
-                        });
+                        {
+                            failures.push(Failure {
+                                sources: vec![first.source.clone(), second.source.clone()],
+                                label: first.label(),
+                                reason: if same {
+                                    format!("{} is written for {steps} there", other.label())
+                                } else {
+                                    format!(
+                                        "{} for {steps} there begins or continues them",
+                                        other.label()
+                                    )
+                                },
+                                conflict: true,
+                            });
+                            continue 'candidate;
+                        }
                     }
                 }
-                if owner.single_key() && compound {
-                    return Err(rule(
-                        first,
-                        "this control reads one key and runs one action per entry".into(),
-                    ));
+                if let Some(reason) = owner.single_key_reason()
+                    && compound
+                {
+                    {
+                        failures.push(rule(
+                            first,
+                            format!(
+                                "this control reads one key and runs one action per entry: {reason}"
+                            ),
+                        ));
+                        continue 'candidate;
+                    }
                 }
                 if first.condition.is_some() && !owner.takes_conditions() {
-                    return Err(rule(first, "this control takes no conditions".into()));
+                    {
+                        failures.push(rule(first, "this control takes no conditions".into()));
+                        continue 'candidate;
+                    }
                 }
                 // Typed text stays text: where a key types a character, no
                 // entry that runs something uses one, at any position, but
                 // one key alone under `input-empty`. Elsewhere a choice key
-                // is read raw: no key of a sequence is one, and only the
-                // leader's entry stands on one alone.
+                // is read raw: no key of a sequence is one, and only a
+                // built-in entry spelled with a variable, the leader's,
+                // stands on one alone; a person's never does.
                 let structural = first.keys().any(|key| owner.structural(key.key));
                 let refused = if owner.takes_text() {
                     !(first.rest.is_empty() && first.condition == Some(Condition::InputEmpty))
                 } else {
-                    !first.rest.is_empty() || !first.variable
+                    !first.rest.is_empty() || !matches!(first.source, Source::Variable(..))
                 };
                 if first.action.is_some() && structural && refused {
-                    return Err(rule(
+                    {
+                        failures.push(rule(
                         first,
                         if owner.takes_text() {
                             "a key of this entry types text here; one key alone may, with when: input-empty".into()
@@ -1417,6 +1516,8 @@ impl Candidates {
                             "a key of this entry is a choice or input here".into()
                         },
                     ));
+                        continue 'candidate;
+                    }
                 }
                 // An option key is read alone: no key after a sequence's
                 // first resolves alone to an option action. One that starts
@@ -1432,26 +1533,36 @@ impl Candidates {
                         )
                     })
                 {
-                    return Err(rule(
-                        first,
-                        "a key of this entry is an option key here".into(),
-                    ));
+                    {
+                        failures.push(rule(
+                            first,
+                            "a key of this entry is an option key here".into(),
+                        ));
+                        continue 'candidate;
+                    }
                 }
                 if owner.approves_alone()
                     && (!first.then.is_empty()
                         || !first.rest.is_empty()
                             && first.action.is_some_and(|action| owner.approves(action)))
                 {
-                    return Err(rule(
-                        first,
-                        "this control approves with one key and runs one action per entry".into(),
-                    ));
+                    {
+                        failures.push(rule(
+                            first,
+                            "this control approves with one key and runs one action per entry"
+                                .into(),
+                        ));
+                        continue 'candidate;
+                    }
                 }
                 if compound && !owner.runs_compound() {
-                    return Err(rule(
-                        first,
-                        "this control does not take sequences or several steps".into(),
-                    ));
+                    {
+                        failures.push(rule(
+                            first,
+                            "this control does not take sequences or several steps".into(),
+                        ));
+                        continue 'candidate;
+                    }
                 }
                 if !first.rest.is_empty()
                     && !first.variable
@@ -1465,26 +1576,39 @@ impl Candidates {
                             candidate.variable && first.first.matches(candidate.first.key)
                         })
                         .map(|candidate| candidate.source.clone());
-                    return Err(Failure {
-                        sources: std::iter::once(first.source.clone())
-                            .chain(blamed)
-                            .collect(),
-                        label: first.label(),
-                        reason: "starts with the key of a variable entry".into(),
-                        conflict: true,
-                    });
+                    {
+                        failures.push(Failure {
+                            sources: std::iter::once(first.source.clone())
+                                .chain(blamed)
+                                .collect(),
+                            label: first.label(),
+                            reason: "starts with the key of a variable entry".into(),
+                            conflict: true,
+                        });
+                        continue 'candidate;
+                    }
                 }
                 if let Some(step) = first.then.iter().find(|step| owner.approves(**step)) {
-                    return Err(rule(
-                        first,
-                        format!(
-                            "{} approves this choice and must be the binding's first step",
-                            step.name()
-                        ),
-                    ));
+                    {
+                        failures.push(rule(
+                            first,
+                            format!(
+                                "{} approves this choice and must be the binding's first step",
+                                step.name()
+                            ),
+                        ));
+                        continue 'candidate;
+                    }
                 }
             }
         }
-        Ok(())
+        failures.sort_by(|left, right| {
+            (left.first_person(), &left.label, &left.reason).cmp(&(
+                right.first_person(),
+                &right.label,
+                &right.reason,
+            ))
+        });
+        failures
     }
 }

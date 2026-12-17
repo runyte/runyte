@@ -903,7 +903,16 @@ mod policy_tests {
                 let expected = match ui::legacy::native_preview_action(key) {
                     Some(ui::Action::Back) => Some(Action::Back),
                     Some(ui::Action::Copy) => Some(Action::Copy),
-                    Some(ui::Action::KeepOpenAndContinue) => Some(Action::Forward),
+                    // The leader and the window key keep the preview open
+                    // as the variables are: exactly.
+                    Some(ui::Action::KeepOpenAndContinue)
+                        if code == KeyCode::Char(':')
+                            || key == KeyStroke::char(' ')
+                            || key == KeyStroke::ctrl('w') =>
+                    {
+                        Some(Action::Forward)
+                    }
+                    Some(ui::Action::KeepOpenAndContinue) => None,
                     Some(ui::Action::ForwardPane) => {
                         assert!(matches!(
                             map.lookup(&KeySequence::from(key)),
