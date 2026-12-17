@@ -472,7 +472,8 @@ fn an_export_loads_back_to_the_same_tables() {
 /// what its 0.5 example did.
 #[test]
 fn the_migration_example_does_what_its_0_5_lists_did() {
-    let page = include_str!("../../docs/user-guide/migrating-to-0.6.md");
+    // A Windows checkout may hold the page with CRLF line endings.
+    let page = include_str!("../../docs/user-guide/migrating-to-0.6.md").replace("\r\n", "\n");
     let section = page
         .split_once("### `keys.pointer` is now `pointer`")
         .unwrap()
@@ -746,7 +747,8 @@ fn labels_read_the_entries_on_the_host_and_stay_short_on_a_frontend() {
 /// built-in tables.
 #[test]
 fn the_guides_built_in_media_and_preview_tables_are_the_built_in_ones() {
-    let page = include_str!("../../docs/user-guide/key-binding-reference.md");
+    // A Windows checkout may hold the page with CRLF line endings.
+    let page = include_str!("../../docs/user-guide/key-binding-reference.md").replace("\r\n", "\n");
     let block = page
         .split_once("The `media` and `preview` tables, as they are built in:\n\n```yaml\n")
         .unwrap()
