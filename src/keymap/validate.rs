@@ -353,12 +353,11 @@ pub(super) fn with_input_policy(
                         scope,
                         sequences: vec![previous.sequence.clone(), binding.sequence.clone()],
                         message: format!(
-                            "{} reaches both {} and {} in {} {:?}",
+                            "{} reaches both {} and {} in {}",
                             binding.sequence,
                             previous.target.name(),
                             binding.target.name(),
-                            mode.label(),
-                            scope
+                            place(mode, scope, &[binding, previous])
                         ),
                     });
                 }
@@ -376,6 +375,10 @@ pub(super) fn with_input_policy(
             }
             for binding in &effective {
                 if let Some(longer) = proper_prefixes.get(&binding.sequence) {
+                    let longer_binding = effective.iter().find(|other| other.sequence == *longer);
+                    let pair = std::iter::once(*binding)
+                        .chain(longer_binding.copied())
+                        .collect::<Vec<_>>();
                     violations.push(Violation {
                         named_mode: None,
                         kind: ViolationKind::ExactAndPrefix,
@@ -383,11 +386,10 @@ pub(super) fn with_input_policy(
                         scope,
                         sequences: vec![binding.sequence.clone(), longer.clone()],
                         message: format!(
-                            "{} is executable and prefixes {} in {} {:?}",
+                            "{} is executable and prefixes {} in {}",
                             binding.sequence,
                             longer,
-                            mode.label(),
-                            scope
+                            place(mode, scope, &pair)
                         ),
                     });
                 }
@@ -414,11 +416,10 @@ pub(super) fn with_input_policy(
                             scope,
                             sequences: vec![scoped.sequence.clone(), global.sequence.clone()],
                             message: format!(
-                                "{} shadows global command {} in {} {:?}",
+                                "{} shadows global command {} in {}",
                                 scoped.sequence,
                                 global.target.name(),
-                                mode.label(),
-                                scope
+                                place(mode, scope, &[scoped])
                             ),
                         });
                     }
@@ -580,6 +581,27 @@ pub fn assert_valid(keymap: &super::Keymap) {
             .collect::<Vec<_>>()
             .join("; ")
     );
+}
+
+/// Where a conflict is, as a person reads it: the table its keys are written
+/// in, the one they share where there is one, or else the mode's label and
+/// the buffer type.
+fn place(mode: Mode, scope: BindingScope, bindings: &[&Binding]) -> String {
+    let shared = bindings.first().and_then(|first| {
+        first
+            .owners()
+            .find(|owner| bindings.iter().all(|binding| binding.owned_by(owner)))
+    });
+    if let Some(table) =
+        shared.or_else(|| bindings.iter().flat_map(|binding| binding.owners()).next())
+    {
+        return format!("table {table}");
+    }
+    if scope == BindingScope::Global {
+        format!("{} mode", mode.label())
+    } else {
+        format!("{} mode of {} buffers", mode.label(), scope.name())
+    }
 }
 
 /// Why `sequence` cannot have a key the editor reserves while a key

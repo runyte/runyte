@@ -613,12 +613,22 @@ fn a_moved_leader_lists_each_conflict_once() {
         &crate::keymap::keymap_for(false),
     );
     assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
-    let conflicts = compiled.errors[0]
-        .split_once(" was restored: ")
-        .unwrap()
-        .1
-        .split("; ")
-        .collect::<Vec<_>>();
-    let unique = conflicts.iter().collect::<std::collections::HashSet<_>>();
-    assert_eq!(unique.len(), conflicts.len(), "{conflicts:?}");
+    let error = &compiled.errors[0];
+    // The directory tree's `Ctrl-n r` is one conflict, named by its table.
+    assert_eq!(
+        error
+            .matches("Ctrl-n is executable and prefixes Ctrl-n r in ")
+            .count(),
+        1,
+        "{error}"
+    );
+    assert!(
+        error.contains("Ctrl-n is executable and prefixes Ctrl-n r in table directory-tree-normal"),
+        "{error}"
+    );
+    // No mode or buffer type is spelled as the code names it.
+    assert!(
+        !error.contains("DirectoryTree") && !error.contains(" NOR "),
+        "{error}"
+    );
 }
