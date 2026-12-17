@@ -513,7 +513,6 @@ mod ui_list_menus;
 
 mod confirmation_options;
 mod confirmation_repeat;
-#[cfg(target_os = "linux")]
 mod control_decisions;
 mod control_families;
 mod control_plugin;
