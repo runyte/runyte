@@ -51,9 +51,10 @@ theme: mocha
 | `git` | Automatic Git refresh | [Other settings](configuration.md#other-settings) |
 | `notifications` | Notification history | [Other settings](configuration.md#other-settings) |
 | `lsp` | Language servers | [Language servers](language-support.md#language-servers) |
-| `keys` | The key preset, prefixes, remapped keys and macros | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
-| `key-tables` | Your keys, and modes of your own | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `keys` | The key preset, key variables and macros | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `key-tables` | Your keys, modes of your own, and the keys of prompts and menus | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
 | `buffer-types` | Which mode each kind of buffer starts in | [Named modes and buffer types](key-binding-advanced.md#named-modes-and-buffer-types) |
+| `pointer` | Mouse gestures | [Mouse gestures](key-binding-reference.md#mouse-gestures) |
 | `focus` | Cursor focus fading | [Focus mode](#focus-mode) |
 | `theme` | The active theme | [Themes](themes.md#themes) |
 | `themes` | Custom theme definitions | [Writing a custom theme](themes.md#writing-a-custom-theme) |
@@ -155,8 +156,8 @@ goes under your own keys instead. Inline `themes:` keep working alongside
 these files.
 
 Your own keys go in the `key-tables` section of the configuration file, or in a
-preset of your own in `presets.d/`. Runyte 0.5 also read a `keybinds.d/`
-directory. Runyte no longer reads it, and reports it if it is still there. See
+preset of your own in `presets.d/`. A `keybinds.d/` directory is not read, and
+Runyte reports it while it holds YAML files. See
 [Migrating to 0.6](migrating-to-0.6.md#keybindsd-is-no-longer-read).
 
 The directories are found beside whichever file was loaded, including one
@@ -510,8 +511,8 @@ Unix accepts the setting, so one file can be shared, but ignores it.
 `:write-config [path]` writes your whole effective configuration: every
 setting at its current value, the theme in use, configured plugins, and every
 language server, including the built-in ones. It's a good way to see
-everything you could set. Your keys are written in the `keys` and `key-tables` sections
-of the file, as you configured them. Themes and your preset go into [files of their
+everything you could set. Your keys are written in the `keys`, `key-tables`,
+`buffer-types` and `pointer` sections of the file, as you configured them. Themes and your preset go into [files of their
 own](configuration.md#themes-presets-and-macros-in-their-own-files) beside it:
 
 | File | What it holds |

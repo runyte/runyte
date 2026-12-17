@@ -6,6 +6,10 @@ keys. Runyte is still selection-first.
 0.5 also adds an optional [Vim-style preset](vim-preset.md). It is Vim-style,
 not a promise of Vim compatibility.
 
+The examples on this page are in the 0.5 format, with `keys.bind` and `modes`. Runyte
+0.6 doesn't read that format: once your file works with 0.5, go on to [Migrating to
+0.6](migrating-to-0.6.md).
+
 If you never changed `keys`, your configuration needs no changes. Otherwise:
 
 1. Back up your configuration.

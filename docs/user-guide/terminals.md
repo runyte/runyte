@@ -165,14 +165,22 @@ Every key goes to the program, except these:
 
 | Key | Effect |
 | --- | --- |
-| `Ctrl-\` | Leave to live Normal |
+| `Ctrl-\` (`Ctrl-4` in some terminals) | Leave to live Normal |
 | `Ctrl-w` | Start a pane command |
 | `Ctrl-w Ctrl-w` | Send `Ctrl-w` itself to the program |
+| `Ctrl-C` (Ctrl-Shift-c), `Cmd-c` on macOS | Copy the selection to the system clipboard |
 | `Ctrl-h/j/k/l` | Move between panes, only with `editor.fast_pane_keys` on |
 | `Shift-Left` / `Shift-Right` | Previous / next running persistent session, in `mux` |
 
 `Esc`, `Ctrl-c`, `Ctrl-o`, `Space` and everything else reach the program
 unchanged.
+
+The rule behind this table is the same for every key: a key that the terminal's
+typing tables bind goes to Runyte, and every other key goes to the program. Those
+tables are `terminal-insert`, `terminal-typing` and `typing`. Bind a key in one of
+them and the program no longer gets it. Give a key `null` in `terminal-insert`, and
+the program gets it back. See [Keys while you type in a
+terminal](key-binding-advanced.md#keys-while-you-type-in-a-terminal).
 
 From a terminal, `Ctrl-w h/j/k/l` (or `Ctrl-w Ctrl-h/j/k/l`) moves to another
 pane at once. `Ctrl-w v/s` splits, leaving the program running in its pane,

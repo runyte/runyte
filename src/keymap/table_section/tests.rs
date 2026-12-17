@@ -220,16 +220,15 @@ fn the_presets_the_readable_keymap_and_the_guide_are_written_in_tables() {
         let mut moving = false;
         for line in text.lines() {
             if line.starts_with("### ") {
-                moving = line == "### `modes` and `keys.bind` are now `key-tables`"
+                moving = line == "### What your 0.5 file has"
+                    || line == "### `modes` and `keys.bind` are now `key-tables`"
                     || line == "### `leader`, `window` and `rebind` are now variables"
                     || line == "### `keys.pointer` is now `pointer`";
             }
-            // A pointer to that part, and the pointer table of the desktop
-            // window's notice, which is no window key.
-            let pointer = (name == "custom-key-bindings.md"
-                && line.starts_with("Does yours still have `modes` or `keys.bind`?"))
-                || (name == "key-binding-reference.md"
-                    && line.contains("`input-overflow-dismiss`"));
+            // The pointer table of the desktop window's notice, which is no
+            // window key.
+            let pointer =
+                name == "key-binding-reference.md" && line.contains("`input-overflow-dismiss`");
             assert!(moving || pointer || !OLD.is_match(line), "{name}: {line}");
         }
         for source in yaml_blocks(&text) {

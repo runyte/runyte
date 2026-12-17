@@ -3,8 +3,9 @@
 You can change almost any key in Runyte: move it, remove it, or make it do something
 else. Your keys live in the `key-tables` section of the [configuration
 file](configuration.md#where-the-configuration-lives), and what applies to all of
-them, such as the preset, in the `keys` section. You write both by hand. The
-settings page can only choose the preset.
+them, such as the preset and the variables, in the `keys` section. Mouse gestures
+are in `pointer`. You write these by hand. The settings page can only choose the
+preset.
 
 <a id="bind-rebind-or-a-macro"></a>
 #### bind, a variable or a macro?
@@ -42,12 +43,11 @@ presses.
 | [Basics](key-binding-basics.md) | Choose a preset, change and move keys, write macros. Enough for most people. |
 | [Syntax](key-binding-syntax.md) | Every word you can write, and why a key does what it does |
 | [Advanced](key-binding-advanced.md) | Keys that run several steps, and modes and presets of your own |
-| [Key binding reference](key-binding-reference.md) | Every setting, mode and buffer type, and both presets in full |
+| [Key binding reference](key-binding-reference.md) | Every setting, mode and buffer type, the control tables of prompts and menus, mouse gestures, and both presets in full |
 | [Action reference](actions-reference.md) | Every action you can bind |
 
-Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
-Does yours still have `modes` or `keys.bind`? See [Migrating to
-0.6](migrating-to-0.6.md#modes-and-keysbind-are-now-key-tables).
+Upgrading a configuration from 0.5? See [Migrating to 0.6](migrating-to-0.6.md). From
+an earlier version, start with [Migrating to 0.5](migrating-to-0.5.md).
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Basics](key-binding-basics.md)

@@ -13,8 +13,8 @@ one key.
 The keys shown here are Runyte's defaults. You can change them in the `key-tables`
 section of the configuration, see
 [Custom key bindings](custom-key-bindings.md#custom-key-bindings). Help, key
-hints, and messages always show the keys you actually have. Upgrading an older
-configuration? See [Migrating to 0.5](migrating-to-0.5.md). Other chapters
+hints, and messages always show the keys you actually have. Upgrading a
+configuration from 0.5? See [Migrating to 0.6](migrating-to-0.6.md). Other chapters
 cover the keys of their own buffer types, such as
 [Files and buffers](files-and-buffers.md#files-and-buffers),
 [Terminals](terminals.md#terminals), and [Git](git.md#git).

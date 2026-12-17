@@ -502,9 +502,9 @@ want it.
   from an earlier version sets all of them.
 - A table has one parent at most, and it can't be its own parent in a roundabout way.
 - A table name has up to 64 letters, digits, hyphens and underscores.
-- Normal in text has to have a key for `open-command-palette`. Otherwise you couldn't
-  fix your configuration from inside Runyte, so it leaves out your changes to the modes
-  and says so.
+- If your modes or `buffer-types` would leave Normal in text without a key for
+  `open-command-palette`, you couldn't fix your configuration from inside Runyte. So
+  Runyte leaves out those changes and says so.
 
 #### Keys while you type in a terminal
 
@@ -861,7 +861,8 @@ keys:
 
 `preset` inside the file says what it builds on: `runyte`, `vim`, or `null` for
 nothing. It can't build on another preset of your own. Everything else you can write
-under `keys` works in a preset too, such as `variables`, `macros` and `ui`.
+under `keys` works in a preset too, such as `variables` and `macros`, and so do
+control tables under `key-tables`. A preset can't have `pointer`.
 
 Runyte puts the three together one table at a time. If the same key is in the same
 table more than once, the first of these wins:
@@ -926,7 +927,9 @@ same preset, the same operating system and the same `editor.fast_pane_keys`.
   the variables it was written with, such as `Git g`.
 - The keys a plugin offers and those under `plugins[].bindings` are left out. Your
   table entries for plugin commands are written as you wrote them.
-- So are the fixed keys of prompts and menus.
+- The control tables have only your entries. Their built-in entries belong to the
+  editor, so they are there whatever the file says.
+- `pointer` has the mouse gestures as they are now, built-in ones included.
 - Runyte 0.5 doesn't read `key-tables`. It leaves out the keys and modes of an export from
   0.6, and doesn't say so.
 

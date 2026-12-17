@@ -1541,3 +1541,67 @@ fn the_terminals_chapter_example_loads_and_binds_its_key() {
         crate::keymap::Lookup::Exact(binding) if binding.target.name() == "terminal-open"
     ));
 }
+
+/// "Migrating to 0.6": every 0.6 example loads without a mistake, mouse
+/// gestures included, and every 0.5 example that is a whole configuration is
+/// reported rather than loaded silently, since 0.6 does not read it.
+#[test]
+fn the_migration_examples_load_and_the_0_5_ones_are_reported() {
+    let page = include_str!("../../../docs/user-guide/migrating-to-0.6.md").replace("\r\n", "\n");
+    let mut blocks = Vec::new();
+    let mut current: Option<String> = None;
+    for line in page.lines() {
+        match current.as_mut() {
+            None if line.trim_end() == "```yaml" => current = Some(String::new()),
+            None => {}
+            Some(_) if line.trim_end() == "```" => blocks.push(current.take().unwrap()),
+            Some(text) => {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+    }
+    let (mut new, mut old) = (0, 0);
+    for source in blocks {
+        let label = source.lines().next().unwrap_or("");
+        // A keybinds.d file, or a configuration: its first member decides.
+        let first = source
+            .lines()
+            .find(|line| !line.trim().is_empty() && !line.starts_with('#'))
+            .unwrap_or("");
+        let configuration = [
+            "keys:",
+            "key-tables:",
+            "buffer-types:",
+            "pointer:",
+            "modes:",
+        ]
+        .iter()
+        .any(|top| first.starts_with(top));
+        if !configuration {
+            continue;
+        }
+        let reports = || {
+            let mut reports = compile(&source);
+            reports.extend(advice(&source));
+            reports
+        };
+        if label.starts_with("# 0.5") {
+            old += 1;
+            assert!(!reports().is_empty(), "loaded silently:\n{source}");
+        } else if label.starts_with("# Before") {
+            // Valid in both versions, or an old name the renaming test covers.
+        } else {
+            new += 1;
+            assert_eq!(compile(&source), [""; 0], "{source}");
+            let document: serde_yaml::Value = serde_yaml::from_str(&source).unwrap();
+            let mut errors = Vec::new();
+            crate::keymap::pointer_tables::Tables::configured(document.get("pointer"), &mut errors);
+            assert_eq!(errors, [""; 0], "{source}");
+        }
+    }
+    assert!(
+        new >= 15 && old >= 7,
+        "checked {new} 0.6 and {old} 0.5 examples"
+    );
+}

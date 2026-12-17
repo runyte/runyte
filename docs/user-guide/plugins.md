@@ -82,7 +82,7 @@ runs in its place. The key hints and help mark it as unavailable.
 | Rule | Detail |
 | --- | --- |
 | Name | The full name, `plugin.<id>.<command>`. A short name after `::` is refused, because the plugin chooses it and it can change. |
-| Tables | Tables read in Normal and Select. Typing tables and lists refuse plugin commands. |
+| Tables | Tables read in Normal and Select. Typing tables, lists and the control tables of prompts and menus refuse plugin commands. |
 | Steps | A plugin command must be the last step, as in `[select-line, plugin.case.uppercase]`. |
 | Default keys | A table entry for a command turns off the key the plugin offers for it, and the `Enter` of its main action. |
 

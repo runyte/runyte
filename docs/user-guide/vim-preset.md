@@ -66,7 +66,7 @@ menu. `:` opens the command palette.
 
 Specialized buffer types (directory listings, the directory tree, help,
 settings, the Git pages, terminal review, rendered Markdown, comparisons)
-keep their own preset mode, which now inherits the Vim keys. A buffer type's
+keep their own preset mode, which inherits the Vim keys. A buffer type's
 own keys, such as `Enter` or `-` in a directory listing, take precedence.
 Media and PDF pages keep their Runyte keys, which already
 follow Vim's: `h j k l`, `Ctrl-f Ctrl-b Ctrl-d Ctrl-u`, `gg`, `G`, and `q` or

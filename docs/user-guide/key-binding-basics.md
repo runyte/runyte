@@ -175,6 +175,7 @@ Under `key-tables`, the name of the table says where the key works. So far that 
 | While typing text | `text-insert` | `text-insert` |
 | Everywhere you are not typing: text, directories, Git pages, help | `modal` | `modal`, for keys Vim doesn't use |
 | One kind of buffer, such as a directory listing | `directory-normal` | `directory-normal` |
+| A prompt, menu or popup | [Its control table](#keys-in-prompts-menus-and-popups), such as `completion` | The same |
 
 The reference has [the complete
 table](key-binding-reference.md#where-a-key-works-in-full), with the names for
@@ -332,10 +333,34 @@ If you also change the [window key](#leaders), with `Window: Ctrl-a` under
 `keys.variables`, the menu moves to `Ctrl-a` in every mode. `Ctrl-w` still deletes a word in Insert mode. The Vim preset has
 this `Ctrl-w` already, as Vim does.
 
+#### Keys in prompts, menus and popups
+
+Prompts, menus, confirmations and popups such as completion are **controls**. A
+control isn't a mode. Each one has a table of its own, a **control table**, with
+actions of its own, such as `next` and `accept`. This gives the completion popup
+`Ctrl-j` and `Ctrl-k` for moving, and takes `Tab` away from it:
+
+```yaml
+key-tables:
+  completion:
+    bind:
+      Ctrl-j: next
+      Ctrl-k: previous
+      Any-Tab: null
+```
+
+Your entries add to the built-in ones, so `Down` and `Up` still move. `Any-Tab` is how
+the built-in `Tab` is written: it works whatever other modifiers you hold. The
+reference lists [every control table](key-binding-reference.md#the-owners), with its
+actions and its keys, and [what a control table can't
+do](key-binding-reference.md#limits-of-control-tables).
+
 #### When something is wrong
 
 A mistake in `keys` or `key-tables` never stops Runyte from starting. It tells you what is
-wrong in a `Key bindings` notification and keeps the key it had before. If a key does
+wrong in a `Key bindings` notification and keeps the key it had before. Some notices are
+**advice**, at the info level: Runyte keeps what you wrote, and tells you about
+something you may not have meant, such as a variable that no key uses. If a key does
 something you didn't expect, `:describe-key` shows what it runs and which file and line
 that came from.
 
@@ -461,29 +486,27 @@ they follow when you change the leader or the window key.
 With the Vim preset, pick keys that Vim doesn't use. `Ctrl-a` and `Ctrl-x`, for
 example, change the number under the caret there.
 
-A prefix should do nothing more than open its menu. For now, the leader and `Z` also do
-something that is built into the editor:
-
-| Prefix | What it does besides opening its menu |
-| --- | --- |
-| The leader, `Space` | Closes menus and simple confirmations |
-| `Z` | Stays active after a key, so `Z j j j` scrolls three times |
+Besides opening its menu, the leader closes things, and `Z` stays active after a key, so
+`Z j j j` scrolls three times. The leader does this through ordinary entries, which
+you can see and change. Only `Z` has a job built into the editor.
 
 #### The leader
 
-The leader closes the Finder while its filter is empty, action menus, and
-confirmations where you don't have to type a name. It does so even if no key of yours
-starts with it.
-
-In an overlay list and a Git merge review, the leader closes through entries of the
-preset. They are written with `Leader`, so they move with it, and you can change them
-like any other key:
+The leader closes menus, confirmations, and the Finder while its filter is empty. It
+does so through entries written with `Leader`, so they move with it, and you can
+change or remove each one like any other key:
 
 | Table | Entry | What it does |
 | --- | --- | --- |
-| `list` | `Leader: { steps: [list-close], when: input-empty }` | Closes the list while its filter is empty. After that, `Space` is filter text. |
-| `git-merge-review-normal` | `Leader: git-review-cancel` | Cancels the review |
+| `list` | `Leader: { steps: [list-close], when: input-empty }` | Closes an overlay list while its filter is empty. After that, `Space` is filter text. |
+| `git-merge-review-normal` | `Leader: git-review-cancel` | Cancels the merge review |
 | `git-merge-detail-normal` | `Leader: git-review-back` | Goes back to the review |
+| `menu`, `confirmation`, `tree-delete` | `Leader: cancel` | Closes action menus, questions and confirmations |
+| `picker` | `Leader: { steps: [cancel], when: input-empty }` | Closes the Finder while its filter is empty |
+
+The first three come with the preset. The others are in the editor's [control
+tables](key-binding-reference.md#the-leader-in-menus), so they are there with every
+preset and without one.
 
 - `Leader: null` in `list` removes it. `Space` is then typed in the filter, and in a
   list without a filter, such as a report, it does nothing.
@@ -493,11 +516,13 @@ like any other key:
   notification tells you so. In `modal`, where the menu's keys are, it is a conflict
   and is reported. If you want `Space` to run an action, give `Leader` another key
   first.
-- It can be several keys. If one of them types, such as `x` in `F12 x`, the entry in
-  `list` is left out, because that key is filter text in a list. The leader works
-  everywhere else. The `Key bindings` notification tells you so at the info level. To
-  stop it, write `Leader: null` in `list`, or bind the leader's keys to something else
-  there.
+- It can be several keys. If one of them types, such as `x` in `F12 x`, the entries in
+  `list` and `picker` are left out, because that key is filter text there. The leader
+  works everywhere else. The `Key bindings` notification tells you so at the info
+  level, one line for each table. To stop it, write `Leader: null` in those tables.
+- If the leader's new keys already close or confirm something in a control, such as
+  `Enter` in a menu, the change is refused, and the leader stays on `Space`. See [The
+  leader in controls](key-binding-reference.md#the-leader-in-menus).
 
 #### The window key
 

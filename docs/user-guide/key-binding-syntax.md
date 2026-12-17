@@ -136,7 +136,9 @@ This is what you can write in the place of `BINDING`:
 `ACTION` is a name from the [Action
 reference](actions-reference.md#action-reference), such as `save`, or a
 command without its colon, such as `write`. You can't add actions, but you can put
-several together.
+several together. In a table read in Normal or Select, `ACTION` can also be a plugin
+command by its full name, such as `plugin.case.uppercase`. See [Binding keys to plugin
+commands](plugins.md#binding-keys-to-plugin-commands).
 
 In a list, each `ACTION` can also be a whole `{ action: ... }` or `{ if: ... }`. A
 macro can't be in a list.
@@ -159,13 +161,16 @@ With `when:` beside `steps`, a key is in its table only while a condition holds.
 While it doesn't, the table has no entry for that key. The key is then unbound there,
 and typed if it is text. No table it inherits from takes its place.
 
-For now each condition can be written in one kind of table. Anywhere else the key is
+Each condition can be written only in some tables. Anywhere else the key is
 reported and left out.
 
 | Condition | Holds when | Where you can write it |
 | --- | --- | --- |
-| `input-empty` | The list's filter is empty, or the list has no filter | The overlay lists: `list`, `session-manager` and tables that inherit them |
-| `persistent-session` | Runyte runs in a persistent session | A key of its own, not a sequence, in a typing table: `typing` and the tables that inherit it |
+| `input-empty` | The filter or the text field is empty, or there is none | The overlay lists: `list`, `session-manager` and tables that inherit them. Control tables, such as `picker`. |
+| `persistent-session` | Runyte runs in a persistent session | A key of its own, not a sequence, in a typing table: `typing` and the tables that inherit it. Control tables. |
+
+The control tables that take [one key](key-binding-reference.md#limits-of-control-tables),
+and the permission review's `context-review`, take no condition.
 
 The preset closes an overlay list with the leader this way:
 
@@ -233,7 +238,7 @@ Runyte itself knows four **roles**: Normal, Select, Insert and Replace. The pres
 tables hold your keys, and the tables the editor can be in are its **modes**. This is
 how roles and modes fit together in a text file, with the Vim preset:
 
-![On the left is Runyte with its four roles: Normal, Select, Insert and Replace. On the right is the Vim preset with its modes. The role Normal starts in the mode text-normal, Select in text-select, Insert in text-insert and Replace in text-replace. text-normal inherits vim-normal, and text-select inherits visual. The modes visual-line and visual-block have the role Select too, because they inherit text-select. vim-normal and visual inherit vim-nav, which inherits modal, which inherits common. Between visual and vim-nav are more modes. text-insert and text-replace inherit typing, which also inherits common. The preset has many more modes, such as the ones for directories, terminals and Git.](https://runyte.com/images/guide/roles-and-modes.svg)
+![On the left is Runyte with its four roles: Normal, Select, Insert and Replace. On the right is the Vim preset with its modes. In a text file, the role Normal starts in the mode text-normal, Select in text-select, Insert in text-insert and Replace in text-replace. The modes visual-line and visual-block have the role Select too, because they inherit text-select. text-normal inherits vim-normal, which inherits vim-nav, which inherits modal, which inherits common. text-select inherits visual, which reaches vim-nav through more modes that the diagram leaves out. text-insert and text-replace inherit text-typing, which inherits typing, which also inherits common. The preset has many more modes, such as the ones for directories, terminals and Git.](https://runyte.com/images/guide/roles-and-modes.svg)
 
 #### What a role is for
 
@@ -295,7 +300,7 @@ key-tables:
       F9: open-navigator
 ```
 
-![You are in a text file, in the Normal role, and press F9. Together they give the mode text-normal. Runyte looks for F9 there, then in the modes it inherits from, vim-normal and vim-nav, and then in modal, where it finds open-navigator. It does not get to the last one, common.](https://runyte.com/images/guide/key-lookup.svg)
+![You are in a text file, in the Normal role, and press F9. Together they give the mode text-normal. Runyte looks for F9 there, then in vim-normal and vim-nav, which it inherits, then in op-motions, which vim-nav borrows, and then in modal, which vim-nav inherits. modal has F9, bound to open-navigator. Runyte does not get to the last table, common.](https://runyte.com/images/guide/key-lookup.svg)
 
 1. Runyte checks what is in the pane (its buffer type, here `text`) and which role you are
    in. Together they give the mode, here `text-normal`.
@@ -305,12 +310,39 @@ key-tables:
 3. It stops at the first one that has the key, and runs what is bound there. If
    that is `null`, the key does nothing.
 4. If no table has the key, Normal and Select tell you it isn't bound. Insert and
-   Replace type it.
+   Replace type it, and in a terminal it goes to the program.
 
-While you type, the list is shorter: `text-insert`, then `text-typing`, then `typing`,
-then `common`.
+While you type text, the list is shorter: `text-insert`, then `text-typing`, then
+`typing`, then `common`. In a terminal it is `terminal-insert`, then `terminal-typing`,
+then `typing`, then `common`.
 
 `:describe-mode` (`Space h m`) shows this chain for the place you are in now.
+
+#### Before a mode gets the key
+
+A mode reads a key only when nothing else is open. A prompt, a menu, a confirmation
+or another **control** reads the key first, from its own control table. This is the
+whole way of a key:
+
+![You press a key. If a control is open, such as a picker, Runyte looks for the key in the control's own table and then in the control tables it inherits, for a picker navigation and prompt. If one of them has the key, its steps run. If none has it, the key goes nowhere, or is typed where the control takes text, except that completion and hover pass it on to the mode. An overlay list reads its keys from the table list in the same way. If no control is open, the buffer type and the role give the mode, such as text-normal. Runyte looks for the key in the mode, then in the tables it borrows with use-bindings, from left to right, then in the table it inherits, such as modal, and so on up to common. The first table that has the key decides: an action runs, a prefix shows its menu and waits for the next key, and null does nothing. If no table has the key, Normal and Select report it as not bound, Insert and Replace type it, and typing in a terminal sends it to the program. Variables were replaced by their keys when the configuration loaded, so a table holds Space g g and not Git g, and an entry with when whose condition doesn't hold is not there.](https://runyte.com/images/guide/key-resolution.svg)
+
+| What is open | It reads the key from | A key it doesn't have |
+| --- | --- | --- |
+| A prompt, a picker, a menu, a confirmation, a pane preview, a plugin's question | Its [control table](key-binding-reference.md#prompts-menus-and-other-controls) | Goes nowhere. Where the control takes text, a key that types is typed. |
+| An overlay list, such as the buffer list | `list` | Is typed into the filter, if it types |
+| A hover popup | `hover` | Closes the popup and goes on to the mode |
+| The completion popup while you type | `completion` | Goes on to the mode |
+| Nothing | The mode and the tables it inherits | Is reported, typed, or sent to the program, as in step 4 |
+
+Three things have already happened when a key is looked up:
+
+- Every [variable](#variables-in-keys) has been replaced by its keys, when Runyte
+  loaded the configuration. A table holds `Space g g`, not `Git g`.
+- An entry with [`when:`](#an-entry-that-is-there-only-sometimes) whose condition
+  doesn't hold isn't there, and no table it inherits from takes its place.
+- A key that starts a longer key is a **prefix**. Runyte waits for the next key and
+  shows the menu in the key hints. In a terminal, a prefix that a typing table binds
+  is taken from the program too.
 
 <a id="when-two-modes-have-the-same-key"></a>
 #### When two tables have the same key
@@ -391,6 +423,8 @@ what happens to it:
 | 2. `variables` | Your variables give their keys to every key written with them | `Ctrl-x g g` |
 | 3. `key-tables` | Your own keys from `config.yaml` are added | `Ctrl-x g g` |
 
+![Three steps from left to right. Step 1 is the preset, runyte, and the Git status is on Space g g. Step 2 is the variables, with Leader: Ctrl-x, and the Git status is on Ctrl-x g g. Step 3 is key-tables, with Ctrl-p bound to an action, and you also have Ctrl-p.](https://runyte.com/images/guide/keymap-steps.svg)
+
 So write a key in `key-tables` with the variables, as the preset does. A new key in the Git
 menu is `Git x`, and it moves with the Git menu and with the leader.
 
@@ -412,7 +446,11 @@ works while you type in text and in directory listings, but not in a terminal.
 #### Which keys they inherit
 
 A table can **inherit** from one other table, and then it has that table's keys too.
-These are the tables of the Runyte preset:
+This is how the tables of the Runyte preset overlap:
+
+![The tables of the Runyte preset as a tree, with common on the left and arrows pointing to the table each one inherits. Three things inherit common: modal, typing, and the modes of a merge review, such as git-merge-review-normal. Five things inherit modal: text-normal, directory-normal, terminal-normal, the modes of ten more buffer types such as diff, and git-lists. text-select and markdown-normal inherit text-normal, and markdown-select inherits markdown-normal. directory-select inherits directory-normal, and terminal-select inherits terminal-normal. git-status-normal and the eight other Git lists inherit git-lists, and git-status-select inherits git-status-normal. text-typing and terminal-typing inherit typing. text-insert and text-replace inherit text-typing, and terminal-insert and terminal-replace inherit terminal-typing. The modes, which the editor can be in, are drawn brighter than the shared tables common, modal, typing, text-typing, terminal-typing and git-lists. Apart from this tree are list, the table of the overlay lists such as the buffer list, which session-manager inherits, and the 38 control tables of prompts, menus and other controls, such as context-actions, which inherits menu, which inherits navigation. Control tables belong to the editor and inherit only each other. With the Vim preset, vim-nav, vim-normal and visual sit between modal and the modes.](https://runyte.com/images/guide/key-tables.svg)
+
+The same tree as text:
 
 ```text
 common
@@ -433,11 +471,18 @@ common
 │   │   └── ...                           the other Git lists
 │   └── ...                               diffs, help, settings and others
 │
-└── typing                                when you are typing
-    ├── text-insert                       Insert mode
-    ├── text-replace                      Replace mode
-    ├── terminal-insert                   typing in a terminal
-    └── terminal-replace
+├── typing                                when you are typing
+│   ├── text-typing                       typing text
+│   │   ├── text-insert                   Insert mode
+│   │   └── text-replace                  Replace mode
+│   └── terminal-typing                   typing in a terminal
+│       ├── terminal-insert
+│       └── terminal-replace
+│
+└── git-merge-review-normal ...           the merge review
+
+list                                      the overlay lists
+└── session-manager
 ```
 
 Read it from a mode up to the top. `text-select` inherits `text-normal`, so a key in
@@ -451,10 +496,14 @@ commit message.
 | `text-select` | Select in text. Markdown has its own, `markdown-select`. |
 | `git-lists` | Normal and Select in [all the Git lists](key-binding-basics.md#keys-for-all-the-git-lists) |
 | `modal` | All of the above, and directories, other Git pages, help, terminals |
+| `text-typing` | Insert and Replace in text, and everywhere text is typed, such as renaming in a directory listing |
+| `terminal-typing` | Insert and Replace in a terminal |
+| `typing` | Both of the above |
 | `common` | Every buffer, also while typing |
 
-No buffer uses `common`, `modal`, `typing` or `git-lists` directly. They are
-shared tables, not modes: they exist so that modes can inherit their keys.
+No buffer uses `common`, `modal`, `typing`, `text-typing`, `terminal-typing` or
+`git-lists` directly. They are shared tables, not modes: they exist so that modes can
+inherit their keys.
 
 The pages of a Git merge review inherit `common` and not `modal`. Overlay lists,
 such as the buffer list, are separate: they have no Normal or Select mode, and their keys are in
@@ -508,7 +557,8 @@ common
 │                   │   └── ...                 the other Git lists
 │                   └── ...
 └── typing
-    ├── text-insert                 Insert mode
+    ├── text-typing
+    │   └── text-insert             Insert mode
     └── ...                         as in the Runyte preset
 
 operator-pending                    after an operator         + op-motions
