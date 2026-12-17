@@ -1645,6 +1645,10 @@ fn analyze_with_options(
     let mut dependent: HashMap<State, Vec<(usize, Followed)>> = HashMap::new();
     let mut errors = Vec::new();
     let mut failed = HashSet::new();
+    // Whether a binding's program and a mode's hook keep command-return
+    // ownership, worked out once each rather than for every state.
+    let mut preserving: Vec<Option<bool>> = vec![None; map.bindings.len()];
+    let mut hooks_preserving: HashMap<ModeId, bool> = HashMap::new();
     let mut work_by_mode: std::collections::BTreeMap<ModeId, usize> = Default::default();
     // States are taken in a fixed order, and `history` is ordered too. The
     // first failure found for a binding is the one reported, and the work
@@ -1694,8 +1698,13 @@ fn analyze_with_options(
             // raw result once, retaining final states for both ordinary and
             // one-command inputs, then apply lifetime settlement outside cache.
             let canonical = normalize
-                && preserves_command_return(&binding.program)
-                && hook.is_none_or(preserves_command_return);
+                && *preserving[index]
+                    .get_or_insert_with(|| preserves_command_return(&binding.program))
+                && hook.is_none_or(|hook| {
+                    *hooks_preserving
+                        .entry(state.mode)
+                        .or_insert_with(|| preserves_command_return(hook))
+                });
             analysis.retain_static_output = canonical;
             let input_state = if canonical {
                 State {
