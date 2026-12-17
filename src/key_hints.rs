@@ -903,6 +903,25 @@ impl KeyHintState {
         if self.pending.is_empty() {
             return Vec::new();
         }
+        // A `Ctrl-4` that nothing here begins with is read as `Ctrl-\`, as
+        // dispatch reads it, so the rows are those of the keys as written.
+        let aliased = |bindings: &[&crate::keymap::Binding]| {
+            !bindings.is_empty()
+                && bindings
+                    .iter()
+                    .all(|binding| !binding.sequence.starts_with(&self.pending))
+        };
+        if let Some(alias) = crate::keymap::legacy_control_alias(&self.pending)
+            && match self.lookup(keymap, mode, scope, &self.pending) {
+                Lookup::Prefix(bindings) => aliased(&bindings),
+                Lookup::ExactAndPrefix { continuations, .. } => aliased(&continuations),
+                Lookup::NoMatch | Lookup::Exact(_) => false,
+            }
+        {
+            let mut aliased = self.clone();
+            aliased.pending = alias;
+            return aliased.build_rows_in(keymap, mode, scope);
+        }
         let namespaces = keymap
             .menus_in(mode, scope, self.binding_mode, |keys| {
                 keys.len() == self.pending.len() + 1 && keys.starts_with(&self.pending)
@@ -1429,6 +1448,28 @@ mod tests {
         assert_eq!(
             completion_keys(&compiled.keymap),
             "Space l c, TYPE/OVER Ctrl-x"
+        );
+    }
+
+    /// A prefix written `Ctrl-\\` and received as `Ctrl-4`, as terminals
+    /// without the kitty keyboard protocol report it, shows its keys.
+    #[test]
+    fn a_ctrl_4_prefix_shows_the_rows_of_ctrl_backslash() {
+        let config: crate::config::Config = serde_yaml::from_str(
+            "key-tables: {modal: {bind: {Ctrl-4: null, 'Ctrl-\\': null, 'Ctrl-\\ x': select-all}}}",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let mut hints = KeyHintState::default();
+        hints.observe(KeyStroke::ctrl('4'), Mode::Normal, &compiled.keymap);
+        let rows = hints.rows(&compiled.keymap, Mode::Normal);
+        assert!(
+            rows.iter().any(
+                |row| row.sequence == KeySequence::parse("Ctrl-\\ x").unwrap()
+                    && row.description == "select-all"
+            ),
+            "{rows:?}"
         );
     }
 
