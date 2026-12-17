@@ -44,9 +44,16 @@ impl PluginCommandName {
     /// to use. A name with one colon that is no plugin's goes to the
     /// built-in actions, which answer for it. Any other name is `None`.
     pub fn parse_action(name: &str) -> Option<Result<Self, String>> {
+        Some(Self::spelled(name)?.and_then(Self::parse))
+    }
+
+    /// [`PluginCommandName::parse_action`] without interning: the full name
+    /// a binding's action name spells, or why it cannot be bound, or `None`
+    /// for a name that is no plugin command's.
+    fn spelled(name: &str) -> Option<Result<&str, String>> {
         if let Some(rest) = name.strip_prefix("::") {
             return Some(Err(
-                if rest.starts_with(PREFIX) && Self::parse(rest).is_ok() {
+                if rest.starts_with(PREFIX) && Self::well_formed(rest).is_ok() {
                     format!("write {rest} without the colons")
                 } else if crate::plugin::valid_name(rest) {
                     format!(
@@ -61,12 +68,13 @@ impl PluginCommandName {
         if let Some(rest) = name.strip_prefix(':')
             && rest.starts_with(PREFIX)
         {
-            return Some(match Self::parse(rest) {
-                Ok(_) => Err(format!("write {rest} without the colon")),
+            return Some(match Self::well_formed(rest) {
+                Ok(()) => Err(format!("write {rest} without the colon")),
                 Err(error) => Err(error),
             });
         }
-        name.starts_with(PREFIX).then(|| Self::parse(name))
+        name.starts_with(PREFIX)
+            .then(|| Self::well_formed(name).map(|()| name))
     }
 
     /// The refusal for an action name that spells a plugin command, written
@@ -75,8 +83,9 @@ impl PluginCommandName {
     /// plugin command may not be bound: mode-flow analysis applies it to
     /// typing, list and merge review tables, and a control table's parser
     /// applies it before looking the name up among the control's actions.
+    /// A name it refuses is not interned.
     pub fn refused_in(name: &str, place: &str) -> Option<String> {
-        Some(match Self::parse_action(name)? {
+        Some(match Self::spelled(name)? {
             Ok(_) => format!(
                 "{name} is unavailable in {place}; a plugin command runs from a Normal or Select table"
             ),
@@ -84,8 +93,8 @@ impl PluginCommandName {
         })
     }
 
-    /// Validates and interns a full name.
-    pub fn parse(name: &str) -> Result<Self, String> {
+    /// Whether `name` is a well-formed full name.
+    fn well_formed(name: &str) -> Result<(), String> {
         let malformed = || {
             "a plugin command is named plugin.<id>.<command>, each part 1 to 48 lowercase ASCII letters, digits or hyphens".to_owned()
         };
@@ -94,6 +103,12 @@ impl PluginCommandName {
         if !crate::plugin::valid_name(id) || !crate::plugin::valid_name(local) {
             return Err(malformed());
         }
+        Ok(())
+    }
+
+    /// Validates and interns a full name.
+    pub fn parse(name: &str) -> Result<Self, String> {
+        Self::well_formed(name)?;
         let mut guard = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
         let names = guard.get_or_insert_with(Names::default);
         if let Some(&index) = names.index.get(name) {
@@ -152,6 +167,21 @@ impl fmt::Display for PluginCommandName {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A refusal leaves the name uninterned: a configuration cannot use up
+    /// the bounded name table with names it may not bind.
+    #[test]
+    fn a_refused_name_is_not_interned() {
+        let name = "plugin.never-bound.refused";
+        let refusal = PluginCommandName::refused_in(name, "control table prompt").unwrap();
+        assert!(refusal.contains("a plugin command runs from a Normal or Select table"));
+        let guard = NAMES.lock().unwrap_or_else(PoisonError::into_inner);
+        assert!(
+            guard
+                .as_ref()
+                .is_none_or(|names| !names.index.contains_key(name))
+        );
+    }
 
     #[test]
     fn full_names_intern_once_and_keep_their_parts() {
