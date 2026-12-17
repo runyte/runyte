@@ -1128,3 +1128,46 @@ Stage 7 (the guide), 2026-12-17:
   and `key-tables` and `key-resolution` added.
 - "View" for a buffer type is gone from the welcome page, contextual help,
   describe-key, the action picker's filter and a few refusals.
+
+Stage 8 (integration), 2026-12-17. The final review compared the whole
+change with this plan. Where an entry below differs from the design text or
+from an earlier entry of this list, this entry holds.
+
+- The option keys of the permission review are built-in entries of
+  `context-review`: `x` runs `revoke`, `r` `toggle-remember`, `n`
+  `next-identity`, `1` `toggle-read` and `2` `toggle-write`. `revoke`
+  approves: it is a first step, alone, and ends the binding. No sequence in
+  the review runs any of the five. A held key revokes and toggles as in 0.5;
+  only `accept` refuses a held key. `context-review` has no parent and no
+  `Leader` entry.
+- The path menu's `r` and `s` are the entries `Any-r: copy-to-register` and
+  `Any-s: copy-to-clipboard`. This replaces the earlier entry that left them
+  choice keys. The letters of the context-action menus and plugin choices
+  stay as they were.
+- D25's exception is closed: the session pickers and the plugin picker take
+  the picker's leader entry, and the plugin confirmation has
+  `Leader: cancel`.
+- `text-confirmation` is one table with an `input-empty` entry, as in the 38
+  tables of the inventory, not the two tables of the design text.
+- In a control table `when:` takes `input-empty` only.
+- There are 24 preset variables; the design text and D4 say 25.
+- The leader's entries in control tables are built in and do not belong to a
+  preset.
+- A row of the configuration identical to the preset's own row for the same
+  table and keys counts as the preset's, so an export reloads without
+  advice.
+- A key that enters a role a buffer type writes as `null` is reported
+  against that buffer type only.
+- The hint-scroll keys are not reserved in list sequences. A list prefix
+  shows its title.
+- `:write-config` writes a renamed table name back as found.
+- The terminal's Replace role cannot be entered. The preset keeps
+  `terminal-replace` so that the approved tree stands, and the way-out
+  checks ask for no exit from it.
+- The native window and the native preview take one key and one action per
+  entry; sequences there are not built.
+- Coverage was not measured locally, since the coverage tool is not
+  installed on the development machine; the pull request's coverage job
+  reads it. Startup was measured with the `preset_startup` probe only.
+- Known and left: only the first mode-graph error of a configuration is
+  reported; a duplicate YAML key stops startup. Both predate this plan.
