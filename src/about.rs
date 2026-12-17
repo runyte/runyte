@@ -7,7 +7,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::help_document::{HelpDocument, HelpDocumentWriter, HelpRole};
 use crate::keymap::{Keymap, default_keymap};
 
-const LOGO: &str = include_str!("../logo/ascii/logo.txt");
+const LOGO: &str = include_str!("../resources/logo/ascii/logo.txt");
 const DESCRIPTION: &str = "A fast modal terminal editor for focused work.";
 const HEADING: &str = "Getting around";
 const FIRST_STEPS: &[(&str, &str)] = &[

@@ -658,9 +658,9 @@ Helix source code.
 
 Files:
 
-- `logo/runyte_logo.svg`, SHA-256
+- `resources/logo/runyte_logo.svg`, SHA-256
   `57b62be0f987bf4ac4b22679e12ae1dce9f6944831021a13b1f606d627f368c3`; and
-- `logo/runyte.png`, SHA-256
+- `resources/logo/runyte.png`, SHA-256
   `ab90034c188786a35d676f93bb2d515400394b52dd5051c52312e07e7a356876`.
 
 The logo is an original design drawn by the project owner in Inkscape. It is

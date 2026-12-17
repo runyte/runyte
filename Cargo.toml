@@ -32,7 +32,7 @@ include = [
     "/contrib/**",
     "/licenses/**",
     "/resources/key-tables/**",
-    "/logo/ascii/logo.txt",
+    "/resources/logo/ascii/logo.txt",
     "/README.md",
     "/INSTALLATION.md",
     "/LICENSE",

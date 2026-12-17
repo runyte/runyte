@@ -27,7 +27,7 @@ Ratatui renderer writes into a `TestBackend`; GPUI draws its cells and cursor.
 No Zed editor widgets or separate editor command implementation are included.
 
 The native desktop identity is `com.runyte.Runyte`. Its icons derive from
-`logo/runyte_logo.svg`; the authored charcoal mark sits on a light rounded
+`resources/logo/runyte_logo.svg`; the authored charcoal mark sits on a light rounded
 backplate. Linux Wayland resolves the matching installed desktop entry. X11
 also receives `_NET_WM_ICON` from one bounded background scan matching this
 process's PID and exact window class. GPUI 0.2.2's X11 raw-handle accessors are
