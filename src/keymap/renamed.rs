@@ -203,6 +203,13 @@ fn names_any(config: &Config) -> bool {
         })
 }
 
+/// Whether `error` is a message of [`left_out`]: a part of the configuration
+/// that names a renamed table, reported and left out like a removed member.
+/// `:write-config` writes such a file back as found rather than refusing it.
+pub(crate) fn is_left_out_report(error: &str) -> bool {
+    error.contains(" was renamed to ") && error.contains(" in 0.6; left out: ")
+}
+
 /// Adds the new name to each error that quotes an old one as a table, mode
 /// or condition and is not already a message of [`left_out`]: a `mode-enter`
 /// argument or a condition that names a renamed table is an unknown table, and

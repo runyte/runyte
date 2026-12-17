@@ -372,46 +372,19 @@ impl Bindings {
     }
 
     pub fn label(&self, action: Action) -> String {
+        // The built-in gestures as the built-in tables write them, the
+        // spelling a configuration accepts and an export writes.
         if self.is_default(action) {
-            return match action {
-                Action::PaneMove => "Alt-LeftDrag",
-                Action::PaneExtend => "Shift-Alt-LeftDrag",
-                Action::Resize | Action::TreeResize => "LeftDrag (any modifiers)",
-                Action::Select => "LeftDrag (without Shift)",
-                Action::Extend => "Shift-LeftDrag (any other modifiers)",
-                Action::OpenLink => {
-                    if cfg!(target_os = "macos") {
-                        "Super-LeftClick"
-                    } else {
-                        "Ctrl-LeftClick"
-                    }
-                }
-                Action::Copy => "RightClick (any modifiers)",
-                Action::ScrollUp => "WheelUp (any modifiers)",
-                Action::ScrollDown => "WheelDown (any modifiers)",
-                Action::ScrollLeft => "WheelLeft (any modifiers)",
-                Action::ScrollRight => "WheelRight (any modifiers)",
-                Action::TreeSelect | Action::SessionActivate | Action::InputOverflowDismiss => {
-                    "LeftClick (any modifiers)"
-                }
-                Action::TreeOpen => "LeftDoubleClick (any modifiers)",
-                Action::MediaPan => "MiddleDrag / RightDrag / Alt-LeftDrag (any other modifiers)",
-                Action::MediaRegion => "Shift-LeftDrag (without Alt)",
-                Action::MediaAutoSelect => "LeftDrag (without Shift or Alt)",
-                Action::MediaToggleZoom => "LeftDoubleClick (without Shift or Alt)",
-                Action::MediaZoom => "Ctrl-Wheel / Super-Wheel (any other modifiers)",
-                Action::MediaHorizontal => "Shift-Wheel (without Ctrl or Super)",
-                Action::MediaScroll => "Wheel (without Shift, Ctrl or Super)",
-                Action::PreviewSelect => "LeftDrag (any modifiers)",
-                Action::PreviewHorizontal => "Shift-Wheel (without Ctrl or Super)",
-                Action::PreviewScroll => "Wheel (without Shift, Ctrl or Super)",
-                Action::PreviewZoom => "Ctrl-Wheel / Super-Wheel (any other modifiers)",
-            }
-            .into();
+            let spellings = uncovered(super::pointer_tables::Tables::built_in().spellings(action));
+            return if spellings.is_empty() {
+                "unbound".into()
+            } else {
+                capped(spellings)
+            };
         }
         // On the host, the entries that bind it, as they are written.
         if let Some(tables) = &self.tables {
-            let spellings = tables.spellings(action);
+            let spellings = uncovered(tables.spellings(action));
             return if spellings.is_empty() {
                 "unbound".into()
             } else {
@@ -573,6 +546,36 @@ pub(super) fn mask_labels(masks: impl IntoIterator<Item = (Trigger, u64)>) -> Ve
 }
 
 /// Labels joined for help and messages, at most six of them and a count.
+/// `spellings` without those another of them already covers: with `Any-`,
+/// `Any-Ctrl-Wheel` takes `Ctrl-Shift-Wheel` too, so `Any-Ctrl-Shift-Wheel`
+/// for the same action says nothing more.
+fn uncovered(spellings: Vec<String>) -> Vec<String> {
+    fn parts(spelling: &str) -> Option<(Vec<&str>, &str)> {
+        let mut parts = spelling
+            .strip_prefix("Any-")?
+            .split('-')
+            .collect::<Vec<_>>();
+        let trigger = parts.pop()?;
+        Some((parts, trigger))
+    }
+    spellings
+        .iter()
+        .filter(|spelling| {
+            let Some((modifiers, trigger)) = parts(spelling) else {
+                return true;
+            };
+            !spellings.iter().any(|other| {
+                parts(other).is_some_and(|(fewer, other_trigger)| {
+                    other_trigger == trigger
+                        && fewer.len() < modifiers.len()
+                        && fewer.iter().all(|modifier| modifiers.contains(modifier))
+                })
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 pub(super) fn capped(labels: Vec<String>) -> String {
     const SHOWN: usize = 6;
     if labels.len() <= SHOWN {

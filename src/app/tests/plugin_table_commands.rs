@@ -476,12 +476,19 @@ fn an_unconfigured_plugin_id_is_advice_and_the_entry_stays() {
         &crate::keymap::keymap_for(false),
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    // One line per id, naming an entry that binds it and the whole name.
+    assert_eq!(compiled.advice.len(), 2, "{:?}", compiled.advice);
+    assert!(
+        compiled.advice[0].starts_with("key-tables.text-normal.bind.F1")
+            && compiled.advice[0].contains(": plugin.case.")
+            && compiled.advice[0]
+                .ends_with(" names plugin case, but no plugins[] entry has that id; the key says so when pressed"),
+        "{:?}",
+        compiled.advice
+    );
     assert_eq!(
-        compiled.advice,
-        [
-            "key-tables: plugin.case.… is bound, but no plugins[] entry has the id case; its keys say so when pressed",
-            "key-tables: plugin.other.… is bound, but no plugins[] entry has the id other; its keys say so when pressed",
-        ]
+        compiled.advice[1],
+        "key-tables.text-normal.bind.F10: plugin.other.x names plugin other, but no plugins[] entry has that id; the key says so when pressed"
     );
     let configured = compile_configuration(
         &serde_yaml::from_str(

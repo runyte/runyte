@@ -98,7 +98,9 @@ async fn a_table_entry_follows_the_plugin_through_start_stop_and_restart() {
         host.app.notifications().entries().iter().any(|entry| {
             entry.title == "Key bindings"
                 && entry.severity == crate::notification::NotificationSeverity::Info
-                && entry.body.contains("no plugins[] entry has the id managed")
+                && entry
+                    .body
+                    .contains("names plugin managed, but no plugins[] entry has that id")
         }),
         "{:?}",
         host.app.notifications().entries()

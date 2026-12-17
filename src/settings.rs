@@ -1370,8 +1370,15 @@ pub fn write_config(
                 &prospective,
                 &crate::keymap::keymap_for(fast),
             );
-            if let Some(error) = compiled.errors.first() {
-                let remaining = compiled.errors.len() - 1;
+            // A renamed table is reported and left out, as a removed member
+            // is: the file is written back as found rather than refused.
+            let errors = compiled
+                .errors
+                .iter()
+                .filter(|error| !crate::keymap::renamed::is_left_out_report(error))
+                .collect::<Vec<_>>();
+            if let Some(error) = errors.first() {
+                let remaining = errors.len() - 1;
                 let suffix = if remaining == 0 {
                     String::new()
                 } else {

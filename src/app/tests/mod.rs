@@ -376,7 +376,7 @@ fn malformed_key_configuration_reports_an_error_and_keeps_defaults() {
             .iter()
             .any(|entry| entry.title == "Startup configuration")
     );
-    assert!(app.status.contains("1 key binding entries rejected"));
+    assert!(app.status.contains("1 key binding entry rejected"));
 }
 
 #[test]
@@ -419,7 +419,7 @@ fn variant_specific_key_rejection_is_named_once_before_settings_change() {
         notification.body
     );
     assert!(!notification.body.contains("fast_pane_keys=false:"));
-    assert!(app.status.contains("1 key binding entries rejected"));
+    assert!(app.status.contains("1 key binding entry rejected"));
 }
 
 #[test]

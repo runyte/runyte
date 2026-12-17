@@ -223,7 +223,8 @@ fn media_help_explains_view_gestures_from_the_effective_registry() {
         );
         assert!(section.contains(&entry), "{entry:?} missing from {section}");
     }
-    assert!(section.starts_with("  Ctrl-Wheel / Super-Wheel"));
+    // As the configuration writes them.
+    assert!(section.starts_with("  Any-Ctrl-Wheel / Any-Super-Wheel\n"));
     // The view's own gestures come before the general rows, which describe
     // a wheel that scrolls and a drag that selects text.
     assert!(help.find("Mouse in this buffer type") < help.find("\nMouse\n"));
@@ -254,8 +255,8 @@ fn document_preview_help_lists_its_navigation_and_gestures() {
         "  + / =  Zoom in",
         "  -  Zoom out",
         "  z 1 / z f  Reset zoom",
-        "Mouse in a document preview\n  Ctrl-Wheel / Super-Wheel (any other modifiers)\n      Zoom in or out",
-        "  Wheel (without Shift, Ctrl or Super)\n      Scroll\n",
+        "Mouse in a document preview\n  Any-Ctrl-Wheel / Any-Super-Wheel\n      Zoom in or out",
+        "  Any-Wheel\n      Scroll\n",
     ] {
         assert!(help.contains(row), "{row:?} missing from {help}");
     }

@@ -499,10 +499,19 @@ impl App {
                     if let Some(authored) = &binding.authored {
                         text.push_str(&format!("Written as: {authored}\n"));
                     }
+                    // A plugin command the binding runs that cannot run now
+                    // makes the binding unavailable, whatever it is.
+                    let availability = match binding
+                        .plugin_commands()
+                        .find_map(|name| self.plugin_command_unavailable(name))
+                    {
+                        Some(reason) => format!("unavailable: {reason}"),
+                        None => discovery::display::binding_availability(binding.availability)
+                            .to_string(),
+                    };
                     text.push_str(&format!(
-                        "Binding: {}\nAvailability: {}\n",
+                        "Binding: {}\nAvailability: {availability}\n",
                         binding.description,
-                        discovery::display::binding_availability(binding.availability)
                     ));
                     // Looked up when the key is pressed, so the answer is now's.
                     for name in binding.plugin_commands() {

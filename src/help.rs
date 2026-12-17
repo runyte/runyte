@@ -881,13 +881,9 @@ pub(crate) fn render_document_with_descriptions(
         }
     }
 
-    // Command input is owned by the prompt rather than Keymap dispatch. It
-    // has no registry bindings to tabulate, and this heading makes that
-    // boundary explicit instead of silently omitting the mode.
-    let _ = writeln!(
-        out,
-        "Command\n  The command prompt handles text input directly. Type to edit; Enter first accepts a pending command or path completion, otherwise submits a nonempty command. Escape or Ctrl-c cancels. Tab completes; Up/Down or Shift-Tab choose suggestions, and Home/End jump to the first/last suggestion. Left/Right or Ctrl-b/f move the caret; Ctrl-a/e move to its ends and Alt-b/f move by word. Backspace or Ctrl-h deletes backward, Ctrl-d deletes forward, Ctrl-w deletes the previous word, and Ctrl-u/k deletes to the start/end. Ctrl-s saves the active file.\n"
-    );
+    // The command prompt reads its keys from the control tables
+    // `command-prompt` and `prompt`, as they are in effect.
+    write_command_prompt_keys(&mut out, keymap);
 
     let (resolved, offset_map) = crate::key_spelling::resolve_leniently(&out, keymap);
     let mut document = HelpDocumentWriter::new();
@@ -1269,6 +1265,51 @@ const GIT_BLAME_OVERVIEW: &[&str] = &[
     "Blame was computed from the live buffer text, so unsaved lines are shown as uncommitted instead of being attributed to older disk content.",
     "Enter opens the commit on a committed row. Uncommitted rows deliberately have no historical target.",
 ];
+
+/// The command prompt's keys, from its control table in effect.
+fn write_command_prompt_keys(out: &mut String, keymap: &Keymap) {
+    use crate::keymap::ui::{Action, Owner};
+    const ROWS: &[(Action, &str)] = &[
+        (
+            Action::Accept,
+            "Accept a pending completion, otherwise run the command",
+        ),
+        (Action::Cancel, "Cancel"),
+        (Action::Complete, "Complete"),
+        (Action::Next, "Next suggestion"),
+        (Action::Previous, "Previous suggestion"),
+        (Action::First, "First suggestion"),
+        (Action::Last, "Last suggestion"),
+        (Action::MoveLeft, "Move the caret left"),
+        (Action::MoveRight, "Move the caret right"),
+        (Action::MoveStart, "Move the caret to the start"),
+        (Action::MoveEnd, "Move the caret to the end"),
+        (Action::WordLeft, "Move the caret a word left"),
+        (Action::WordRight, "Move the caret a word right"),
+        (
+            Action::Backspace,
+            "Delete backward and start completing again",
+        ),
+        (Action::DeleteBackward, "Delete backward"),
+        (Action::DeleteForward, "Delete forward"),
+        (Action::DeleteWordBackward, "Delete the previous word"),
+        (Action::DeleteToStart, "Delete to the start"),
+        (Action::DeleteToEnd, "Delete to the end"),
+        (Action::Save, "Save the active file"),
+    ];
+    let _ = writeln!(
+        out,
+        "Command\n  Type to edit the command. The keys of the command prompt, from the control tables command-prompt and prompt:"
+    );
+    let ui = keymap.ui();
+    for (action, what) in ROWS {
+        let keys = ui.label(Owner::CommandPrompt, *action);
+        if keys != "unbound" {
+            let _ = writeln!(out, "  {keys:<24} {what}");
+        }
+    }
+    out.push('\n');
+}
 
 #[cfg(test)]
 mod tests {

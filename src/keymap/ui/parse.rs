@@ -136,12 +136,16 @@ fn item(
                 (None, Some(_)) => return Err("action is the name of an action".into()),
                 (None, None) => return Err("expected steps or action".into()),
             };
+            // `persistent-session` belongs to the typing tables' one-key
+            // entries (stage 4d); a control holds no terminal input.
             let condition = match members.get("when") {
                 None => None,
                 Some(Value::String(name)) => Some(
-                    Condition::parse(name).ok_or("when takes input-empty or persistent-session")?,
+                    Condition::parse(name)
+                        .filter(|condition| *condition == Condition::InputEmpty)
+                        .ok_or("in a control table, when takes input-empty")?,
                 ),
-                Some(_) => return Err("when takes input-empty or persistent-session".into()),
+                Some(_) => return Err("in a control table, when takes input-empty".into()),
             };
             (steps, condition)
         }

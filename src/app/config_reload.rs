@@ -252,7 +252,7 @@ impl App {
             parts.push(format!("theme unavailable; keeping {}", self.theme_name));
         }
         if rejected_keys != 0 {
-            parts.push(format!("{rejected_keys} key binding entries rejected"));
+            parts.push(crate::keymap::configured::rejected_entries(rejected_keys));
         }
         if !restart_required.is_empty() {
             parts.push(format!(

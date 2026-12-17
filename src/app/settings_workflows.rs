@@ -832,7 +832,10 @@ impl App {
         } else if key_collision.is_some() {
             " · key configuration refused; bindings unchanged".to_owned()
         } else if rejected_keys != 0 {
-            format!(" · {rejected_keys} key binding entries rejected")
+            format!(
+                " · {}",
+                crate::keymap::configured::rejected_entries(rejected_keys)
+            )
         } else {
             String::new()
         };

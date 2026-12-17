@@ -4124,8 +4124,8 @@ impl App {
                 status.push_str(" · key binding configuration reported");
             } else {
                 status.push_str(&format!(
-                    " · {} key binding entries rejected",
-                    key_rejection_count
+                    " · {}",
+                    crate::keymap::configured::rejected_entries(key_rejection_count)
                 ));
             }
             status_error = true;

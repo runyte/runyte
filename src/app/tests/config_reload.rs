@@ -281,11 +281,7 @@ fn rejected_key_entries_are_counted_without_failing_the_reload() {
     app.execute_command("config-reload").unwrap();
 
     assert!(!app.status_error, "{}", app.status);
-    assert!(
-        app.status.contains("key binding entries rejected"),
-        "{}",
-        app.status
-    );
+    assert!(app.status.contains("key binding entr"), "{}", app.status);
     fs::remove_file(path).unwrap();
 }
 
@@ -929,7 +925,7 @@ fn cached_rejected_entries_keep_reload_diagnostics() {
         app.execute_command("config-reload").unwrap();
         assert_eq!(app.keymap_compilation.1.errors, errors);
         assert!(
-            app.status.contains("1 key binding entries rejected"),
+            app.status.contains("1 key binding entry rejected"),
             "{}",
             app.status
         );

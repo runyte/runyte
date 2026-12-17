@@ -2,7 +2,7 @@
 
 //! Non-fatal compilation of the `keys` section in `config.yaml`.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_yaml::{Mapping, Value};
@@ -279,22 +279,37 @@ fn report_configuration(config: &crate::config::Config, result: &mut CompiledKey
 /// when pressed and the plugin may be configured later. One line per ID, at
 /// most [`UNCONFIGURED_PLUGIN_LINES`].
 fn unconfigured_plugins(config: &crate::config::Config, keymap: &Keymap) -> Vec<String> {
-    let mut ids = keymap
+    // Per ID, the first entry that names one of its commands, and that name.
+    let mut ids = BTreeMap::<&str, (String, &str)>::new();
+    for binding in keymap
         .bindings()
         .iter()
         .filter(|binding| binding.configured_actions)
-        .flat_map(super::Binding::plugin_commands)
-        .map(crate::command::PluginCommandName::plugin)
-        .filter(|id| !config.plugins.iter().any(|plugin| plugin.id == *id))
-        .collect::<Vec<_>>();
-    ids.sort_unstable();
-    ids.dedup();
+    {
+        for name in binding.plugin_commands() {
+            let id = name.plugin();
+            if config.plugins.iter().any(|plugin| plugin.id == id) {
+                continue;
+            }
+            let path = binding
+                .source_paths
+                .iter()
+                .find_map(|path| match path.as_slice() {
+                    [section, table, source] if section == "bind" => {
+                        Some(super::table_section::key_path(table, source))
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| "key-tables".to_owned());
+            ids.entry(id).or_insert((path, name.as_str()));
+        }
+    }
     let mut advice = ids
         .iter()
         .take(UNCONFIGURED_PLUGIN_LINES)
-        .map(|id| {
+        .map(|(id, (path, name))| {
             format!(
-                "key-tables: plugin.{id}.… is bound, but no plugins[] entry has the id {id}; its keys say so when pressed"
+                "{path}: {name} names plugin {id}, but no plugins[] entry has that id; the key says so when pressed"
             )
         })
         .collect::<Vec<_>>();
@@ -391,6 +406,15 @@ fn compile_selected(
     advice.append(&mut compiled.advice);
     compiled.advice = advice;
     compiled
+}
+
+/// How many key binding entries were rejected, for the status line.
+pub(crate) fn rejected_entries(count: usize) -> String {
+    if count == 1 {
+        "1 key binding entry rejected".into()
+    } else {
+        format!("{count} key binding entries rejected")
+    }
 }
 
 /// How an error starts that leaves out all of `keys`.
@@ -4090,7 +4114,7 @@ mod tests {
             compiled.advice
         );
         assert!(compiled.advice.iter().any(|line| line.starts_with(
-            "Leader in control table picker would be F12 x: in file-picker, a key of this entry types text here"
+            "Leader in control table picker would be F12 x: a key of this entry types text here"
         )));
         let sequence = KeySequence::parse("F12 x").unwrap();
         assert!(matches!(

@@ -396,9 +396,10 @@ impl Owner {
             Self::GrammarPrefix | Self::CharacterInput | Self::KeyHints => {
                 "it acts on the editor's own pending key sequence"
             }
-            Self::ContextLauncher | Self::MacroReplay | Self::Completion | Self::Hover => {
+            Self::ContextLauncher | Self::Completion | Self::Hover => {
                 "it passes the keys it does not bind on to the editor"
             }
+            Self::MacroReplay => "a running macro reads only the keys that stop it",
             Self::MergeAcknowledgment | Self::MergePrefix => {
                 "it works beside the merge review's own keys"
             }
@@ -1888,10 +1889,10 @@ fn settle_person(
             blamed.sort_by_key(|(source, ..)| *source);
             for (source, owner, failure) in blamed {
                 let (table, spelling) = person.sources[source].clone();
-                let control = if table.name() == owner.name() {
+                let control = if table.name() == owner.table_name() {
                     String::new()
                 } else {
-                    format!("in {}, ", owner.name())
+                    format!("in {}, ", owner.table_name())
                 };
                 errors.push(format!(
                     "{}: {control}{}",
@@ -1949,10 +1950,10 @@ fn settle_person(
                 .get(&name)
                 .is_some_and(|keys| person.writes(table, &name, keys));
             if !written {
-                let control = if table.name() == owner.name() {
+                let control = if table.name() == owner.table_name() {
                     String::new()
                 } else {
-                    format!("in {}, ", owner.name())
+                    format!("in {}, ", owner.table_name())
                 };
                 advice.push(format!(
                     "{name} in control table {} would be {spelled}: {control}{}; the entry was left out. \

@@ -100,6 +100,16 @@ pub(crate) fn resolve_leniently(template: &str, keymap: &Keymap) -> (ResolvedTex
     })
 }
 
+/// The text of `template` with every marker resolved, or `None` when one
+/// names an action or a prefix the keymap leaves unbound.
+pub(crate) fn resolve_bound(template: &str, keymap: &Keymap) -> Option<String> {
+    let mut failed = false;
+    let text = resolve_into(template, keymap, &mut |_| failed = true)
+        .0
+        .text;
+    (!failed && !text.contains("[unbound")).then_some(text)
+}
+
 /// The text of [`resolve_leniently`].
 pub(crate) fn resolve_text(template: &str, keymap: &Keymap) -> String {
     resolve_leniently(template, keymap).0.text

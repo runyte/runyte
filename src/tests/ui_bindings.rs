@@ -1697,3 +1697,21 @@ fn a_leader_on_a_preview_key_leaves_out_the_preview_entry_and_stays() {
         );
     }
 }
+
+/// `when: persistent-session` belongs to the typing tables; a control table
+/// refuses it, and any other condition but `input-empty`.
+#[test]
+fn a_control_table_takes_only_input_empty() {
+    for when in ["persistent-session", "no-such"] {
+        let (_, errors) = configured(&format!(
+            "picker: {{F5: {{steps: [cancel], when: {when}}}}}"
+        ));
+        assert_eq!(errors.len(), 1, "{when}: {errors:?}");
+        assert!(
+            errors[0].ends_with("in a control table, when takes input-empty"),
+            "{errors:?}"
+        );
+    }
+    let (_, errors) = configured("picker: {F5: {steps: [cancel], when: input-empty}}");
+    assert!(errors.is_empty(), "{errors:?}");
+}

@@ -395,3 +395,28 @@ fn write_config_keeps_plugin_command_entries_as_written() {
         assert_eq!(program(&reloaded, key), program(&app, key), "{key}");
     }
 }
+
+/// A table under a name renamed in 0.6 is reported and left out, as a
+/// removed member is; `:write-config` writes it back as found rather than
+/// refusing the file.
+#[test]
+fn write_config_keeps_a_renamed_table_as_found() {
+    let directory = scratch("renamed");
+    let mut app = editor(
+        &directory,
+        "key-tables:\n  normal:\n    bind:\n      F5: save\n  text-normal:\n    bind:\n      F6: save\n",
+    );
+    let target = directory.join("written.yaml");
+    app.execute_command(&format!("write-config {}", target.display()))
+        .unwrap();
+    assert!(!app.status_error, "{}", app.status);
+    let text = fs::read_to_string(&target).unwrap();
+    assert!(
+        text.contains("  normal:\n    bind:\n      F5: save\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  text-normal:\n    bind:\n      F6: save\n"),
+        "{text}"
+    );
+}
