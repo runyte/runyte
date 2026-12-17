@@ -1310,15 +1310,18 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         Some(complete) => complete.spelling.clone(),
         None => resolution.spelling,
     };
-    let mut keymap = Keymap::with_namespaces(resolution.bindings, resolution.namespaces)
-        .expect("the configured-keymap validator rejected every duplicate")
-        .with_context_actions(built_in.all_context_actions().to_vec())
-        .with_fast_pane_keys_enabled(built_in.fast_pane_keys())
-        .with_spelling_metadata(variables, spelling);
+    // Indexed for the tables it goes with, once.
+    let mut keymap = Keymap::with_namespaces_under(
+        resolution.bindings,
+        resolution.namespaces,
+        base.overrides.clone(),
+    )
+    .expect("the configured-keymap validator rejected every duplicate")
+    .with_context_actions(built_in.all_context_actions().to_vec())
+    .with_fast_pane_keys_enabled(built_in.fast_pane_keys())
+    .with_spelling_metadata(variables, spelling);
     keymap.defaults_disabled = parsed.standalone;
     keymap.macros = super::macros::compile(section.get("macros"), &mut errors);
-    keymap.overrides = base.overrides.clone();
-    keymap.rebuild_lookup_index();
     let mut control_advice = Vec::new();
     if let Some(compiled) = compiled_controls {
         keymap.ui = compiled.bindings;

@@ -1252,22 +1252,7 @@ impl Keymap {
                     index.insert(LookupContext::Named(mode), Arc::clone(sequences));
                     continue;
                 }
-                let mut sequences: HashMap<KeySequence, IndexedLookup> = HashMap::new();
-                for &binding_index in &effective {
-                    let binding = &self.bindings[binding_index];
-                    for prefix_len in 0..binding.sequence.len() {
-                        sequences
-                            .entry(KeySequence(
-                                binding.sequence.as_slice()[..prefix_len].to_vec(),
-                            ))
-                            .or_default()
-                            .continuations
-                            .push(binding_index);
-                    }
-                    sequences.entry(binding.sequence.clone()).or_default().exact =
-                        Some(binding_index);
-                }
-                let sequences = Arc::new(sequences);
+                let sequences = Arc::new(sequence_index(&self.bindings, &effective));
                 shared.insert(effective, Arc::clone(&sequences));
                 index.insert(LookupContext::Named(mode), sequences);
             }
@@ -1304,21 +1289,7 @@ impl Keymap {
                 }
                 let effective = effective::indices(&self.bindings, &self.overrides, mode, scope);
 
-                let mut sequences: HashMap<KeySequence, IndexedLookup> = HashMap::new();
-                for binding_index in effective {
-                    let binding = &self.bindings[binding_index];
-                    for prefix_len in 0..binding.sequence.len() {
-                        sequences
-                            .entry(KeySequence(
-                                binding.sequence.as_slice()[..prefix_len].to_vec(),
-                            ))
-                            .or_default()
-                            .continuations
-                            .push(binding_index);
-                    }
-                    sequences.entry(binding.sequence.clone()).or_default().exact =
-                        Some(binding_index);
-                }
+                let sequences = sequence_index(&self.bindings, &effective);
                 index.insert(LookupContext::Legacy(mode, scope), Arc::new(sequences));
             }
         }
@@ -1329,7 +1300,17 @@ impl Keymap {
         bindings: Vec<Binding>,
         namespaces: Vec<BindingNamespace>,
     ) -> Result<Self, DuplicateBinding> {
-        let mut keymap = Self::new(bindings)?;
+        Self::with_namespaces_under(bindings, namespaces, effective::Overrides::default())
+    }
+
+    /// [`Keymap::with_namespaces`] under `overrides`, so that its lookup is
+    /// built once, for the tables it is used with.
+    fn with_namespaces_under(
+        bindings: Vec<Binding>,
+        namespaces: Vec<BindingNamespace>,
+        overrides: effective::Overrides,
+    ) -> Result<Self, DuplicateBinding> {
+        let mut keymap = Self::new_with_overrides(bindings, overrides)?;
         keymap.namespaces = namespaces;
         keymap.record_identity_spellings();
         Ok(keymap)
@@ -1844,6 +1825,36 @@ pub fn is_fast_pane_key(key: Key) -> bool {
     ['h', 'j', 'k', 'l']
         .into_iter()
         .any(|character| key == Key::ctrl(character))
+}
+
+/// Every key sequence `effective` bindings start or are, with the bindings
+/// that continue it and the one that it runs. A prefix is found by its keys
+/// alone, without a copy of them, once it is in the map.
+fn sequence_index(
+    bindings: &[Binding],
+    effective: &[usize],
+) -> HashMap<KeySequence, IndexedLookup> {
+    let mut sequences: HashMap<KeySequence, IndexedLookup> = HashMap::new();
+    for &binding_index in effective {
+        let binding = &bindings[binding_index];
+        for prefix_len in 0..binding.sequence.len() {
+            let prefix = &binding.sequence.as_slice()[..prefix_len];
+            match sequences.get_mut(prefix) {
+                Some(entry) => entry.continuations.push(binding_index),
+                None => {
+                    sequences.insert(
+                        KeySequence(prefix.to_vec()),
+                        IndexedLookup {
+                            exact: None,
+                            continuations: vec![binding_index],
+                        },
+                    );
+                }
+            }
+        }
+        sequences.entry(binding.sequence.clone()).or_default().exact = Some(binding_index);
+    }
+    sequences
 }
 
 fn scope_includes(active: BindingScope, binding: BindingScope) -> bool {
