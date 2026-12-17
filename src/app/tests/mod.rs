@@ -396,9 +396,7 @@ fn explicit_null_key_configuration_is_reported_instead_of_treated_as_absent() {
 fn variant_specific_key_rejection_is_named_once_before_settings_change() {
     let config = Config {
         keys: Some(
-            // The leader would meet the document preview's Ctrl-h in both
-            // variants; the Goto menu meets only the fast pane keys.
-            serde_yaml::from_str("variables: {Goto: Ctrl-h}\n")
+            serde_yaml::from_str("variables: {Leader: Ctrl-h}\n")
                 .expect("valid raw key configuration"),
         ),
         ..Config::default()
@@ -408,9 +406,18 @@ fn variant_specific_key_rejection_is_named_once_before_settings_change() {
         .notifications
         .entries()
         .iter()
-        .find(|entry| entry.title == "Key bindings")
+        // The error, not the advice that the document preview's leader entry
+        // was left out where the leader stands.
+        .find(|entry| {
+            entry.title == "Key bindings"
+                && entry.severity != crate::notification::NotificationSeverity::Info
+        })
         .expect("variant rejection is reported");
-    assert!(notification.body.contains("fast_pane_keys=true:"));
+    assert!(
+        notification.body.contains("fast_pane_keys=true:"),
+        "{}",
+        notification.body
+    );
     assert!(!notification.body.contains("fast_pane_keys=false:"));
     assert!(app.status.contains("1 key binding entries rejected"));
 }

@@ -235,11 +235,11 @@ fn a_table_drops_the_leader_entry_it_inherits_with_null() {
     for (leader, reason) in [
         (
             "Backspace",
-            "Leader in control table confirmation would be Backspace, where Backspace is written for backspace there",
+            "Leader in control table confirmation would be Backspace, where Backspace runs backspace there and Leader runs cancel",
         ),
         (
             "P",
-            "Leader in control table confirmation would be P, where P is written for accept-permanent there",
+            "Leader in control table confirmation would be P, where P runs accept-permanent there and Leader runs cancel",
         ),
     ] {
         let variables = crate::keymap::variables::Variables::fallback()
@@ -1186,7 +1186,9 @@ fn a_leader_on_keys_another_entry_is_written_for_is_a_conflict() {
     };
     assert_eq!(&*conflict.name, "Leader");
     assert!(
-        conflict.reason.contains("is written for accept"),
+        conflict
+            .reason
+            .contains("Enter runs accept there and Leader runs cancel"),
         "{}",
         conflict.reason
     );
@@ -1604,6 +1606,68 @@ fn a_mode_naming_a_control_table_is_told_what_it_is() {
             compiled.errors.iter().any(|error| error.contains(says)),
             "{source}: {:?}",
             compiled.errors
+        );
+    }
+}
+
+/// On one of the document preview's own keys the leader's entry there, which
+/// only keeps the preview open, is left out with advice, and the leader
+/// stays: it decides nothing there for a conflict to be about.
+#[test]
+fn a_leader_on_a_preview_key_leaves_out_the_preview_entry_and_stays() {
+    for (spelling, key, action) in [
+        (
+            "Ctrl-Down",
+            KeyStroke::new(KeyCode::Down, Modifiers::CONTROL),
+            Action::ForwardPane,
+        ),
+        ("Ctrl-h", KeyStroke::ctrl('h'), Action::ForwardPane),
+        ("Esc", KeyStroke::plain(KeyCode::Escape), Action::Back),
+        ("Ctrl-c", KeyStroke::ctrl('c'), Action::Copy),
+    ] {
+        let variables = crate::keymap::variables::Variables::fallback()
+            .layer(&[("Leader".into(), spelling.into())], true)
+            .0;
+        let compiled = compile(None, &variables).expect("the leader stays");
+        assert!(
+            compiled.errors.is_empty(),
+            "{spelling}: {:?}",
+            compiled.errors
+        );
+        let line = format!(
+            "Leader in control table native-preview would be {spelling}: {spelling} runs {} there and Leader runs keep-open-and-continue; the entry was left out.",
+            action.name()
+        );
+        assert!(
+            compiled
+                .advice
+                .iter()
+                .any(|advice| advice.starts_with(&line)),
+            "{spelling}: {:?}",
+            compiled.advice
+        );
+        assert_eq!(
+            compiled.bindings.lookup(Owner::NativePreview, key),
+            Some(action),
+            "{spelling}"
+        );
+        // Everywhere else the leader is the leader.
+        assert_eq!(
+            compiled.bindings.lookup(Owner::ContextActions, key),
+            Some(Action::Cancel),
+            "{spelling}"
+        );
+        // The person's own entry for those keys in that table silences it.
+        let section: serde_yaml::Value =
+            serde_yaml::from_str("native-preview: {Leader: null}").unwrap();
+        let compiled = compile(Some(&section), &variables).expect("the leader stays");
+        assert!(
+            !compiled
+                .advice
+                .iter()
+                .any(|advice| advice.starts_with("Leader in control table native-preview")),
+            "{spelling}: {:?}",
+            compiled.advice
         );
     }
 }

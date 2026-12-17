@@ -729,15 +729,46 @@ fn validate_entries(entries: &[Entry]) -> Result<(), String> {
     for (index, first) in entries.iter().enumerate() {
         for second in &entries[index + 1..] {
             if let Some(error) = entry_conflict(first, second) {
-                return Err(format!(
-                    "{} and {} {error}",
-                    first.spelling, second.spelling
+                return Err(pair(
+                    (&first.spelling, (first.action, &first.then)),
+                    (&second.spelling, (second.action, &second.then)),
+                    error,
                 ));
             }
         }
     }
     Ok(())
 }
+
+/// Two entries that cannot both stand, and why: a tie names what each runs.
+fn pair(
+    first: (&str, (Option<Action>, &[Action])),
+    second: (&str, (Option<Action>, &[Action])),
+    error: &str,
+) -> String {
+    let steps = |(action, then): (Option<Action>, &[Action])| match action {
+        Some(action) => std::iter::once(action)
+            .chain(then.iter().copied())
+            .map(Action::name)
+            .collect::<Vec<_>>()
+            .join(", "),
+        None => "null".to_owned(),
+    };
+    if error == TIE {
+        format!(
+            "{} running {} and {} running {} {error}",
+            first.0,
+            steps(first.1),
+            second.0,
+            steps(second.1)
+        )
+    } else {
+        format!("{} and {} {error}", first.0, second.0)
+    }
+}
+
+/// Entries matching the same keys that run different steps.
+const TIE: &str = "tie for different actions";
 
 /// Why two entries of one table and origin cannot both stand, if they
 /// cannot.
@@ -777,7 +808,7 @@ fn conflict(
     if first_rest.len() != second_rest.len() {
         return Some("are a binding and a prefix of another");
     }
-    (first_steps != second_steps).then_some("tie for different actions")
+    (first_steps != second_steps).then_some(TIE)
 }
 
 /// The entries a person writes in the control tables, per table, with what
@@ -1008,6 +1039,49 @@ impl Candidate {
         let shared = mine.len().min(theirs.len());
         (mine[..shared] == theirs[..shared]).then_some(mine.len() == theirs.len())
     }
+}
+
+/// Why a built-in entry spelled with a variable and a literal one cannot
+/// both stand, naming both actions, and whether that is a conflict: it is
+/// when the variable's entry decides something there (`Action::decides`);
+/// one that only lets the key go on, as the document preview's leader
+/// does, is left out instead. `same` says the keys are the same, rather
+/// than one beginning the other.
+fn variable_meets(first: &Candidate, second: &Candidate, same: bool) -> (String, bool) {
+    let (variable, literal) = if first.variable {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    let steps = |candidate: &Candidate| {
+        if candidate.action.is_some() {
+            candidate
+                .steps()
+                .map(Action::name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        } else {
+            "null".to_owned()
+        }
+    };
+    let name = match &variable.source {
+        Source::Variable(name, _) => name.to_string(),
+        _ => variable.label(),
+    };
+    let overlap = if same {
+        ""
+    } else {
+        " on keys that begin or continue them"
+    };
+    (
+        format!(
+            "{} runs {} there and {name} runs {}{overlap}",
+            literal.label(),
+            steps(literal),
+            steps(variable)
+        ),
+        variable.steps().any(Action::decides),
+    )
 }
 
 /// Whether `literal`, an entry of a nearer table, would hide the variable
@@ -1428,51 +1502,49 @@ impl Candidates {
                             && first.first.overlaps(&second.first))
                         .then_some("start with the same key at different ranks")
                     };
+                    // A built-in entry spelled with a variable against a
+                    // literal one: the two actions are named, and only a
+                    // variable entry that decides something makes it a
+                    // conflict (`Action::decides`).
+                    let variable_pair = built_in && first.variable != second.variable;
                     if let Some(error) = error {
-                        {
-                            failures.push(Failure {
-                                sources: vec![first.source.clone(), second.source.clone()],
-                                label: first.label(),
-                                reason: format!("{} and {} {error}", first.label(), second.label()),
-                                conflict: true,
-                            });
-                            continue 'candidate;
-                        }
+                        let (reason, conflict) = if variable_pair {
+                            variable_meets(first, second, true)
+                        } else {
+                            let first_label = first.label();
+                            let second_label = second.label();
+                            (
+                                pair(
+                                    (&first_label, (first.action, &first.then)),
+                                    (&second_label, (second.action, &second.then)),
+                                    error,
+                                ),
+                                true,
+                            )
+                        };
+                        failures.push(Failure {
+                            sources: vec![first.source.clone(), second.source.clone()],
+                            label: first.label(),
+                            reason,
+                            conflict,
+                        });
+                        continue 'candidate;
                     }
                     // A variable's keys landing on keys written for another
                     // action in its own table, or in a nearer table that
                     // would hide it.
-                    if first.variable != second.variable
-                        && built_in
+                    if variable_pair
                         && first.steps().ne(second.steps())
                         && let Some(same) = first.written_overlap(second)
                     {
-                        let other = if first.variable { second } else { first };
-                        let steps = if other.action.is_some() {
-                            other
-                                .steps()
-                                .map(Action::name)
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        } else {
-                            "null".into()
-                        };
-                        {
-                            failures.push(Failure {
-                                sources: vec![first.source.clone(), second.source.clone()],
-                                label: first.label(),
-                                reason: if same {
-                                    format!("{} is written for {steps} there", other.label())
-                                } else {
-                                    format!(
-                                        "{} for {steps} there begins or continues them",
-                                        other.label()
-                                    )
-                                },
-                                conflict: true,
-                            });
-                            continue 'candidate;
-                        }
+                        let (reason, conflict) = variable_meets(first, second, same);
+                        failures.push(Failure {
+                            sources: vec![first.source.clone(), second.source.clone()],
+                            label: first.label(),
+                            reason,
+                            conflict,
+                        });
+                        continue 'candidate;
                     }
                 }
                 if let Some(reason) = owner.single_key_reason()

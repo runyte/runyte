@@ -635,7 +635,9 @@ fn a_leader_that_would_begin_a_built_in_sequence_is_a_conflict() {
     .unwrap();
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        errors[0].ends_with("Ctrl-x Ctrl-y for next there begins or continues them"),
+        errors[0].ends_with(
+            "Ctrl-x Ctrl-y runs next there and Leader runs cancel on keys that begin or continue them"
+        ),
         "{errors:?}"
     );
 }

@@ -34,20 +34,12 @@ fn with_leader(spelling: &str) -> Option<Bindings> {
 }
 
 /// The leaders of [`LEADERS`] that land on another entry's keys in the
-/// leader entry's table or a nearer one: `j` and `k` on the menus' own,
-/// `Enter` on the menus' accept, `Tab` on the list menus' back, `Backspace`
-/// on the tree destination's, and `Esc`, `Ctrl-c` and `Ctrl-Down` on the
-/// document preview's back, copy and pane keys.
-const CONFLICTING_LEADERS: [&str; 8] = [
-    "j",
-    "k",
-    "Enter",
-    "Tab",
-    "Backspace",
-    "Esc",
-    "Ctrl-c",
-    "Ctrl-Down",
-];
+/// leader entry's table or a nearer one, where the leader's entry cancels:
+/// `j` and `k` on the menus' own, `Enter` on the menus' accept, `Tab` on the
+/// list menus' back, `Backspace` on the tree destination's. On the document
+/// preview's keys the leader's entry, which only keeps it open, is left out
+/// instead.
+const CONFLICTING_LEADERS: [&str; 5] = ["j", "k", "Enter", "Tab", "Backspace"];
 
 /// The control tables `source` writes as `TABLE: { KEY: STEPS }`, loaded as
 /// `key-tables.TABLE.bind` in a configuration, and what was wrong.
@@ -1470,6 +1462,18 @@ fn a_person_s_key_cannot_widen_an_approval() {
         }
     };
     let tables = Tables::built_in().unwrap();
+    // How many of the entries tried loaded without an error, so that
+    // refused entries cannot leave the property untested.
+    let mut clean = 0;
+    let mut check = |source: &str, variables: &crate::keymap::variables::Variables| {
+        let section: serde_yaml::Value = serde_yaml::from_str(source).unwrap();
+        if let Ok(compiled) = compile(Some(&section), variables) {
+            if compiled.errors.is_empty() {
+                clean += 1;
+            }
+            widened(&compiled.bindings, source);
+        }
+    };
     for &id in TableId::ALL {
         let owners = tables.owners_of(id);
         // An action of the table's controls that none of them approves with.
@@ -1480,19 +1484,30 @@ fn a_person_s_key_cannot_widen_an_approval() {
         else {
             continue;
         };
+        let fallback = crate::keymap::variables::Variables::fallback();
         for probe in ["Enter", "Shift-Enter", "y", "P", "Space", "F5"] {
             for value in [action.name(), "null"] {
-                for spelling in [probe.to_owned(), format!("Any-{probe}")] {
-                    let source = format!("{}: {{'{spelling}': {value}}}", id.name());
-                    let section: serde_yaml::Value = serde_yaml::from_str(&source).unwrap();
-                    let variables = crate::keymap::variables::Variables::fallback();
-                    if let Ok(compiled) = compile(Some(&section), &variables) {
-                        widened(&compiled.bindings, &source);
-                    }
+                // The key alone, with any modifiers, and ending a sequence.
+                for spelling in [
+                    probe.to_owned(),
+                    format!("Any-{probe}"),
+                    format!("Ctrl-g {probe}"),
+                ] {
+                    check(
+                        &format!("{}: {{'{spelling}': {value}}}", id.name()),
+                        &fallback,
+                    );
                 }
             }
+            // A person's own variable on the key.
+            let picked = fallback.layer(&[("Pick".into(), probe.into())], true).0;
+            check(
+                &format!("{}: {{Pick: {}}}", id.name(), action.name()),
+                &picked,
+            );
         }
     }
+    assert!(clean >= 300, "only {clean} entries loaded cleanly");
     for probe in APPROVAL_PROBES {
         if let Some(map) = with_leader(probe) {
             widened(&map, &format!("Leader: {probe}"));

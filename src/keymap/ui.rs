@@ -843,6 +843,16 @@ pub enum Action {
 }
 
 impl Action {
+    /// Whether the action decides something at its control. Only
+    /// `keep-open-and-continue` does not: it leaves the control as it is and
+    /// lets the key go on to the editor. A built-in entry spelled with a
+    /// variable that runs such an action and meets another entry's keys is
+    /// left out of its table with advice, and the variable stays; one that
+    /// decides makes the variable's override a conflict (`table::check`).
+    pub(crate) fn decides(self) -> bool {
+        self != Self::KeepOpenAndContinue
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::MoveUp => "move-up",
@@ -1922,7 +1932,7 @@ fn settle_person(
         }
     }
     errors.push(format!(
-        "control tables rejected: not settled after {SETTLE_PASSES} passes; the built-in entries were kept"
+        "control tables rejected: not settled after {SETTLE_PASSES} passes; your control table entries were left out and the built-in entries were kept"
     ));
     *person = table::PersonTables::default();
     None
