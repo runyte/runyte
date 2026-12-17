@@ -5297,7 +5297,7 @@ fn the_explorer_finder_refuses_a_view_that_is_not_an_explorer() {
 
     assert!(app.picker.is_none(), "no finder opens over a file buffer");
     assert!(
-        app.status.contains("not a directory buffer"),
+        app.status.contains("not showing a directory buffer"),
         "{}",
         app.status
     );

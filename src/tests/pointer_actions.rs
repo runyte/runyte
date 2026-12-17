@@ -211,7 +211,7 @@ fn media_help_explains_view_gestures_from_the_effective_registry() {
     };
     let help = render(crate::keymap::default_keymap());
     let section = help
-        .split_once("Mouse in this view\n")
+        .split_once("Mouse in this buffer type\n")
         .expect("media help has a view mouse section")
         .1;
     let section = &section[..section.find("\n\n").unwrap()];
@@ -226,7 +226,7 @@ fn media_help_explains_view_gestures_from_the_effective_registry() {
     assert!(section.starts_with("  Ctrl-Wheel / Super-Wheel"));
     // The view's own gestures come before the general rows, which describe
     // a wheel that scrolls and a drag that selects text.
-    assert!(help.find("Mouse in this view") < help.find("\nMouse\n"));
+    assert!(help.find("Mouse in this buffer type") < help.find("\nMouse\n"));
     assert!(crate::help::HelpTopic::Text.pointer_actions().is_empty());
 
     let result = crate::keymap::Keymap::with_pointer_tables(

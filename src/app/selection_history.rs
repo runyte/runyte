@@ -356,7 +356,7 @@ impl App {
                     "no earlier selection"
                 });
             } else {
-                self.status("selection history is unavailable in this view");
+                self.status("selection history is unavailable in this buffer type");
             }
             return;
         };

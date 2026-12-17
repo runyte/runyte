@@ -55,12 +55,12 @@ impl App {
                 if buffer.is_directory() {
                     Ok(())
                 } else {
-                    refuse("the active view is not a directory buffer")
+                    refuse("the active pane is not showing a directory buffer")
                 }
             }
             Context::ExplorerDirectoryEntry => {
                 if !buffer.is_directory() {
-                    return refuse("the active view is not a directory buffer");
+                    return refuse("the active pane is not showing a directory buffer");
                 }
                 let row = buffer.offset_to_row(self.active().head());
                 // A symbolic link may name a directory; following it would
@@ -188,7 +188,7 @@ impl App {
                 | BufferKind::GitNetwork
                 | BufferKind::GitLog
                 | BufferKind::GitStash => Ok(()),
-                _ => refuse("this view has no source to reload"),
+                _ => refuse("this buffer has no source to reload"),
             },
             Context::Markdown => {
                 let active = self.active().buffer;

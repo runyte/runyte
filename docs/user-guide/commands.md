@@ -21,7 +21,7 @@ appear in an explorer, `:terminal-rename` in a pane showing a terminal,
 
 You can still type any command or alias. If it can't run here, `Enter` closes
 the palette and the interaction line says why, for example
-`… · unavailable: the active view is not a directory buffer`. Nothing else
+`… · unavailable: the active pane is not showing a directory buffer`. Nothing else
 happens, and Runyte never runs a different command instead. A pane showing a
 terminal has no document, so `:write` there answers
 `the active pane is showing a terminal`. Leave the terminal with `Space t q`

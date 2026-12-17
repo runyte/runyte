@@ -421,7 +421,7 @@ impl App {
             || capture.scope != self.key_binding_scope()
             || !Arc::ptr_eq(&capture.map, &self.keymap)
         {
-            self.status("Describe key cancelled: view, mode or bindings changed");
+            self.status("Describe key cancelled: buffer type, mode or bindings changed");
             return;
         }
         let key = match input {
@@ -448,7 +448,7 @@ impl App {
             ) == crate::keymap::terminal_input::Route::Child;
         capture.sequence.push(key.canonical_for_binding());
         let mut text = format!(
-            "Describe key: {}\n\nView: {}\nMode: {}\n\n",
+            "Describe key: {}\n\nBuffer type: {}\nMode: {}\n\n",
             capture.sequence,
             capture.scope.name(),
             capture.mode_name()
@@ -669,7 +669,7 @@ impl App {
             let mut item = PickerItem::new(d.metadata.name, d.metadata.description, index)
                 .with_preview(&details);
             if usable {
-                item = item.with_tag("Current view and mode");
+                item = item.with_tag("Current buffer type and mode");
             }
             items.push(item);
             actions.push(ListAction::ActionDetails(details));
@@ -679,7 +679,7 @@ impl App {
         self.list = Some(
             ListPicker::new("Actions", items)
                 .with_primary_action("inspect")
-                .with_tags(vec!["Current view and mode".into()])
+                .with_tags(vec!["Current buffer type and mode".into()])
                 .with_key_legend(),
         );
         self.list.as_mut().unwrap().show_preview = true;

@@ -190,7 +190,7 @@ impl App {
 
     pub(super) fn open_terminal_directory_root(&mut self, command: Option<String>) {
         if !self.active_buffer().is_directory() {
-            self.action_failed("the active view is not a directory buffer");
+            self.action_failed("the active pane is not showing a directory buffer");
             return;
         }
         let directory = self

@@ -141,7 +141,7 @@ fn an_ordinary_file_offers_its_own_actions_and_not_other_views_targets() {
     );
     assert_eq!(
         reason(&app, "directory-open-system"),
-        "the active view is not a directory buffer"
+        "the active pane is not showing a directory buffer"
     );
 
     fs::remove_dir_all(root).unwrap();
@@ -169,7 +169,7 @@ fn a_typed_hidden_command_explains_itself_without_running_or_redirecting() {
     assert_eq!(
         app.displayed_status_message(),
         ":terminal-directory-root (Open a terminal in the directory the explorer shows · \
-         unavailable: the active view is not a directory buffer)"
+         unavailable: the active pane is not showing a directory buffer)"
     );
     assert!(!app.displayed_status_message_is_error());
     assert!(app.terminals.is_empty());

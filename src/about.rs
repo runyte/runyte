@@ -13,7 +13,7 @@ const HEADING: &str = "Getting around";
 const FIRST_STEPS: &[(&str, &str)] = &[
     (":tutorial", "learn Runyte interactively"),
     (":help", "open the general manual"),
-    ("{binding:Space ?}", "help for the current view"),
+    ("{binding:Space ?}", "help for the current buffer type"),
     ("{binding:Space e}", "explore the active directory"),
     ("{binding:Space n}", "list open buffers and terminals"),
     (
@@ -193,7 +193,7 @@ mod tests {
         for row in [
             ":tutorial     · learn Runyte interactively",
             ":help         · open the general manual",
-            "Space ?       · help for the current view",
+            "Space ?       · help for the current buffer type",
             "Space e       · explore the active directory",
             "Space n       · list open buffers and terminals",
             "Space f       · find anything (Tab to switch between files/content)",

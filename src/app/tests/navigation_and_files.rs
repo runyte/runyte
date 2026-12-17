@@ -3775,7 +3775,7 @@ fn explorer_system_reports_launch_errors_and_refuses_other_buffers() {
     app.open_file(file).unwrap();
     app.ports.directory_opener = Box::new(|_| panic!("must not open a file buffer"));
     app.execute_command("directory-open-system").unwrap();
-    assert!(app.status.contains("not a directory buffer"));
+    assert!(app.status.contains("not showing a directory buffer"));
     fs::remove_dir_all(root).unwrap();
 }
 #[cfg(windows)]

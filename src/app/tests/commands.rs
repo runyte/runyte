@@ -1252,7 +1252,7 @@ fn terminal_entry_points_report_invalid_contexts_without_starting_a_child() {
     app.open_terminal_file_directory(None);
     assert!(app.status_error && app.status.contains("no file directory"));
     app.open_terminal_directory_root(None);
-    assert!(app.status_error && app.status.contains("not a directory buffer"));
+    assert!(app.status_error && app.status.contains("not showing a directory buffer"));
     app.open_terminal_selected_directory(None);
     assert_eq!(app.status, "buffer is not a directory");
     app.open_terminal_session_directory("missing");

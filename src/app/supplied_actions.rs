@@ -11,7 +11,7 @@ impl App {
     ) {
         use EditorCommand as C;
         if !crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
-            self.action_failed("action is unavailable in this view");
+            self.action_failed("action is unavailable in this buffer type");
             return;
         }
         if command.is_mutating()

@@ -180,7 +180,7 @@ impl HelpTopic {
                 "View alignment commands pan or center media. Zoom and fit commands appear in the key table below.",
                 "Select mode extends a PDF word/line selection or image-region corner with movement keys. Escape returns to Normal and follows the same fit, selection, and preview order.",
                 "In a PDF, {binding:Ctrl-f}, {binding:Ctrl-d} and {binding:PageDown} show the next page and {binding:Ctrl-b}, {binding:Ctrl-u} and {binding:PageUp} the previous one at any zoom. A count before {binding:g g} opens that page; {binding:g g} and {binding:G} open the first and last.",
-                "Yank copies the selected PDF text or image region to the system clipboard. Zooming, panning and selecting with the mouse are listed under Mouse in this view.",
+                "Yank copies the selected PDF text or image region to the system clipboard. Zooming, panning and selecting with the mouse are listed under Mouse in this buffer type.",
             ],
             Self::Text => &[
                 "Runyte is a selection-first modal editor: move to select, then act. Every editing command works on whatever is selected, however many ranges that is.",
@@ -335,7 +335,7 @@ const DIFF_OVERVIEW: &[&str] = &[
 /// it.
 const GIT_STASH_OVERVIEW: &[&str] = &[
     "Stashes are listed by stable object identity. Applying keeps the stash; dropping is a separate confirmed action.",
-    "Every stash action is a colon command first, and this view's {ui:context-launcher.open-actions} menu offers the ones that take a row. `:git-stashes` opens or refreshes the list, and `:git-stash-apply` and `:git-stash-drop` act on the stash under the cursor — invoked from any other buffer they are refused, because there is no row to mean.",
+    "Every stash action is a colon command first, and this list's {ui:context-launcher.open-actions} menu offers the ones that take a row. `:git-stashes` opens or refreshes the list, and `:git-stash-apply` and `:git-stash-drop` act on the stash under the cursor — invoked from any other buffer they are refused, because there is no row to mean.",
     "Creating a stash has no key at all: the three commands below are the only way. Each takes a required name, asks for confirmation, and is refused while a file buffer in this repository has unsaved changes. An apply that conflicts keeps the stash. {binding:Space g c} opens its unmerged index stages for supported file resolutions; unsupported cases can use an external Git tool.",
 ];
 
@@ -502,7 +502,7 @@ pub(crate) fn render_document_with_descriptions(
     out.push_str(
         &keymap
             .pointer()
-            .help("Mouse in this view", topic.pointer_actions()),
+            .help("Mouse in this buffer type", topic.pointer_actions()),
     );
     let _ = writeln!(out, "{}", HELP_TRAILER);
 
@@ -553,12 +553,12 @@ pub(crate) fn render_document_with_descriptions(
     }
 
     // The title already states the fact, so this states the consequence. It
-    // says "this view" rather than "this buffer" because the document is
+    // says "this buffer type" rather than "this buffer" because the document is
     // about the buffer type it names, not about the help buffer showing it.
     if read_only {
         let _ = writeln!(
             out,
-            "Text edits are refused in this view rather than silently ignored,\n\
+            "Text edits are refused in this buffer type rather than silently ignored,\n\
              and keys that could only produce a refusal are left out below.\n"
         );
     }
@@ -651,7 +651,7 @@ pub(crate) fn render_document_with_descriptions(
     let actions = keymap.context_actions(scope).collect::<Vec<_>>();
     if !scoped.is_empty() || !actions.is_empty() {
         let _ = writeln!(out, "Buffer keys");
-        let _ = writeln!(out, "  Only this view answers to these.\n");
+        let _ = writeln!(out, "  Only this buffer type answers to these.\n");
         for binding in &scoped {
             let label = (!binding.configured_actions && binding.is_plain_action())
                 .then(|| description(binding.target))
@@ -808,7 +808,7 @@ pub(crate) fn render_document_with_descriptions(
     if read_only && topic != HelpTopic::Terminal {
         let _ = writeln!(
             out,
-            "Insert and Replace\n  Unavailable in this read-only view.\n"
+            "Insert and Replace\n  Unavailable in this read-only buffer type.\n"
         );
     } else {
         // A terminal's typing table holds only keys it takes from the
@@ -830,7 +830,7 @@ pub(crate) fn render_document_with_descriptions(
             );
             let _ = writeln!(
                 out,
-                "  Ordinary keys go to the child program; the Runyte-owned exceptions are described above.\nReplace\n  Unavailable in a terminal view.\n"
+                "  Ordinary keys go to the child program; the Runyte-owned exceptions are described above.\nReplace\n  Unavailable in a terminal.\n"
             );
         } else {
             let same = |left: &&crate::keymap::Binding, right: &&crate::keymap::Binding| {
@@ -1236,7 +1236,7 @@ const GIT_MERGE_REVIEW_OVERVIEW: &[&str] = &[
 const GIT_BRANCHES_OVERVIEW: &[&str] = &[
     "`{ui:context-launcher.open-actions} m` reviews merging this local or cached remote branch into the current branch. Cancel is selected initially; approval only applies the merge, and creating a merge commit requires a separate reviewed Continue and explicit message save. No remote access occurs.",
     "`{ui:context-launcher.open-actions} d` compares the current committed tip with this local or cached remote branch. The comparison opens a file list with patch and split diff actions.",
-    "The Local section comes first and marks the current branch with an asterisk. A `[worktree: /local/path]` note identifies every registered checkout. The Remote section lists locally cached remote-tracking refs; opening or refreshing this view does not fetch.",
+    "The Local section comes first and marks the current branch with an asterisk. A `[worktree: /local/path]` note identifies every registered checkout. The Remote section lists locally cached remote-tracking refs; opening or refreshing this list does not fetch.",
     "A local branch that tracks a remote one carries its drift in brackets: `[↑2 ↓1]` is two commits it has that the upstream does not and one the upstream has that it does not, `[=]` is in step, and `[gone]` is an upstream that no longer exists. Each remote row names every local branch configured to track it, or says `[not tracked locally]`.",
     "Enter on a local row checks it out. On a remote row it checks out the one local branch tracking it, asks when several do, or creates a same-named local tracking branch when none does. A conflicting local name is presented for editing rather than silently reused.",
     "Checking out a branch is refused while the working tree, index, or an open file buffer has uncommitted changes. When any terminal session is still running, type the exact target branch name to acknowledge that its job will keep using the working directory while Git replaces files.",
@@ -1262,7 +1262,7 @@ const GIT_WORKTREES_OVERVIEW: &[&str] = &[
 
 const GIT_LOG_OVERVIEW: &[&str] = &[
     "The log loads up to 10,000 commits per page in topological order. Rows keep their full commit object identity even though the display uses an abbreviation.",
-    "Enter opens the selected commit's bounded metadata and patch. `Ctrl-n` and `Ctrl-p` load the next and previous object-cursor pages; {binding:Space g r} reconciles the view without taking the replace-character key.",
+    "Enter opens the selected commit's bounded metadata and patch. `Ctrl-n` and `Ctrl-p` load the next and previous object-cursor pages; {binding:Space g r} reconciles the log without taking the replace-character key.",
 ];
 
 const GIT_BLAME_OVERVIEW: &[&str] = &[
@@ -1436,14 +1436,17 @@ mod tests {
             for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
                 for binding in keymap.bindings_for_scope(mode, scope) {
                     if mode == Mode::Replace && scope == BindingScope::Terminal {
-                        assert!(insert_and_replace.contains("Unavailable in a terminal view"));
+                        assert!(insert_and_replace.contains("Unavailable in a terminal"));
                         continue;
                     }
                     if matches!(mode, Mode::Insert | Mode::Replace)
                         && read_only
                         && scope != BindingScope::Terminal
                     {
-                        assert!(insert_and_replace.contains("Unavailable in this read-only view"));
+                        assert!(
+                            insert_and_replace
+                                .contains("Unavailable in this read-only buffer type")
+                        );
                         continue;
                     }
                     if matches!(mode, Mode::Normal | Mode::Select)
@@ -1820,7 +1823,7 @@ mod tests {
         );
 
         assert!(rendered.starts_with("Help · RUNYTE · GIT STATUS · Read-only"));
-        assert!(rendered.contains("Text edits are refused in this view"));
+        assert!(rendered.contains("Text edits are refused in this buffer type"));
 
         for section in ["Buffer keys", "Where to start", "Direct keys"] {
             assert!(rendered.contains(section), "{section} missing");
@@ -1964,12 +1967,13 @@ mod tests {
             true,
         );
         assert!(
-            rendered.contains("  Only this view answers to these.\n\n  Tab opens the action menu.")
+            rendered.contains(
+                "  Only this buffer type answers to these.\n\n  Tab opens the action menu."
+            )
         );
-        assert!(
-            !rendered
-                .contains("  Only this view answers to these.\n\n\n  Tab opens the action menu.")
-        );
+        assert!(!rendered.contains(
+            "  Only this buffer type answers to these.\n\n\n  Tab opens the action menu."
+        ));
     }
 
     /// An editable buffer keeps the keys a read-only one drops.

@@ -3201,7 +3201,7 @@ impl App {
                 if exclusive.is_some()
                     && !crate::keymap::program::supports_exclusive(self.key_binding_scope())
                 {
-                    self.action_failed("exclusive is unavailable in this view");
+                    self.action_failed("exclusive is unavailable in this buffer type");
                     return Ok(None);
                 }
                 if extend.is_some()
@@ -3210,7 +3210,7 @@ impl App {
                         .descriptor()
                         .is_some_and(|d| d.supports_extend_in(self.key_binding_scope()))
                 {
-                    self.action_failed("extend is unavailable in this view");
+                    self.action_failed("extend is unavailable in this buffer type");
                     return Ok(None);
                 }
                 // A register left behind in another pane or buffer goes first, so
@@ -5525,7 +5525,7 @@ impl App {
             && let InvocationParameters::OptionalText(Some(value)) = &parameters
         {
             if !crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
-                self.action_failed("action is unavailable in this view");
+                self.action_failed("action is unavailable in this buffer type");
             } else if let Some(reason) = self.active_buffer().read_only_reason() {
                 self.action_failed(reason);
             } else {

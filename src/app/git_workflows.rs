@@ -3533,7 +3533,7 @@ impl App {
             return;
         }
         if worktree.bare {
-            self.action_failed("cannot remove a bare worktree from this view");
+            self.action_failed("cannot remove a bare worktree from this list");
             return;
         }
         if let Some(reason) = worktree.locked.as_deref() {

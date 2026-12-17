@@ -154,7 +154,7 @@ impl App {
     /// listing showing dotfiles opens a finder that offers them.
     pub(super) fn open_explorer_finder(&mut self) -> Result<()> {
         if !self.active_buffer().is_directory() {
-            self.action_failed("the active view is not a directory buffer");
+            self.action_failed("the active pane is not showing a directory buffer");
             return Ok(());
         }
         let directory = self
