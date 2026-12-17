@@ -178,8 +178,10 @@ unchanged.
 The rule behind this table is the same for every key: a key that the terminal's
 typing tables bind goes to Runyte, and every other key goes to the program. Those
 tables are `terminal-insert`, `terminal-typing` and `typing`. Bind a key in one of
-them and the program no longer gets it. Give a key `null` in `terminal-insert`, and
-the program gets it back. See [Keys while you type in a
+them and the program doesn't get it. Give a key `null` in `terminal-insert`, and the
+program gets it back. A key that starts longer keys, such as `Ctrl-w`, stays with
+Runyte while any of them is bound. Give every `Window` key `null` too, or move
+`Window` to another key. See [Keys while you type in a
 terminal](key-binding-advanced.md#keys-while-you-type-in-a-terminal).
 
 From a terminal, `Ctrl-w h/j/k/l` (or `Ctrl-w Ctrl-h/j/k/l`) moves to another

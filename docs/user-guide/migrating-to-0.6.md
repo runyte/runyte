@@ -15,9 +15,17 @@ If you never changed `keys`, your configuration needs no changes. Otherwise:
 
 There is no converter. A change here never stops Runyte from starting. Runyte reports
 each member it no longer reads, once, and loads the rest of your configuration, so a
-clean start doesn't prove that all your keys loaded.
+clean start doesn't prove that all your keys loaded. Some reports are **advice**, at
+the info level: Runyte keeps what you wrote, and tells you about something you may not
+have meant.
 
 ### What your 0.5 file has
+
+This page covers the released 0.5.0 and the development builds after it. A few
+members came only with those builds: `keys.preset: null`, the `presets.d/`
+directory, the table names `git-browser-keys` and `git-browser-visual`, and a
+top-level `tables`. Released 0.5.0 had `keys.defaults: false` in place of
+`keys.preset: null`.
 
 The sections of this page follow this table. A member that 0.6 doesn't read is
 reported with the message in the last column, and nothing in it is read.
@@ -25,6 +33,7 @@ reported with the message in the last column, and nothing in it is read.
 
 | Your 0.5 file has | In 0.6 | Runyte reports |
 | --- | --- | --- |
+| `keys.defaults` | `keys.preset: null` | `keys.defaults was removed and is ignored` |
 | `modes` | Each mode's properties in its table under `key-tables` | `modes was removed in 0.6 and is not read` |
 | `keys.bind` | Each table's keys under `bind` in its table under `key-tables` | `keys.bind was removed in 0.6 and is not read` |
 | `namespaces` | `{ menu: TITLE }` on the prefix | `namespaces was removed in 0.6 and is not read` |
@@ -33,15 +42,60 @@ reported with the message in the last column, and nothing in it is read.
 | `keys.ui` | Control tables under `key-tables` | `keys.ui was removed in 0.6 and is not read` |
 | `keys.pointer` | The top-level `pointer` | `keys.pointer was removed in 0.6 and is not read` |
 | A `keybinds.d/` directory | Its keys in the configuration file, or in a preset in `presets.d/` | `keybinds.d was removed in 0.6 and … is not read` |
-| A top-level `tables`, from a development build | `key-tables` | `tables is not read; write key-tables`, as advice |
+| A top-level `tables`, from a development build | `key-tables` | `tables is not read; write key-tables`: advice in your configuration, an error in a preset file |
 | Old table names, such as `normal` or `modal-keys` | The new names | `normal was renamed to text-normal in 0.6` |
 
-The message of a removed member goes on to say what to write instead, and ends with `(see "Migrating to
-0.6" in the user guide)`. In a preset of your own, it starts with the name of the
-file, such as `presets.d/mine.yaml:`.
+Each message goes on to say what to write instead. Those of the members removed in
+0.6 end with `(see "Migrating to 0.6" in the user guide)`. In a preset of your own,
+a message starts with the name of the file, such as `presets.d/mine.yaml:`.
 
 After the members come the [renamed tables](#shared-tables-have-new-names), and then
 what [behaves differently](#keys-that-behave-differently) with the same configuration.
+
+### `keys.defaults` is `keys.preset: null`
+
+In 0.5.0, `keys.defaults: false` started from no built-in keys. In 0.6 that is
+`keys.preset: null`, and `keys.defaults: true` is what you get when you leave it
+out:
+
+```yaml
+# 0.5
+keys:
+  defaults: false
+```
+
+```yaml
+# 0.6
+keys:
+  preset: null
+key-tables:
+  text-normal:
+    bind:
+      ":": open-command-palette
+  text-select:
+    bind:
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  text-insert:
+    bind:
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  text-replace:
+    bind:
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  terminal-typing:
+    bind:
+      'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+```
+
+Delete `keys.defaults: true`. Runyte reports either value and ignores it:
+
+```text
+keys.defaults was removed and is ignored; use keys.preset: null to start without a preset
+```
+
+0.6 keeps fewer keys without a preset than 0.5.0 kept with `keys.defaults: false`,
+so a keymap needs its own way out of every mode, as in the example. See [The window
+key is a key like any other](#the-window-key-is-a-key-like-any-other) and [Without
+the built-in keys](key-binding-advanced.md#without-the-built-in-keys).
 
 <a id="modes-and-keysbind-are-now-tables"></a>
 ### `modes` and `keys.bind` are now `key-tables`
@@ -247,7 +301,7 @@ written with, such as `Git g`.
 
 In 0.5 the keys of prompts, menus, confirmations and the other controls were
 lists under `keys.ui.<owner>.<action>`. In 0.6 each control has a **control table**
-under `key-tables`, beside the modes, and each entry binds keys to an action of that
+under `key-tables`, beside the modes. Each entry binds keys to an action of that
 control. [Prompts, menus and other
 controls](key-binding-reference.md#prompts-menus-and-other-controls) has the tables
 and their actions.
@@ -319,7 +373,7 @@ What else changed:
 | A key was one keystroke, and an action had a list of up to 32 | An entry can be a sequence of up to 4 keys and run up to 8 steps, in the controls that take them. Some controls take one key and one action: see [Limits of control tables](key-binding-reference.md#limits-of-control-tables). |
 | A key you listed matched only as written | `Any-Esc: back` works whatever other modifiers you hold, and `Esc: back` only as written |
 | The leader cancelled 19 controls, and replacing `cancel` removed it | The leader's cancel is a built-in entry, `Leader: cancel`, in those tables. `Leader: null` in a table removes it there. |
-| A leader on a key another action had took the key | A leader on a key that its table, or a table that inherits it, writes for another action is refused, and the leader stays on `Space`: `Enter`, `j`, `k` or `Tab` for the menus, `y` or `n` for the tree's delete question, `P` for the review of a directory edit. Over the navigation keys and the prompt keys the leader still wins. In a desktop document preview the leader and the window key keep it open wherever you put them; on one of the preview's own keys the preview's action wins, and Runyte tells you. |
+| A leader on a key another action had took the key | A `Leader` on keys that its table, or a table that inherits it, gives to another action is refused, and the leader stays on `Space`. See [The leader in controls](key-binding-reference.md#the-leader-in-menus). |
 | A leader on `Enter` still accepted when overwriting a plugin's document | Refused, as above |
 | The option keys `y`, `Y`, `n`, `N` of the tree's delete question and `P` of the review of a directory edit were fixed | They are entries, with the new actions `yes`, `no` and `accept-permanent`, and you can move them |
 | A mistake left out the owner's whole list | A mistake leaves out only its entry |
@@ -643,8 +697,8 @@ See [Roles a buffer type leaves out](key-binding-reference.md#roles-a-buffer-typ
 
 ### Keys that behave differently
 
-The rest of this page is about the same configuration doing something else in 0.6, or
-a key of the presets that changed. Nothing here is reported.
+The rest of this page is what the same configuration does differently in 0.6. Most of
+it isn't reported, so check the sections that match your file.
 
 <a id="the-leader-alone-is-a-key-like-any-other"></a>
 #### The leader is a key like any other
@@ -686,15 +740,20 @@ What changes for you:
 
 | What you do | 0.5 | 0.6 |
 | --- | --- | --- |
-| Remove or change a text editing key, such as `Ctrl-u: null` | Write it in `typing` | Write it in `text-typing`. In `typing` it no longer finds the key, and you get advice saying so. |
+| Remove or change a text editing key, such as `Ctrl-u: null` | Write it in `typing` | Write it in `text-typing`. In `typing` a `null` removes nothing, silently, and a binding such as `Ctrl-u: save` is hidden by the preset's `Ctrl-u` in `text-typing`, which you get advice about. |
 | A key of yours meant for text only | Write it in `typing`, and terminals take it from the program too | Write it in `text-typing`, and terminals leave it to the program |
 | `Shift-Left` in text, outside a persistent session | Says there is no persistent session | Does nothing. In a terminal it goes to the program, as in 0.5. |
 | `Window: w`, or a key in a typing table that starts with a character, such as `j k` | `Window` refused for being a character; `j k` loads and loses the `j` | Reported and left out, because typed text stays text |
 | A prefix of your own in a typing table | Works, without key hints | Opens the key hints |
 | `Ctrl-w Ctrl-w` in a terminal | Says there is no such key | Sends `Ctrl-w` to the program, through the new action `terminal-send-key` |
 
+Terminals without the kitty keyboard protocol report `Ctrl-\` as `Ctrl-4`. In 0.6 a
+`Ctrl-4` that has no binding of its own is read as `Ctrl-\`, under every keymap, so a
+key you bind to `Ctrl-\` answers `Ctrl-4` too.
+
 With `keys.preset: null`, no key stays for being the window key or the way out of a
-terminal any more:
+terminal any more. In this table, 0.5 means `keys.defaults: false` in 0.5.0, or
+`keys.preset: null` in a later 0.5 build:
 
 | What | 0.5 | 0.6 |
 | --- | --- | --- |
@@ -741,10 +800,9 @@ The rules are in [Keys in lists](key-binding-reference.md#keys-in-lists).
 
 #### Super, Meta and Hyper don't type in prompts
 
-In the command palette and the other prompts, in the pickers, the session pickers and
-the questions where you type a branch or worktree name, a character with `Super`, `Meta`
-or `Hyper` held typed the character in 0.5. In 0.6 it types nothing, and you can bind
-it in the control's table:
+In 0.5 a character typed with `Super`, `Meta` or `Hyper` held was text in prompts,
+pickers, session pickers and the branch and worktree name questions. In 0.6 it types
+nothing there, and you can bind it in the control's table:
 
 ```yaml
 # 0.6
@@ -845,7 +903,9 @@ To remove a whole menu, give each key in it `null`.
 In 0.6 a mode's `display-name` follows the rules of a menu title. It needs at least one
 character that shows, and it can't have invisible format characters, such as a
 zero-width space or a right-to-left override. A name that breaks this rule is reported,
-the same way a name over 64 bytes is.
+the same way a name over 64 bytes is. Runyte then leaves out every mode property you
+wrote, not only that name. The message starts with `table properties rejected; Runyte
+preset restored`.
 
 #### A `keys` section with a YAML tag is refused
 
@@ -855,14 +915,13 @@ settings page doesn't change such a section, and `:write-config` keeps it as it 
 
 #### Advice
 
-Some reports are **advice**: Runyte keeps what you wrote, and tells you about
-something you may not have meant. They show at the info level, apart from errors,
-and don't stop `:write-config`. These are new in 0.6:
+Advice shows apart from errors and doesn't stop `:write-config`. These kinds are new in
+0.6:
 
 - a variable of yours that no key uses,
 - a key of yours that hides a menu its table inherits,
 - a key of yours that a preset entry hides in a table that inherits it, such as
-  `Ctrl-u` in `typing`,
+  `Ctrl-u: save` in `typing`, which `text-typing`'s own `Ctrl-u` hides in text,
 - a preset entry that your variables leave out of one table, such as the list's
   `Leader` entry with `Leader: F12 x`.
 
@@ -875,14 +934,9 @@ The reference [lists them all](key-binding-reference.md#limits-and-errors).
 | `terminal-send-key` | Terminal typing tables | Sends a key that Runyte took on to the program, as `Ctrl-w Ctrl-w` does. Without `arg` it sends the keys of the variable the binding ends with, or its last key. |
 | `yes`, `no` | `tree-delete` | Answer the tree's delete question, the actions of `y` and `n` |
 | `accept-permanent` | `filesystem-confirmation` | Apply a directory edit and delete for good, the action of `P` |
-| `extend-by-count`, `goto-counted-line` | Normal and Select | Extend each selection by a count; go to the line a count names |
-| `move-first-non-blank`, `move-first-non-blank-down` | Normal and Select | Move to the first character that isn't blank, as Vim's `^` and `_` |
-| `move-to-pasted-text`, `move-to-undone-change` | Normal and Select | Move to what the last paste put in, or to where an undone change began |
-| `select-around-word-keep-indent`, `select-around-long-word-keep-indent` | Normal and Select | Select a word and the space beside it, without the indentation |
-| `media-leave`, `media-selection-clear` | Images and PDFs | Show the text of a PDF, or the directory an image is in; clear the selection |
 
-No action was renamed. The conditions `list-filter-empty`, `media-at-fit`,
-`media-has-selection` and `selection-linewise` are new too. The [Action
+The conditions `list-filter-empty`, `media-at-fit`, `media-has-selection` and
+`selection-linewise` are new too. No action was renamed. The [Action
 reference](actions-reference.md#action-reference) describes each one.
 
 #### Plugin commands can be bound in key tables

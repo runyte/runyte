@@ -22,6 +22,11 @@ reference](actions-reference.md#action-reference).
 A plugin command is bound by its full name, such as `F12: plugin.case.uppercase`.
 The [plugins chapter](plugins.md#binding-keys-to-plugin-commands) explains how.
 
+A mistake in these sections never stops Runyte from starting. It is reported in the
+`Key bindings` notification, and the part with the mistake is left out. Some reports
+are **advice**: Runyte keeps what you wrote, and tells you about something you may
+not have meant. [Limits and errors](#limits-and-errors) has the details.
+
 ### Built-in buffer types and modes
 
 Almost every buffer type has a mode for each of the four
@@ -235,15 +240,21 @@ declare more, and your configuration goes over it.
 | Keys of a variable, and of a sequence, with every variable in it replaced by its keys | 1 to 8 |
 | A value that is a number or `true` | Refused. Put it in quotes, as in `Tools: '5'`. |
 
-Every variable, `Leader` and `Window` included, can be several keys. Where its keys
-break a rule of one table, the preset's entry written with it is left out of that
-table, and the variable moves everywhere else:
+Every variable, `Leader` and `Window` included, can be several keys. Two things can
+go wrong with the keys you give one.
 
-| The variable's keys | What happens |
+If they start with a key that types, such as `w`, the keys the preset writes with the
+variable in a typing table would start with typed text. Your override is refused
+whole, reported, and the preset's keys are put back: `Window: w` leaves the window key
+on `Ctrl-w`.
+
+If they break a rule of one table only, the preset's entry written with the variable
+is left out of that table, and the variable moves everywhere else:
+
+| The variable's keys | Where the entry is left out |
 | --- | --- |
-| Start with a key that types, such as `w` or `x` | Refused in a typing table, because typed text stays text. `Window: w` is refused, and the window key stays on `Ctrl-w`. |
-| Have a key that types after the first, such as `F12 x` | Fine while you type. The `Leader` entry of `list` and of the pickers is left out, because `x` is filter text there. |
-| Are more than one key, such as `F5 F6` | The entry of a control that takes [one key](#limits-of-control-tables), such as the desktop preview, is left out |
+| Have a key that types after the first, such as `x` in `Leader: F12 x` | `list`, `picker`, `plugin-manager-actions` and `text-confirmation`, where `x` is filter text, and `menu`, where a plain letter is a choice. The leader then closes no action menu and no question. |
+| Are more than one key, such as `F5 F6` or `F12 x` | The tables of controls that take [one key](#limits-of-control-tables), such as `native-preview` for the desktop preview |
 
 Each entry left out is reported as advice, with the table and the reason. Write the
 variable with `null` in that table, such as `Leader: null` under
@@ -677,8 +688,8 @@ an answer belong together, so a program can go from one to another. Each step ha
 ### Prompts, menus and other controls
 
 Prompts, menus, popups, confirmations and the desktop window are **controls**. A
-control isn't a mode: it opens over the pane, reads keys until it closes, and has
-actions of its own, such as `next` or `accept`. Each control reads its keys from a
+control isn't a mode: it reads keys while it is open or running, and has actions of
+its own, such as `next` or `accept`. Each control reads its keys from a
 **control table** under `key-tables`, and an entry there binds keys to an action of
 that control:
 
@@ -693,9 +704,9 @@ key-tables:
 ```
 
 The 38 control tables are built in. Their entries belong to the editor, not to a
-preset, so they stay with `keys.preset: null`. Your entries add to them: an entry
-for a new key adds that key, and `null` removes a key, so that it does nothing
-there, or types where the control takes text. A control table has only `bind`. A
+preset, so they stay with `keys.preset: null`. Your entries add to them. An entry
+for a new key adds that key. A `null` removes a key, so that it does nothing there,
+or types where the control takes text. A control table has only `bind`. A
 mistake leaves out only its entry, and Runyte names the entry, the control and the
 reason.
 
@@ -722,14 +733,15 @@ of these decides:
 | 2 | In the same table, your entry before a built-in one |
 | 3 | In the same table, an exact entry before an `Any-` entry for the same key |
 
-So write `null` in a table that inherits another to keep a key out there. A table's
-own entry hides what it inherits, built-in ones included: `prompt: {Tab: accept}`
-doesn't reach the pickers, because `picker` has its own `Tab`, and Runyte tells you
-so as advice. Controls that share one table, such as the file picker and the Finder
-in `picker`, share your entries too, so they can't give one key two meanings.
+A table's own entry hides what it inherits, built-in entries included. To keep a
+parent's key out of one table, write `null` for it there. `prompt: {Tab: accept}`
+doesn't reach the pickers, because `picker` has its own `Tab`. Runyte tells you so as
+advice. Controls that share one table, such as the file picker and the Finder in
+`picker`, share your entries too, so they can't give one key two meanings.
 
-An entry whose action one control of a table doesn't have is skipped there, and the
-search goes on to the parents. A `null` stops the search.
+An entry whose action one control of a table doesn't have is skipped there. The search
+goes on with the next entry of the same table that matches the key, and then with the
+parents. A `null` stops the search.
 
 Remapping a key never weakens the checks behind it. A remapped accept key
 still needs a fresh press where the default did, still checks that the file,
@@ -782,12 +794,10 @@ where you type a name to confirm, and the one where `Enter` is enough.
 
 #### Limits of control tables
 
-A control table binds keys to one control while that control reads keys. It is not a
-mode, and it doesn't take over the keys the control needs for its own work. That
-gives control tables five limits that editing tables don't have. Each one is checked
-when the configuration loads. An entry that breaks one is reported in the `Key
-bindings` notification with its place, the control and the reason, and only that
-entry is left out.
+A control table gives keys to one control while it reads keys. The control still needs
+some keys for its own work, so control tables have limits that editing tables don't.
+Runyte checks them when it loads the configuration, and reports an entry that breaks
+one with the control and the reason. Only that entry is left out.
 
 ##### Controls that take one key and one action
 
@@ -805,16 +815,21 @@ and one action per entry:
 | `merge-acknowledgment` | The field where you type an answer in a merge review | It works beside the merge review's own keys, whose sequences are in the review's tables |
 | `merge-prefix` | An unfinished key sequence in a merge review | It works beside the merge review's own keys: its one action resets the review's pending keys |
 | `native-window`, `native-preview` | The desktop window and its document previews | The desktop window reads these keys itself, before they reach the editor |
-| `plugin-path-completion` | Path completion in a plugin form | It is asked first for every key the form gets, before the form's own sequences |
 
-An entry with two keys or two steps there is reported as:
+An entry with two keys or two steps there is reported with the reason:
 
 ```text
 key-tables.completion.bind.F5 F6: this control reads one key and runs one action per entry: it passes the keys it does not bind on to the editor
 ```
 
-The controls in this table, and the permission review, take no `when:` conditions
-either.
+The controls in this table take no `when:` conditions either, and neither does the
+permission review's `context-review`.
+
+Two more controls take one key and one action per entry, but do take `when:`:
+`plugin-path-completion`, which is asked first for every key of a plugin form, before
+the form's own sequences, and `plugin-manager-actions`, the return key of the plugin
+action list. For them the report is `this control does not take sequences or several
+steps`.
 
 ##### Steps are the control's own actions
 
@@ -836,10 +851,9 @@ merge reviews](#programs-in-lists-and-merge-reviews).
 
 ##### Approving takes the first step
 
-An action that approves something, such as `accept` in a confirmation, `yes` in the
-tree's delete question or `accept-permanent` in the review of a directory edit, must
-be the first step of its binding, and the binding ends after it. That way the question
-was on screen when you pressed the key:
+Some actions approve something, such as `accept` in a confirmation or `yes` in the
+tree's delete question. Such an action must be the first step of its binding, and the
+binding ends after it. That way the question was on screen when you pressed the key:
 
 ```text
 key-tables.confirmation.bind.F5: accept approves this choice and must be the binding's first step
@@ -865,11 +879,11 @@ through a variable of yours:
 | Input | Where | Notes |
 | --- | --- | --- |
 | Typed text | Prompts, pickers, session pickers, the branch and worktree questions, plugin forms and pickers, the plugin action list, the answer field of a merge review | A character key without `Ctrl`, `Alt`, `Super`, `Meta` or `Hyper` types itself. It can be an entry only alone and with `when: input-empty`, so that it acts while nothing is typed. With one of those modifiers it types nothing and can be bound anywhere. |
-| The character after `f`, `t`, `r` or `m s` | `character-input` | Only `Esc`, or another key that isn't a character, to cancel |
+| The character after `f`, `t`, `r` or `m s` | `character-input` | Only keys that aren't characters, such as `Esc` or `F5`, can cancel. `Ctrl-x` and `Alt-x` count as characters here. |
 | Counts | Normal and Select | `1` to `9` at the start of a key are a count, as under [Reserved keys](#reserved-keys). Plain digits can't be bound in `hover`, `context-launcher` and `native-preview` either, because they reach the editor as a count. |
 | Jump labels | After `g w` | Nothing. The labels are letters you type, and no table reads them. |
 | Pane numbers | The tree's question where to open a file | The digits pick a pane at once |
-| Choice letters | The context action menu: every plain letter but `j` and `k`. The path menu: `r` and `s`. The permission review: `x`, `r`, `n`, `1` and `2`. | Nothing. A key of a sequence can't be one either, and an entry in `menu` reaches the context action menu, so no key of a sequence in `menu` can be a plain letter. |
+| Choice letters | The context action menu: every plain letter but `j` and `k`. The path menu: `r` and `s`. The permission review: `x`, `r`, `n`, `1` and `2`. | Nothing. They can't be part of a sequence either. An entry in `menu` reaches the context action menu, so a sequence in `menu` can't use a plain letter. |
 | A plugin's choices | Plugin pickers and choice fields | Nothing. They are the plugin's. |
 
 The choice letters of the context action menus, such as `m` to merge a branch, come
@@ -915,9 +929,9 @@ When you move `Leader`, its keys can meet other entries:
 
 | The leader's new keys | What happens |
 | --- | --- |
-| Keys that its own table, or a nearer table the control reads, writes for another action, such as `Enter` for `menu`, or `P` for the review of a directory edit | A conflict. Your `Leader` is refused, reported, and stays on `Space`. In the document preview, where the leader only keeps the preview open, its entry is left out there instead, with advice, and the preview's own action wins. |
+| Keys that its own table, or a nearer table the control reads, gives to another action. For the menus these are `Enter`, `j`, `k` and `Tab`, for the tree's delete question `y` and `n`, and for the review of a directory edit `P`. | A conflict. Your `Leader` is refused, reported, and stays on `Space`. In the document preview, where the leader only keeps the preview open, its entry is left out there instead, with advice, and the preview's own action wins. |
 | Keys of a farther table, such as a navigation key that `menu` inherits | The leader's entry wins there |
-| Keys that break a limit of the control, such as `x` in `F12 x` in a picker, or two keys in the desktop preview | The entry is left out of that table, with advice. The leader moves everywhere else. |
+| Keys that break a limit of the control | The entry is left out of that table, with advice. The leader moves everywhere else. With `Leader: F12 x` the entry is left out of `list`, `menu`, `picker`, `plugin-manager-actions` and `text-confirmation`, where `x` is text or a choice, and of `native-preview`, which takes one key. The leader then closes no action menu and no question. |
 
 In practice most keys you might give the leader already do something in Normal mode,
 and that conflict is reported first.
@@ -986,7 +1000,7 @@ key-tables:
 | --- | --- |
 | `confirmation`, also for the stash | `Enter` accepts. `Esc` and `Ctrl-c` cancel. |
 | `text-confirmation` | `Enter` accepts. `Esc` and `Ctrl-c` cancel. Editing uses `Backspace`, `Delete`, `Left`/`Ctrl-b`, `Right`/`Ctrl-f`, `Home`/`Ctrl-a` and `End`/`Ctrl-e`. The other prompt keys, such as `Ctrl-h`, don't apply. |
-| `filesystem-confirmation` | `Enter` applies the change, moving deleted files to the trash. `Esc` and `Ctrl-c` cancel. Moving uses `Down`/`Ctrl-n`, `Up`/`Ctrl-p`/`Shift-Tab`, `PageDown`/`Ctrl-d`, `PageUp`/`Ctrl-u`, `Home` and `End`. Plain `P` runs `accept-permanent`, which deletes for good instead. |
+| `filesystem-confirmation` | `Enter` applies the change, moving deleted files to the trash. `Esc` and `Ctrl-c` cancel. Moving uses `Down`/`Ctrl-n`, `Up`/`Ctrl-p`/`Shift-Tab`, `PageDown`/`Ctrl-d`, `PageUp`/`Ctrl-u`, `Home` and `End`. `P` runs `accept-permanent`, which deletes for good instead, however your terminal reports the `Shift`. |
 | `tree-destination` | `Enter` accepts, and `Esc` and `Ctrl-c` cancel. Pane digits still pick a pane at once. |
 | `tree-delete` | `Enter` or `Esc` cancels. `y`/`Y` run `yes` and `n`/`N` run `no`, only with no other modifier held. No `Ctrl-c`. |
 | `question`, the close question in lists and reloading a plugin's document | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. `Down`/`Tab`/`Ctrl-n`/`j` and `Up`/`Ctrl-p`/`k`/`Shift-Tab` move between the answers. |
@@ -1382,9 +1396,8 @@ rule doesn't cancel the good ones, and conflicting rules are rejected whatever
 their order. YAML syntax errors, and invalid settings outside these sections, still
 stop startup. The reports follow the order of your file.
 
-Some reports are **advice**: Runyte keeps what you wrote and tells you about
-something you may not have meant. Advice shows at the info level, in a
-notification of its own, and doesn't stop `:write-config`:
+Advice shows at the info level, in a notification of its own, and doesn't stop
+`:write-config`. Runyte gives it for these:
 
 | Advice | Example |
 | --- | --- |

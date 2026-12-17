@@ -486,15 +486,11 @@ they follow when you change the leader or the window key.
 With the Vim preset, pick keys that Vim doesn't use. `Ctrl-a` and `Ctrl-x`, for
 example, change the number under the caret there.
 
-Two prefixes do more than open a menu. The leader also closes menus, lists and
-confirmations, through ordinary entries that you can see and change. `Z` stays active
-after a key, so `Z j j j` scrolls three times. That job is built into the editor.
+`Z` also stays active after a key, so `Z j j j` scrolls three times.
 
 #### The leader
 
-The leader closes menus, confirmations, and the Finder while its filter is empty. It
-does so through entries written with `Leader`, so they move with it, and you can
-change or remove each one like any other key:
+The leader also closes menus, lists and confirmations, through entries you can change:
 
 | Table | Entry | What it does |
 | --- | --- | --- |
@@ -516,14 +512,10 @@ preset and without one.
   notification tells you so. In `modal`, where the menu's keys are, it is a conflict
   and is reported. If you want `Space` to run an action, give `Leader` another key
   first.
-- It can be several keys. If one of them types, such as `x` in `F12 x`, the entries in
-  `list`, `picker` and a few other tables are left out, because that key is filter
-  text there. The leader
-  works everywhere else. The `Key bindings` notification tells you so at the info
-  level, one line for each table. To stop it, write `Leader: null` in those tables.
-- If the leader's new keys already close or confirm something in a control, such as
-  `Enter` in a menu, the change is refused, and the leader stays on `Space`. See [The
-  leader in controls](key-binding-reference.md#the-leader-in-menus).
+
+What happens to these entries when you give the leader keys that some tables can't
+take, such as `F12 x`, is under [The leader in
+controls](key-binding-reference.md#the-leader-in-menus).
 
 #### The window key
 
@@ -542,8 +534,8 @@ prefix and the shell's beginning-of-line.
   `Ctrl-w` deletes a word instead, as in Vim.)
 - Every prefix in a typing table opens the key hints, yours too.
 - Press the window key twice, `Ctrl-w Ctrl-w`, to send it to the program in a terminal.
-  The action is `terminal-send-key`. Bind it under any key in `typing` or
-  `terminal-typing` to send that key on, or give it one key as `arg:`. If the key you
+  The action is `terminal-send-key`. Bind it under any key in `terminal-typing` to
+  send that key on, or give it one key as `arg:`. If the key you
   bind ends with a variable, such as `Window`, it sends all the keys of the variable.
 
 #### The Z prefix
