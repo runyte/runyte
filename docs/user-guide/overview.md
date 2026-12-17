@@ -1,8 +1,9 @@
 ## Overview
 
-Runyte is a Helix-style modal text editor living in your terminal or its own
-native window. It supports multiple panes, and each pane shows a text file, a
-terminal, a file manager, or another kind of buffer such as a Git status list.
+Runyte is a terminal workspace built around a modal text editor. It lives in
+your terminal or in its own native window. It supports multiple panes, and
+each pane shows a text file, a terminal, a file manager, or another kind of
+buffer such as a Git status list.
 
 You can choose how much of it you use. It can be just a text editor, or it can
 replace the tools you normally wire together around one: a terminal
@@ -117,8 +118,8 @@ manager, persistent sessions you can detach from, rendered Markdown, pasted
 images, and plugins.
 
 Some bindings differ on purpose, most of all in search and macros. For example,
-`s` searches for literal text here, and macros live under `Space m`. Runyte is
-Helix-style, not Helix-compatible. [Key bindings](key-bindings.md#key-bindings)
+`s` searches for literal text here, and macros live under `Space m`. The
+`runyte` preset is Helix-style, not Helix-compatible. [Key bindings](key-bindings.md#key-bindings)
 describes what every key does in Runyte.
 
 <!-- navigation -->
