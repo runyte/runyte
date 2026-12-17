@@ -1775,7 +1775,7 @@ mod tests {
     }
 
     #[test]
-    fn configured_window_prefix_opens_insert_hints_from_canonical_input() {
+    fn a_moved_window_key_opens_insert_hints_from_canonical_input() {
         let section: serde_yaml::Value =
             serde_yaml::from_str("variables: {Window: Ctrl-Q}\n").unwrap();
         let compiled = crate::keymap::configured::compile(&section, default_keymap());

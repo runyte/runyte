@@ -3835,7 +3835,7 @@ mod tests {
     }
 
     #[test]
-    fn modified_character_window_prefixes_are_accepted() {
+    fn modified_character_window_keys_are_accepted() {
         let compiled = configured("keys: {variables: {Window: Ctrl-a}}\n");
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(
@@ -3862,6 +3862,38 @@ mod tests {
         assert_eq!(
             compiled.errors,
             ["keys.variables rejected: at most 256 variables"]
+        );
+    }
+
+    /// Without a preset, the person's variables move their keys as they do
+    /// over one, the built-in `Leader` and `Window` are there to use, and a
+    /// variable only a control table uses is used.
+    #[test]
+    fn variables_work_without_a_preset_and_in_control_tables() {
+        let compiled = configured(
+            "keys: {preset: null, variables: {Go: F5, Pick: F6, Idle: F7}}\nkey-tables:\n  text-normal: {bind: {':': open-command-palette, Go a: select-all, Leader w: save}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  terminal-typing: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  picker: {bind: {Pick: accept}}\n",
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        assert_eq!(
+            compiled.advice,
+            ["keys.variables.Idle is not used by any key, menu title or other variable"]
+        );
+        for keys in ["F5 a", "Space w"] {
+            let sequence = KeySequence::parse(keys).unwrap();
+            assert!(
+                matches!(
+                    compiled.keymap.lookup(Mode::Normal, &sequence),
+                    Lookup::Exact(_)
+                ),
+                "{keys}"
+            );
+        }
+        assert_eq!(
+            compiled.keymap.ui().lookup(
+                crate::keymap::ui::Owner::FilePicker,
+                crate::input::KeyStroke::plain(KeyCode::Function(6))
+            ),
+            Some(crate::keymap::ui::Action::Accept)
         );
     }
 

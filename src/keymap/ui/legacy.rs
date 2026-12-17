@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-//! The 0.5 control defaults, kept for tests only.
+//! The 0.5 control defaults, kept for tests only: the oracle the declared
+//! control tables are compared with.
 //!
 //! This is the implementation the declared tables replaced: defaults computed
 //! by `action` over every modifier combination, advertised spellings from a

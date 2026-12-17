@@ -9942,7 +9942,7 @@ mod tests {
     }
 
     #[test]
-    fn live_jump_labels_own_the_window_prefix_in_insert_mode() {
+    fn live_jump_labels_own_the_window_key_in_insert_mode() {
         let mut app = app_with_live_jump_labels(1);
         app.mode = crate::command::Mode::Insert;
         let mut hints = KeyHintState::default();
@@ -9958,7 +9958,7 @@ mod tests {
     }
 
     #[test]
-    fn frontend_observes_the_configured_window_prefix_in_insert_mode() {
+    fn frontend_observes_a_moved_window_key_in_insert_mode() {
         let config = Config {
             keys: Some(serde_yaml::from_str("variables: {Window: Ctrl-Q}\n").unwrap()),
             ..Config::default()

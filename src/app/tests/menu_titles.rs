@@ -643,7 +643,7 @@ fn an_entered_mode_shows_its_own_titles() {
 
 /// Titles follow the keys when the leader or the window prefix moves.
 #[test]
-fn titles_follow_a_moved_leader_and_window_prefix() {
+fn titles_follow_a_moved_leader_and_window_key() {
     let keymap = clean("keys: {variables: {Leader: Ctrl-x, Window: Ctrl-q}}");
     assert_eq!(
         title(&keymap, BindingScope::Global, "Ctrl-x g").as_deref(),

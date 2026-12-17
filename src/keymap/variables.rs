@@ -515,10 +515,10 @@ impl Pass<'_> {
                 )));
             }
         }
-        // `Leader` and `Window` follow the rules of any variable. The overlay
-        // lists, which read one key, refuse a longer `Leader` until stage 5h,
-        // and a typing table refuses an entry that starts with a key that
-        // types, which a `Window` on a character would make of its menu.
+        // `Leader` and `Window` follow the rules of any variable. A typing
+        // table refuses an entry that starts with a key that types, which a
+        // `Window` on a character would make of its menu, and a control
+        // table leaves out an entry a variable makes break its rules.
         let keys = KeySequence::new(keys);
         Ok(Variable {
             written: Authored(tokens.into()),
