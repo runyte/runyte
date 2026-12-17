@@ -4,7 +4,7 @@
 
 use super::mode_graph::{EditingRole, ModeGraph, ModeId};
 use super::{
-    Binding, BindingAvailability, BindingNamespace, BindingScope, BindingTarget, Key, KeySequence,
+    Binding, BindingAvailability, BindingNamespace, BindingScope, BindingTarget, KeySequence,
     Keymap, validate,
 };
 use crate::command::{self, CommandId, CommandInvocation, EditorCommand, Mode};
@@ -428,11 +428,11 @@ fn is_default(binding: &Binding, mode: Mode) -> bool {
 }
 
 /// `keymap` without its defaults, for `keys.preset: null`; see
-/// [`is_default`]. Of the namespaces only the leader and window prefixes are
-/// kept whole, since they are what `Leader` and `Window` mean in `bind`, which
-/// may continue them; [`apply`] prunes them if it does not. Any other built-in
-/// namespace described keys that are gone, and keeping one would also claim
-/// its key from a leader configured onto it.
+/// [`is_default`]. A built-in namespace is kept only where keys still begin
+/// it: one whose keys are gone describes nothing, and keeping one would also
+/// claim its key from a variable configured onto it. The leader and window
+/// prefixes are no exception: `Leader` and `Window` are ordinary variables,
+/// and a menu a configuration starts under one gets the title it gives.
 pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap {
     let retained = specialized_defaults(&keymap, &prefixes);
     let original = std::mem::take(&mut keymap.bindings);
@@ -521,20 +521,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
     if keymap.overrides.1.is_some() {
         super::named::drop_unreachable_aliases(&mut keymap);
     }
-    let prefixes = [
-        KeySequence::from(Key::char(' ')),
-        KeySequence::from(Key::ctrl('w')),
-    ];
-    keymap.namespaces = std::mem::take(&mut keymap.namespaces)
-        .into_iter()
-        .flat_map(|namespace| {
-            if prefixes.contains(&namespace.sequence) {
-                vec![namespace]
-            } else {
-                prune_namespaces(vec![namespace], &keymap.bindings)
-            }
-        })
-        .collect();
+    keymap.namespaces = prune_namespaces(std::mem::take(&mut keymap.namespaces), &keymap.bindings);
     keymap.rebuild_lookup_index();
     keymap
 }
@@ -1768,7 +1755,8 @@ mod tests {
 
     #[test]
     fn internal_mode_programs_are_removed_without_the_preset() {
-        use super::{BindingScope, Key, KeySequence, Mode, Value};
+        use super::super::Key;
+        use super::{BindingScope, KeySequence, Mode, Value};
         let source: Value = serde_yaml::from_str("keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  terminal-typing:\n    bind:\n      'Ctrl-\\': [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
         let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
         let compiled = super::super::configured::compile_configuration(

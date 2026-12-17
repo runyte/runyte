@@ -2555,8 +2555,10 @@ mod tests {
                 crate::command::EditorCommand::FocusWindowRight
             ))
         );
-        // The prefixes `bind` continues keep their names for key hints; the
-        // ones nothing global continues any more are gone from the keyboard.
+        // A built-in menu keeps its title where keys the editor keeps still
+        // begin it. The leader and the window key are no exception: in
+        // Insert nothing kept begins the window key, so the menu the person
+        // starts there has the title they give it, here none.
         let named = |mode, keys| {
             let sequence = KeySequence::parse(keys).unwrap();
             compiled
@@ -2565,7 +2567,7 @@ mod tests {
                 .is_some()
         };
         assert!(named(Mode::Normal, "x"));
-        assert!(named(Mode::Insert, "Ctrl-a"));
+        assert!(!named(Mode::Insert, "Ctrl-a"));
         assert!(!named(Mode::Normal, "x g"));
         assert!(!named(Mode::Normal, "g"));
 
