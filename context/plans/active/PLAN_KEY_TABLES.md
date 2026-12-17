@@ -1040,3 +1040,29 @@ Stage 5h (overlay lists take sequences and menu titles), 2026-12-17:
 - Known and left: advice computed for a `presets.d` file alone is silenced
   only in that file. The list's prefix hints are built apart from the
   editor's key hint state.
+
+Stage 6b (plugin commands in key tables), 2026-12-17:
+
+- A plugin command is admitted where colon commands are: tables read in
+  Normal and Select. One rule, `PluginCommandName::refused_in`, refuses it
+  elsewhere and gives the advice for alias and colon spellings. The control
+  table parser of stage 5i is to call it.
+- The name is checked for shape and interned at load, at most 4096 names per
+  process, and resolved when the key is pressed. No load-time check requires
+  the plugin id in `plugins[]`; an id without an entry is reported as advice.
+- While the plugin is away the binding is refused whole before its first
+  step, also when only one branch of a condition reaches the plugin step. A
+  binding that waited for a prompt or a character is not checked again; the
+  plugin step fails with the same message when it is reached.
+- The default key and the primary `Enter` are turned off only by an entry in
+  a table some mode reads. A key registered through `plugins[].bindings`
+  yields in a table only where the table entry gives the same keys to the
+  same command alone; any other collision refuses the registration as
+  before.
+- In an editor binding only the first action carries the authority of the
+  physical key press, and only a fresh plain `Enter` has any. The editor
+  program engine did not clear it between steps before this stage.
+- Hints, help and exports show the entry as written.
+- For the release: the example in `docs/plugins.md` declares
+  `runyte: ">=0.3.0, <0.6.0"` and uses `key-tables`; the range changes with
+  the 0.6 release.
