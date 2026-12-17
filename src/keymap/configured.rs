@@ -92,6 +92,14 @@ fn blamed(provenance: &Provenance) -> Option<Arc<str>> {
         .cloned()
 }
 
+/// The order in which a report picks one of several keys, menus or
+/// conflicts: the fewest keys first, so the outermost menu, then the keys as
+/// they are spelled, as reports are sorted. A report never depends on the
+/// order of the lines in a preset or a configuration.
+fn stable_order(keys: &KeySequence) -> (usize, String) {
+    (keys.len(), keys.to_string())
+}
+
 /// The path of variable `name` in messages. A name that can't be one is
 /// quoted, so that no character of it is shown raw, and one too long is cut
 /// short.
@@ -1167,7 +1175,12 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     let resolution = loop {
         passes += 1;
         let candidate = expand(&overrides.current, base);
-        if let Some((authored, provenance)) = candidate.too_long.first() {
+        // Of several keys too long, the one `stable_order` puts first.
+        if let Some((authored, provenance)) = candidate
+            .too_long
+            .iter()
+            .min_by_key(|(authored, _)| (authored.tokens().len(), authored.to_string()))
+        {
             let Some(name) = blamed(provenance) else {
                 errors.clear();
                 errors.push(format!(
@@ -1251,7 +1264,10 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             // the editor usable and make the problem visible.
             errors.push(format!(
                 "configured keymap could not be validated: {}",
-                violations[0].message
+                violations
+                    .iter()
+                    .min_by_key(|violation| violation_order(violation))
+                    .map_or("", |violation| violation.message.as_str())
             ));
             return CompiledKeymap {
                 keymap: Arc::new(built_in.clone()),
@@ -1367,7 +1383,8 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
                 &keymap.overrides,
                 Some(keymap.ui()),
             )
-            .first()
+            .iter()
+            .min_by_key(|violation| violation_order(violation))
             .map(|violation| violation.message.clone())
         });
         if let Some(conflict) = conflict {
@@ -1563,8 +1580,9 @@ fn unused_variables(
         .collect()
 }
 
-/// The first menu a preset key hides once an override of the preset's
-/// variables moves the menu, with the variable to blame. A key of a table
+/// A menu a preset key hides once an override of the preset's variables
+/// moves the menu, with the variable to blame: of several, the one
+/// [`stable_order`] puts first, then the hiding key by the same order. A key of a table
 /// hides a menu its table inherits when its keys are the menu's prefix or
 /// begin it, as the table's own key wins there. A key that already hid the
 /// menu under the preset's values is the preset's choice, as the directory
@@ -1578,6 +1596,8 @@ fn hidden_menu(
     base: &Keymap,
 ) -> Option<(Arc<str>, String)> {
     let graph = base.mode_graph()?;
+    type Order = ((usize, String), (usize, String), String);
+    let mut found: Option<(Order, (Arc<str>, String))> = None;
     for (namespace, default) in candidate.namespaces.iter().zip(base.namespaces()) {
         let Some(authored) = &namespace.authored else {
             continue;
@@ -1605,21 +1625,33 @@ fn hidden_menu(
             let Some(owner) = binding
                 .owners()
                 .filter_map(|owner| graph.id(owner))
-                .find(|&owner| owner != table && super::actions::inherits(graph, owner, table))
+                .filter(|&owner| owner != table && super::actions::inherits(graph, owner, table))
+                .filter_map(|owner| graph.get(owner).map(|mode| mode.name()))
+                .min()
             else {
                 continue;
             };
-            let owner = graph.get(owner).map_or("", |mode| mode.name());
+            let order = (
+                stable_order(prefix),
+                stable_order(&binding.sequence),
+                owner.to_owned(),
+            );
+            if found.as_ref().is_some_and(|(best, _)| *best <= order) {
+                continue;
+            }
+            let Some(name) = blamed_for(authored, &moved) else {
+                continue;
+            };
             let reason = format!(
                 "{} runs {} in table {owner}, which hides the menu {prefix} ({}) there",
                 binding.sequence,
                 binding.target.name(),
                 namespace.description,
             );
-            return Some((blamed_for(authored, &moved)?, reason));
+            found = Some((order, (name, reason)));
         }
     }
-    None
+    found.map(|(_, report)| report)
 }
 
 /// `set` with each of `entries` it doesn't declare added.
@@ -1718,8 +1750,9 @@ fn blamed_for(authored: &Authored, moved: &Provenance) -> Option<Arc<str>> {
     }
 }
 
-/// The first key of the preset layered under the person's, the Vim preset or
-/// a preset file, that a moved variable runs into: a key in a table that
+/// A key of the preset layered under the person's, the Vim preset or a
+/// preset file, that a moved variable runs into, the one [`stable_order`]
+/// puts first: a key in a table that
 /// shares a mode with a moved preset key, whose keys begin or equal that
 /// key's, so that one of them is refused or hides the other. Under the
 /// preset's own values the same keys already met, as the Vim preset's `g g`
@@ -1785,6 +1818,8 @@ fn overlay_conflict(
         (Some(a), Some(b)) => a.iter().zip(b).any(|(a, b)| a & b != 0),
         _ => false,
     };
+    type Order = ((usize, String), (usize, String), String, String);
+    let mut found: Option<(Order, (Arc<str>, String))> = None;
     for (table, entries) in tables {
         let (Some(name), Some(entries)) = (table.as_str(), entries.as_mapping()) else {
             continue;
@@ -1819,27 +1854,42 @@ fn overlay_conflict(
                 {
                     continue;
                 }
-                let Some(other) =
-                    binding
-                        .owners()
-                        .filter_map(|table| graph.id(table))
-                        .find(|&other| {
-                            share(owner, other) && !(other == owner && binding.sequence == sequence)
-                        })
+                let Some(other) = binding
+                    .owners()
+                    .filter_map(|table| graph.id(table))
+                    .filter(|&other| {
+                        share(owner, other) && !(other == owner && binding.sequence == sequence)
+                    })
+                    .filter_map(|other| graph.get(other).map(|mode| mode.name()))
+                    .min()
                 else {
                     continue;
                 };
-                let other = graph.get(other).map_or("", |mode| mode.name());
+                let order = (
+                    stable_order(&sequence),
+                    stable_order(&binding.sequence),
+                    name.to_owned(),
+                    other.to_owned(),
+                );
+                if found.as_ref().is_some_and(|(best, _)| *best <= order) {
+                    continue;
+                }
+                let Some(blame) = binding
+                    .authored
+                    .as_ref()
+                    .and_then(|authored| blamed_for(authored, provenance))
+                else {
+                    continue;
+                };
                 let reason = format!(
                     "{sequence} in table {name} of the {} preset meets {} in table {other}",
                     overlay.name, binding.sequence,
                 );
-                let authored = binding.authored.as_ref()?;
-                return Some((blamed_for(authored, provenance)?, reason));
+                found = Some((order, (blame, reason)));
             }
         }
     }
-    None
+    found.map(|(_, report)| report)
 }
 
 /// How the report of a menu one of the person's keys hides ends. The key
@@ -1910,12 +1960,22 @@ fn menus_the_person_hides(
                         })
             })
         };
-        if let Some((menu, _)) = menus.iter().find(|(menu, menu_table)| {
-            menu.sequence.starts_with(&binding.sequence)
-                && *menu_table != owner
-                && super::actions::inherits(graph, owner, *menu_table)
-                && reaches(menu)
-        }) {
+        // Of several, the outermost menu, as [`stable_order`] puts it.
+        if let Some((menu, _)) = menus
+            .iter()
+            .filter(|(menu, menu_table)| {
+                menu.sequence.starts_with(&binding.sequence)
+                    && *menu_table != owner
+                    && super::actions::inherits(graph, owner, *menu_table)
+                    && reaches(menu)
+            })
+            .min_by_key(|(menu, menu_table)| {
+                (
+                    stable_order(&menu.sequence),
+                    graph.get(*menu_table).map_or("", |mode| mode.name()),
+                )
+            })
+        {
             reports.push(format!(
                 "{}: the menu {} ({}) of table {}{HIDDEN_MENU}",
                 super::table_section::key_path(table, source),
@@ -2127,13 +2187,29 @@ pub fn rejected_entry_count<'a>(errors: impl IntoIterator<Item = &'a str>) -> us
         .len()
 }
 
+/// The order of [`stable_order`] for a violation: by its first keys, then
+/// its message.
+fn violation_order(violation: &validate::Violation) -> ((usize, String), String) {
+    (
+        violation
+            .sequences
+            .first()
+            .map(stable_order)
+            .unwrap_or_default(),
+        violation.message.clone(),
+    )
+}
+
 fn summarize_violations(violations: &[validate::Violation]) -> String {
     const DETAIL_LIMIT: usize = 3;
     // A key that types text, moved onto a binding while typing, is the
     // rule that explains it; the conflicts it also meets in Normal follow.
-    let (leading, rest): (Vec<_>, Vec<_>) = violations
+    let (mut leading, mut rest): (Vec<_>, Vec<_>) = violations
         .iter()
         .partition(|violation| violation.kind == validate::ViolationKind::TextKeyWhileTyping);
+    // Each part in the order `stable_order` gives, not the preset's.
+    leading.sort_by_cached_key(|violation| violation_order(violation));
+    rest.sort_by_cached_key(|violation| violation_order(violation));
     // One conflict met in several modes of a table is said once.
     let mut messages = Vec::new();
     for violation in leading.into_iter().chain(rest) {
@@ -2615,7 +2691,7 @@ mod tests {
             ),
             (
                 "z",
-                "z l runs media-pan-right in table media-normal, which hides the menu z l (Language (LSP)) there",
+                "z h runs media-pan-left in table media-normal, which hides the menu z h (Help) there",
             ),
         ] {
             let mut value: Value = serde_yaml::from_str(WAY_OUT).unwrap();
@@ -3828,7 +3904,7 @@ mod tests {
         assert_eq!(
             preset_bound.errors,
             [
-                "keys.variables.Git rejected; the preset's Leader g was restored: Git b would be more than 8 keys"
+                "keys.variables.Git rejected; the preset's Leader g was restored: Git B would be more than 8 keys"
             ]
         );
         assert!(exact(&preset_bound, Mode::Normal, "Space g g").is_some());
