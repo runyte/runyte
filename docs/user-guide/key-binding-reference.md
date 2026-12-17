@@ -769,7 +769,10 @@ for another action is refused, and the leader stays on `Space`: `Enter` or `j`
 for `menu`, or `P` for the review of a directory edit. Over the keys of a table
 it inherits, the leader wins, so a leader on `Down` cancels the menus. Where the
 leader can't apply in a control, such as a leader of two keys in a control that
-takes one, that table's entry is left out and Runyte tells you.
+takes one, that table's entry is left out and Runyte tells you. The same goes
+for the document preview, where the leader only keeps the preview open: a
+leader on one of the preview's own keys, such as `Esc` or `Ctrl-h`, leaves the
+preview's leader entry out, and the key does what the preview says.
 
 #### Completion
 
@@ -968,7 +971,7 @@ preview, or the program `Esc` runs by default in `media-normal` or
 | --- | --- |
 | `back` | `Esc` |
 | `copy` | The usual copy keys, `Ctrl` or `Super` with `c` |
-| `keep-open-and-continue` | `Space`, `:` and `Ctrl-w`, which reach the source while the preview stays open |
+| `keep-open-and-continue` | The leader, `:` and the window key, which reach the source while the preview stays open. The leader and the window key match only as they are, without other modifiers. If one is a key the preview uses itself, such as `Esc`, the preview's own action wins and Runyte tells you. |
 | `forward-pane` | `Ctrl` with an arrow, and the fast pane keys |
 
 An entry of yours for `back` or `copy`, or a `null` on one of their keys, also

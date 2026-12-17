@@ -666,7 +666,7 @@ What else changed:
 | A key was one keystroke, and an action had a list of up to 32 | An entry can be a sequence of up to 4 keys and run up to 8 steps, in the controls that take them |
 | A key you listed matched only as written | `Any-Esc: back` works whatever other modifiers you hold, and `Esc: back` only as written |
 | The leader cancelled 19 controls, and replacing `cancel` removed it | The leader's cancel is an entry, `Leader: cancel`, in those tables. `Leader: null` in a table removes it there. |
-| A leader on a key another action had took the key | A leader on a key that its table, or a table that inherits it, writes for another action is refused, and the leader stays on `Space`: `Enter`, `j`, `k` or `Tab` for the menus, `y` or `n` for the tree's delete question, `P` for the review of a directory edit. Over the navigation keys and the prompt keys the leader still wins. |
+| A leader on a key another action had took the key | A leader on a key that its table, or a table that inherits it, writes for another action is refused, and the leader stays on `Space`: `Enter`, `j`, `k` or `Tab` for the menus, `y` or `n` for the tree's delete question, `P` for the review of a directory edit. Over the navigation keys and the prompt keys the leader still wins. In a desktop document preview the leader and the window key keep it open wherever you put them; on one of the preview's own keys the preview's action wins, and Runyte tells you. |
 | A leader on `Enter` still accepted when overwriting a plugin's document | Refused, as above |
 | A mistake left out the owner's whole list | A mistake leaves out only its entry |
 | Keys in `keys.ui` couldn't use variables | Variables work here as in every table |
