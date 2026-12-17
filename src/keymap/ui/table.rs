@@ -1613,6 +1613,22 @@ impl Candidates {
                         continue 'candidate;
                     }
                 }
+                // At the context review an option answers alone: no
+                // sequence runs one, as none ends with an option key.
+                if owner.approves_alone()
+                    && !first.rest.is_empty()
+                    && first
+                        .steps()
+                        .any(|step| owner.option_actions().contains(&step))
+                {
+                    {
+                        failures.push(rule(
+                            first,
+                            "an option of this control takes one key of its own".into(),
+                        ));
+                        continue 'candidate;
+                    }
+                }
                 if owner.approves_alone()
                     && (!first.then.is_empty()
                         || !first.rest.is_empty()

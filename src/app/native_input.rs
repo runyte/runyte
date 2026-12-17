@@ -34,23 +34,36 @@ impl App {
             .with_valid_choices(choices)
     }
 
-    /// The option keys the control reading keys reads raw with any
-    /// modifiers: the open path menu's copy targets, the same letters its
-    /// executor matches (`path_action_choice`), while that menu reads keys.
+    /// The option keys the control reading keys reads with any modifiers:
+    /// the characters of the open path menu's copy targets, as its table
+    /// gives them, while that menu reads keys.
     fn window_guard_choices(&self) -> Vec<char> {
         let Some(menu) = self.path_action_menu.as_ref() else {
             return Vec::new();
         };
-        menu.actions
+        let ui = self.keymap.ui();
+        let mut choices = menu
+            .actions
             .iter()
-            .map(|action| action.mnemonic())
+            .flat_map(|action| {
+                ui.keys(Owner::PathActions)
+                    .filter(move |(_, found)| *found == action.action())
+                    .filter(|(key, _)| ui.ignores_extra_modifiers(Owner::PathActions, *key))
+                    .filter_map(|(key, _)| match key.code {
+                        KeyCode::Char(choice) => Some(choice),
+                        _ => None,
+                    })
+            })
             .filter(|choice| {
                 self.native_window_structural_key(KeyStroke::new(
                     KeyCode::Char(*choice),
                     Modifiers::CONTROL,
                 ))
             })
-            .collect()
+            .collect::<Vec<_>>();
+        choices.sort_unstable();
+        choices.dedup();
+        choices
     }
 
     fn native_window_structural_key(&self, key: KeyStroke) -> bool {

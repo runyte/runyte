@@ -682,6 +682,7 @@ fn the_finder_guard_reads_resource_rows_and_stops_after_a_mode_switch() {
 fn a_held_choice_key_after_a_prefix_chooses_nothing() {
     const MENU: &[Decl] = &[
         Decl::new("Any-Esc", Some(Cancel)),
+        Decl::new("Any-r", Some(CopyToRegister)),
         Decl::new("Ctrl-g Ctrl-n", Some(Next)).then(&[Next]),
     ];
     for held in [true, false] {

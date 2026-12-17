@@ -208,7 +208,7 @@ fn menu_defaults_preserve_every_legacy_modifier_combination() {
 #[test]
 fn a_table_drops_the_leader_entry_it_inherits_with_null() {
     for (leader, spelling) in [
-        (KeyStroke::char('r'), "r"),
+        (KeyStroke::char('q'), "q"),
         (KeyStroke::plain(KeyCode::Down), "Down"),
     ] {
         let defaults = with_leader(leader);
@@ -219,7 +219,7 @@ fn a_table_drops_the_leader_entry_it_inherits_with_null() {
         let (map, errors) = configured_under("path-actions: {Leader: null}", spelling);
         assert!(errors.is_empty(), "{errors:?}");
         // What the literal entries say is left: the navigation keys' `Any-Down`
-        // moves, and the path menu reads its letters raw.
+        // moves, and nothing has `q`.
         let expected = (leader.code == KeyCode::Down).then_some(Action::Next);
         assert_eq!(map.lookup(Owner::PathActions, leader), expected);
         assert_eq!(
@@ -257,8 +257,6 @@ fn choice_keys_and_missing_actions_leave_out_only_their_entry() {
     for invalid in [
         "context-actions: {r: next}",
         "context-actions: {R: next}",
-        "path-actions: {Ctrl-r: next}",
-        "path-actions: {Alt-s: next}",
         "path: {F7: next}",
     ] {
         let (map, errors) = configured(&format!("{invalid}\ncompletion: {{F9: accept}}"));
@@ -808,10 +806,17 @@ fn plugin_manager_return_defaults_and_filter_reservations_match_transparent_owne
 }
 
 #[test]
-fn session_navigation_defaults_preserve_modifiers_and_do_not_inherit_leader() {
+fn session_navigation_defaults_preserve_modifiers_and_take_the_picker_leader() {
     use Action::*;
-    let map = with_leader(KeyStroke::plain(KeyCode::Down));
+    let map = Bindings::default();
     for owner in [Owner::SessionDirectory, Owner::SessionInventory] {
+        // D25: the picker's leader entry, which cancels while the filter is
+        // empty.
+        assert_eq!(map.lookup(owner, KeyStroke::char(' ')), Some(Cancel));
+        assert_eq!(
+            map.lookup_when(owner, KeyStroke::char(' '), Conditions::NONE),
+            None
+        );
         for bits in 0..64 {
             let m = Modifiers::from_bits(bits).unwrap();
             for (code, action) in [
@@ -876,7 +881,7 @@ fn session_navigation_defaults_preserve_modifiers_and_do_not_inherit_leader() {
             assert!(errors.is_empty(), "{owner:?} {spelling} {errors:?}");
         }
         let (map, errors) = configured(
-            "session-picker: {F8: accept, Ctrl-F6: next, Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Any-Down: null, Any-Ctrl-n: null}",
+            "session-picker: {F8: accept, Ctrl-F6: next, Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Any-Down: null, Any-Ctrl-n: null, Leader: null}",
         );
         assert!(errors.is_empty(), "{errors:?}");
         for spelling in [
@@ -1132,20 +1137,50 @@ fn filesystem_and_tree_defaults_preserve_named_modifier_policies_and_structural_
 }
 
 #[test]
-fn context_review_choices_leave_out_only_the_entry_on_them() {
-    for key in ["x", "r", "n", "1", "2", "Shift-x"] {
-        let (bindings, errors) =
-            configured(&format!("context-review: {{F8: accept, '{key}': cancel}}"));
-        assert_eq!(errors.len(), 1, "{key}: {errors:?}");
+fn context_review_option_keys_are_entries_a_person_can_move() {
+    use Action::*;
+    let map = Bindings::default();
+    for (key, action) in [
+        ("x", Revoke),
+        ("r", ToggleRemember),
+        ("n", NextIdentity),
+        ("1", ToggleRead),
+        ("2", ToggleWrite),
+    ] {
         assert_eq!(
-            bindings.lookup(Owner::ContextReview, KeyStroke::plain(KeyCode::Enter)),
-            Some(Action::Accept)
-        );
-        assert_eq!(
-            bindings.lookup(Owner::ContextReview, KeyStroke::plain(KeyCode::Function(8))),
-            Some(Action::Accept)
+            map.lookup(Owner::ContextReview, key_of(key)),
+            Some(action),
+            "{key}"
         );
     }
+    // Exact, as 0.5 read them: with Ctrl or Alt they are no option keys.
+    assert_eq!(map.lookup(Owner::ContextReview, key_of("Ctrl-x")), None);
+    assert_eq!(map.lookup(Owner::ContextReview, key_of("Alt-1")), None);
+    // Moved: `null` on the old key and an entry for the new one.
+    let (map, errors) =
+        configured("context-review: {x: null, F5: revoke, '1': null, F6: toggle-read}");
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(map.lookup(Owner::ContextReview, key_of("x")), None);
+    assert_eq!(map.lookup(Owner::ContextReview, key_of("F5")), Some(Revoke));
+    assert_eq!(map.lookup(Owner::ContextReview, key_of("1")), None);
+    assert_eq!(
+        map.lookup(Owner::ContextReview, key_of("F6")),
+        Some(ToggleRead)
+    );
+    // An option key answers alone: never in a sequence, and revoking
+    // approves, so it is a first step and one key.
+    for source in [
+        "context-review: {g x: revoke}",
+        "context-review: {g 1: toggle-read}",
+        "context-review: {F5: [toggle-read, revoke]}",
+    ] {
+        let (_, errors) = configured(source);
+        assert_eq!(errors.len(), 1, "{source}: {errors:?}");
+    }
+}
+
+fn key_of(spelling: &str) -> KeyStroke {
+    KeyStroke::parse(spelling).unwrap()
 }
 
 #[test]
@@ -1486,30 +1521,21 @@ fn a_leader_that_breaks_a_control_s_rule_leaves_out_that_table_s_entry_with_advi
 /// built-in entry spelled with a variable, the leader's, stands on one.
 #[test]
 fn a_person_s_variable_cannot_put_an_entry_on_a_choice_key() {
-    for (table, owner, choice) in [
-        ("context-review", Owner::ContextReview, 'x'),
-        ("path-actions", Owner::PathActions, 'r'),
-    ] {
-        let (map, errors) = configured_with(
-            &format!("{table}: {{Pick: accept}}"),
-            &format!("variables: {{Pick: {choice}}}"),
-        );
-        assert_eq!(errors.len(), 1, "{table}: {errors:?}");
-        assert!(
-            errors[0].starts_with(&format!("key-tables.{table}.bind.Pick: ")),
-            "{errors:?}"
-        );
-        assert!(errors[0].contains("choice or input"), "{errors:?}");
-        assert_ne!(
-            map.lookup(owner, KeyStroke::char(choice)),
-            Some(Action::Accept),
-            "{table}"
-        );
-    }
+    let (map, errors) = configured_with("context-actions: {Pick: accept}", "variables: {Pick: a}");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("key-tables.context-actions.bind.Pick: "),
+        "{errors:?}"
+    );
+    assert!(errors[0].contains("choice or input"), "{errors:?}");
+    assert_ne!(
+        map.lookup(Owner::ContextActions, KeyStroke::char('a')),
+        Some(Action::Accept)
+    );
     // A moved leader is the built-in entry, and still cancels on one.
-    let map = with_leader(KeyStroke::char('r'));
+    let map = with_leader(KeyStroke::char('q'));
     assert_eq!(
-        map.lookup(Owner::PathActions, KeyStroke::char('r')),
+        map.lookup(Owner::ContextActions, KeyStroke::char('q')),
         Some(Action::Cancel)
     );
 }

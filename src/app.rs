@@ -2314,10 +2314,20 @@ impl PathClipboardTarget {
         }
     }
 
-    fn mnemonic(self) -> char {
+    /// The row's identity in the menu's snapshot, stable whatever keys the
+    /// target has.
+    fn identity(self) -> &'static str {
         match self {
-            Self::System => 's',
-            Self::Register => 'r',
+            Self::System => "s",
+            Self::Register => "r",
+        }
+    }
+
+    /// The path menu's action for this target, whose keys its table gives.
+    fn action(self) -> crate::keymap::ui::Action {
+        match self {
+            Self::System => crate::keymap::ui::Action::CopyToClipboard,
+            Self::Register => crate::keymap::ui::Action::CopyToRegister,
         }
     }
 }

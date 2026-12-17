@@ -15,9 +15,10 @@
 //! and their matching policy (decision D25). Owners that share a table differ
 //! only in which actions they have: an entry for an action an owner lacks is
 //! skipped there. The leader's role is an entry spelled `Leader` in the
-//! tables that had it in 0.5 (see "Variables" in `keymap::ui`). It is the one
-//! exception to D25: `Leader: null` keeps it from cancelling the session
-//! pickers, the plugin picker and the plugin confirmation, as in 0.5.
+//! tables that had it in 0.5 (see "Variables" in `keymap::ui`), and since
+//! the leader became a variable in the session pickers, the plugin picker
+//! and the plugin confirmation too, through their parents or their own
+//! entry (D25).
 //!
 //! Hints list an action's keys in the order of the first table in the
 //! search that declares a hint order for that action (`hints`), and
@@ -76,9 +77,6 @@ const LEADER: Decl = bind("Leader", Cancel);
 
 /// `Leader: { steps: [cancel], when: input-empty }`.
 const LEADER_WHEN_INPUT_EMPTY: Decl = LEADER.when(Condition::InputEmpty);
-
-/// `Leader: null`: the table drops the `Leader` entry its parents declare.
-const NO_LEADER: Decl = Decl::new("Leader", None);
 
 pub(crate) struct TableDecl {
     pub(crate) id: TableId,
@@ -245,7 +243,11 @@ pub(crate) const TABLES: &[TableDecl] = &[
     TableDecl {
         id: TableId::PathActions,
         parents: &[TableId::Menu],
-        entries: &[],
+        // The copy targets, which 0.5 read with any modifiers.
+        entries: &[
+            bind("Any-s", CopyToClipboard),
+            bind("Any-r", CopyToRegister),
+        ],
         hints: &[],
     },
     TableDecl {
@@ -376,13 +378,15 @@ pub(crate) const TABLES: &[TableDecl] = &[
     TableDecl {
         id: TableId::SessionPicker,
         parents: &[TableId::Picker],
-        entries: &[bind("Any-Tab", EnterDirectory), NO_LEADER],
+        // The picker's leader entry, which cancels while the filter is
+        // empty (D25, decided with the leader as a variable).
+        entries: &[bind("Any-Tab", EnterDirectory)],
         hints: &[(Previous, &["Up", "Ctrl-p", "BackTab"])],
     },
     TableDecl {
         id: TableId::PluginPicker,
         parents: &[TableId::Picker],
-        entries: &[NO_LEADER],
+        entries: &[],
         hints: &[],
     },
     // `confirmation` and `stash-confirmation`, and the parent of the other
@@ -433,6 +437,8 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Any-Enter", Accept),
             bind("Any-Esc", Cancel),
             bind("Any-Ctrl-c", Cancel),
+            // D27, as at the other confirmations.
+            LEADER,
         ],
         hints: &[],
     },
@@ -543,6 +549,13 @@ pub(crate) const TABLES: &[TableDecl] = &[
             bind("Esc", Cancel),
             bind("Home", First),
             bind("End", Last),
+            // Its option keys, which 0.5 read as fixed letters and digits:
+            // revoking decides, the rest change the grant before it does.
+            bind("x", Revoke),
+            bind("r", ToggleRemember),
+            bind("n", NextIdentity),
+            bind("1", ToggleRead),
+            bind("2", ToggleWrite),
             // Its scrolling keys, which 0.5 borrowed from the Normal table:
             // the Runyte preset's page and file motions and the `z` and `Z`
             // view menus' page keys.

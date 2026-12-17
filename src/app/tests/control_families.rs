@@ -313,6 +313,8 @@ const PATH: &[Decl] = &[
 ];
 
 const PATH_ACTIONS: &[Decl] = &[
+    Decl::new("Any-s", Some(CopyToClipboard)),
+    Decl::new("Any-r", Some(CopyToRegister)),
     Decl::new("Ctrl-g Ctrl-g", Some(Next)).then(&[Accept]),
     Decl::new("Ctrl-g Ctrl-n", Some(Next)),
 ];
@@ -448,8 +450,15 @@ fn a_choice_key_neither_starts_nor_continues_a_sequence() {
 #[test]
 fn validation_keeps_static_choice_keys_out_of_menu_sequences() {
     const CONTEXT_LETTER: &[Decl] = &[Decl::new("Ctrl-g x", Some(Next))];
-    const PATH_OPTION: &[Decl] = &[Decl::new("Ctrl-g Ctrl-s", Some(Next))];
-    const PATH_START: &[Decl] = &[Decl::new("r Ctrl-g", Some(Next))];
+    // The path menu's copy targets are option keys, read alone.
+    const PATH_OPTION: &[Decl] = &[
+        Decl::new("Any-s", Some(CopyToClipboard)),
+        Decl::new("Ctrl-g Ctrl-s", Some(Next)),
+    ];
+    const PATH_START: &[Decl] = &[
+        Decl::new("Any-r", Some(CopyToRegister)),
+        Decl::new("r Ctrl-g", Some(Next)),
+    ];
     for (table, entries) in [
         (TableId::ContextActions, CONTEXT_LETTER),
         (TableId::PathActions, PATH_OPTION),
@@ -821,23 +830,35 @@ fn a_held_accept_after_a_prefix_approves_no_armed_menu() {
 }
 
 #[test]
-fn the_path_menus_option_keys_are_its_structural_keys() {
-    // A new copy target must be added here, and so to the guard and to
-    // validation, or this does not compile.
+fn the_path_menus_copy_targets_are_entries_of_its_table() {
+    // A new copy target must be given an action here, or this does not
+    // compile.
     let targets = [PathClipboardTarget::System, PathClipboardTarget::Register];
     for target in targets {
         match target {
             PathClipboardTarget::System | PathClipboardTarget::Register => {}
         }
     }
-    let mnemonics = targets
-        .iter()
-        .map(|target| target.mnemonic())
-        .collect::<std::collections::BTreeSet<_>>();
-    let structural = ('a'..='z')
-        .chain('A'..='Z')
-        .chain('0'..='9')
-        .filter(|c| Owner::PathActions.structural(KeyStroke::char(*c)))
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(structural, mnemonics);
+    let ui = crate::keymap::default_keymap().ui();
+    for (target, key) in targets.iter().zip(['s', 'r']) {
+        // With any modifiers, as 0.5 read them.
+        for modifiers in [Modifiers::NONE, Modifiers::CONTROL, Modifiers::ALT] {
+            assert_eq!(
+                ui.lookup(
+                    Owner::PathActions,
+                    KeyStroke::new(KeyCode::Char(key), modifiers)
+                ),
+                Some(target.action()),
+                "{key} {modifiers:?}"
+            );
+        }
+        // An option key: validation keeps it out of every sequence.
+        assert!(ui.option_key(Owner::PathActions, KeyStroke::char(key)));
+    }
+    // No letter is a fixed choice any more.
+    assert!(
+        ('a'..='z')
+            .chain('A'..='Z')
+            .all(|c| !Owner::PathActions.structural(KeyStroke::char(c)))
+    );
 }

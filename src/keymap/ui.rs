@@ -73,12 +73,13 @@
 //!   leaves the key to the literal entries. Any other spelling expands its
 //!   variables into their keys when the entry is read. The tables that had
 //!   the 0.5 leader role declare `Leader: cancel`, unconditional in the
-//!   menus, the list menus, the questions and the confirmations (decision
-//!   D27), and with `input-empty` in the pickers, the typed confirmation
-//!   and the plugin manager's return; the executors supply `input-empty`
-//!   from the picker's query and from `App::space_dismisses_input_overlay`,
-//!   as 0.5 did. `session-picker`, `plugin-picker` and
-//!   `plugin-confirmation` keep it out (decision D25). Nothing else in the
+//!   menus, the list menus, the questions and the confirmations, the plugin
+//!   confirmation included (decision D27), and with `input-empty` in the
+//!   pickers, the session and plugin pickers included, the typed
+//!   confirmation and the plugin manager's return (D25, decided once the
+//!   leader was a variable); the executors supply `input-empty` from the
+//!   picker's query and from `App::space_dismisses_input_overlay`, as 0.5
+//!   did. The document preview's `Leader` entry keeps it open. Nothing else in the
 //!   editor knows which key the leader is. Where a moved variable breaks a
 //!   rule of a control (the text rule, one key per entry, sequences), the
 //!   built-in entry is left out of that table and the person is advised;
@@ -526,7 +527,8 @@ impl Owner {
     /// The actions of this control's option keys, which answer by a key of
     /// their own rather than through the selection: `yes` and `no` at the
     /// tree's delete question, `accept-permanent` at the filesystem
-    /// confirmation. A key whose entry of one key runs one is an option
+    /// confirmation, the path menu's copy targets, and the context review's
+    /// revoke and choices. A key whose entry of one key runs one is an option
     /// key (`Bindings::option_key`): validation keeps it out of every
     /// sequence, and one read after a prefix it does not continue is read
     /// alone.
@@ -534,6 +536,14 @@ impl Owner {
         match self {
             Self::TreeDelete => &[Action::Yes, Action::No],
             Self::FilesystemConfirmation => &[Action::AcceptPermanent],
+            Self::PathActions => &[Action::CopyToClipboard, Action::CopyToRegister],
+            Self::ContextReview => &[
+                Action::Revoke,
+                Action::ToggleRemember,
+                Action::NextIdentity,
+                Action::ToggleRead,
+                Action::ToggleWrite,
+            ],
             _ => &[],
         }
     }
@@ -543,30 +553,31 @@ impl Owner {
     /// first step, and ends the binding. An armed menu's accept approves
     /// only while the menu is armed (`approves_when_armed`).
     pub(crate) fn approves(self, action: Action) -> bool {
-        matches!(
-            action,
-            Action::Accept | Action::AcceptOrContinue | Action::AcceptPermanent | Action::Yes
-        ) && matches!(
-            self,
-            Self::ProviderReload
-                | Self::ProviderOverwrite
-                | Self::PluginConfirmation
-                | Self::PluginPicker
-                | Self::PluginForm
-                | Self::PluginChoice
-                | Self::PluginPathCompletion
-                | Self::ContextReview
-                | Self::Confirmation
-                | Self::StashConfirmation
-                | Self::TextConfirmation
-                | Self::FilesystemConfirmation
-                | Self::TreeDelete
-                | Self::ListClose
-                | Self::CommandPrompt
-                | Self::TextPrompt
-                | Self::PathPrompt
-                | Self::ProgramPrompt
-        )
+        (action == Action::Revoke && self == Self::ContextReview)
+            || matches!(
+                action,
+                Action::Accept | Action::AcceptOrContinue | Action::AcceptPermanent | Action::Yes
+            ) && matches!(
+                self,
+                Self::ProviderReload
+                    | Self::ProviderOverwrite
+                    | Self::PluginConfirmation
+                    | Self::PluginPicker
+                    | Self::PluginForm
+                    | Self::PluginChoice
+                    | Self::PluginPathCompletion
+                    | Self::ContextReview
+                    | Self::Confirmation
+                    | Self::StashConfirmation
+                    | Self::TextConfirmation
+                    | Self::FilesystemConfirmation
+                    | Self::TreeDelete
+                    | Self::ListClose
+                    | Self::CommandPrompt
+                    | Self::TextPrompt
+                    | Self::PathPrompt
+                    | Self::ProgramPrompt
+            )
     }
     /// Whether this action approves a decision once the menu has armed
     /// it: the terminal and session menus' accept, at a force kill or force
@@ -620,9 +631,15 @@ impl Owner {
                 CancelOrContinue,
                 DismissAndContinue,
             ],
-            Self::ContextActions | Self::PathActions | Self::ProgramActions => {
-                &[Next, Previous, Accept, Cancel]
-            }
+            Self::ContextActions | Self::ProgramActions => &[Next, Previous, Accept, Cancel],
+            Self::PathActions => &[
+                Next,
+                Previous,
+                Accept,
+                Cancel,
+                CopyToClipboard,
+                CopyToRegister,
+            ],
             Self::BufferActions | Self::TerminalActions | Self::SessionActions => {
                 &[Next, Previous, Accept, Back, Cancel]
             }
@@ -666,6 +683,11 @@ impl Owner {
                 PageDown,
                 HalfPageUp,
                 HalfPageDown,
+                Revoke,
+                ToggleRemember,
+                NextIdentity,
+                ToggleRead,
+                ToggleWrite,
             ],
             Self::PluginManagerActions => &[Cancel],
             Self::Confirmation
@@ -708,17 +730,14 @@ impl Owner {
             Self::PluginPicker | Self::PluginForm | Self::PluginPathCompletion => {
                 key.modifiers.is_empty() && matches!(key.code, KeyCode::Char(_))
             }
-            Self::ContextReview => {
-                key.modifiers.is_empty()
-                    && matches!(key.code, KeyCode::Char('x' | 'r' | 'n' | '1' | '2'))
-            }
+            // Its option keys are entries too (`option_actions`).
+            Self::ContextReview => false,
             Self::ContextActions => {
                 key.modifiers.is_empty()
                     && matches!(key.code, KeyCode::Char(c) if c.is_ascii_alphabetic() && !matches!(c, 'j' | 'k'))
             }
-            // This menu historically matches its choice character regardless
-            // of modifiers. Preserve that broader structural input policy.
-            Self::PathActions => matches!(key.code, KeyCode::Char('r' | 's')),
+            // Its copy targets are entries (`option_actions`).
+            Self::PathActions => false,
             Self::Completion
             | Self::Path
             | Self::ProgramActions
@@ -840,6 +859,16 @@ pub enum Action {
     ToggleSelection,
     HalfPageUp,
     HalfPageDown,
+    /// The context review's option keys: revoking the grant, which decides
+    /// and so approves, and the choices it holds.
+    Revoke,
+    ToggleRemember,
+    NextIdentity,
+    ToggleRead,
+    ToggleWrite,
+    /// The path menu's copy targets.
+    CopyToClipboard,
+    CopyToRegister,
 }
 
 impl Action {
@@ -905,6 +934,13 @@ impl Action {
             Self::ToggleMode => "toggle-mode",
             Self::EnterDirectory => "enter-directory",
             Self::ToggleSelection => "toggle-selection",
+            Self::Revoke => "revoke",
+            Self::ToggleRemember => "toggle-remember",
+            Self::NextIdentity => "next-identity",
+            Self::ToggleRead => "toggle-read",
+            Self::ToggleWrite => "toggle-write",
+            Self::CopyToClipboard => "copy-to-clipboard",
+            Self::CopyToRegister => "copy-to-register",
             Self::HalfPageUp => "half-page-up",
             Self::HalfPageDown => "half-page-down",
         }

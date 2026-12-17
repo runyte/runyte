@@ -5,7 +5,7 @@
 
 // Application-module dependencies:
 use super::{
-    App, ContextAction, ContextActionMenu, KeyCode, KeyStroke, ListAction, PathActionMenu,
+    App, ContextAction, ContextActionMenu, KeyStroke, ListAction, PathActionMenu,
     PathClipboardTarget, PathPopup, ProgramAction, ProgramActionMenu, ProgramChoice, PromptKind,
     Register, Result, TerminalAction, TerminalActionMenu, TerminalSession,
 };
@@ -516,29 +516,8 @@ impl App {
 
     pub(super) fn handle_path_action_key(&mut self, key: KeyStroke) -> Result<()> {
         use crate::keymap::ui::Owner;
-        match self.control_lookup(Owner::PathActions, key) {
-            None => {
-                if let Some(action) = self.path_action_choice(key) {
-                    self.run_path_action(action);
-                }
-            }
-            action => self.path_action_step(action),
-        }
+        self.path_action_step(self.control_lookup(Owner::PathActions, key));
         Ok(())
-    }
-
-    /// The copy target whose option key `key` is. The menu has read it with
-    /// any modifiers since 0.5.
-    fn path_action_choice(&self, key: KeyStroke) -> Option<PathClipboardTarget> {
-        let KeyCode::Char(character) = key.code else {
-            return None;
-        };
-        self.path_action_menu.as_ref().and_then(|menu| {
-            menu.actions
-                .iter()
-                .find(|action| action.mnemonic() == character)
-                .copied()
-        })
     }
 
     /// Runs one action of the path menu.
@@ -565,20 +544,21 @@ impl App {
                     self.run_path_action(action);
                 }
             }
+            Some(Action::CopyToClipboard) => self.run_path_action(PathClipboardTarget::System),
+            Some(Action::CopyToRegister) => self.run_path_action(PathClipboardTarget::Register),
             _ => {}
         }
     }
 
     /// Whether the menu of `owner` reads `key` as one of its choices now: a
-    /// context action's letter or a path menu's option key that no entry of
-    /// the menu's table binds. The router never lets such a key start or
-    /// continue a sequence; validation already keeps the letters these
-    /// menus can have out of their sequences (`Owner::structural`).
+    /// context action's letter that no entry of the menu's table binds. The
+    /// router never lets such a key start or continue a sequence; validation
+    /// already keeps the letters the menu can have out of its sequences
+    /// (`Owner::structural`).
     pub(super) fn menu_choice_key(&self, owner: crate::keymap::ui::Owner, key: KeyStroke) -> bool {
         use crate::keymap::ui::Owner;
         let choice = match owner {
             Owner::ContextActions => self.context_action_choice(key).is_some(),
-            Owner::PathActions => self.path_action_choice(key).is_some(),
             _ => false,
         };
         choice && self.control_lookup(owner, key).is_none()

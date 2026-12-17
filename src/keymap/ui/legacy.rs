@@ -14,7 +14,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 /// Every key code the 0.5 defaults enumerated.
-pub(crate) const GRID: [KeyCode; 50] = [
+pub(crate) const GRID: [KeyCode; 54] = [
+    // The context review's option keys, entries since the integration
+    // fixes (`n` is below).
+    KeyCode::Char('x'),
+    KeyCode::Char('r'),
+    KeyCode::Char('1'),
+    KeyCode::Char('2'),
     // The context review's scrolling keys, entries since stage 5f.
     KeyCode::Char('g'),
     KeyCode::Char('G'),

@@ -4672,7 +4672,7 @@ fn configure_session_navigation(app: &mut App, owner: &str, cancel: &str) {
         ""
     };
     let source = format!(
-        "key-tables: {{list: {{bind: {{Enter: null, Down: list-close}}}}, session-picker: {{bind: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Any-Down: null, Any-Ctrl-n: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, Any-PageUp: null, Any-Ctrl-u: null, Any-PageDown: null, Any-Ctrl-d: null, Any-Home: null, Any-End: null, Any-Backspace: null, Any-Tab: null, F8: accept, {cancel}: cancel, F6: next, F5: previous, F3: page-up, F4: page-down, F1: first, F2: last, F7: backspace{browse}}}}}}}"
+        "key-tables: {{list: {{bind: {{Enter: null, Down: list-close}}}}, session-picker: {{bind: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Any-Down: null, Any-Ctrl-n: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, Any-PageUp: null, Any-Ctrl-u: null, Any-PageDown: null, Any-Ctrl-d: null, Any-Home: null, Any-End: null, Any-Backspace: null, Any-Tab: null, Leader: null, F8: accept, {cancel}: cancel, F6: next, F5: previous, F3: page-up, F4: page-down, F1: first, F2: last, F7: backspace{browse}}}}}}}"
     );
     let compiled = crate::keymap::configured::compile_configuration(
         &serde_yaml::from_str(&source).unwrap(),

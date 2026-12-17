@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     command::Mode,
     config::Config,
-    input::{KeyStroke, Modifiers},
+    input::{KeyCode, KeyStroke, Modifiers},
     keymap::Binding,
 };
 
@@ -950,4 +950,83 @@ fn the_review_s_pending_line_shows_the_person_s_title() {
         app.live_pending_display().as_deref(),
         Some("g … Go (context-review; Esc drops the keys)")
     );
+}
+
+/// The review's option keys are entries: moved with `null` and an entry of
+/// the person's, they work on the new keys, the old keys do nothing, the
+/// labels name the new keys, and the moved revoke key passes exactly the
+/// gates `x` passes by default.
+#[test]
+fn moved_option_keys_work_with_the_gates_of_the_built_in_ones() {
+    const MOVED: &str = "control-tables: {context-review: {x: null, F5: revoke, '1': null, F6: toggle-read, r: null, F7: toggle-remember}}";
+    // Each way of pressing the key, on a fresh review.
+    type Press = fn(&mut App, KeyStroke);
+    let ways: [(&str, Press); 5] = [
+        ("fresh", |app, key| {
+            app.handle_input(InputEvent::Key(key)).unwrap();
+        }),
+        ("unpresented", |app, key| {
+            app.note_context_frame(80, 22, 2);
+            app.handle_input(InputEvent::Key(key)).unwrap();
+        }),
+        ("held", |app, key| {
+            app.handle_repeated_input(InputEvent::Key(key)).unwrap();
+        }),
+        ("replayed", |app, key| {
+            app.handle_replayed_input(InputEvent::Key(key)).unwrap();
+        }),
+        ("recording", |app, key| {
+            app.recording_macro = Some('a');
+            app.handle_input(InputEvent::Key(key)).unwrap();
+        }),
+    ];
+    let revoked = |app: &App| matches!(&app.context_ui.decision, Some(Decision::Revoke(_)));
+    for (way, press_key) in ways {
+        let mut built_in = ready();
+        press_key(&mut built_in, KeyStroke::char('x'));
+        let mut moved = ready();
+        configure_review(&mut moved, MOVED);
+        press_key(&mut moved, KeyStroke::plain(KeyCode::Function(5)));
+        assert_eq!(revoked(&moved), revoked(&built_in), "{way}");
+        assert_eq!(
+            moved.context_overlay_active(),
+            built_in.context_overlay_active(),
+            "{way}"
+        );
+    }
+    // The old keys do nothing; the new ones choose and are named.
+    let mut app = ready();
+    configure_review(&mut app, MOVED);
+    for old in ['x', '1', 'r'] {
+        press(&mut app, KeyCode::Char(old));
+        assert!(app.context_ui.decision.is_none(), "{old}");
+        assert!(permissions(&app).is_empty(), "{old}");
+    }
+    press(&mut app, KeyCode::Function(6));
+    assert_eq!(permissions(&app), BTreeSet::from([Permission::Read]));
+    press(&mut app, KeyCode::Function(7));
+    assert!(app.context_ui.surface.as_ref().unwrap().grant.remember);
+    let text = app
+        .context_overlay()
+        .unwrap()
+        .rows
+        .iter()
+        .map(|row| row.label.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for label in ["F6 [x]", "F7 [x]", "F5"] {
+        assert!(text.contains(label), "{label} in {text}");
+    }
+    // A sequence may not run an option, nor revoke after its first step.
+    for refused in [
+        "control-tables: {context-review: {g x: revoke}}",
+        "control-tables: {context-review: {F5: [toggle-read, revoke]}}",
+        "control-tables: {context-review: {g 1: toggle-read}}",
+    ] {
+        let compiled = crate::keymap::configured::compile(
+            &serde_yaml::from_str(refused).unwrap(),
+            &app.keymap,
+        );
+        assert_eq!(compiled.errors.len(), 1, "{refused}: {:?}", compiled.errors);
+    }
 }

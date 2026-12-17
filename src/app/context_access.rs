@@ -8,7 +8,7 @@
 use super::App;
 use crate::{
     command::EditorCommand as Command,
-    input::{InputEvent, KeyCode, KeyStroke},
+    input::{InputEvent, KeyStroke},
     keymap::KeySequence,
     snapshot::*,
     workspace::context::wire::Permission,
@@ -456,9 +456,9 @@ impl App {
                 return;
             }
             // Validation keeps approving actions to single keys here; a
-            // sequence that escaped it only spends the prefix. It never
-            // reaches the choice keys below, which the presented-frame gate
-            // classifies only while no prefix is pending.
+            // sequence that escaped it only spends the prefix. The
+            // presented-frame gate classifies the approving keys only while
+            // no prefix is pending.
             Resolution::Bound(binding)
                 if continuing
                     && binding
@@ -469,50 +469,49 @@ impl App {
                 return;
             }
             Resolution::Bound(binding) => match binding.action {
+                // The option keys, like the others, only alone: after a
+                // prefix one spends it, as in 0.5.
+                Some(action)
+                    if continuing && Owner::ContextReview.option_actions().contains(&action) =>
+                {
+                    self.context_ui.surface = Some(surface);
+                    return;
+                }
                 Some(action) => Some(action),
-                // A key its table sets to `null` does nothing, and is no
-                // choice key either (`context_structural_key`).
+                // A key its table sets to `null` does nothing.
                 None => {
                     self.context_ui.surface = Some(surface);
                     return;
                 }
             },
-            // A key that does not continue the prefix spends it, a choice
-            // key included, as in 0.5.
-            Resolution::Unbound if continuing => {
+            // A key bound to nothing does nothing, and one that does not
+            // continue a prefix spends it.
+            Resolution::Unbound => {
                 self.context_ui.surface = Some(surface);
                 return;
             }
-            // The only way to the choice keys: alone, with no prefix
-            // pending, and bound to nothing.
-            Resolution::Unbound => None,
         };
-        match (action, key.code) {
-            (Some(Action::Cancel), _) => return,
-            (Some(Action::ToggleSelection), _) => {
-                surface.accept_selected = !surface.accept_selected
-            }
-            (Some(Action::Previous), _) => surface.accept_selected = false,
-            (Some(Action::Next), _) => surface.accept_selected = true,
-            (
-                Some(
-                    action @ (Action::First
-                    | Action::Last
-                    | Action::PageUp
-                    | Action::PageDown
-                    | Action::HalfPageUp
-                    | Action::HalfPageDown),
-                ),
-                _,
+        match action {
+            Some(Action::Cancel) => return,
+            Some(Action::ToggleSelection) => surface.accept_selected = !surface.accept_selected,
+            Some(Action::Previous) => surface.accept_selected = false,
+            Some(Action::Next) => surface.accept_selected = true,
+            Some(
+                action @ (Action::First
+                | Action::Last
+                | Action::PageUp
+                | Action::PageDown
+                | Action::HalfPageUp
+                | Action::HalfPageDown),
             ) => surface.scroll_to(review_top(action, surface.top, rows), rows),
-            (None, KeyCode::Char('x')) if key.modifiers.is_empty() => {
+            Some(Action::Revoke) => {
                 self.context_ui.decision = Some(Decision::Revoke(surface.grant.identity));
                 return;
             }
-            (None, KeyCode::Char('r')) if key.modifiers.is_empty() => {
+            Some(Action::ToggleRemember) => {
                 surface.grant.remember = !surface.grant.remember;
             }
-            (None, KeyCode::Char('n')) if key.modifiers.is_empty() => {
+            Some(Action::NextIdentity) => {
                 if let Some(index) = self
                     .context_ui
                     .identities
@@ -526,13 +525,13 @@ impl App {
                     return;
                 }
             }
-            (None, KeyCode::Char(character @ '1'..='2')) if key.modifiers.is_empty() => {
-                toggle(
-                    &mut surface.grant.permissions,
-                    PERMISSIONS[character as usize - '1' as usize],
-                );
+            Some(Action::ToggleRead) => {
+                toggle(&mut surface.grant.permissions, PERMISSIONS[0]);
             }
-            (Some(Action::Accept), _) if approval => {
+            Some(Action::ToggleWrite) => {
+                toggle(&mut surface.grant.permissions, PERMISSIONS[1]);
+            }
+            Some(Action::Accept) if approval => {
                 let accepted = surface.accept_selected
                     && enough_room
                     && surface.fully_reviewed()
@@ -582,37 +581,19 @@ impl App {
         }
     }
 
-    /// A choice key (`x r n 1 2`) read now: a choice key of the table
-    /// (`context_choice_key`), and no prefix pending.
-    fn context_structural_key(&self, key: KeyStroke) -> bool {
+    /// Whether `key` alone revokes at the review now, with no prefix
+    /// pending: an approving key, which the presented-frame gate holds, as
+    /// 0.5's fixed `x` was held.
+    fn context_revoke_key(&self, key: KeyStroke) -> bool {
         self.context_ui
             .surface
             .as_ref()
             .is_some_and(|surface| surface.pending_keys.is_empty())
-            && self.context_choice_key(key)
-    }
-
-    /// A choice key (`x r n 1 2`) of the review's table: plain, bound to
-    /// nothing and starting no sequence. What the labels show; a pending
-    /// prefix, which the message line shows, does not change it.
-    fn context_choice_key(&self, key: KeyStroke) -> bool {
-        let key = key.canonical_for_binding();
-        key.modifiers.is_empty()
-            && matches!(key.code, KeyCode::Char('x' | 'r' | 'n' | '1' | '2'))
-            && matches!(
-                self.keymap.ui().resolve(
-                    crate::keymap::ui::Owner::ContextReview,
-                    &[key],
-                    crate::keymap::ui::Conditions::ALL,
-                ),
-                crate::keymap::ui::Resolution::Unbound
-            )
+            && self.context_review_action(key) == Some(crate::keymap::ui::Action::Revoke)
     }
 
     pub(super) fn context_input_requires_presented_approval(&self, key: KeyStroke) -> bool {
-        self.context_accept_key(key)
-            || (key.canonical_for_binding().code == KeyCode::Char('x')
-                && self.context_structural_key(key))
+        self.context_accept_key(key) || self.context_revoke_key(key)
     }
 
     /// The key the review's own table scrolls by for `command`'s action.
@@ -634,18 +615,21 @@ impl App {
             remember,
             ..
         } = &surface.grant;
-        let structural_label = |character: char| {
-            if self.context_choice_key(KeyStroke::char(character)) {
-                character.to_string()
-            } else {
-                "unbound".into()
-            }
+        // The option keys in effect, as the table gives them.
+        let option_label = |action: crate::keymap::ui::Action| {
+            self.keymap
+                .ui()
+                .shortest_spelling(crate::keymap::ui::Owner::ContextReview, action)
+                .unwrap_or_else(|| "unbound".into())
         };
-        for (index, permission) in PERMISSIONS.iter().enumerate() {
+        for (permission, action) in PERMISSIONS.iter().zip([
+            crate::keymap::ui::Action::ToggleRead,
+            crate::keymap::ui::Action::ToggleWrite,
+        ]) {
             rows.push(review_row(
                 format!(
                     "{} [{}] {}",
-                    structural_label(char::from_digit((index + 1) as u32, 10).unwrap()),
+                    option_label(action),
                     if permissions.contains(permission) {
                         "x"
                     } else {
@@ -663,11 +647,17 @@ impl App {
         }
         let remember_text = format!(
             "{} [{}] Remember for this workspace; ",
-            structural_label('r'),
+            option_label(crate::keymap::ui::Action::ToggleRemember),
             if *remember { "x" } else { " " }
         );
-        let revoke_text = format!("{} Revoke; ", structural_label('x'));
-        let next_text = format!("{} Next identity", structural_label('n'));
+        let revoke_text = format!(
+            "{} Revoke; ",
+            option_label(crate::keymap::ui::Action::Revoke)
+        );
+        let next_text = format!(
+            "{} Next identity",
+            option_label(crate::keymap::ui::Action::NextIdentity)
+        );
         let emphasis = vec![
             0,
             remember_text.chars().count(),

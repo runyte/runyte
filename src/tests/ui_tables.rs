@@ -36,10 +36,10 @@ fn with_leader(spelling: &str) -> Option<Bindings> {
 /// The leaders of [`LEADERS`] that land on another entry's keys in the
 /// leader entry's table or a nearer one, where the leader's entry cancels:
 /// `j` and `k` on the menus' own, `Enter` on the menus' accept, `Tab` on the
-/// list menus' back, `Backspace` on the tree destination's. On the document
-/// preview's keys the leader's entry, which only keeps it open, is left out
-/// instead.
-const CONFLICTING_LEADERS: [&str; 5] = ["j", "k", "Enter", "Tab", "Backspace"];
+/// list menus' back, `Backspace` on the tree destination's, `r` on the path
+/// menu's copy target. On the document preview's keys the leader's entry,
+/// which only keeps it open, is left out instead.
+const CONFLICTING_LEADERS: [&str; 6] = ["j", "k", "r", "Enter", "Tab", "Backspace"];
 
 /// The control tables `source` writes as `TABLE: { KEY: STEPS }`, loaded as
 /// `key-tables.TABLE.bind` in a configuration, and what was wrong.
@@ -66,6 +66,15 @@ fn grid() -> impl Iterator<Item = KeyStroke> {
             .map(move |code| KeyStroke::new(code, modifiers))
     })
 }
+
+/// The controls that 0.5 kept the leader out of and that take it since D25
+/// was decided with the leader as a variable.
+const D25_LEADERS: [Owner; 4] = [
+    Owner::SessionDirectory,
+    Owner::SessionInventory,
+    Owner::PluginPicker,
+    Owner::PluginConfirmation,
+];
 
 /// Leaders compared key by key. A leader spelled `BackTab` or `Shift-Tab` is
 /// left out here; `a_shift_tab_leader_is_one_key_too` covers it.
@@ -110,7 +119,8 @@ const NAMED: [KeyCode; 12] = [
 /// `P` were matched by their executors in 0.5; they are entries now
 /// (`option_key`).
 fn approved(owner: Owner, key: KeyStroke, old: &legacy::Bindings) -> Option<Option<Action>> {
-    option_key(owner, key)
+    path_copy_key(owner, key)
+        .or_else(|| option_key(owner, key))
         .or_else(|| review_scroll(owner, key))
         .or_else(|| shared_parent(owner, key))
         .or_else(|| normalised(owner, key, old))
@@ -127,6 +137,25 @@ fn option_key(owner: Owner, key: KeyStroke) -> Option<Option<Action>> {
         (Owner::TreeDelete, KeyCode::Char('y' | 'Y')) => Some(Some(Yes)),
         (Owner::TreeDelete, KeyCode::Char('n' | 'N')) => Some(Some(No)),
         (Owner::FilesystemConfirmation, KeyCode::Char('P')) => Some(Some(AcceptPermanent)),
+        // The context review's, entries since the integration fixes.
+        (Owner::ContextReview, KeyCode::Char('x')) => Some(Some(Revoke)),
+        (Owner::ContextReview, KeyCode::Char('r')) => Some(Some(ToggleRemember)),
+        (Owner::ContextReview, KeyCode::Char('n')) => Some(Some(NextIdentity)),
+        (Owner::ContextReview, KeyCode::Char('1')) => Some(Some(ToggleRead)),
+        (Owner::ContextReview, KeyCode::Char('2')) => Some(Some(ToggleWrite)),
+        _ => None,
+    }
+}
+
+/// The path menu's copy targets, which 0.5 read with any modifiers and its
+/// table writes as `Any-` entries since the integration fixes.
+fn path_copy_key(owner: Owner, key: KeyStroke) -> Option<Option<Action>> {
+    if owner != Owner::PathActions {
+        return None;
+    }
+    match control_key(key).code {
+        KeyCode::Char('s') => Some(Some(CopyToClipboard)),
+        KeyCode::Char('r') => Some(Some(CopyToRegister)),
         _ => None,
     }
 }
@@ -373,9 +402,13 @@ fn built_in_tables_parse_validate_and_cover_every_owner() {
         );
         // The document preview's leader entry keeps it open (item 5 of the
         // 5i review), where 0.5 kept `Space` open whatever the leader was.
+        // D25's exception is closed: the session pickers, the plugin picker
+        // and the plugin confirmation take their parents' or their own.
         assert_eq!(
             tables.leader(owner).is_some(),
-            legacy::inherits_leader(owner) || owner == Owner::NativePreview,
+            legacy::inherits_leader(owner)
+                || owner == Owner::NativePreview
+                || D25_LEADERS.contains(&owner),
             "{owner:?} takes the leader exactly as in 0.5"
         );
     }
@@ -429,11 +462,15 @@ fn leader_entries_record_the_condition_their_callers_evaluate() {
             | Owner::FilesystemConfirmation
             | Owner::TreeDestination
             | Owner::TreeDelete
+            | Owner::PluginConfirmation
             | Owner::NativePreview => Some(None),
             Owner::TextConfirmation
             | Owner::PluginManagerActions
             | Owner::FilePicker
-            | Owner::Finder => Some(Some(InputEmpty)),
+            | Owner::Finder
+            | Owner::SessionDirectory
+            | Owner::SessionInventory
+            | Owner::PluginPicker => Some(Some(InputEmpty)),
             _ => None,
         };
         let entry = tables.leader(owner);
@@ -607,9 +644,17 @@ fn built_in_rules_appear_where_the_proposal_needs_them() {
     // Any-Tab cancel.
     assert_eq!(map.lookup(Owner::ListClose, key("Tab")), Some(Next));
     assert_eq!(map.lookup(Owner::ProgramActions, key("Tab")), Some(Cancel));
-    // The leader stays out of the session and plugin pickers.
-    assert_eq!(map.lookup(Owner::SessionInventory, key("Space")), None);
-    assert_eq!(map.lookup(Owner::PluginConfirmation, key("Space")), None);
+    // D25: the session and plugin pickers and the plugin confirmation take
+    // the leader too.
+    assert_eq!(
+        map.lookup(Owner::SessionInventory, key("Space")),
+        Some(Cancel)
+    );
+    assert_eq!(map.lookup(Owner::PluginPicker, key("Space")), Some(Cancel));
+    assert_eq!(
+        map.lookup(Owner::PluginConfirmation, key("Space")),
+        Some(Cancel)
+    );
 }
 
 #[test]
@@ -649,6 +694,15 @@ fn compare_with_0_5(
                     && active
                     && control_key(key) == control_key(leader)
                     && found == new.lookup_without_variables(owner, key)
+                {
+                    continue;
+                }
+                // D25: these cancel with the leader now.
+                if found != expected
+                    && active
+                    && D25_LEADERS.contains(&owner)
+                    && control_key(key) == control_key(leader)
+                    && found == Some(Cancel)
                 {
                     continue;
                 }
@@ -758,7 +812,13 @@ const SHARED_PARENT_LABELS: &[(Owner, Action, &[&str])] = &[
 fn option_key_action(owner: Owner, action: Action) -> bool {
     matches!(
         (owner, action),
-        (Owner::TreeDelete, Yes | No) | (Owner::FilesystemConfirmation, AcceptPermanent)
+        (Owner::TreeDelete, Yes | No)
+            | (Owner::FilesystemConfirmation, AcceptPermanent)
+            | (
+                Owner::ContextReview,
+                Revoke | ToggleRemember | NextIdentity | ToggleRead | ToggleWrite
+            )
+            | (Owner::PathActions, CopyToClipboard | CopyToRegister)
     )
 }
 
@@ -767,6 +827,13 @@ fn option_key_label(owner: Owner, action: Action) -> Option<&'static [&'static s
         (Owner::TreeDelete, Yes) => Some(&["y", "Y"]),
         (Owner::TreeDelete, No) => Some(&["n", "N"]),
         (Owner::FilesystemConfirmation, AcceptPermanent) => Some(&["P"]),
+        (Owner::ContextReview, Revoke) => Some(&["x"]),
+        (Owner::ContextReview, ToggleRemember) => Some(&["r"]),
+        (Owner::ContextReview, NextIdentity) => Some(&["n"]),
+        (Owner::ContextReview, ToggleRead) => Some(&["1"]),
+        (Owner::ContextReview, ToggleWrite) => Some(&["2"]),
+        (Owner::PathActions, CopyToClipboard) => Some(&["s"]),
+        (Owner::PathActions, CopyToRegister) => Some(&["r"]),
         _ => None,
     }
 }
@@ -1369,14 +1436,19 @@ fn the_leader_is_an_entry_with_its_condition() {
         map.lookup_when(Owner::Confirmation, key("F8"), empty),
         Some(Cancel)
     );
-    // Dropped where 0.5 had none.
+    // D25: the session pickers under the picker's condition, the plugin
+    // confirmation unconditionally, as the other confirmations.
     assert_eq!(
-        map.lookup_when(Owner::SessionInventory, key("F8"), empty),
+        map.lookup_when(Owner::SessionInventory, key("F8"), none),
         None
     );
     assert_eq!(
-        map.lookup_when(Owner::PluginConfirmation, key("F8"), empty),
-        None
+        map.lookup_when(Owner::SessionInventory, key("F8"), empty),
+        Some(Cancel)
+    );
+    assert_eq!(
+        map.lookup_when(Owner::PluginConfirmation, key("F8"), none),
+        Some(Cancel)
     );
     // A false condition leaves the key to the literal entries.
     let map = Bindings::with_leader(key("Down"));
@@ -1414,7 +1486,9 @@ fn every_declared_hint_names_a_key_that_does_what_it_says() {
 /// The keys the approval property is probed with: the approving keys of
 /// the confirmations, their modified forms, option letters, the leader's
 /// key and keys nothing binds.
-const APPROVAL_PROBES: [&str; 12] = [
+const APPROVAL_PROBES: [&str; 14] = [
+    "x",
+    "1",
     "Enter",
     "Shift-Enter",
     "Ctrl-Enter",

@@ -3006,21 +3006,16 @@ impl App {
                     menu.actions
                         .iter()
                         .map(|action| {
-                            row(
-                                action.mnemonic().to_string(),
-                                if self
-                                    .control_lookup(
-                                        crate::keymap::ui::Owner::PathActions,
-                                        crate::input::KeyStroke::char(action.mnemonic()),
-                                    )
-                                    .is_some()
-                                {
-                                    String::new()
-                                } else {
-                                    action.mnemonic().to_string()
-                                },
-                                action.label(),
-                            )
+                            // The key its table gives the target, if any.
+                            let key = self
+                                .keymap
+                                .ui()
+                                .shortest_spelling(
+                                    crate::keymap::ui::Owner::PathActions,
+                                    action.action(),
+                                )
+                                .unwrap_or_default();
+                            row(action.identity(), key, action.label())
                         })
                         .collect(),
                     Some(menu.selected),
