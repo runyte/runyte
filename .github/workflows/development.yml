@@ -24,7 +24,7 @@ jobs:
     # requests and the nightly runs on dev test macOS.
     name: Development tests (ubuntu-latest)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       TMPDIR: /tmp
     steps:
