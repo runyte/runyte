@@ -183,10 +183,12 @@ the same values with or without such entries.
   palette. A configuration naming a plugin command loads whether or not the
   plugin runs. While it does not, the key reports the plugin's state and runs
   none of its steps; it never reaches another binding.
-- A table entry naming a command counts as an explicit binding, as a
-  `plugins[].bindings` entry does: the command's negotiated `default_binding`
-  and its primary `Enter` are not installed while the entry exists. A plugin
-  cannot observe this. `plugins[].bindings` keeps its syntax, admission and
+- A table entry naming a command, in a table some mode reads, counts as an
+  explicit binding, as a `plugins[].bindings` entry does: the command's
+  negotiated `default_binding` and its primary `Enter` are not installed while
+  the entry exists. A plugin cannot observe this. Where an entry gives the
+  same keys to the same command alone, in a table a registered key would be
+  placed in, the registered key yields to it there and stays elsewhere. `plugins[].bindings` keeps its syntax, admission and
   all-or-nothing registration rules.
 - Aliases are refused in tables, since the plugin chooses them and they can
   collide or change between versions.

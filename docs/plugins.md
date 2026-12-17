@@ -117,12 +117,14 @@ key-tables:
 | Rule | What happens |
 | --- | --- |
 | When the name is looked up | When the key is pressed. The configuration loads whether or not the plugin runs, and a restart needs no reload. |
-| While the plugin is not running | The key says why in a message, runs none of its steps and reaches no other binding. Key hints and help mark the entry unavailable. This covers a plugin that is not configured, disabled, starting, stopping, restarting, stopped or refused, and a running plugin that has no such command. |
+| While the plugin is not running | The key says why in a message, runs none of its steps and reaches no other binding. Key hints and help mark the entry unavailable. This covers a plugin that is not configured, disabled, starting, stopping, restarting, stopped or refused, a running plugin that has no such command, and editor mode, which runs no plugins. A binding is refused even when only one branch of an `if` reaches the plugin command. |
+| While a binding waits | A binding that waits for a prompt or a character before its plugin step does not ask again when it goes on. If the plugin stopped meanwhile, the plugin step fails with the same message when it is reached, after the steps before it have run. |
 | Aliases | `::uppercase` is refused at load: an alias belongs to the plugin and can change or collide. Write the full name. |
+| An ID with no plugin | A table that names `plugin.<id>.…` when no `plugins[]` entry has that ID loads, with one line of advice in the `Key bindings` notification. |
 | Where it can be bound | Tables read in Normal and Select modes, as for colon commands. A typing table, a list table or a merge review table refuses it. |
 | Steps | It must be the last step on every path. A `count:` or `register:` option is refused, and a count typed before the key is dropped. |
-| Default keys | An entry that names the command, in any table, turns off its negotiated default key and its primary `Enter`. Removing the entry and reloading brings them back. |
-| Approval | Only the first step of a binding carries the authority of the key's physical press, so a native handoff that needs it is approved only when the command is that step. A repeated or replayed key carries none. |
+| Default keys | An entry that names the command, in any table some mode reads, turns off its negotiated default key and its primary `Enter`. Removing the entry and reloading brings them back. An entry in a table nothing reads, or in a section Runyte did not apply, turns nothing off. |
+| Approval | In the editor only a fresh plain `Enter` press carries physical-input authority, and only for the binding's first action, so a native handoff that needs it is approved only when the plugin command is that action. A repeated or replayed key carries none, and neither does the rest of a binding that waited for a prompt or a character. |
 | Export | `:keymap-export` and `:write-config` write the entries as written, and `:describe-key` shows whether the command is registered. |
 
 `plugins[].bindings` is still read and unchanged. It gives one key per command
@@ -130,9 +132,11 @@ in Normal and Select of every buffer type, or in the plugin's own views for a
 view command, which is how a view command gets a key that applies only in its
 views. A table entry and a `plugins[].bindings` key for the same command both
 work. A registered key that lands on a key a table binds refuses the
-registration, as any collision does, except where the table gives that key to
-the same command: the table entry then takes its place, so a key moves from
-`plugins[].bindings` into a table with one `:config-reload`.
+registration, as any collision does, with one exception. In a table where an
+entry gives that key to the same command alone, the registered key yields to
+the entry; in every other table it stays. So a key moves from
+`plugins[].bindings` into a table with one `:config-reload`, and an entry in
+`terminal-normal` leaves the registered key working in text.
 
 Bindings in `plugins[].bindings` use physical spellings, at most eight keys, in
 Normal and Select modes. They cannot replace existing commands or grammar

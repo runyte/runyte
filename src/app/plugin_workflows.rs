@@ -246,6 +246,10 @@ impl App {
     /// while its plugin has registered it. Whether the command then accepts
     /// the pane it is pressed in is its own preflight's answer.
     pub(crate) fn plugin_command_unavailable(&self, name: PluginCommandName) -> Option<String> {
+        // Editor mode runs no plugins at all, whatever the configuration says.
+        if self.editor_mode {
+            return Some(crate::service_health::EDITOR_MODE_REASON.to_owned());
+        }
         if self.plugin_command_by_full_name(name).is_some() {
             return None;
         }
@@ -276,14 +280,17 @@ impl App {
                     Phase::Stopping => "is stopping".to_owned(),
                     Phase::RestartPending => "is restarting".to_owned(),
                     Phase::Stopped => "is not running".to_owned(),
-                    // The diagnostic has no control characters; a message
-                    // shows its start.
+                    // A message shows the start of the diagnostic, without
+                    // control characters, as the plugin manager does.
                     Phase::Failed => match entry.diagnostic.as_deref() {
-                        Some(diagnostic) if diagnostic.chars().count() > 160 => format!(
-                            "is not running: {}…",
-                            diagnostic.chars().take(159).collect::<String>()
-                        ),
-                        Some(diagnostic) => format!("is not running: {diagnostic}"),
+                        Some(diagnostic) => {
+                            let mut shown = diagnostic.chars().filter(|c| !c.is_control());
+                            let mut text = shown.by_ref().take(159).collect::<String>();
+                            if shown.next().is_some() {
+                                text.push('…');
+                            }
+                            format!("is not running: {text}")
+                        }
                         None => "is not running".to_owned(),
                     },
                 },
@@ -298,8 +305,17 @@ impl App {
     pub(crate) fn binding_plugin_unavailable(&self, binding: &Binding) -> Option<String> {
         binding.plugin_commands().find_map(|name| {
             self.plugin_command_unavailable(name)
-                .map(|reason| format!("{name} is unavailable: {reason}; see :plugins"))
+                .map(|reason| self.plugin_unavailable_message(name, &reason))
         })
+    }
+
+    /// What a key that names `name` says while it cannot run.
+    fn plugin_unavailable_message(&self, name: PluginCommandName, reason: &str) -> String {
+        if self.editor_mode {
+            format!("{name} is {reason}")
+        } else {
+            format!("{name} is unavailable: {reason}; see :plugins")
+        }
     }
 
     /// Runs the plugin command a key table names, through the same captured
@@ -318,7 +334,7 @@ impl App {
                 let reason = self
                     .plugin_command_unavailable(name)
                     .unwrap_or_else(|| "it is not registered".to_owned());
-                self.action_failed(format!("{name} is unavailable: {reason}; see :plugins"));
+                self.action_failed(self.plugin_unavailable_message(name, &reason));
                 Ok(CommandOutcome::UserError(self.status.clone()))
             }
         }
@@ -338,11 +354,6 @@ impl App {
                     command
                         .binding
                         .clone()
-                        // The same key a table gives the same command is that
-                        // entry's, so moving a key from `plugins[].bindings`
-                        // into a table never collides with the plugin still
-                        // registered under the old configuration.
-                        .filter(|sequence| !base.table_runs_only(sequence, &command.name))
                         .or_else(|| {
                             command
                                 .default_binding
@@ -368,7 +379,7 @@ impl App {
                             |presentation| presentation.label.clone(),
                         )
                         .into();
-                    binding
+                    (binding, command.name.clone())
                 })
                 .collect::<Vec<_>>()
         };
@@ -378,7 +389,7 @@ impl App {
                 .as_ref()
                 .map(|maps| Arc::clone(&maps[usize::from(fast)]))
                 .unwrap_or_else(|| crate::keymap::keymap_for(fast));
-            base.with_plugin_bindings(bindings(&base)).map(Arc::new)
+            base.with_plugin_keys(bindings(&base)).map(Arc::new)
         };
         Ok([build(false)?, build(true)?])
     }

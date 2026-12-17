@@ -628,11 +628,11 @@ impl Analysis<'_> {
             } else {
                 format!("{} {}", scope.name(), actions::mode_name(mode))
             };
-            return Err(format!(
-                "{} is unavailable in {}; a plugin command runs from a Normal or Select table",
+            return Err(crate::command::PluginCommandName::refused_in(
                 target.name(),
-                self.place(s, &place)
-            ));
+                &self.place(s, &place),
+            )
+            .expect("a plugin command's name"));
         }
         let policy = match id {
             CommandId::Editor(command) => Some(command.action_policy()),

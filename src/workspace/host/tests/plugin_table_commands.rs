@@ -39,6 +39,15 @@ fn lifecycle(host: &mut WorkspaceHost, command: &str) {
     host.sync_plugin_manager();
 }
 
+/// Whether a `Key bindings` notification reports an error, as opposed to
+/// advice.
+fn key_errors(host: &WorkspaceHost) -> bool {
+    host.app.notifications().entries().iter().any(|entry| {
+        entry.title == "Key bindings"
+            && entry.severity != crate::notification::NotificationSeverity::Info
+    })
+}
+
 fn requests(host: &WorkspaceHost) -> usize {
     host.app
         .plugins
@@ -79,15 +88,20 @@ async fn a_table_entry_follows_the_plugin_through_start_stop_and_restart() {
     let root = TestRuntimeRoot::new("table-plugin-lifecycle").unwrap();
     let mut host = configured_host(&root, BOUND);
     seed(&mut host, "abc def\n");
-    // The configuration loads with no plugin configured at all.
+    // The configuration loads with no plugin configured at all, with one
+    // line of advice that names the id.
     assert!(
-        !host
-            .app
-            .notifications()
-            .entries()
-            .iter()
-            .any(|entry| entry.title == "Key bindings"),
+        !key_errors(&host),
         "a plugin command needs no running plugin to load"
+    );
+    assert!(
+        host.app.notifications().entries().iter().any(|entry| {
+            entry.title == "Key bindings"
+                && entry.severity == crate::notification::NotificationSeverity::Info
+                && entry.body.contains("no plugins[] entry has the id managed")
+        }),
+        "{:?}",
+        host.app.notifications().entries()
     );
     refused(&mut host, "F12", "plugin managed is not configured");
     // `x` keeps no other meaning while the plugin is away: nothing falls
@@ -339,12 +353,7 @@ fn moving_a_registered_key_into_a_table_installs_while_the_plugin_still_holds_it
         "key-tables:\n  text-normal:\n    bind:\n      F12: plugin.case.upper\n",
     );
     assert!(
-        !host
-            .app
-            .notifications()
-            .entries()
-            .iter()
-            .any(|entry| entry.title == "Key bindings"),
+        !key_errors(&host),
         "the same key for the same command is no collision"
     );
     assert!(matches!(
@@ -363,4 +372,172 @@ fn moving_a_registered_key_into_a_table_installs_while_the_plugin_still_holds_it
         ),
         Lookup::Exact(binding) if matches!(binding.target, BindingTarget::PluginName(_))
     ));
+}
+
+fn lookup_target(host: &WorkspaceHost, scope: BindingScope, key: &str) -> Option<BindingTarget> {
+    match host.app.keymap().lookup_in(
+        crate::command::Mode::Normal,
+        scope,
+        &KeySequence::parse(key).unwrap(),
+    ) {
+        Lookup::Exact(binding) => Some(binding.target),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_registered_key_yields_only_where_the_table_entry_is_read() {
+    // The table gives F12 to the same command in terminals only: in text the
+    // registered key stays.
+    let root = TestRuntimeRoot::new("table-plugin-yield-scope").unwrap();
+    let mut host = configured_host(
+        &root,
+        "key-tables:\n  terminal-normal:\n    bind:\n      F12: plugin.case.upper\n",
+    );
+    let mut cfg = config("case");
+    cfg.bindings.insert("upper".into(), "F12".into());
+    let _receiver = instance(&mut host, 0, cfg);
+    host.application_message(0, registration(vec![command("upper")]))
+        .unwrap();
+    assert!(matches!(
+        lookup_target(&host, BindingScope::Global, "F12"),
+        Some(BindingTarget::Plugin(_))
+    ));
+    assert!(matches!(
+        lookup_target(&host, BindingScope::Terminal, "F12"),
+        Some(BindingTarget::PluginName(_))
+    ));
+    assert!(matches!(
+        lookup_target(&host, BindingScope::Directory, "F12"),
+        Some(BindingTarget::Plugin(_))
+    ));
+
+    // A view command's key: the table entry in text-normal reaches the
+    // plugin's view modes, which inherit it, so the registered key yields
+    // there; another command on that key still collides.
+    let root = TestRuntimeRoot::new("table-plugin-yield-view").unwrap();
+    let mut host = configured_host(
+        &root,
+        "key-tables:\n  text-normal:\n    bind:\n      F12: plugin.browser.back\n",
+    );
+    let mut cfg = config("browser");
+    cfg.bindings.insert("back".into(), "F12".into());
+    let _receiver = instance(&mut host, 0, cfg);
+    let mut back = command("back");
+    back.context = api::CommandContext::View;
+    host.application_message(0, registration(vec![back]))
+        .unwrap();
+    assert!(matches!(
+        lookup_target(&host, BindingScope::Plugin(0), "F12"),
+        Some(BindingTarget::PluginName(_))
+    ));
+    let root = TestRuntimeRoot::new("table-plugin-yield-view-other").unwrap();
+    let mut host = configured_host(
+        &root,
+        "key-tables:\n  text-normal:\n    bind:\n      F12: plugin.browser.other\n",
+    );
+    let mut cfg = config("browser");
+    cfg.bindings.insert("back".into(), "F12".into());
+    let _receiver = instance(&mut host, 0, cfg);
+    let mut back = command("back");
+    back.context = api::CommandContext::View;
+    assert!(
+        host.application_message(0, registration(vec![back]))
+            .is_err()
+    );
+}
+
+#[test]
+fn an_entry_nothing_reads_turns_off_no_default() {
+    let (root, mut host) = super::host();
+    let path = root.join("config.yaml");
+    std::fs::write(&path, "editor:\n  tab_width: 4\n").unwrap();
+    host.app.note_loaded_config(&path);
+    // `unused` is a table of the person's own that no buffer type names and
+    // no mode-enter enters.
+    reload_with(
+        &mut host,
+        &path,
+        "key-tables:\n  unused:\n    bind:\n      F12: plugin.browser.back\n",
+    );
+    let mut cfg = config("browser");
+    cfg.bindings.insert("fwd".into(), "F9".into());
+    let _receiver = instance(&mut host, 0, cfg);
+    let mut back = command("back");
+    back.context = api::CommandContext::View;
+    back.default_binding = Some("-".into());
+    host.register_plugin_commands(
+        0,
+        vec![back, command("fwd")],
+        Default::default(),
+        [api::VIEW_DEFAULT_BINDINGS.into()].into(),
+        crate::plugin::compatibility::HOST_VERSION.into(),
+    )
+    .unwrap();
+    let view = BindingScope::Plugin(0);
+    let default = ("-".to_owned(), view);
+    let registered = ("F9".to_owned(), BindingScope::Global);
+    assert_eq!(plugin_keys(&host), [default.clone(), registered.clone()]);
+    // Entered by a mode-enter, the table is read and the entry counts.
+    reload_with(
+        &mut host,
+        &path,
+        "key-tables:\n  unused:\n    bind:\n      F12: plugin.browser.back\n  text-normal:\n    bind:\n      F5: { action: mode-enter, arg: unused }\n",
+    );
+    assert_eq!(plugin_keys(&host), std::slice::from_ref(&registered));
+    reload_with(&mut host, &path, "editor:\n  tab_width: 4\n");
+    assert_eq!(plugin_keys(&host), [default.clone(), registered.clone()]);
+    // A section refused whole, because it takes the plugin's F9, turns
+    // nothing off: the keys in use stay those of the last good section.
+    reload_with(
+        &mut host,
+        &path,
+        "key-tables:\n  text-normal:\n    bind:\n      F12: plugin.browser.back\n      F9: move-left\n",
+    );
+    assert!(key_errors(&host));
+    assert_eq!(plugin_keys(&host), [default.clone(), registered.clone()]);
+    // A removed member is not read.
+    reload_with(
+        &mut host,
+        &path,
+        "keys:\n  bind:\n    text-normal:\n      F12: plugin.browser.back\n",
+    );
+    assert_eq!(plugin_keys(&host), [default, registered]);
+}
+
+#[tokio::test]
+async fn registered_and_default_keys_come_back_after_a_restart() {
+    let root = TestRuntimeRoot::new("table-plugin-restart-keys").unwrap();
+    let mut host = configured_host(
+        &root,
+        "key-tables:\n  terminal-normal:\n    bind:\n      F12: plugin.managed.upper\n",
+    );
+    let mut managed = configured(&root, "managed");
+    managed.bindings.insert("upper".into(), "F12".into());
+    host.app.config.plugins.push(managed);
+    let mut events = host.start_plugins().unwrap();
+    let running = |host: &WorkspaceHost| {
+        phase(host) == Phase::Running && host.app.plugins.instances.values().all(|i| i.registered)
+    };
+    until(&mut host, &mut events, running).await;
+    assert!(matches!(
+        lookup_target(&host, BindingScope::Global, "F12"),
+        Some(BindingTarget::Plugin(_))
+    ));
+    lifecycle(&mut host, "plugin-restart managed");
+    until(&mut host, &mut events, |host| phase(host) != Phase::Running).await;
+    until(&mut host, &mut events, running).await;
+    assert!(matches!(
+        lookup_target(&host, BindingScope::Global, "F12"),
+        Some(BindingTarget::Plugin(_))
+    ));
+    assert!(matches!(
+        lookup_target(&host, BindingScope::Terminal, "F12"),
+        Some(BindingTarget::PluginName(_))
+    ));
+    lifecycle(&mut host, "plugin-stop managed");
+    until(&mut host, &mut events, |host| {
+        host.app.plugins.instances.is_empty()
+    })
+    .await;
 }

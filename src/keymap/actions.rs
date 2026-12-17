@@ -155,7 +155,11 @@ pub(super) fn resolve_action(
     if let Some(plugin) = command::PluginCommandName::parse_action(name) {
         let plugin = plugin?;
         if !bypass_global_admission && !matches!(mode, Mode::Normal | Mode::Select) {
-            return Err("plugin commands require normal or select mode".into());
+            return Err(command::PluginCommandName::refused_in(
+                name,
+                &format!("{} mode", mode_name(mode)),
+            )
+            .expect("a plugin command's name"));
         }
         // Looked up when the key is pressed: the plugin need not run now.
         let action = match argument {
@@ -174,6 +178,15 @@ pub(super) fn resolve_action(
             None => name.to_owned(),
         };
         return Ok((action, label));
+    }
+    // A palette spelling of a built-in command: the binding names it bare.
+    if let Some(rest) = name.strip_prefix(':')
+        && (EditorCommand::ALL
+            .iter()
+            .any(|command| command.metadata().name == rest)
+            || command::resolve_command(rest).is_some())
+    {
+        return Err(format!("write {rest} without the colon"));
     }
     let editor = EditorCommand::ALL
         .iter()

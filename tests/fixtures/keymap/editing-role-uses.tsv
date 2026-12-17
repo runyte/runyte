@@ -93,6 +93,7 @@ src/keymap/flow.rs	build_admission_inventory	6	role adapter: registry constructi
 src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	mode_for	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	contexts	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/named.rs	read_tables	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	apply_candidate	5	role adapter: registry construction, admission or mode-flow validation
 src/keymap/native_preview.rs	is_preset_back	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/native_preview.rs	project	3	role adapter: registry construction, admission or mode-flow validation
@@ -110,7 +111,7 @@ src/keymap/validate.rs	<module>	4	role adapter: registry construction, admission
 src/keymap/validate.rs	namespace_place	4	role adapter: diagnostics name the role a mode is reached through
 src/keymap/validate.rs	with_input_policy	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	visible_in	2	role adapter: registry construction, admission or mode-flow validation
-src/keymap.rs	with_plugin_bindings	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap.rs	with_named_plugin_bindings	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	rebuild_lookup_index	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	lookup_entry	4	role adapter: registry construction, admission or mode-flow validation
 src/ui.rs	cursor	4	role adapter: legacy theme color slots and inactive terminal presentation

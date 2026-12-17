@@ -269,7 +269,45 @@ fn report_configuration(config: &crate::config::Config, result: &mut CompiledKey
     }
     result.errors.extend(config.macro_errors.clone());
     result.errors.extend(config.fragment_errors.clone());
+    result
+        .advice
+        .extend(unconfigured_plugins(config, &result.keymap));
 }
+
+/// Advice for each plugin ID a key table names that no `plugins[]` entry
+/// has: likely a misspelling, but the entry stays, since the key says so
+/// when pressed and the plugin may be configured later. One line per ID, at
+/// most [`UNCONFIGURED_PLUGIN_LINES`].
+fn unconfigured_plugins(config: &crate::config::Config, keymap: &Keymap) -> Vec<String> {
+    let mut ids = keymap
+        .bindings()
+        .iter()
+        .filter(|binding| binding.configured_actions)
+        .flat_map(super::Binding::plugin_commands)
+        .map(crate::command::PluginCommandName::plugin)
+        .filter(|id| !config.plugins.iter().any(|plugin| plugin.id == *id))
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut advice = ids
+        .iter()
+        .take(UNCONFIGURED_PLUGIN_LINES)
+        .map(|id| {
+            format!(
+                "key-tables: plugin.{id}.… is bound, but no plugins[] entry has the id {id}; its keys say so when pressed"
+            )
+        })
+        .collect::<Vec<_>>();
+    if ids.len() > UNCONFIGURED_PLUGIN_LINES {
+        advice.push(format!(
+            "key-tables: {} more plugin ids are bound without a plugins[] entry",
+            ids.len() - UNCONFIGURED_PLUGIN_LINES
+        ));
+    }
+    advice
+}
+
+const UNCONFIGURED_PLUGIN_LINES: usize = 8;
 
 fn compile_bindings(
     config: &crate::config::Config,

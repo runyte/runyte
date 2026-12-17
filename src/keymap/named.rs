@@ -1516,13 +1516,49 @@ fn split_shared_defaults(
     candidate.bindings.extend(copies);
 }
 
+/// The tables some mode reads: those the role modes of every buffer type
+/// reach through inheritance and imports, and those a `mode-enter` anywhere
+/// in `bindings` enters, with what they reach.
+pub(super) fn read_tables(tables: &Tables, bindings: &[Binding]) -> HashSet<String> {
+    use crate::command::{CommandId, InvocationParameters as P};
+    let mut starts = Vec::new();
+    for &scope in BindingScope::ALL {
+        for mode in [
+            Mode::Normal,
+            Mode::Select,
+            Mode::Insert,
+            Mode::Replace,
+            Mode::List,
+        ] {
+            starts.extend(tables.mode_for(mode, scope));
+        }
+    }
+    for binding in bindings {
+        for action in binding.program.iter() {
+            if let super::actions::Action::Invocation(invocation) = action
+                && invocation.id() == CommandId::Editor(EditorCommand::ModeEnter)
+                && let P::OptionalText(Some(name))
+                | P::TemporaryMode(name)
+                | P::OneCommandMode(name) = invocation.parameters()
+            {
+                starts.extend(tables.graph.id(name));
+            }
+        }
+    }
+    starts
+        .into_iter()
+        .flat_map(|start| tables.graph.binding_chain(start).collect::<Vec<_>>())
+        .filter_map(|id| tables.graph.get(id).map(|mode| mode.name().to_owned()))
+        .collect()
+}
+
 /// Runtime plugin views get ordinary named children, never a scope overlay.
 pub(super) fn plugin_bindings(
     map: &mut super::Keymap,
-    bindings: Vec<Binding>,
+    bindings: Vec<(Binding, Option<String>)>,
 ) -> anyhow::Result<Vec<Binding>> {
     let Some(base) = map.overrides.1.as_ref() else {
-        return Ok(bindings);
+        return Ok(bindings.into_iter().map(|(binding, _)| binding).collect());
     };
     let mut tables = (**base).clone();
     let mut definitions = tables.definitions.clone();
@@ -1534,7 +1570,7 @@ pub(super) fn plugin_bindings(
     }
     let previous_plugin_modes = std::mem::take(&mut tables.plugin_modes);
     let mut result = Vec::new();
-    for binding in bindings {
+    for (binding, command) in bindings {
         let mut owners = HashSet::new();
         for &mode in binding.modes {
             if let BindingScope::Plugin(plugin) = binding.scope {
@@ -1583,7 +1619,7 @@ pub(super) fn plugin_bindings(
         for owner in owners {
             let mut copy = binding.clone();
             copy.binding_mode = Some(owner.into());
-            result.push(copy);
+            result.push((copy, command.clone()));
         }
     }
     let configuration_properties = tables.graph.configuration_properties.clone();
@@ -1599,8 +1635,12 @@ pub(super) fn plugin_bindings(
     tables.graph.configuration_properties = configuration_properties;
     tables.graph.motion_shorthand_modes = motion_shorthand_modes;
     tables.definitions = definitions;
-    // Reject collisions before inheritance suppresses duplicates.
-    for binding in &result {
+    // Reject collisions before inheritance suppresses duplicates. A table
+    // entry that binds the same keys to the same command alone, and is read
+    // in this owner, is the person's spelling of the registered key: the
+    // registered copy yields to it here and stays everywhere else.
+    let mut kept = Vec::with_capacity(result.len());
+    for (binding, command) in result {
         let id = tables
             .graph
             .id(binding
@@ -1608,16 +1648,36 @@ pub(super) fn plugin_bindings(
                 .as_deref()
                 .expect("named plugin binding"))
             .expect("declared plugin mode");
-        anyhow::ensure!(
-            !tables.indices(&map.bindings, id).iter().any(|&index| {
-                let other = &map.bindings[index];
+        let colliding = tables
+            .indices(&map.bindings, id)
+            .iter()
+            .map(|&index| &map.bindings[index])
+            .filter(|other| {
                 binding.sequence.starts_with(&other.sequence)
                     || other.sequence.starts_with(&binding.sequence)
-            }),
+            })
+            .collect::<Vec<_>>();
+        if colliding.is_empty() {
+            kept.push(binding);
+            continue;
+        }
+        let same_entry = |other: &&Binding| {
+            other.configured_actions
+                && other.sequence == binding.sequence
+                && other.program.len() == 1
+                && matches!(
+                    other.program.get(0).map(super::actions::Action::target),
+                    Some(super::BindingTarget::PluginName(name))
+                        if command.as_deref() == Some(name.as_str())
+                )
+        };
+        anyhow::ensure!(
+            colliding.iter().all(same_entry),
             "plugin binding collision: {}",
             binding.sequence
         );
     }
+    let result = kept;
     for (index, binding) in result.iter().enumerate() {
         for other in &result[..index] {
             let (global, scoped) = match (binding.scope, other.scope) {

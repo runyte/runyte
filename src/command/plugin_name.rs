@@ -39,14 +39,15 @@ static NAMES: Mutex<Option<Names>> = Mutex::new(None);
 
 impl PluginCommandName {
     /// Reads a binding's action name as a plugin command, if it is written as
-    /// one: a name starting with `plugin.` or with a colon. Any other name is
-    /// `None`, for the built-in actions to answer.
+    /// one: a name starting with `plugin.`, or a palette spelling of a plugin
+    /// command (`::alias`, `:plugin.…`), which is refused with the spelling
+    /// to use. A name with one colon that is no plugin's goes to the
+    /// built-in actions, which answer for it. Any other name is `None`.
     pub fn parse_action(name: &str) -> Option<Result<Self, String>> {
-        if let Some(rest) = name.strip_prefix(':') {
-            let rest = rest.strip_prefix(':').unwrap_or(rest);
+        if let Some(rest) = name.strip_prefix("::") {
             return Some(Err(
                 if rest.starts_with(PREFIX) && Self::parse(rest).is_ok() {
-                    format!("write {rest} without the colon")
+                    format!("write {rest} without the colons")
                 } else if crate::plugin::valid_name(rest) {
                     format!(
                         "a plugin alias cannot be bound; use the full name, plugin.<id>.{rest}, as :plugins lists it"
@@ -57,7 +58,30 @@ impl PluginCommandName {
                 },
             ));
         }
+        if let Some(rest) = name.strip_prefix(':')
+            && rest.starts_with(PREFIX)
+        {
+            return Some(match Self::parse(rest) {
+                Ok(_) => Err(format!("write {rest} without the colon")),
+                Err(error) => Err(error),
+            });
+        }
         name.starts_with(PREFIX).then(|| Self::parse(name))
+    }
+
+    /// The refusal for an action name that spells a plugin command, written
+    /// in `place`, a table that is not one of the editor's Normal or Select
+    /// tables; `None` for any other name. This is the one rule for where a
+    /// plugin command may not be bound: mode-flow analysis applies it to
+    /// typing, list and merge review tables, and a control table's parser
+    /// applies it before looking the name up among the control's actions.
+    pub fn refused_in(name: &str, place: &str) -> Option<String> {
+        Some(match Self::parse_action(name)? {
+            Ok(_) => format!(
+                "{name} is unavailable in {place}; a plugin command runs from a Normal or Select table"
+            ),
+            Err(error) => error,
+        })
     }
 
     /// Validates and interns a full name.
@@ -174,8 +198,15 @@ mod tests {
                 .unwrap_err()
                 .contains("plugin.<id>.<command>")
         );
-        // Built-in names are not plugin names.
-        for name in ["plugin-stop", "plugins", "move-right", "write"] {
+        // Built-in names are not plugin names, with or without one colon.
+        for name in [
+            "plugin-stop",
+            "plugins",
+            "move-right",
+            "write",
+            ":write",
+            ":nope",
+        ] {
             assert!(PluginCommandName::parse_action(name).is_none(), "{name}");
         }
     }

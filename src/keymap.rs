@@ -1087,32 +1087,60 @@ impl Keymap {
         keymap
     }
 
-    /// Whether a key table entry binds `sequence` to the plugin command
-    /// `name` and nothing else.
-    pub(crate) fn table_runs_only(&self, sequence: &KeySequence, name: &str) -> bool {
-        self.bindings.iter().any(|binding| {
-            binding.configured_actions
-                && binding.sequence == *sequence
-                && binding.program.len() == 1
-                && matches!(binding.program.get(0).map(actions::Action::target),
-                    Some(BindingTarget::PluginName(bound)) if bound.as_str() == name)
-        })
-    }
-
     /// The full names of the plugin commands a key table entry names, at any
-    /// step. Such a command keeps no negotiated default key or primary
-    /// `Enter`.
+    /// step, in a table some mode reads. Such a command keeps no negotiated
+    /// default key or primary `Enter`. An entry in a table nothing reads
+    /// turns nothing off; neither does one a rollback or a removed section
+    /// left out, since it is not in the keymap.
     pub(crate) fn table_plugin_commands(&self) -> std::collections::HashSet<&'static str> {
+        let read = self
+            .overrides
+            .1
+            .as_ref()
+            .map(|tables| named::read_tables(tables, &self.bindings));
         self.bindings
             .iter()
             .filter(|binding| binding.configured_actions)
+            .filter(|binding| match (&read, binding.binding_mode.as_deref()) {
+                (Some(read), Some(owner)) => read.contains(owner),
+                _ => true,
+            })
             .flat_map(Binding::plugin_commands)
             .map(crate::command::PluginCommandName::as_str)
             .collect()
     }
 
+    /// Adds the keys plugins register, each with
+    /// the full name of its command. Where a key table already binds the
+    /// same keys to that command alone, in a table the registered key would
+    /// be placed in, the registered key yields there: the entry is the
+    /// person's spelling of the same binding. Everywhere else it stays, and
+    /// a real collision refuses the registration as before.
+    pub(crate) fn with_plugin_keys(&self, keys: Vec<(Binding, String)>) -> anyhow::Result<Self> {
+        self.with_named_plugin_bindings(
+            keys.into_iter()
+                .map(|(binding, name)| (binding, Some(name)))
+                .collect(),
+        )
+    }
+
+    /// Keys a plugin registers, without the names that let them yield to a
+    /// key table's entry for the same command.
+    #[cfg(test)]
     pub(crate) fn with_plugin_bindings(&self, bindings: Vec<Binding>) -> anyhow::Result<Self> {
-        for binding in &bindings {
+        self.with_named_plugin_bindings(
+            bindings
+                .into_iter()
+                .map(|binding| (binding, None))
+                .collect(),
+        )
+    }
+
+    fn with_named_plugin_bindings(
+        &self,
+        bindings: Vec<(Binding, Option<String>)>,
+    ) -> anyhow::Result<Self> {
+        for (binding, _) in &bindings {
             anyhow::ensure!(
                 binding
                     .sequence

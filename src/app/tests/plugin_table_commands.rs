@@ -141,6 +141,22 @@ fn malformed_names_aliases_and_misplaced_entries_are_refused_one_by_one() {
             "expected a string",
         ),
         (
+            "key-tables: {text-normal: {bind: {F12: {action: plugin.case.upper, register: a}}}}",
+            "register requires an action that uses a register",
+        ),
+        (
+            "key-tables: {text-normal: {bind: {F12: ':write'}}}",
+            "write write without the colon",
+        ),
+        (
+            "key-tables: {text-normal: {bind: {F12: ':move-right'}}}",
+            "write move-right without the colon",
+        ),
+        (
+            "key-tables: {text-normal: {bind: {F12: '::plugin.case.upper'}}}",
+            "write plugin.case.upper without the colons",
+        ),
+        (
             "key-tables: {text-insert: {bind: {F12: plugin.case.upper}}}",
             "plugin.case.upper is unavailable in",
         ),
@@ -366,4 +382,105 @@ fn an_export_writes_plugin_entries_as_written_and_loads_back() {
         };
         assert_eq!(program(&loaded.keymap), program(&compiled.keymap), "{key}");
     }
+}
+
+#[test]
+fn a_program_resumed_by_a_prompt_or_an_operand_runs_its_plugin_step_without_approval() {
+    for (binding, keys) in [
+        // The prompt's Enter approves accepting the prompt, not the step
+        // after it.
+        (
+            "[search, plugin.case.upper]",
+            &[KeyCode::Char('c'), KeyCode::Enter][..],
+        ),
+        // An operand is a character key, which carries no approval; the
+        // step after the one that waited for it gets none either.
+        (
+            "[find-next-char, plugin.case.upper]",
+            &[KeyCode::Char('c')][..],
+        ),
+    ] {
+        let mut app = configured(&format!(
+            "key-tables:\n  text-normal:\n    bind:\n      F5: {binding}\n"
+        ));
+        seed(&mut app, "ab\ncd");
+        let mut receiver = run_case(&mut app, false);
+        key(&mut app, KeyCode::Function(5), Modifiers::NONE);
+        assert!(invocations(&mut receiver).is_empty(), "{binding}");
+        for &code in keys {
+            app.handle_input(InputEvent::Key(KeyStroke::new(code, Modifiers::NONE)))
+                .unwrap();
+        }
+        assert_eq!(
+            invocations(&mut receiver).len(),
+            1,
+            "{binding}: {}",
+            app.status
+        );
+        assert_eq!(app.plugin_submission_physical, [false], "{binding}");
+        assert!(!app.plugin_physical_input);
+    }
+}
+
+#[test]
+fn a_plugin_that_stops_while_a_program_waits_fails_its_step_with_the_same_message() {
+    let mut app = configured(
+        "key-tables:\n  text-normal:\n    bind:\n      F5: [search, plugin.case.upper]\n",
+    );
+    seed(&mut app, "ab\ncd");
+    let mut receiver = run_case(&mut app, false);
+    key(&mut app, KeyCode::Function(5), Modifiers::NONE);
+    app.plugins.commands.clear();
+    app.plugins.instances.clear();
+    press(&mut app, 'c');
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert!(invocations(&mut receiver).is_empty());
+    assert!(
+        app.status.contains(
+            "plugin.case.upper is unavailable: plugin case is not configured; see :plugins"
+        ),
+        "{}",
+        app.status
+    );
+}
+
+#[test]
+fn editor_mode_gives_its_own_reason() {
+    let mut app =
+        configured("key-tables:\n  text-normal:\n    bind:\n      F12: plugin.case.upper\n");
+    let _receiver = run_case(&mut app, false);
+    app.editor_mode = true;
+    key(&mut app, KeyCode::Function(12), Modifiers::NONE);
+    assert_eq!(
+        app.status,
+        "plugin.case.upper is not available in editor mode"
+    );
+    assert!(app.plugin_submission_physical.is_empty());
+}
+
+#[test]
+fn an_unconfigured_plugin_id_is_advice_and_the_entry_stays() {
+    let compiled = compile_configuration(
+        &serde_yaml::from_str(
+            "key-tables: {text-normal: {bind: {F11: plugin.case.upper, F12: plugin.case.lower, F10: plugin.other.x}}}",
+        )
+        .unwrap(),
+        &crate::keymap::keymap_for(false),
+    );
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    assert_eq!(
+        compiled.advice,
+        [
+            "key-tables: plugin.case.… is bound, but no plugins[] entry has the id case; its keys say so when pressed",
+            "key-tables: plugin.other.… is bound, but no plugins[] entry has the id other; its keys say so when pressed",
+        ]
+    );
+    let configured = compile_configuration(
+        &serde_yaml::from_str(
+            "plugins: [{id: case, api: runyte-1, runyte: '>=0.3.0, <0.6.0', executable: /nonexistent, enabled: false}]\nkey-tables: {text-normal: {bind: {F11: plugin.case.upper}}}",
+        )
+        .unwrap(),
+        &crate::keymap::keymap_for(false),
+    );
+    assert!(configured.advice.is_empty(), "{:?}", configured.advice);
 }
