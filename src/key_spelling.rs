@@ -2,7 +2,7 @@
 
 //! Resolves authored key markers against one active keymap.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::command::Mode;
@@ -128,6 +128,7 @@ fn resolve_into(
     let mut at = 0;
     let mut source_character = 0;
     let mut output_character = 0;
+    let mut views = Views::new(keymap);
     while at < template.len() {
         offsets[source_character] = output_character;
         let rest = &template[at..];
@@ -159,8 +160,8 @@ fn resolve_into(
                 Some(close) => {
                     let body = &rest[1 + kind.len()..close];
                     match kind {
-                        "key:" => command_spelling(body, keymap),
-                        "binding:" => binding_spelling(body, keymap),
+                        "key:" => command_spelling(body, &mut views),
+                        "binding:" => binding_spelling(body, &mut views),
                         "prefix:" => prefix_spelling(body, keymap),
                         "literal-key:" => KeyStroke::parse(body).map(|key| key.label()),
                         "ui:" => keymap.ui().named_label(body),
@@ -212,7 +213,32 @@ fn resolve_into(
     )
 }
 
-fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
+/// The bindings each mode reads in each buffer type, computed once for all
+/// the markers of one text.
+struct Views<'a> {
+    keymap: &'a Keymap,
+    read: HashMap<(Mode, BindingScope), Vec<&'a Binding>>,
+}
+
+impl<'a> Views<'a> {
+    fn new(keymap: &'a Keymap) -> Self {
+        Self {
+            keymap,
+            read: HashMap::new(),
+        }
+    }
+
+    /// [`Keymap::bindings_for_scope`].
+    fn bindings_for_scope(&mut self, mode: Mode, scope: BindingScope) -> &[&'a Binding] {
+        let keymap = self.keymap;
+        self.read
+            .entry((mode, scope))
+            .or_insert_with(|| keymap.bindings_for_scope(mode, scope).collect())
+    }
+}
+
+fn command_spelling(body: &str, views: &mut Views<'_>) -> Result<String, String> {
+    let keymap = views.keymap;
     let mut pieces = body.split(':');
     let name = pieces.next().unwrap_or_default();
     let role = match pieces.next() {
@@ -229,7 +255,7 @@ fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
             && binding.target.name() == name
             && binding.role == role
     }) {
-        return binding_spelling(&original.sequence.to_string(), keymap);
+        return binding_spelling(&original.sequence.to_string(), views);
     }
     let matches = keymap
         .bindings()
@@ -261,7 +287,7 @@ fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
             original,
             &original.sequence,
             &original.modes[..1],
-            keymap,
+            views,
         ));
     }
     if default_keymap()
@@ -276,7 +302,7 @@ fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
     ))
 }
 
-fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
+fn binding_spelling(body: &str, views: &mut Views<'_>) -> Result<String, String> {
     let default = KeySequence::parse(body)?;
     let originals = default_keymap()
         .bindings()
@@ -291,7 +317,7 @@ fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
         .alias_modes
         .filter(|_| original.alias.as_ref() == Some(&default))
         .unwrap_or(original.modes);
-    Ok(original_spelling(original, &default, modes, keymap))
+    Ok(original_spelling(original, &default, modes, views))
 }
 
 /// How `keymap` types in `modes` what the default preset binds as `original`
@@ -300,12 +326,14 @@ fn original_spelling(
     original: &Binding,
     default: &KeySequence,
     modes: &[Mode],
-    keymap: &Keymap,
+    views: &mut Views<'_>,
 ) -> String {
+    let keymap = views.keymap;
     let mut by_mode = Vec::new();
     for &mode in modes {
-        let mut candidates = keymap
+        let mut candidates = views
             .bindings_for_scope(mode, original.scope)
+            .iter()
             .filter(|binding| {
                 binding.macro_binding == original.macro_binding
                     && (binding.program == original.program

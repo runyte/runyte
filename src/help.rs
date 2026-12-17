@@ -703,6 +703,9 @@ pub(crate) fn render_document_with_descriptions(
     // opens the hint popup and teaches the rest of itself; a leaf runs
     // immediately and so is the only kind of key nothing can advertise.
     let entries = keymap.entry_points(mode, scope);
+    // What this view reads, computed once for every key the tables below ask
+    // about rather than once a key.
+    let in_view = keymap.bindings_for_scope(mode, scope).collect::<Vec<_>>();
     // A prefix is worth pressing only when something under it works here;
     // a key is listed only when this view answers to it. Both read the rule
     // dispatch refuses by, so nothing listed is refused when pressed.
@@ -710,7 +713,7 @@ pub(crate) fn render_document_with_descriptions(
         .iter()
         .filter(|entry| entry.prefix && !entry.scoped)
         .filter(|entry| {
-            keymap.bindings_for_scope(mode, scope).any(|binding| {
+            in_view.iter().any(|binding| {
                 binding.sequence.len() > 1
                     && binding.sequence.as_slice()[0] == entry.key
                     && binding.admitted_in(scope)
@@ -740,7 +743,7 @@ pub(crate) fn render_document_with_descriptions(
     let direct = entries
         .iter()
         .filter(|entry| !entry.prefix && !entry.scoped)
-        .filter(|entry| !read_only || !hides_a_refusal(entry.key, mode, scope, keymap))
+        .filter(|entry| !read_only || !refuses(entry.key, in_view.iter().copied()))
         .filter(
             |entry| match keymap.lookup_in(mode, scope, &KeySequence::from(entry.key)) {
                 Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
@@ -1101,14 +1104,24 @@ impl KeyShape {
 }
 
 /// Whether a single-key binding would only ever report a read-only refusal.
+#[cfg(test)]
 fn hides_a_refusal(
     key: crate::keymap::Key,
     mode: Mode,
     scope: BindingScope,
     keymap: &Keymap,
 ) -> bool {
-    keymap
-        .bindings_for_scope(mode, scope)
+    refuses(key, keymap.bindings_for_scope(mode, scope))
+}
+
+/// Whether `key` alone, among the `bindings` a view reads, runs only what a
+/// read-only view refuses.
+fn refuses<'a>(
+    key: crate::keymap::Key,
+    bindings: impl IntoIterator<Item = &'a crate::keymap::Binding>,
+) -> bool {
+    bindings
+        .into_iter()
         .filter(|binding| binding.sequence.as_slice() == [key])
         .any(|binding| match binding.target {
             crate::keymap::BindingTarget::Editor(command) => command.is_mutating(),
