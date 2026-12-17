@@ -1171,3 +1171,14 @@ from an earlier entry of this list, this entry holds.
   reads it. Startup was measured with the `preset_startup` probe only.
 - Known and left: only the first mode-graph error of a configuration is
   reported; a duplicate YAML key stops startup. Both predate this plan.
+
+After the pull request was opened, 2026-12-17:
+
+- The presets are data files under `resources/key-tables/presets/`, embedded
+  from there and included in the published crate. In a preset each menu
+  title sits above its first entry. The logo is under `resources/logo/`.
+- A report that names one menu or conflict out of several picks it by a
+  stable rule, not by the order of lines in a preset: fewest keys first,
+  then the keys as spelled, then the table name (`stable_order`).
+- The control router record is compared on macOS with `Cmd-` read as
+  `Super-`. `control_decisions` is still compiled on Linux only.
