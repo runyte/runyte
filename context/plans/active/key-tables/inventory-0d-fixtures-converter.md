@@ -174,8 +174,8 @@ do not change **(read)**.
 
 | File | Lines | Comment lines | Sections | Shared names |
 | --- | ---: | ---: | --- | --- |
-| `src/keymap/presets/runyte.yaml` | 2843 | 4 | `buffer-types`, `modes`, `keys.bind`, `namespaces`, `context-actions`, `fast-pane.bind` | 17 / 7 / 10 |
-| `src/keymap/presets/vim.yaml` | 531 | 101 | `buffer-types`, `modes`, `keys.bind` | 2 / 0 / 13, plus `git-browser-visual` 11 |
+| `resources/key-tables/presets/runyte.yaml` | 2843 | 4 | `buffer-types`, `modes`, `keys.bind`, `namespaces`, `context-actions`, `fast-pane.bind` | 17 / 7 / 10 |
+| `resources/key-tables/presets/vim.yaml` | 531 | 101 | `buffer-types`, `modes`, `keys.bind` | 2 / 0 / 13, plus `git-browser-visual` 11 |
 | `docs/keymaps/runyte.yaml` | 736 | 29 | `buffer-types`, `modes` (one flow line per mode), `keys.bind` | 16 / 6 / 10 |
 
 The Runyte preset is machine-formatted (it carries a PyYAML anchor, `&id001`,
@@ -645,8 +645,8 @@ Where the three names appear outside YAML fixtures **(read)**:
 
 | Place | `modal-keys` | `insert-keys` | `git-browser-keys` |
 | --- | ---: | ---: | ---: |
-| `src/keymap/presets/runyte.yaml` | 17 | 7 | 10 |
-| `src/keymap/presets/vim.yaml` | 2 | 0 | 13 (and `git-browser-visual` 11) |
+| `resources/key-tables/presets/runyte.yaml` | 17 | 7 | 10 |
+| `resources/key-tables/presets/vim.yaml` | 2 | 0 | 13 (and `git-browser-visual` 11) |
 | `docs/keymaps/runyte.yaml` | 16 | 6 | 10 |
 | `docs/user-guide/key-binding-syntax.md` | 14 | 5 | 8 |
 | `docs/user-guide/key-binding-reference.md` | 10 | 3 | 4 |

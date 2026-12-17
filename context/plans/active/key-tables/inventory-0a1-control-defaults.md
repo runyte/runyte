@@ -134,7 +134,7 @@ So `Ctrl-Down`, `Ctrl-Up`, `Ctrl-Enter`, `Ctrl-j`, `Ctrl-k` do nothing, while
 `Alt-j`, `Super-Enter`, `Meta-Up` act. `Ctrl-n`/`Ctrl-p` are unbound. Labels
 (`Down j` / `Up k BackTab` / `Enter` / `Tab Esc Ctrl-c`) do not show the R1
 exclusions. Option keys: the letters of the preset's `context-actions` section
-(`src/keymap/presets/runyte.yaml`, `context-actions:`; loaded by
+(`resources/key-tables/presets/runyte.yaml`, `context-actions:`; loaded by
 `src/keymap/presets.rs` into `ContextAction.mnemonic`; filtered by buffer type
 in `open_context_actions`), matched exactly against the canonical key
 (`handle_context_action_key`). `Owner::structural` reserves every plain ASCII
@@ -609,8 +609,8 @@ controls, each needing a new condition: `context-launcher` (`Tab` with an
 
 ### C. Name collisions
 
-- Owner names against table names in `src/keymap/presets/runyte.yaml` and
-  `src/keymap/presets/vim.yaml` (including the D3 names `modal`, `typing`,
+- Owner names against table names in `resources/key-tables/presets/runyte.yaml` and
+  `resources/key-tables/presets/vim.yaml` (including the D3 names `modal`, `typing`,
   `git-lists`): none.
 - Proposed names against those tables: none. `list-actions` and `list`,
   `prefix` and the Vim `*-pending` submodes are distinct but close; `question`

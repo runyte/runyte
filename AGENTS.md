@@ -475,7 +475,7 @@ agents runs the second kind in parallel and builds one at a time.
   task, and disk use grows with the worktrees that build: the slots and the
   main checkout.
 - Tasks that change the same files run in sequence. Frequent collisions are
-  `src/keymap/presets/vim.yaml`, `src/app/movement.rs`, the action descriptor
+  `resources/key-tables/presets/vim.yaml`, `src/app/movement.rs`, the action descriptor
   lists, and the action inventory counts in `src/app/tests/commands.rs` and
   `src/key_hints.rs`. Merges into `dev` are fast-forward and one at a time; a
   branch based on an older `dev` rebases and passes its checks again before

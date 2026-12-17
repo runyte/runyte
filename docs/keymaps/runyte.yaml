@@ -7,7 +7,7 @@
 # The keys of the Finder, prompts and menus are in control tables, not here.
 #
 # A test compares this file with the built-in preset,
-# src/keymap/presets/runyte.yaml. Change both together.
+# resources/key-tables/presets/runyte.yaml. Change both together.
 
 # The mode each kind of buffer uses for Normal, Select, Insert and Replace.
 # A role a buffer type leaves out comes from default; null means it has none.

@@ -1493,7 +1493,7 @@ your own setup to a file.
 ### The Vim preset in full
 
 This is the file behind `keys.preset: vim`:
-[`src/keymap/presets/vim.yaml`](../../src/keymap/presets/vim.yaml). It builds on
+[`resources/key-tables/presets/vim.yaml`](../../resources/key-tables/presets/vim.yaml). It builds on
 the tables of [the Runyte
 preset](#the-runyte-preset-in-full). Use it as a reference. To change a key, write
 only that key in your own configuration, as [in the
@@ -1503,7 +1503,7 @@ The website shows the whole file below. In the editor or on GitHub, follow the
 link, or run [`:keymap-export`](key-binding-advanced.md#exporting-your-keymap) to write every key of
 your own setup to a file.
 
-<!-- file: src/keymap/presets/vim.yaml -->
+<!-- file: resources/key-tables/presets/vim.yaml -->
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Advanced](key-binding-advanced.md) · [Next: Action reference](actions-reference.md)

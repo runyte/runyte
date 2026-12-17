@@ -2,7 +2,7 @@
 
 //! The Vim-style preset (`keys.preset: vim`, #182), checked against Vim.
 //!
-//! The preset lives in `src/keymap/presets/vim.yaml`. Each case is one of two
+//! The preset lives in `resources/key-tables/presets/vim.yaml`. Each case is one of two
 //! kinds:
 //!
 //! - `vim`: the preset gives Vim's result.

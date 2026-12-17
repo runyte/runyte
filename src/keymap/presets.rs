@@ -10,10 +10,10 @@ use serde::{
 use serde_yaml::{Mapping, Value};
 
 pub const NAMES: &[&str] = &["runyte", "vim"];
-pub const RUNYTE: &str = include_str!("presets/runyte.yaml");
+pub const RUNYTE: &str = include_str!("../../resources/key-tables/presets/runyte.yaml");
 /// The Vim-style preset is ordinary configuration over the Runyte preset:
 /// modes, buffer-type roles and bindings, layered under the person's own.
-pub const VIM: &str = include_str!("presets/vim.yaml");
+pub const VIM: &str = include_str!("../../resources/key-tables/presets/vim.yaml");
 static VIM_OVERLAY: LazyLock<Overlay> = LazyLock::new(|| vim_overlay(VIM));
 
 /// The Vim-style preset from its text, with its `key-tables` split as the

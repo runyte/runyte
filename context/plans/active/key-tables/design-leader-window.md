@@ -49,7 +49,7 @@ behaviour change listed for the guide.
 | # | Effect | Code |
 | --- | --- | --- |
 | W1 | Taken from the program in Terminal Insert as a first key | `src/keymap/terminal_input.rs` `Index::build` (`first == map.window_prefix()`), fallback in `Keymap::terminal_input_route` **[code]** |
-| W2 | Works while typing in text and in terminals: its menu is bound in `insert-keys`, which `insert`, `replace`, `terminal-insert` and `terminal-replace` inherit, and in `modal-keys` | `src/keymap/presets/runyte.yaml` **[code]** |
+| W2 | Works while typing in text and in terminals: its menu is bound in `insert-keys`, which `insert`, `replace`, `terminal-insert` and `terminal-replace` inherit, and in `modal-keys` | `resources/key-tables/presets/runyte.yaml` **[code]** |
 | W3 | Opens a titled menu ("Window") | `namespaces:` in the preset **[code]** |
 | W4 | The only key that opens key hints in a typing mode | `App::key_hint_mode_for_key` (`src/app/input.rs`), `KeyHintState::observe_at_named` (`src/key_hints.rs`) **[code]**; `configured_window_prefix_opens_insert_hints_from_canonical_input`, `frontend_observes_the_configured_window_prefix_in_insert_mode` (`src/cli.rs`), `the_special_prefixes_have_the_limits_the_text_names` **[test]** |
 | W5 | Hint-scroll keys are reserved after its first key in Insert and Replace (any declared one-key namespace) | `src/keymap/validate.rs` (`observes_hints`) **[code]** |
