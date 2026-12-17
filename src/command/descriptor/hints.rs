@@ -8,7 +8,7 @@ impl CommandId {
     /// unavailable. Help and the action reference show the description.
     pub const fn hint_description(self) -> Option<&'static str> {
         match self {
-            Self::Plugin(_) => None,
+            Self::Plugin(_) | Self::PluginName(_) => None,
             Self::Editor(command) => editor(command),
             Self::Colon(command) => colon(command),
         }

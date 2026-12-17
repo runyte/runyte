@@ -18,7 +18,7 @@ static CHAPTER: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 
 /// The outline in "The whole structure", with words in capitals to replace.
 fn is_outline(text: &str) -> bool {
-    text.contains("MODE:")
+    text.contains("TABLE:")
 }
 
 /// Every fenced YAML block of the chapter, with the line it starts on.
@@ -39,6 +39,13 @@ fn yaml_blocks() -> Vec<(usize, String)> {
     blocks
 }
 
+/// The advice a whole configuration gets: reports that keep what it wrote.
+fn advice(source: &str) -> Vec<String> {
+    let config: Config = serde_yaml::from_str(source).unwrap();
+    crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
+        .advice
+}
+
 fn compile(source: &str) -> Vec<String> {
     let config: Config = serde_yaml::from_str(source).unwrap();
     crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
@@ -49,7 +56,9 @@ fn compile(source: &str) -> Vec<String> {
 }
 
 /// A block is a whole configuration when it starts at the top of the file.
-/// A `macros.d` file also starts with `keys`, but its keys are a string.
+/// A `macros.d` file also starts with `keys`, but its keys are a string. A
+/// block that starts with an old member, `modes` or `tables`, counts too, so
+/// that one left in these pages fails.
 fn is_configuration(text: &str) -> bool {
     let first = text
         .lines()
@@ -58,9 +67,16 @@ fn is_configuration(text: &str) -> bool {
     let macro_file = serde_yaml::from_str::<serde_yaml::Value>(text)
         .is_ok_and(|value| value.get("keys").is_some_and(serde_yaml::Value::is_string));
     !macro_file
-        && ["keys:", "modes:", "buffer-types:"]
-            .iter()
-            .any(|top| first.starts_with(top))
+        && [
+            "keys:",
+            "key-tables:",
+            "buffer-types:",
+            "pointer:",
+            "modes:",
+            "tables:",
+        ]
+        .iter()
+        .any(|top| first.starts_with(top))
 }
 
 #[test]
@@ -85,6 +101,11 @@ fn chapter_configurations_load_and_the_error_examples_fail() {
             );
         } else {
             assert!(errors.is_empty(), "line {line}: {errors:?}\n{text}");
+            // Not read, and only noted: the member is `key-tables`.
+            assert!(
+                !text.lines().any(|line| line.starts_with("tables:")),
+                "line {line}: {text}"
+            );
         }
     }
 }
@@ -138,9 +159,9 @@ const LINES: &str = "one two three\nsecond line\nthird line\n";
 fn the_steps_example_moves_the_git_status_and_adds_a_key() {
     let source = block_after("#### From the preset to your keys", 0);
     let app = app_with(&source, LINES);
-    assert!(bound(&app, "Ctrl-x G g"));
+    assert!(bound(&app, "Ctrl-x g g"));
     assert!(bound(&app, "Ctrl-p"));
-    for old in ["Space g g", "Ctrl-x g g", "Space G g"] {
+    for old in ["Space g g", "Ctrl-x G g"] {
         assert!(!bound(&app, old), "{old}");
     }
 }
@@ -150,7 +171,7 @@ fn a_mode_for_typing_markdown_leaves_other_text_alone() {
     let source = block_after("#### A key only while you type Markdown", 0);
     for (markdown, mode, expected) in [
         (true, "markdown-insert", "x**y\nz"),
-        (false, "insert", "xy\nz"),
+        (false, "text-insert", "xy\nz"),
     ] {
         let mut config: Config = serde_yaml::from_str(&source).unwrap();
         config.editor.scratch_markdown = markdown;
@@ -176,9 +197,9 @@ fn moving_in_markdown_can_leave_the_selection_alone() {
 
 #[test]
 fn the_three_visual_modes_share_the_keys_of_visual() {
-    let source = "keys: {preset: vim, bind: {visual: {F7: yank}, visual-line: {F8: yank}}}\n";
+    let source = "keys: {preset: vim}\nkey-tables: {text-select: {bind: {F7: yank}}, visual-line: {bind: {F8: yank}}}\n";
     for (key, mode, label) in [
-        ("v", "visual", "VISUAL"),
+        ("v", "text-select", "VISUAL"),
         ("V", "visual-line", "V-LINE"),
         ("Ctrl-v", "visual-block", "V-BLOCK"),
     ] {
@@ -211,7 +232,7 @@ fn the_vim_modes_have_the_roles_and_parents_the_diagram_shows() {
 
     let source = block_after("#### What happens when you press a key", 0);
     let app = app_with(&source, LINES);
-    assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     assert!(bound(&app, "F9"));
     assert!(!bound(&app_with("keys: {preset: vim}", LINES), "F9"));
     let graph = app.keymap.mode_graph().unwrap();
@@ -223,22 +244,27 @@ fn the_vim_modes_have_the_roles_and_parents_the_diagram_shows() {
             .collect()
     };
     for (mode, role, starts, inherits) in [
-        ("vim-normal", Normal, true, "vim-nav modal-keys common"),
-        ("visual", Select, true, "vim-nav modal-keys common"),
+        (
+            "text-normal",
+            Normal,
+            true,
+            "vim-normal vim-nav modal common",
+        ),
+        ("text-select", Select, true, "visual vim-nav modal common"),
         (
             "visual-line",
             Select,
             false,
-            "visual vim-nav modal-keys common",
+            "text-select visual vim-nav modal common",
         ),
         (
             "visual-block",
             Select,
             false,
-            "visual vim-nav modal-keys common",
+            "text-select visual vim-nav modal common",
         ),
-        ("insert", Insert, true, "insert-keys common"),
-        ("replace", Replace, true, "insert-keys common"),
+        ("text-insert", Insert, true, "text-typing typing common"),
+        ("text-replace", Replace, true, "text-typing typing common"),
     ] {
         let id = graph.id(mode).unwrap();
         assert_eq!(graph.editing_role("text", id), Some(role), "{mode}");
@@ -264,8 +290,8 @@ fn selecting_with_the_mouse_enters_the_select_mode_of_the_buffer() {
     fs::write(project.path().join("one-long-name.txt"), LINES).unwrap();
     let file = project.path().join("one-long-name.txt");
     for (preset, path, mode) in [
-        ("runyte", file.as_path(), "select"),
-        ("vim", file.as_path(), "visual"),
+        ("runyte", file.as_path(), "text-select"),
+        ("vim", file.as_path(), "text-select"),
         ("runyte", project.path(), "directory-select"),
         ("vim", project.path(), "directory-select"),
     ] {
@@ -325,33 +351,37 @@ fn the_syntax_outline_loads_with_its_capitals_replaced() {
         let left = left
             .replace("CONTROL-ACTION", "next")
             .replace("CONTROL", "completion")
-            .replace("MOUSE-ACTION", "copy")
+            .replace("GESTURE", "MiddleClick")
+            .replace("REGION", "text")
             .replace("BUFFER-TYPE", "text")
             .replace("MACRO", "greeting")
-            .replace("MODE", "my-mode")
-            .replace("KEYS", if parent == "rebind" { "Space g" } else { "F6" });
+            .replace("TABLE", "my-mode")
+            .replace("VARIABLE", "Leader")
+            .replace("KEYS", "F6");
         let right = right
+            .replace("CONTROL-ACTION", "next")
             .replace("PRESET", "runyte")
-            .replace("KEYS", "Leader G")
+            .replace(
+                "KEYS",
+                if parent == "variables" {
+                    "Ctrl-x"
+                } else {
+                    "Leader G"
+                },
+            )
             .replace("the keys to press", "xd")
-            .replace("GESTURE", "MiddleClick")
+            .replace("MOUSE-ACTION", "copy")
             .replace("BINDING", "select-line")
             .replace("ACTION", "select-line")
             .replace("TEXT", "MINE")
-            .replace(
-                "KEY",
-                match left.trim() {
-                    "leader" => "Space",
-                    "window" => "Ctrl-w",
-                    _ => "Ctrl-j",
-                },
-            );
+            .replace("KEY", "Ctrl-j");
+        // A role under `buffer-types` starts in the text buffer type's mode.
         let mode = match left.trim() {
-            "inherits" | "normal" => "normal",
-            "use-bindings" => "insert-keys",
-            role => role,
+            "inherits" => "text-normal".to_owned(),
+            "use-bindings" => "typing".to_owned(),
+            role => format!("text-{role}"),
         };
-        let right = right.replace("MODE", mode);
+        let right = right.replace("TABLE", &mode).replace("MODE", &mode);
         source.push_str(&left);
         if line.contains(':') {
             source.push(':');
@@ -379,7 +409,7 @@ fn the_syntax_page_names_what_a_binding_can_be() {
         .take_while(|line| line.starts_with('|'))
         .map(|line| line.split('`').nth(1).unwrap())
         .collect();
-    assert_eq!(forms.len(), 8);
+    assert_eq!(forms.len(), 10);
     for form in forms {
         let binding = form
             .replace(
@@ -390,35 +420,47 @@ fn the_syntax_page_names_what_a_binding_can_be() {
             .replace("TEXT", "Save")
             .replace("CONDITION", "{ mode: select }")
             .replace("MACRO", "greeting");
+        // A menu has keys under its prefix.
+        let under = if form.starts_with("{ menu") {
+            ", F6 a: save"
+        } else {
+            ""
+        };
+        // A condition is read in the overlay lists only.
+        let (table, binding) = if form.contains("when:") {
+            ("list", binding.replace("select-line", "list-next"))
+        } else {
+            ("text-normal", binding)
+        };
         let errors = compile(&format!(
-            "keys: {{macros: {{greeting: xd}}, bind: {{normal: {{F6: {binding}}}}}}}"
+            "keys: {{macros: {{greeting: xd}}}}\nkey-tables: {{{table}: {{bind: {{F6: {binding}{under}}}}}}}"
         ));
         assert!(errors.is_empty(), "{form}: {errors:?}");
     }
     for wrong in [
         "keys: {binds: {normal: {F6: save}}}",
-        "keys: {bind: {normal: {F6: [save, {macro-keys: xd}]}}}",
-        "keys: {bind: {normal: {F6: {action: goto-line, arg: 3}}}}",
-        "keys: {bind: {normal: {F6: {action: pipe}}}}",
-        "keys: {bind: {normal: {F6: {action: save, args: x}}}}",
-        "modes: {normal: {inherit: common}}",
-        "buffer-types: {my-type: normal}",
+        "key-tables: {text-normal: {bind: {F6: [save, {macro-keys: xd}]}}}",
+        "key-tables: {text-normal: {bind: {F6: {action: goto-line, arg: 3}}}}",
+        "key-tables: {text-normal: {bind: {F6: {action: pipe}}}}",
+        "key-tables: {text-normal: {bind: {F6: {action: save, args: x}}}}",
+        "key-tables: {text-normal: {inherit: common}}",
+        "buffer-types: {my-type: text-normal}",
     ] {
         assert!(!compile(wrong).is_empty(), "{wrong}");
     }
-    assert!(compile("keys: {bind: {normal: {F6: write}}}").is_empty());
+    assert!(compile("key-tables: {text-normal: {bind: {F6: write}}}").is_empty());
     // The page warns that a misspelled mode is not reported.
-    assert!(compile("keys: {bind: {nromal: {F6: save}}}").is_empty());
+    assert!(compile("key-tables: {nromal: {bind: {F6: save}}}").is_empty());
 }
 
-/// The table at the start of the chapter: one example each of `bind`, `rebind`
-/// and a macro.
+/// The table at the start of the chapter: one example each of `bind`, a
+/// variable and a macro.
 #[test]
 fn the_three_ways_to_change_a_key_do_what_the_table_says() {
-    let source = block_after("#### bind, rebind or a macro?", 0);
+    let source = block_after("#### bind, a variable or a macro?", 0);
     assert!(compile(&source).is_empty());
     let mut app = app_with(&source, LINES);
-    for (key, works) in [("Space G g", true), ("Space g g", false), ("Alt-j", true)] {
+    for (key, works) in [("Ctrl-x g g", true), ("Space g g", false), ("Alt-j", true)] {
         assert_eq!(bound(&app, key), works, "{key}");
     }
     press(&mut app, "F7");
@@ -431,7 +473,7 @@ fn the_word_by_word_example_deletes_the_line() {
     let mut app = app_with(&source, LINES);
     press(&mut app, "F8 d");
     assert_eq!(text(&app), LINES.split_once('\n').unwrap().1);
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 }
 
 #[test]
@@ -444,7 +486,7 @@ fn the_configured_macros_press_their_keys() {
     let file: serde_yaml::Value =
         serde_yaml::from_str(&block_after("#### A file for each macro", 0)).unwrap();
     let keys = file["keys"].as_str().unwrap();
-    let source = format!("keys: {{bind: {{normal: {{F6: {{macro-keys: {keys:?}}}}}}}}}");
+    let source = format!("key-tables: {{text-normal: {{bind: {{F6: {{macro-keys: {keys:?}}}}}}}}}");
     let mut app = app_with(&source, "one\ntwo\n");
     press(&mut app, "F6 F6");
     assert_eq!(text(&app), "one;\ntwo;\n");
@@ -456,32 +498,43 @@ fn the_configured_macros_press_their_keys() {
 fn the_special_prefixes_have_the_limits_the_text_names() {
     use crate::keymap::terminal_input::Route;
 
-    let errors = compile("keys: {bind: {normal: {Space: save}}}");
+    // The leader alone hides its menu like any key, and that is said.
+    let source = "key-tables: {text-normal: {bind: {Space: save}}}";
+    assert!(compile(source).is_empty(), "{:?}", compile(source));
+    assert_eq!(advice(source).len(), 1, "{:?}", advice(source));
     assert!(
-        errors
-            .iter()
-            .any(|error| error.contains("reserved for the leader")),
-        "{errors:?}"
+        compile(
+            "keys: {variables: {Leader: F2}}\nkey-tables: {text-normal: {bind: {Space: save}}}"
+        )
+        .is_empty()
     );
-    assert!(compile("keys: {leader: F2, bind: {normal: {Space: save}}}").is_empty());
-    assert!(!compile("keys: {leader: g l}").is_empty());
-    assert!(!compile("keys: {window: Space}").is_empty());
-    assert!(!compile("keys: {rebind: {Z: F5}}").is_empty());
+    assert!(!compile("keys: {variables: {Leader: g l}}").is_empty());
+    assert!(!compile("keys: {variables: {Window: Space}}").is_empty());
+    // Z has no variable: a name of one's own for it moves nothing and is
+    // reported as unused.
+    assert!(!advice("keys: {variables: {Sticky: F5}}").is_empty());
+    // A misspelled leader is reported and the leader stays.
+    let app = app_with("keys: {variables: {Leadr: Ctrl-x}}", "");
+    assert_eq!(
+        app.keymap.variables().single_key("Leader").unwrap(),
+        KeySequence::parse("Space").unwrap().as_slice()[0]
+    );
 
     let reaches_the_program = |keys: &str| {
         let app = app_with(&format!("keys: {keys}"), "");
         let key = KeySequence::parse("Ctrl-w").unwrap().as_slice()[0];
-        app.keymap.terminal_input_route(key, false, false) == Route::Child
+        app.keymap.terminal_input_route(key, false) == Route::Child
     };
     assert!(!reaches_the_program("{}"));
     assert!(!reaches_the_program(
-        "{bind: {insert-keys: {Ctrl-w: null}, terminal-insert: {Ctrl-w: null}}}"
+        "{}\nkey-tables: {typing: {bind: {Ctrl-w: null}}, terminal-insert: {bind: {Ctrl-w: null}}}"
     ));
-    assert!(reaches_the_program("{window: F2}"));
+    assert!(reaches_the_program("{variables: {Window: F2}}"));
 
-    let mut app = app_with("keys: {bind: {insert-keys: {F5 a: save}}}", "");
+    let mut app = app_with("key-tables: {typing: {bind: {F5 a: save}}}", "");
     press(&mut app, "i");
-    for (key, hints) in [("F5", false), ("Ctrl-w", true)] {
+    // Any prefix in a typing table opens the hints, not only the window key.
+    for (key, hints) in [("F5", true), ("Ctrl-w", true), ("F6", false)] {
         let key = KeySequence::parse(key).unwrap().as_slice()[0];
         assert_eq!(app.key_hint_mode_for_key(key).is_some(), hints);
     }
@@ -489,8 +542,16 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
     let lines = "line\n".repeat(80);
     for (keys, press_keys, active) in [
         ("{}", "Z j j", true),
-        ("{bind: {normal: {Z x: view-scroll-down}}}", "Z x", false),
-        ("{bind: {normal: {Z j: view-scroll-down}}}", "Z j", false),
+        (
+            "{}\nkey-tables: {text-normal: {bind: {Z x: view-scroll-down}}}",
+            "Z x",
+            false,
+        ),
+        (
+            "{}\nkey-tables: {text-normal: {bind: {Z j: view-scroll-down}}}",
+            "Z j",
+            false,
+        ),
     ] {
         let mut app = app_with(&format!("keys: {keys}"), &lines);
         press(&mut app, press_keys);
@@ -531,7 +592,7 @@ fn a_mode_can_stay_active_like_z() {
         press(&mut app, "F5 j j k");
         assert_eq!(app.binding_mode_name().as_deref(), Some("scrolling"));
         press(&mut app, leave);
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     }
 }
 
@@ -548,10 +609,10 @@ fn the_operator_example_shows_its_display_name_and_returns() {
         assert_eq!(text(&app), LINES);
         press(&mut app, "w");
         assert_eq!(text(&app), "two three\nsecond line\nthird line\n");
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
         press(&mut app, "d Esc");
         assert_eq!(text(&app), "two three\nsecond line\nthird line\n");
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
         press(&mut app, "d d");
         assert_eq!(text(&app), "second line\nthird line\n");
         // One undo step covers the key and its after-each.
@@ -593,7 +654,7 @@ fn the_longer_operator_example_takes_objects_counts_and_registers() {
 #[test]
 fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     let works = |source: &str, key: &str| bound(&app_with(source, LINES), key);
-    let correct = "modes:\n  pending: {inherits: normal, after-each: [yank, {action: mode-enter, arg: normal}]}\nkeys:\n  bind:\n    normal:\n      F6: {action: mode-enter, arg: pending}\n      F9: yank\n    pending:\n      F7: move-right\n";
+    let correct = "key-tables:\n  text-normal:\n    bind:\n      F6: {action: mode-enter, arg: pending}\n      F9: yank\n  pending:\n    inherits: text-normal\n    after-each: [yank, {action: mode-enter, arg: normal}]\n    bind:\n      F7: move-right\n";
     assert_eq!(compile(correct), [""; 0]);
     assert!(works(correct, "F6") && works(correct, "F9"));
 
@@ -611,7 +672,7 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     assert!(works(&broken, "w"), "the preset's keys stay");
 
     // A submode that doesn't inherit Normal loses only its own keys.
-    let separate = broken.replace("{inherits: normal", "{inherits: common");
+    let separate = broken.replace("inherits: text-normal", "inherits: common");
     assert!(works(&separate, "F6") && works(&separate, "F9"));
     let mut app = app_with(&separate, LINES);
     press(&mut app, "F6");
@@ -621,12 +682,12 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     // The same mistake in a mode of the preset takes out the changes to that
     // mode only.
     let preset = correct.replace(
-        "modes:\n",
-        "modes:\n  normal: {display-name: MINE, after-each: [{action: mode-enter, arg: insert}, select-line]}\n",
+        "  text-normal:\n",
+        "  text-normal:\n    display-name: MINE\n    after-each: [{action: mode-enter, arg: insert}, select-line]\n",
     );
     let errors = compile(&preset);
     assert!(
-        errors.len() == 1 && errors[0].starts_with("modes.normal rejected: "),
+        errors.len() == 1 && errors[0].starts_with("key-tables.text-normal rejected: "),
         "{errors:?}"
     );
     assert!(works(&preset, "F6") && works(&preset, "F9") && works(&preset, "w"));
@@ -634,7 +695,7 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     press(&mut app, "F6");
     assert!(bound(&app, "F7") && bound(&app, "w"));
     press(&mut app, "F7");
-    assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
 
     // An unknown action takes every change to the modes with it.
     let unknown = correct.replace("[yank, {", "[does-not-exist, {");
@@ -654,18 +715,18 @@ fn a_mistake_in_after_each_turns_off_the_keys_the_text_names() {
     assert_eq!(app.binding_mode_name().as_deref(), Some("pending"));
 
     // With the Vim preset, the submode goes as a whole, and the preset stays.
-    let vim = "keys:\n  preset: vim\n  bind:\n    vim-normal:\n      F6: {action: mode-enter, arg: pending}\n      F9: yank\n    op-motions:\n      F8: move-right\nmodes:\n  pending: {inherits: operator-pending, after-each: [yank, {action: mode-enter, arg: insert}, select-line]}\n";
+    let vim = "keys:\n  preset: vim\nkey-tables:\n  vim-normal:\n    bind:\n      F6: {action: mode-enter, arg: pending}\n      F9: yank\n  op-motions:\n    bind:\n      F8: move-right\n  pending: {inherits: operator-pending, after-each: [yank, {action: mode-enter, arg: insert}, select-line]}\n";
     for (source, expected) in [
-        (vim.to_string(), "modes.pending rejected: "),
+        (vim.to_string(), "key-tables.pending rejected: "),
         (
             vim.replace("[yank, {", "[does-not-exist, {"),
-            "mode graph rejected; Vim preset restored: ",
+            "table properties rejected; Vim preset restored: ",
         ),
     ] {
         let errors = compile(&source);
         assert!(errors[0].starts_with(expected), "{errors:?}");
         let mut app = app_with(&source, LINES);
-        assert_eq!(app.binding_mode_name().as_deref(), Some("vim-normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
         assert!(!bound(&app, "F6") && bound(&app, "F9") && bound(&app, "w"));
         press(&mut app, "d");
         assert!(bound(&app, "F8") && bound(&app, "e"), "{errors:?}");
@@ -700,7 +761,7 @@ fn the_complete_examples_do_what_their_comments_say() {
         press(&mut app, keys);
         (text(&app), app.binding_mode_name())
     };
-    let normal = Some("vim-normal".to_string());
+    let normal = Some("text-normal".to_string());
     for (keys, expected) in [
         ("g c c", "// one();\ntwo();\n\nthree();\n"),
         ("g c j", "// one();\n// two();\n\nthree();\n"),
@@ -715,7 +776,7 @@ fn the_complete_examples_do_what_their_comments_say() {
         );
     }
     // What the text says about the preset without these lines.
-    let preset = "keys: {preset: vim, bind: {normal: {F6: yank}, select: {F7: yank}}}\n";
+    let preset = "keys: {preset: vim}\nkey-tables: {text-normal: {bind: {F6: yank}}, text-select: {bind: {F7: yank}}}\n";
     let app = app_with(preset, LINES);
     let crate::keymap::Lookup::Exact(binding) =
         app.lookup_active_binding(&KeySequence::parse("g c").unwrap())
@@ -726,10 +787,15 @@ fn the_complete_examples_do_what_their_comments_say() {
         format!("{binding:?}").contains("WindowCenter"),
         "{binding:?}"
     );
+    // A key in `text-normal` or `text-select` works in text with this preset
+    // too, and in Visual line mode as well.
     let mut app = app_with(preset, LINES);
-    assert!(!bound(&app, "F6"));
+    assert!(bound(&app, "F6"));
     press(&mut app, "v");
-    assert!(!bound(&app, "F7"));
+    assert!(bound(&app, "F7"));
+    press(&mut app, "Esc V");
+    assert_eq!(app.binding_mode_name().as_deref(), Some("visual-line"));
+    assert!(bound(&app, "F7") && !bound(&app, "F6"));
 }
 
 /// `docs/keymaps/runyte.yaml` shows the preset as ordinary configuration. The
@@ -742,19 +808,49 @@ fn the_readable_runyte_keymap_matches_the_preset_and_loads() {
 
     let preset: Value = serde_yaml::from_str(crate::keymap::presets::RUNYTE).unwrap();
     let readable: Value = serde_yaml::from_str(READABLE).unwrap();
-    for section in ["buffer-types", "modes"] {
-        assert_eq!(preset[section], readable[section], "{section}");
-    }
-    let internal = ["target", "role", "alias", "alias-modes", "platforms"];
+    assert_eq!(preset["buffer-types"], readable["buffer-types"]);
+    // The same tables, with the same properties.
+    let properties = |document: &Value| -> Vec<(Value, Value)> {
+        document["key-tables"]
+            .as_mapping()
+            .unwrap()
+            .iter()
+            .map(|(name, table)| {
+                let mut table = table.as_mapping().cloned().unwrap_or_default();
+                table.remove("bind");
+                (name.clone(), Value::Mapping(table))
+            })
+            .collect()
+    };
+    let (mut expected, mut shown) = (properties(&preset), properties(&readable));
+    expected.sort_by_key(|(name, _)| name.as_str().unwrap().to_owned());
+    shown.sort_by_key(|(name, _)| name.as_str().unwrap().to_owned());
+    assert_eq!(expected, shown);
+    // A menu's capability is the preset's too.
+    let internal = [
+        "target",
+        "role",
+        "alias",
+        "alias-modes",
+        "platforms",
+        "capability",
+    ];
     // A configuration can't bind these, so the readable file has them as
     // comments.
     let fixed = [
-        ("modal-keys", "Tab"),
-        ("git-merge-input", "Left"),
-        ("git-merge-input", "Right"),
+        ("modal", "Tab"),
+        ("git-merge-input-normal", "Left"),
+        ("git-merge-input-normal", "Right"),
     ];
-    for (mode, keys) in preset["keys"]["bind"].as_mapping().unwrap() {
-        let shown = readable["keys"]["bind"][mode].as_mapping().unwrap();
+    for (mode, table) in preset["key-tables"].as_mapping().unwrap() {
+        let Some(keys) = table.get("bind") else {
+            assert!(
+                readable["key-tables"][mode].get("bind").is_none(),
+                "{mode:?}"
+            );
+            continue;
+        };
+        let shown = readable["key-tables"][mode]["bind"].as_mapping().unwrap();
         let mut count = 0;
         for (key, binding) in keys.as_mapping().unwrap() {
             // One comment stands for these in the readable file.
@@ -833,26 +929,29 @@ fn the_action_sequences_do_what_the_text_says() {
         "macro-replay",
         "goto-word",
     ] {
-        let source = format!("keys: {{bind: {{normal: {{F6: [{last}, move-right]}}}}}}");
+        let source = format!("key-tables: {{text-normal: {{bind: {{F6: [{last}, move-right]}}}}}}");
         assert!(!compile(&source).is_empty(), "{last}");
     }
     for works in [
         "[pane-focus-right, move-left]",
         "[show-help, move-file-end]",
     ] {
-        let source = format!("keys: {{bind: {{normal: {{F6: {works}}}}}}}");
+        let source = format!("key-tables: {{text-normal: {{bind: {{F6: {works}}}}}}}");
         assert!(compile(&source).is_empty(), "{works}");
     }
     let list = |first: &str| {
         compile(&format!(
-            "keys: {{bind: {{terminal: {{F6: [{{action: {first}}}, pane-focus-right]}}}}}}"
+            "key-tables: {{terminal-normal: {{bind: {{F6: [{{action: {first}}}, pane-focus-right]}}}}}}"
         ))
     };
-    assert!(!compile("keys: {bind: {normal: {F6: [{action: pipe, arg: sort}, yank]}}}").is_empty());
+    assert!(
+        !compile("key-tables: {text-normal: {bind: {F6: [{action: pipe, arg: sort}, yank]}}}")
+            .is_empty()
+    );
     assert!(!list("terminal-rename").is_empty());
     assert!(list("terminal-rename, arg: build").is_empty());
 
-    let source = "keys: {bind: {normal: {F6: [yank, move-right, move-right], \
+    let source = "key-tables: {text-normal: {bind: {F6: [yank, move-right, move-right], \
                   F7: [delete-selection, {action: mode-enter, arg: insert}], \
                   F8: [select-inside-parentheses, move-right], F9: select-all}}}";
     for (keys, offset) in [("F6", 2), ("3 F6", 4), ("F8", 0)] {
@@ -917,8 +1016,21 @@ fn a_binding_and_null_hide_what_the_table_says() {
         } else {
             format!("Space g: {written}")
         };
-        let source = format!("keys: {{bind: {{normal: {{{binding}}}}}}}");
-        assert!(compile(&source).is_empty(), "{binding}");
+        let source = format!("key-tables: {{text-normal: {{bind: {{{binding}}}}}}}");
+        // A key that hides a menu is kept, and said.
+        let errors = compile(&source);
+        assert!(errors.is_empty(), "{binding}: {errors:?}");
+        let said = advice(&source);
+        assert_eq!(
+            said.len(),
+            usize::from(written == "save"),
+            "{binding}: {said:?}"
+        );
+        assert!(
+            said.iter()
+                .all(|line| line.ends_with(" (Git) of table modal is hidden in this table")),
+            "{binding}: {said:?}"
+        );
         let app = app_with(&source, LINES);
         assert_eq!(bound(&app, "Space g g"), prefix, "{binding}");
         assert_eq!(bound(&app, "Space g l"), log, "{binding}");
@@ -929,8 +1041,8 @@ fn a_binding_and_null_hide_what_the_table_says() {
 /// what ends `temporary: command`.
 #[test]
 fn a_temporary_mode_ends_as_the_text_says() {
-    let source = "keys: {bind: {normal: {F6: {if: {mode: select}, then: [delete-selection], else: []}}, \
-                  insert: {Ctrl-o: {action: mode-enter, arg: normal, temporary: command}}}}";
+    let source = "key-tables: {text-normal: {bind: {F6: {if: {mode: select}, then: [delete-selection], else: []}}}, \
+                  text-insert: {bind: {Ctrl-o: {action: mode-enter, arg: normal, temporary: command}}}}";
     let mut app = app_with(source, LINES);
     press(&mut app, "x F6");
     assert_eq!(text(&app), LINES, "the temporary Select is not seen");
@@ -948,10 +1060,10 @@ fn a_temporary_mode_ends_as_the_text_says() {
 /// right, and then its parent. A borrowed `null` counts.
 #[test]
 fn borrowed_tables_are_searched_in_the_order_the_text_gives() {
-    let source = "modes: {a: {inherits: c}, b: {}, c: {}, normal: {use-bindings: [a, b]}}\n\
-                  keys: {bind: {normal: {F5: save}, a: {F5: undo, F6: undo, F7: null}, \
-                  b: {F6: redo, F7: redo, F8: redo}, c: {F9: redo}, \
-                  modal-keys: {F7: yank, F8: yank, F10: yank}}}";
+    let source = "key-tables: {text-normal: {use-bindings: [a, b], bind: {F5: save}}, \
+                  a: {inherits: c, bind: {F5: undo, F6: undo, F7: null}}, \
+                  b: {bind: {F6: redo, F7: redo, F8: redo}}, c: {bind: {F9: redo}}, \
+                  modal: {bind: {F7: yank, F8: yank, F10: yank}}}";
     assert!(compile(source).is_empty());
     let app = app_with(source, "");
     for (key, action) in [
@@ -988,7 +1100,15 @@ fn without_a_preset_the_keys_the_table_names_stay() {
         (BindingScope::Global, Mode::Normal, "w", false),
         (BindingScope::Global, Mode::Normal, "Space f", false),
         (BindingScope::Global, Mode::Normal, "Ctrl-w v", false),
-        (BindingScope::Global, Mode::Normal, "Ctrl-\\", true),
+        (BindingScope::Global, Mode::Normal, "Ctrl-\\", false),
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-\\", true),
+        // A legacy terminal's `Ctrl-4` reaches the `Ctrl-\\` written there.
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-4", true),
+        // Nothing of the preset's stays in a terminal's typing tables.
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-w v", false),
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-w Ctrl-w", false),
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-w l", false),
+        (BindingScope::Terminal, Mode::Insert, "Ctrl-C", false),
         (BindingScope::Global, Mode::Insert, "Delete", false),
         (BindingScope::Global, Mode::Insert, "Home", false),
         (BindingScope::Markdown, Mode::Normal, "w", false),
@@ -1010,7 +1130,7 @@ fn the_terminal_example_keeps_and_gives_back_the_keys_it_names() {
     let reaches_the_program = |source: &str, key: &str| {
         let app = app_with(source, "");
         let key = KeySequence::parse(key).unwrap().as_slice()[0];
-        app.keymap.terminal_input_route(key, false, false) == Route::Child
+        app.keymap.terminal_input_route(key, false) == Route::Child
     };
     for (key, before, after) in [
         ("F6", true, false),
@@ -1042,7 +1162,7 @@ fn a_temporary_selection_returns_before_a_motion() {
 
     // Acting on the selection ends the temporary state in Select, which is
     // why the preset's d enters Normal itself.
-    let source = source.replace("    normal:\n", "    normal:\n      F7: cut-selection\n");
+    let source = source.replace("    bind:\n", "    bind:\n      F7: cut-selection\n");
     let mut app = app_with(&source, LINES);
     press(&mut app, "F6 F7");
     assert_eq!(text(&app), "second line\nthird line\n");
@@ -1065,7 +1185,7 @@ fn a_temporary_command_returns_to_insert() {
     let insert: serde_yaml::Value =
         serde_yaml::from_str("{Ctrl-o: {action: mode-enter, arg: normal, temporary: command}}")
             .unwrap();
-    config["keys"]["bind"]["insert"] = insert;
+    config["key-tables"]["text-insert"]["bind"] = insert;
     let mut app = app_with(&serde_yaml::to_string(&config).unwrap(), LINES);
     press(&mut app, "i Ctrl-o d w");
     assert_eq!(
@@ -1080,8 +1200,12 @@ fn a_temporary_command_returns_to_insert() {
 #[test]
 fn ctrl_w_replaces_the_window_menu_in_insert_only() {
     let source = block_after("#### Replacing a menu in one mode", 0);
-    for window in ["", "  window: Ctrl-a\n"] {
-        let source = source.replacen("keys:\n", &format!("keys:\n{window}"), 1);
+    for window in ["", "  variables:\n    Window: Ctrl-a\n"] {
+        let source = if window.is_empty() {
+            source.clone()
+        } else {
+            format!("keys:\n{window}{source}")
+        };
         let mut app = app_with(&source, LINES);
         // w w selects "two ", and i puts the caret before it.
         press(&mut app, "w w i Ctrl-w");
@@ -1118,13 +1242,13 @@ fn the_vim_excerpts_match_the_preset() {
     let text = &excerpt(0)["buffer-types"]["text"];
     assert_eq!(text, &preset["buffer-types"]["text"]);
     for index in [1, 3] {
-        for (mode, keys) in excerpt(index)["keys"]["bind"].as_mapping().unwrap() {
-            for (key, binding) in keys.as_mapping().unwrap() {
-                assert_eq!(binding, &preset["keys"]["bind"][mode][key], "{key:?}");
+        for (mode, table) in excerpt(index)["key-tables"].as_mapping().unwrap() {
+            for (key, binding) in table["bind"].as_mapping().unwrap() {
+                assert_eq!(binding, &preset["key-tables"][mode]["bind"][key], "{key:?}");
             }
         }
     }
-    let modes = &excerpt(2)["modes"];
+    let modes = &excerpt(2)["key-tables"];
     for (mode, property) in [
         ("operator-pending", "use-bindings"),
         ("operator-pending", "motions"),
@@ -1132,7 +1256,7 @@ fn the_vim_excerpts_match_the_preset() {
         ("delete-pending", "inherits"),
         ("delete-pending", "display-name"),
     ] {
-        assert_eq!(modes[mode][property], preset["modes"][mode][property]);
+        assert_eq!(modes[mode][property], preset["key-tables"][mode][property]);
     }
 }
 
@@ -1152,7 +1276,7 @@ fn the_git_list_example_does_what_the_text_says() {
     ];
     let example = block_after("#### Keys for all the Git lists", 0);
     for (preset, log_select) in [("runyte", "git-log-next-page"), ("vim", "move-down")] {
-        let source = example.replacen("keys:\n", &format!("keys:\n  preset: {preset}\n"), 1);
+        let source = format!("keys:\n  preset: {preset}\n{example}");
         let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(&source).unwrap(),
             crate::keymap::default_keymap(),
@@ -1160,20 +1284,20 @@ fn the_git_list_example_does_what_the_text_says() {
         assert_eq!(compiled.errors, [""; 0]);
         let runs = |mode: &str, key: &str| runs(&compiled.keymap, mode, key);
         for list in LISTS {
-            let select = format!("{list}-select");
+            let (normal, select) = (format!("{list}-normal"), format!("{list}-select"));
             let (normal_j, select_j) = match list {
                 "git-log" => ("git-log-next-page", log_select),
                 _ => ("move-down", "move-down"),
             };
-            assert_eq!(runs(list, "Alt-j").as_deref(), Some(normal_j), "{list}");
+            assert_eq!(runs(&normal, "Alt-j").as_deref(), Some(normal_j), "{list}");
             assert_eq!(runs(&select, "Alt-j").as_deref(), Some(select_j), "{list}");
-            for mode in [list, &select] {
+            for mode in [&normal, &select] {
                 assert_eq!(runs(mode, "Alt-k").as_deref(), Some("move-up"), "{mode}");
             }
             // Only the stash list has no Enter, and in the Vim preset Visual
             // has none in any of them.
             let enter = list != "git-stash";
-            assert_eq!(runs(list, "Enter").is_some(), enter, "{preset} {list}");
+            assert_eq!(runs(&normal, "Enter").is_some(), enter, "{preset} {list}");
             assert_eq!(
                 runs(&select, "Enter").is_some(),
                 enter && preset == "runyte",
@@ -1278,7 +1402,7 @@ fn the_inheritance_table_matches_both_presets() {
                     let rest = if name.ends_with("-select") {
                         "Every other `-select` mode"
                     } else if normal_modes.contains(&id) {
-                        "The `normal` mode of every other buffer type"
+                        "The Normal mode of every other buffer type"
                     } else {
                         return None;
                     };
@@ -1289,8 +1413,8 @@ fn the_inheritance_table_matches_both_presets() {
             let expected = match row[column] {
                 "not used" => continue,
                 "-" => None,
-                "the same name without `-select`" => {
-                    Some(name.strip_suffix("-select").unwrap().to_owned())
+                "the same name with `-normal` for `-select`" => {
+                    Some(format!("{}-normal", name.strip_suffix("-select").unwrap()))
                 }
                 // Several modes with as many parents are in the same order.
                 _ => {
@@ -1310,60 +1434,30 @@ fn the_inheritance_table_matches_both_presets() {
     }
 }
 
+/// The examples in "Variables" move what they say they move.
 #[test]
-fn rebind_moves_the_short_keys_the_table_lists_and_no_others() {
-    let start = CHAPTER.find("| Key | The same as |").unwrap();
-    let mut listed = Vec::new();
-    for line in CHAPTER[start..]
-        .lines()
-        .skip(2)
-        .take_while(|line| line.starts_with('|'))
-    {
-        let mut cells = line.split('|').skip(1);
-        let (keys, same) = (cells.next().unwrap(), cells.next().unwrap());
-        for (key, menu) in keys.split('`').zip(same.split('`')).skip(1).step_by(2) {
-            listed.push((
-                key.to_owned(),
-                menu.to_owned(),
-                keys.contains("while typing"),
-            ));
-        }
+fn the_variable_examples_move_the_keys_written_with_them() {
+    let menu = block_after("#### Move a menu", 0);
+    let app = app_with(&menu, LINES);
+    for (key, works) in [
+        ("Ctrl-x f", true),
+        ("Ctrl-a v", true),
+        ("Ctrl-x G g", true),
+        ("Ctrl-x g g", false),
+        ("Space f", false),
+    ] {
+        assert_eq!(bound(&app, key), works, "{key}");
     }
-    let mut actual = std::collections::BTreeSet::new();
-    for binding in crate::keymap::default_keymap().bindings() {
-        let first = |sequence: &KeySequence| sequence.to_string();
-        if let Some(alias) = &binding.alias
-            && !first(alias).starts_with("Space ")
-            && !first(alias).starts_with("Ctrl-w ")
-            && first(&binding.sequence).starts_with("Space ")
-        {
-            actual.insert((alias.to_string(), binding.sequence.to_string()));
-        }
+    let own = block_after("#### A variable of your own", 0);
+    assert!(compile(&own).is_empty());
+    let app = app_with(&own, LINES);
+    assert!(bound(&app, "Space F5 a"));
+    let one = block_after("#### Move one key", 0);
+    assert!(compile(&one).is_empty());
+    let app = app_with(&one, LINES);
+    for (key, works) in [("Space L", true), ("Space g l", false), ("Space g g", true)] {
+        assert_eq!(bound(&app, key), works, "{key}");
     }
-    assert_eq!(
-        listed
-            .iter()
-            .map(|(key, menu, _)| (key.clone(), menu.clone()))
-            .collect::<std::collections::BTreeSet<_>>(),
-        actual
-    );
-    for (key, _, typing) in listed {
-        let source = format!("keys: {{rebind: {{{key:?}: F12}}}}");
-        let errors = compile(&source);
-        assert!(errors.is_empty(), "{key}: {errors:?}");
-        let mut app = app_with(&source, LINES);
-        if typing {
-            press(&mut app, "i");
-        }
-        assert!(bound(&app, "F12"), "{key}");
-        assert!(!bound(&app, &key), "{key}");
-    }
-    for key in ["g d", "m i", "z z", "i", "Space", "Ctrl-w"] {
-        assert!(!compile(&format!("keys: {{rebind: {{{key:?}: F12}}}}")).is_empty());
-    }
-    // The left side is the key in the preset, whatever the leader is.
-    let app = app_with("keys: {leader: Ctrl-x, rebind: {Space g: Leader G}}", LINES);
-    assert!(bound(&app, "Ctrl-x G g"));
 }
 
 /// The table of where Runyte looks for a key in a text file, with the Vim preset.
@@ -1385,7 +1479,7 @@ fn the_vim_lookup_table_matches_the_preset() {
     }
     let app = app_with("keys: {preset: vim}", "");
     let graph = app.keymap.mode_graph().unwrap();
-    for (mode, listed) in ["vim-normal", "visual"].into_iter().zip(listed) {
+    for (mode, listed) in ["text-normal", "text-select"].into_iter().zip(listed) {
         let chain: Vec<_> = graph
             .binding_chain(graph.id(mode).unwrap())
             .map(|id| graph.get(id).unwrap().name().to_owned())
@@ -1403,12 +1497,20 @@ fn the_short_form_of_a_buffer_type_sets_all_four_roles() {
     for (source, expected) in [
         (
             full.clone(),
-            ["plain", "commit-message-select", "insert", "replace"],
+            [
+                "plain",
+                "commit-message-select",
+                "text-insert",
+                "text-replace",
+            ],
         ),
-        (short.clone(), ["plain", "select", "insert", "replace"]),
+        (
+            short.clone(),
+            ["plain", "text-select", "text-insert", "text-replace"],
+        ),
         (
             format!("{short}keys: {{preset: vim}}\n"),
-            ["plain", "select", "insert", "replace"],
+            ["plain", "text-select", "text-insert", "text-replace"],
         ),
     ] {
         let app = app_with(&source, "");
@@ -1424,4 +1526,82 @@ fn the_short_form_of_a_buffer_type_sets_all_four_roles() {
         });
         assert_eq!(roles, expected);
     }
+}
+
+/// The terminals chapter binds `Ctrl-w t` to open a terminal from Normal.
+#[test]
+fn the_terminals_chapter_example_loads_and_binds_its_key() {
+    let chapter = include_str!("../../../docs/user-guide/terminals.md").replace("\r\n", "\n");
+    let start = chapter.find("```yaml\n").unwrap() + "```yaml\n".len();
+    let source = &chapter[start..start + chapter[start..].find("```").unwrap()];
+    assert_eq!(compile(source), [""; 0]);
+    let app = app_with(source, LINES);
+    assert!(matches!(
+        app.lookup_active_binding(&KeySequence::parse("Ctrl-w t").unwrap()),
+        crate::keymap::Lookup::Exact(binding) if binding.target.name() == "terminal-open"
+    ));
+}
+
+/// "Migrating to 0.6": every 0.6 example loads without a mistake, mouse
+/// gestures included, and every 0.5 example that is a whole configuration is
+/// reported rather than loaded silently, since 0.6 does not read it.
+#[test]
+fn the_migration_examples_load_and_the_0_5_ones_are_reported() {
+    let page = include_str!("../../../docs/user-guide/migrating-to-0.6.md").replace("\r\n", "\n");
+    let mut blocks = Vec::new();
+    let mut current: Option<String> = None;
+    for line in page.lines() {
+        match current.as_mut() {
+            None if line.trim_end() == "```yaml" => current = Some(String::new()),
+            None => {}
+            Some(_) if line.trim_end() == "```" => blocks.push(current.take().unwrap()),
+            Some(text) => {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+    }
+    let (mut new, mut old) = (0, 0);
+    for source in blocks {
+        let label = source.lines().next().unwrap_or("");
+        // A keybinds.d file, or a configuration: its first member decides.
+        let first = source
+            .lines()
+            .find(|line| !line.trim().is_empty() && !line.starts_with('#'))
+            .unwrap_or("");
+        let configuration = [
+            "keys:",
+            "key-tables:",
+            "buffer-types:",
+            "pointer:",
+            "modes:",
+        ]
+        .iter()
+        .any(|top| first.starts_with(top));
+        if !configuration {
+            continue;
+        }
+        let reports = || {
+            let mut reports = compile(&source);
+            reports.extend(advice(&source));
+            reports
+        };
+        if label.starts_with("# 0.5") {
+            old += 1;
+            assert!(!reports().is_empty(), "loaded silently:\n{source}");
+        } else if label.starts_with("# Before") {
+            // Valid in both versions, or an old name the renaming test covers.
+        } else {
+            new += 1;
+            assert_eq!(compile(&source), [""; 0], "{source}");
+            let document: serde_yaml::Value = serde_yaml::from_str(&source).unwrap();
+            let mut errors = Vec::new();
+            crate::keymap::pointer_tables::Tables::configured(document.get("pointer"), &mut errors);
+            assert_eq!(errors, [""; 0], "{source}");
+        }
+    }
+    assert!(
+        new >= 15 && old >= 7,
+        "checked {new} 0.6 and {old} 0.5 examples"
+    );
 }

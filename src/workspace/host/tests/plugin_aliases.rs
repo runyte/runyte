@@ -284,8 +284,11 @@ fn view_default_bindings_require_negotiation_and_respect_configuration() {
         .unwrap();
         let registered = host.app.plugins.commands.values().next().unwrap();
         assert_eq!(
-            registered.binding,
-            Some(crate::keymap::KeySequence::parse(configured.unwrap_or("-")).unwrap())
+            registered
+                .binding
+                .as_ref()
+                .or(registered.default_binding.as_ref()),
+            Some(&crate::keymap::KeySequence::parse(configured.unwrap_or("-")).unwrap())
         );
         assert!(
             host.app
@@ -333,7 +336,7 @@ fn view_bindings_follow_available_editing_roles_in_default_and_no_select_presets
         let (root, mut host) = super::host();
         if no_select {
             let config = serde_yaml::from_str(
-                "modes: {plugin-normal: {}}\nbuffer-types: {text: {normal: plugin-normal}}\nkeys: {preset: null, bind: {plugin-normal: {F6: open-command-palette}}}\n",
+                "key-tables: {plugin-normal: {bind: {F6: open-command-palette}}}\nbuffer-types: {text: {normal: plugin-normal}}\nkeys: {preset: null}\n",
             ).unwrap();
             host.app = App::new_configured_in_isolated_project(
                 root.path(),

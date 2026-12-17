@@ -2,7 +2,7 @@
 
 //! Bounded semantic programs, independent of their preset authoring format.
 
-use super::{BindingScope, BindingTarget, actions::Action};
+use super::{BindingScope, BindingTarget, KeySequence, actions::Action};
 use crate::command::Mode;
 
 pub const MAX_STEPS: usize = 16;
@@ -87,6 +87,87 @@ impl Condition {
             Self::MediaAtFit => "media-at-fit".into(),
             Self::MediaHasSelection => "media-has-selection".into(),
         }
+    }
+}
+
+/// The condition an entry holds under, its `when:` member: while it does
+/// not hold, the table has no entry for the key, which is then unbound there
+/// and typed if it is text, with no inherited entry taking its place.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EntryCondition {
+    /// The surface reading the key has no text field, or an empty one.
+    InputEmpty,
+    /// The editor runs in a persistent session.
+    PersistentSession,
+}
+
+impl EntryCondition {
+    pub const NAMES: &[&str] = &["input-empty", "persistent-session"];
+
+    pub fn parse(name: &str) -> Result<Self, String> {
+        match name {
+            "input-empty" => Ok(Self::InputEmpty),
+            "persistent-session" => Ok(Self::PersistentSession),
+            _ => Err(format!(
+                "unknown condition {name:?} for when; use {}",
+                Self::NAMES.join(", ")
+            )),
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::InputEmpty => "input-empty",
+            Self::PersistentSession => "persistent-session",
+        }
+    }
+
+    /// Why the condition can't be written on an entry of `mode` with
+    /// `keys` many keys, if it can't: each is read only where a later stage
+    /// has not yet given it a meaning elsewhere. `input-empty` holds in the
+    /// overlay lists, and `persistent-session` on a one-key entry of a
+    /// typing table, where it is read when the key is pressed.
+    pub fn refused_in(self, mode: Mode, keys: usize) -> Option<&'static str> {
+        match self {
+            Self::InputEmpty if mode != Mode::List => Some(
+                "when: input-empty is read only in the overlay lists for now: list, session-manager and tables that inherit them",
+            ),
+            Self::PersistentSession if !matches!(mode, Mode::Insert | Mode::Replace) => Some(
+                "when: persistent-session is read only in the typing tables for now: typing and the tables that inherit it",
+            ),
+            Self::PersistentSession if keys != 1 => {
+                Some("when: persistent-session is read only on an entry of one key for now")
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The step `terminal-send-key` sending `keys`.
+fn send_keys(keys: &KeySequence) -> Option<Action> {
+    crate::command::CommandInvocation::from_parts(
+        crate::command::CommandId::Editor(crate::command::EditorCommand::TerminalSendKey),
+        crate::command::InvocationParameters::OptionalText(Some(keys.to_string())),
+        crate::command::CommandExecutionContext::default(),
+    )
+    .ok()
+    .map(Action::Invocation)
+}
+
+/// Whether `action` is a `terminal-send-key` written without an `arg`.
+fn unsent_key(action: &Action) -> bool {
+    match action {
+        Action::Editor(command) => *command == crate::command::EditorCommand::TerminalSendKey,
+        Action::Invocation(invocation) => {
+            invocation.id()
+                == crate::command::CommandId::Editor(crate::command::EditorCommand::TerminalSendKey)
+                && !matches!(
+                    invocation.parameters(),
+                    crate::command::InvocationParameters::OptionalText(Some(_))
+                )
+        }
+        _ => false,
     }
 }
 
@@ -298,6 +379,53 @@ impl Program {
             return Err("program exceeds 16 total steps or 4 nesting levels");
         }
         Ok(program)
+    }
+
+    /// This program with `change` applied to each action.
+    fn map_actions(&self, change: &dyn Fn(&Action) -> Action) -> Self {
+        let steps = self
+            .steps()
+            .iter()
+            .map(|step| match step {
+                Step::Action(action) => Step::Action(change(action)),
+                Step::ActionWithOptions { action, options } => Step::ActionWithOptions {
+                    action: change(action),
+                    options: *options,
+                },
+                Step::If {
+                    condition,
+                    then,
+                    otherwise,
+                } => Step::If {
+                    condition: condition.clone(),
+                    then: Box::new(then.map_actions(change)),
+                    otherwise: Box::new(otherwise.map_actions(change)),
+                },
+            })
+            .collect();
+        Self::from_steps(steps).unwrap_or_else(|_| self.clone())
+    }
+
+    /// Whether a `terminal-send-key` in it has no `arg`, so it sends the
+    /// keys that end its binding.
+    pub fn sends_binding_keys(&self) -> bool {
+        self.iter().any(unsent_key)
+    }
+
+    /// This program with each `terminal-send-key` written without an `arg`
+    /// sending `keys`. The binding keeps its program as written, so an
+    /// export or a description shows no `arg` and a moved variable follows.
+    pub(crate) fn with_sent_keys(&self, keys: &KeySequence) -> Self {
+        if !self.sends_binding_keys() {
+            return self.clone();
+        }
+        self.map_actions(&|action| {
+            if unsent_key(action) {
+                send_keys(keys).unwrap_or_else(|| action.clone())
+            } else {
+                action.clone()
+            }
+        })
     }
 
     pub fn steps(&self) -> &[Step] {

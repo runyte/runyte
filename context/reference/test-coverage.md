@@ -15,7 +15,7 @@ cargo llvm-cov --locked --package runyte
 
 Native Windows Phase 1 adds a required MSVC build/lint/test job. Its coverage is
 provisional: no native Windows `cargo llvm-cov --locked --package runyte` baseline has
-been measured. The coverage badge and 89% enforced floor continue to describe
+been measured. The coverage badge and 90% enforced floor continue to describe
 Linux and macOS. Windows tests do not replace either existing coverage gate.
 The required `Native Windows` check passes only when its parts pass: an
 integration job (formatting, Clippy, binary, integration and documentation
@@ -75,7 +75,7 @@ toward it before it was withdrawn.
 
 CI uses `cargo-llvm-cov` 0.9.0, publishes the full per-file summary in the job
 summary, retains an HTML report as a `rust-coverage-html-<runner>` artifact for
-each Linux/macOS runner for 14 days, and fails below 89% total line coverage.
+each Linux/macOS runner for 14 days, and fails below 90% total line coverage.
 On pull requests, main pushes, manual full runs and nightly dev runs, the
 canonical instrumented suite is the test execution inside the existing required
 `Gates (ubuntu-latest)` and `Tests (macos-latest)` checks. There is no second
@@ -88,6 +88,20 @@ Adding a platform job does not establish a new measured baseline until that job
 has passed. The floor is deliberately below
 the observed baseline because conditional Linux and macOS code changes both the
 instrumented denominator and the paths available to a run on one platform.
+
+## 2026-12-17 — key tables, floor raised to 90%
+
+The `Gates (ubuntu-latest)` check of pull request
+[#335](https://github.com/runyte/runyte/pull/335) measured **93.68% total
+lines** on `x86_64-unknown-linux-gnu` with the canonical command, after the key
+tables redesign ([#329](https://github.com/runyte/runyte/issues/329)). The
+`aarch64-apple-darwin` job of the same run failed three tests before it
+reported coverage, so no macOS figure exists for this change yet; the last
+recorded macOS baseline is the lower of the two targets.
+
+The enforced floor is raised from 89% to 90%. The CI threshold, the policy
+test, the README badge and this register change together. Dated entries below
+that say the floor is 89% describe the floor at their date.
 
 ## 2026-11-27 — composable bindings, stage 4a
 

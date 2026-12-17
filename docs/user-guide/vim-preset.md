@@ -14,9 +14,7 @@ keys:
 ```
 
 When you save it on the settings page, the keys change straight away. The page
-updates `keys.preset` in every file that sets it: the main file and any
-[`keybinds.d`](configuration.md#themes-and-key-bindings-in-their-own-files)
-file, where `:write-config` leaves it.
+updates `keys.preset` in your configuration file.
 
 The preset is Vim-*style*, not Vim-compatible. Runyte is still a
 selection-first editor underneath. The preset gives you Vim's keys and, in the
@@ -27,25 +25,31 @@ still Runyte's. The differences we accept are listed
 ### What the preset is
 
 The preset is ordinary configuration, built into the editor: a `buffer-types`
-section, a `modes` section, and a `keys.bind` section. Your own configuration
-goes on top of it.
+section and a `key-tables` section. Your own configuration goes on top of it.
 
-A mode you define in `modes` merges its properties over the preset's mode of
-the same name, and an empty value (`~`) keeps the preset's value.
+A table you write under `key-tables` merges its properties over the preset's table
+of the same name, and an empty value (`~`) keeps the preset's value.
 
-A key you bind in a mode replaces the preset's binding for that key, however
-you spell it. It also removes the preset's keys that it is a prefix of, or
-that are a prefix of it. For example, binding `Z` alone in `vim-normal` removes
-the preset's `Z Z` and `Z Q`. The preset's other keys in that mode stay.
+A key you bind to an action in a table replaces the preset's binding for that
+key, however you spell it. It also removes the preset's keys that it is a prefix
+of, or that are a prefix of it. For example, binding `Z` alone in `vim-normal`
+removes the preset's `Z Z` and `Z Q`. The preset's other keys in that mode stay.
 
-A mistake in your key bindings, `modes` or `buffer-types` doesn't turn off the
+A `null` removes only that exact key. `Z: null` in `vim-normal` keeps `Z Z` and
+`Z Q`. To remove a menu, give each key in it `null`.
+
+A mistake in your `key-tables` or `buffer-types` doesn't turn off the
 Vim preset. Runyte leaves out the part with the mistake, which can be one key,
-a mode, or a whole section. If you bind one of the preset's keys and your
+a table, or a whole section. If you bind one of the preset's keys and your
 binding has a mistake, the key keeps the preset's binding. The `Key bindings`
 notification says what was left out.
 
-`keys.rebind`, `keys.leader`, `keys.window`, and the other `keys` settings work
-as they do with the Runyte preset.
+`keys.variables` and the other `keys` settings work as they do with the Runyte
+preset, and all of the Runyte preset's
+[variables](key-binding-reference.md#key-variables) are there. The Vim preset
+declares none of its own: its `g`, `z`, `m`, `i` and `a` are written as Vim spells
+them. Moving `Goto`, `Match` or `View` moves Runyte's keys under them and leaves
+Vim's own keys where they are.
 
 Your configuration file is never rewritten to include the preset. Help and
 key hints show the same bindings the keys run, and the
@@ -62,7 +66,7 @@ menu. `:` opens the command palette.
 
 Specialized buffer types (directory listings, the directory tree, help,
 settings, the Git pages, terminal review, rendered Markdown, comparisons)
-keep their own preset mode, which now inherits the Vim keys. A buffer type's
+keep their own preset mode, which inherits the Vim keys. A buffer type's
 own keys, such as `Enter` or `-` in a directory listing, take precedence.
 Media and PDF pages keep their Runyte keys, which already
 follow Vim's: `h j k l`, `Ctrl-f Ctrl-b Ctrl-d Ctrl-u`, `gg`, `G`, and `q` or

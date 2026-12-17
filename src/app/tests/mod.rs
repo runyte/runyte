@@ -180,6 +180,7 @@ fn production_source() -> String {
 }
 
 mod async_syntax;
+mod buffer_type_default;
 mod command_discovery;
 mod commands;
 mod compact_panes;
@@ -197,10 +198,10 @@ mod external_dispatch;
 mod final_line_break;
 mod floating;
 mod git;
-mod git_browser_keys;
 mod git_commit_keys;
 mod git_comparison;
 mod git_discovery;
+mod git_lists;
 mod git_merge_lifecycle;
 mod git_merges;
 mod guide_examples;
@@ -236,6 +237,7 @@ mod plugin_provider_save_preview;
 mod plugin_provider_saves;
 mod plugin_recovery;
 mod plugin_rich_views;
+mod plugin_table_commands;
 #[cfg(unix)]
 mod plugin_terminal_handoffs;
 mod plugin_validation;
@@ -314,14 +316,46 @@ fn close_test_terminals(app: &mut App) {
         cleanup();
     }
 }
+
+/// A `:plugins` row as the host publishes it, for tests that drive the plugin
+/// manager's list without starting a plugin.
+fn plugin_manager_entry(
+    index: usize,
+    id: &str,
+    phase: crate::plugin::manager::Phase,
+    owner: Option<usize>,
+) -> crate::plugin::manager::Entry {
+    crate::plugin::manager::Entry {
+        config_index: index,
+        configured_id: id.into(),
+        enabled: phase != crate::plugin::manager::Phase::Disabled,
+        valid: true,
+        phase,
+        owner,
+        granted: vec!["views".into(), "jobs".into()],
+        jobs: 1,
+        activities: 2,
+        helpers: 3,
+        cleanup: 0,
+        diagnostic: None,
+        compatibility: "Host 0.3.0; runyte-1; effective >=0.3.0, <0.4.0".into(),
+    }
+}
+
 #[test]
 fn configured_leader_is_owned_by_the_app_and_space_becomes_insertable() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Ctrl-x\n").expect("valid raw key configuration")),
+        keys: Some(
+            serde_yaml::from_str("variables: {Leader: Ctrl-x}\n")
+                .expect("valid raw key configuration"),
+        ),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
-    assert_eq!(app.keymap().leader(), KeyStroke::ctrl('x'));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        KeyStroke::ctrl('x')
+    );
     assert!(matches!(
         app.keymap().lookup(
             Mode::Normal,
@@ -350,7 +384,10 @@ fn malformed_key_configuration_reports_an_error_and_keeps_defaults() {
         ..Config::default()
     };
     let app = App::new(config, None).unwrap();
-    assert_eq!(app.keymap().leader(), KeyStroke::char(' '));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        KeyStroke::char(' ')
+    );
     let entries = app.notifications.entries();
     assert_eq!(
         entries
@@ -365,7 +402,7 @@ fn malformed_key_configuration_reports_an_error_and_keeps_defaults() {
             .iter()
             .any(|entry| entry.title == "Startup configuration")
     );
-    assert!(app.status.contains("1 key binding entries rejected"));
+    assert!(app.status.contains("1 key binding entry rejected"));
 }
 
 #[test]
@@ -385,7 +422,7 @@ fn explicit_null_key_configuration_is_reported_instead_of_treated_as_absent() {
 fn variant_specific_key_rejection_is_named_once_before_settings_change() {
     let config = Config {
         keys: Some(
-            serde_yaml::from_str("rebind:\n  Space e: Ctrl-h\n")
+            serde_yaml::from_str("variables: {Leader: Ctrl-h}\n")
                 .expect("valid raw key configuration"),
         ),
         ..Config::default()
@@ -395,18 +432,27 @@ fn variant_specific_key_rejection_is_named_once_before_settings_change() {
         .notifications
         .entries()
         .iter()
-        .find(|entry| entry.title == "Key bindings")
+        // The error, not the advice that the document preview's leader entry
+        // was left out where the leader stands.
+        .find(|entry| {
+            entry.title == "Key bindings"
+                && entry.severity != crate::notification::NotificationSeverity::Info
+        })
         .expect("variant rejection is reported");
-    assert!(notification.body.contains("fast_pane_keys=true:"));
+    assert!(
+        notification.body.contains("fast_pane_keys=true:"),
+        "{}",
+        notification.body
+    );
     assert!(!notification.body.contains("fast_pane_keys=false:"));
-    assert!(app.status.contains("1 key binding entries rejected"));
+    assert!(app.status.contains("1 key binding entry rejected"));
 }
 
 #[test]
 fn configured_spellings_reach_about_manual_help_and_the_tutorial() {
     let configured = || Config {
         keys: Some(
-            serde_yaml::from_str("leader: Ctrl-x\nwindow: Ctrl-a\n")
+            serde_yaml::from_str("variables: {Leader: Ctrl-x, Window: Ctrl-a}\n")
                 .expect("valid raw key configuration"),
         ),
         ..Config::default()
@@ -442,8 +488,11 @@ fn configured_spellings_reach_about_manual_help_and_the_tutorial() {
 mod counted_insert;
 mod key_actions;
 mod keymap_compilation;
+mod menu_titles;
 mod own_presets;
 mod program_undo;
+mod renamed_tables;
+mod table_section;
 mod temporary_command;
 mod vim_preset_mistakes;
 
@@ -462,7 +511,16 @@ mod document_preview;
 mod list_close;
 mod ui_list_menus;
 
+mod confirmation_options;
 mod confirmation_repeat;
+#[cfg(target_os = "linux")]
+mod control_decisions;
+mod control_families;
+mod control_plugin;
+mod control_router;
+mod control_sequences;
+mod control_text;
+mod paste_under_controls;
 mod ui_confirmations;
 
 #[test]
@@ -501,3 +559,60 @@ fn startup_constructor_refusals_name_the_configured_mode_and_search_directory() 
 
 mod action_discovery;
 mod word_classes;
+
+/// Advice both variants give is shown as it is; advice only one variant
+/// gives is labelled with it, as errors are. `Ctrl-j` in `common` is hidden
+/// in `text-typing` in both, and in `modal` and `typing` as well where the
+/// fast pane keys put their own `Ctrl-j`, so the two lines differ.
+#[test]
+fn advice_names_the_variant_that_gives_it() {
+    let config: crate::config::Config =
+        serde_yaml::from_str("key-tables: {common: {bind: {Ctrl-j: save}}}").unwrap();
+    let keymaps = crate::app::compile_configured_keymaps(&config);
+    assert!(keymaps.errors.is_empty(), "{:?}", keymaps.errors);
+    let hidden = |tables: &str| {
+        format!(
+            "key-tables.common.bind.Ctrl-j: the preset's own Ctrl-j comes first in {tables}; to change the key there, write it in that table"
+        )
+    };
+    assert_eq!(
+        keymaps.advice,
+        [
+            format!("fast_pane_keys=false: {}", hidden("text-typing")),
+            format!(
+                "fast_pane_keys=true: {}",
+                hidden("modal, text-typing and typing")
+            ),
+        ]
+    );
+    // Both variants: unlabelled, and past three tables shortened to a count.
+    let config: crate::config::Config =
+        serde_yaml::from_str("key-tables: {modal: {bind: {Enter: save}}}").unwrap();
+    let keymaps = crate::app::compile_configured_keymaps(&config);
+    assert_eq!(keymaps.advice.len(), 1, "{:?}", keymaps.advice);
+    let line = &keymaps.advice[0];
+    assert!(
+        line.starts_with("key-tables.modal.bind.Enter: the preset's own Enter comes first in ")
+            && line.contains(" more tables; to change the key there, write it in that table"),
+        "{line}"
+    );
+}
+
+/// Under the Vim preset `w` in `modal` is hidden by Vim's `op-motions`,
+/// which every Normal and Visual mode reads before `modal`; that is said.
+#[test]
+fn a_key_hidden_by_a_table_read_through_use_bindings_is_said() {
+    let config: crate::config::Config =
+        serde_yaml::from_str("keys: {preset: vim}\nkey-tables: {modal: {bind: {w: save}}}")
+            .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    assert_eq!(compiled.advice.len(), 1, "{:?}", compiled.advice);
+    assert!(
+        compiled.advice[0]
+            .starts_with("key-tables.modal.bind.w: the preset's own w comes first in op-motions"),
+        "{:?}",
+        compiled.advice
+    );
+}

@@ -48,7 +48,7 @@ fn taken(app: &mut App) -> Vec<ViewAction> {
 #[test]
 fn media_conditions_follow_the_view_the_window_reports() {
     let root = TestRuntimeRoot::new("media-conditions").unwrap();
-    let source = "keys:\n  bind:\n    media:\n      F6: {if: media-at-fit, then: [media-zoom-in], else: [media-fit]}\n      F7: {if: media-has-selection, then: [media-selection-clear], else: [media-select-all]}\n";
+    let source = "key-tables:\n  media-normal:\n    bind:\n      F6: {if: media-at-fit, then: [media-zoom-in], else: [media-fit]}\n      F7: {if: media-has-selection, then: [media-selection-clear], else: [media-select-all]}\n";
     for name in ["pages.pdf", "photo.png"] {
         let mut app = media_app(&root, name, source);
         let report = |app: &App, zoom, selected, revision| ViewReport {
@@ -98,9 +98,9 @@ fn media_programs_of_several_steps_see_what_earlier_steps_did() {
     let mut app = media_app(
         &root,
         "pages.pdf",
-        "keys:
-  bind:
-    media:
+        "key-tables:
+  media-normal:
+    bind:
       F6:
         - media-zoom-in
         - if: media-at-fit
@@ -132,7 +132,7 @@ fn media_programs_of_several_steps_see_what_earlier_steps_did() {
 #[test]
 fn media_leave_and_selection_clear_do_one_thing_and_keep_the_mode() {
     let root = TestRuntimeRoot::new("media-leave").unwrap();
-    let source = "keys:\n  bind:\n    media: {F6: media-leave, F7: media-selection-clear, F8: [media-leave, pane-split-vertical]}\n";
+    let source = "key-tables:\n  media-normal: {bind: {F6: media-leave, F7: media-selection-clear, F8: [media-leave, pane-split-vertical]}}\n";
     for name in ["pages.pdf", "photo.png"] {
         let mut app = media_app(&root, name, source);
         // Neither looks at the zoom or the other's state, unlike the back key.
@@ -197,8 +197,9 @@ fn macros_replay_media_programs_against_the_view_they_meet() {
         "pages.pdf",
         "keys:
   macros: {step-back: '<F6><F6>'}
-  bind:
-    media:
+key-tables:
+  media-normal:
+    bind:
       F6: {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}
       F7: {macro: step-back}
       F8: {macro-keys: '<F6><F6><F6>'}
@@ -233,9 +234,10 @@ fn macros_replay_media_programs_against_the_view_they_meet() {
 #[test]
 fn only_media_buffer_types_accept_the_media_programs() {
     let compile = |mode: &str, binding: &str| {
-        let config: Config =
-            serde_yaml::from_str(&format!("keys: {{bind: {{{mode}: {{F6: {binding}}}}}}}"))
-                .unwrap();
+        let config: Config = serde_yaml::from_str(&format!(
+            "key-tables: {{{mode}: {{bind: {{F6: {binding}}}}}}}"
+        ))
+        .unwrap();
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .errors
     };
@@ -247,20 +249,20 @@ fn only_media_buffer_types_accept_the_media_programs() {
         "{if: media-has-selection, then: [show-help], else: []}",
     ];
     for binding in bindings {
-        for mode in ["media", "media-select"] {
+        for mode in ["media-normal", "media-select"] {
             let errors = compile(mode, binding);
             assert!(errors.is_empty(), "{mode} {binding}: {errors:?}");
         }
         for mode in [
-            "normal",
-            "select",
-            "insert",
-            "pdf-pages",
+            "text-normal",
+            "text-select",
+            "text-insert",
+            "pdf-pages-normal",
             "pdf-pages-select",
-            "directory",
-            "directory-tree",
-            "terminal",
-            "help",
+            "directory-normal",
+            "directory-tree-normal",
+            "terminal-normal",
+            "help-normal",
             "list",
         ] {
             let page_list = mode.starts_with("pdf-pages") && binding == "media-leave";
@@ -272,11 +274,16 @@ fn only_media_buffer_types_accept_the_media_programs() {
         }
     }
     // The default keys spell out media-back, which other keys may still name.
-    for mode in ["media", "media-select", "pdf-pages", "pdf-pages-select"] {
+    for mode in [
+        "media-normal",
+        "media-select",
+        "pdf-pages-normal",
+        "pdf-pages-select",
+    ] {
         let errors = compile(mode, "media-back");
         assert!(errors.is_empty(), "{mode}: {errors:?}");
     }
-    assert!(!compile("normal", "media-back").is_empty());
+    assert!(!compile("text-normal", "media-back").is_empty());
     // Leaving reaches a page list or a directory, so only what works in both
     // can follow.
     for (tail, accepted) in [
@@ -286,15 +293,15 @@ fn only_media_buffer_types_accept_the_media_programs() {
         ("media-show-page", false),
         ("directory-open-parent", false),
     ] {
-        let errors = compile("media", &format!("[media-leave, {tail}]"));
+        let errors = compile("media-normal", &format!("[media-leave, {tail}]"));
         assert_eq!(errors.is_empty(), accepted, "{tail}: {errors:?}");
     }
-    let errors = compile("pdf-pages", "[media-leave, directory-open-parent]");
+    let errors = compile("pdf-pages-normal", "[media-leave, directory-open-parent]");
     assert!(errors.is_empty(), "{errors:?}");
-    assert!(!compile("pdf-pages", "[media-leave, media-show-page]").is_empty());
+    assert!(!compile("pdf-pages-normal", "[media-leave, media-show-page]").is_empty());
     // A guard keeps a shared binding's condition away from other buffer types.
     let errors = compile(
-        "normal",
+        "text-normal",
         "{if: {buffer-type: media}, then: [{if: media-at-fit, then: [show-help], else: []}], else: []}",
     );
     assert!(errors.is_empty(), "{errors:?}");
@@ -324,14 +331,14 @@ fn media_back_keys_do_what_media_back_does() {
     };
     for preset in ["runyte", "vim"] {
         let source = format!(
-            "modes:
-  hooked: {{inherits: media, after-each: [media-zoom-in]}}
-keys:
-  preset: {preset}
-  bind:
-    media:
+            "key-tables:
+  media-normal:
+    bind:
       F7: media-back
       F8: {{action: mode-enter, arg: hooked}}
+  hooked: {{inherits: media-normal, after-each: [media-zoom-in]}}
+keys:
+  preset: {preset}
 "
         );
         for name in ["pages.pdf", "photo.png"] {
@@ -452,8 +459,9 @@ fn page_list_back_keys_do_what_media_back_does() {
         )
     };
     for preset in ["runyte", "vim"] {
-        let source =
-            format!("keys:\n  preset: {preset}\n  bind: {{pdf-pages: {{F7: media-back}}}}\n");
+        let source = format!(
+            "keys:\n  preset: {preset}\nkey-tables: {{pdf-pages-normal: {{bind: {{F7: media-back}}}}}}\n"
+        );
         for gone in [false, true] {
             for setup in ["", "v", "v j", "v C j", "C", "x"] {
                 for back in ["Esc", "q"] {

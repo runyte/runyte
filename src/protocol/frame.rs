@@ -348,6 +348,7 @@ fn same_editor_shell(old: &EditorSnapshot, new: &EditorSnapshot) -> bool {
         window_bindings,
         window_authored,
         window_guard,
+        window_choices,
         preview_bindings,
         preview_fallback,
         preview_source,
@@ -373,6 +374,7 @@ fn same_editor_shell(old: &EditorSnapshot, new: &EditorSnapshot) -> bool {
         && window_bindings == &new.window_bindings
         && window_authored == &new.window_authored
         && window_guard == &new.window_guard
+        && window_choices == &new.window_choices
         && preview_bindings == &new.preview_bindings
         && preview_fallback == &new.preview_fallback
         && preview_source == &new.preview_source
@@ -737,6 +739,9 @@ pub struct EditorSnapshot {
     pub window_bindings: Vec<WindowBinding>,
     pub window_authored: u8,
     pub window_guard: u8,
+    /// The option keys `window_guard` keeps from window bindings, at most
+    /// `native_window::Bindings::MAX_CHOICES`.
+    pub window_choices: Vec<char>,
     pub preview_bindings: Vec<PreviewBinding>,
     pub preview_fallback: Vec<PreviewBinding>,
     pub preview_source: Option<(usize, usize)>,
@@ -851,6 +856,7 @@ impl From<core::EditorSnapshot> for EditorSnapshot {
             preview_unavailable: value.preview_bindings.unavailable,
             window_authored: value.window_bindings.authored(),
             window_guard: value.window_bindings.guard(),
+            window_choices: value.window_bindings.choices().to_vec(),
             window_bindings: value
                 .window_bindings
                 .entries()
@@ -953,8 +959,12 @@ impl TryFrom<EditorSnapshot> for core::EditorSnapshot {
                 })
                 .collect::<Result<Vec<_>, String>>()?,
         )?;
-        let window_bindings =
-            window_bindings.with_policy(value.window_authored, value.window_guard)?;
+        if value.window_choices.len() > crate::keymap::native_window::Bindings::MAX_CHOICES {
+            return Err("too many window guard choices".into());
+        }
+        let window_bindings = window_bindings
+            .with_policy(value.window_authored, value.window_guard)?
+            .with_choices(value.window_choices)?;
         Ok(Self {
             preview_bindings,
             preview_source: value.preview_source,
@@ -1396,6 +1406,7 @@ mod tests {
                 window_bindings: Vec::new(),
                 window_authored: 0,
                 window_guard: 0,
+                window_choices: Vec::new(),
                 preview_bindings: Vec::new(),
                 preview_fallback: Vec::new(),
                 preview_source: None,
@@ -1824,6 +1835,44 @@ mod tests {
         let mut wire = serde_json::to_value(&next).unwrap();
         wire["editor"]["window_bindings"][0]["action"] = serde_json::json!("Unknown");
         assert!(serde_json::from_value::<HostFrame>(wire).is_err());
+    }
+
+    #[test]
+    fn window_guard_choices_travel_bounded_and_keep_their_keys_from_authored_bindings() {
+        use crate::input::{KeyCode, KeyStroke, Modifiers};
+        let base = terminal_frame(1, 1, 'x');
+        let mut next = base.clone();
+        let ctrl_r = KeyStroke::new(KeyCode::Char('r'), Modifiers::CONTROL).canonical_for_binding();
+        next.editor.window_bindings = vec![WindowBinding {
+            key: ctrl_r.into(),
+            action: WindowAction::FontIncrease,
+        }];
+        next.editor.window_authored = 1;
+        next.editor.window_guard = crate::keymap::native_window::Bindings::GUARD_PATH_CHOICE;
+        next.editor.window_choices = vec!['r', 's'];
+        assert!(EditorDamageFrame::between(&base, &next).is_none());
+        let decoded: HostFrame =
+            serde_json::from_slice(&serde_json::to_vec(&next).unwrap()).unwrap();
+        let editor = core::EditorSnapshot::try_from(decoded.editor).unwrap();
+        assert_eq!(editor.window_bindings.choices(), ['r', 's']);
+        assert_eq!(
+            editor.window_bindings.lookup(ctrl_r),
+            None,
+            "the menu's key"
+        );
+        // Without the choice, the authored key is the window's again.
+        let mut other = next.editor.clone();
+        other.window_choices = vec!['s'];
+        let editor = core::EditorSnapshot::try_from(other).unwrap();
+        assert_eq!(
+            editor.window_bindings.lookup(ctrl_r),
+            Some(crate::keymap::native_window::Action::FontSize(1))
+        );
+        for choices in [vec!['r'; 9], vec!['-'], vec!['é']] {
+            let mut editor = next.editor.clone();
+            editor.window_choices = choices;
+            assert!(core::EditorSnapshot::try_from(editor).is_err());
+        }
     }
 
     #[test]

@@ -5,9 +5,6 @@ src/app/binding_modes.rs	restore_binding_mode	1	role adapter: captured role iden
 src/app/binding_modes.rs	role_available	4	role adapter: public editing-role identity, lookup or destination selection
 src/app/binding_modes.rs	motion_policy	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/binding_modes.rs	source_unbound_key_policy	2	role adapter: public editing-role identity, lookup or destination selection
-src/app/context_access.rs	handle_context_input	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/context_access.rs	context_structural_key	1	role adapter: public editing-role identity, lookup or destination selection
-src/app/context_access.rs	context_review_motion_keys	3	role adapter: public editing-role identity, lookup or destination selection
 src/app/directory_tree.rs	handle_directory_tree_command	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/directory_tree.rs	enter_directory_tree	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/directory_tree.rs	open_tree_destination	1	role adapter: public editing-role identity, lookup or destination selection
@@ -41,7 +38,7 @@ src/app/input.rs	handle_input_action	2	role adapter: public editing-role identit
 src/app/input.rs	handle_pointer_repeated	9	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	open_pointer_link	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	handle_key_stroke	4	role adapter: public editing-role identity, lookup or destination selection
-src/app/input.rs	handle_command	2	role adapter: public editing-role identity, lookup or destination selection
+src/app/prompt_input.rs	prompt_step	2	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	execute_editor_command_with_address	4	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	finish_prompt	1	role adapter: public editing-role identity, lookup or destination selection
 src/app/input.rs	enter_normal_mode	1	role adapter: public editing-role identity, lookup or destination selection
@@ -81,38 +78,41 @@ src/help.rs	render_document_with_descriptions	3	role adapter: contextual prose a
 src/input_grammar.rs	unbound	2	role adapter: graphless legacy input-policy fallback
 src/key_hints.rs	literal_input	2	role adapter: public editing-role identity, lookup or destination selection
 src/key_hints.rs	observe_at_named	4	role adapter: public editing-role identity, lookup or destination selection
+src/key_spelling.rs	prefix_spelling	4	role adapter: public editing-role identity, lookup or destination selection
 src/keymap/actions.rs	mode_name	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	mode_slice	8	role adapter: registry construction, admission or mode-flow validation
-src/keymap/actions.rs	terminal_copies	3	role adapter: registry construction, admission or mode-flow validation
-src/keymap/actions.rs	missing_way_out	3	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	is_default	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	missing_way_out	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	reaches_command_palette	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	is_reserved	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	parse_rule_in	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/actions.rs	resolve_action	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	apply	8	role adapter: registry construction, admission or mode-flow validation
-src/keymap/configured.rs	compile_checked	6	role adapter: registry construction, admission or mode-flow validation
-src/keymap/flow.rs	step_path	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/flow.rs	step_path	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/flow.rs	build_admission_inventory	6	role adapter: registry construction, admission or mode-flow validation
 src/keymap/mode_graph.rs	editing_mode	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	mode_for	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	contexts	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/named.rs	read_tables	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/named.rs	apply_candidate	5	role adapter: registry construction, admission or mode-flow validation
 src/keymap/native_preview.rs	is_preset_back	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/native_preview.rs	project	3	role adapter: registry construction, admission or mode-flow validation
 src/keymap/presets.rs	modes	4	role adapter: registry construction, admission or mode-flow validation
-src/keymap/presets.rs	bindings	4	role adapter: registry construction, admission or mode-flow validation
-src/keymap/scopes.rs	admit	8	role adapter: registry construction, admission or mode-flow validation
+src/keymap/presets.rs	reach	4	role adapter: registry construction, admission or mode-flow validation
+src/keymap/program.rs	refused_in	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap/scopes.rs	admit	7	role adapter: registry construction, admission or mode-flow validation
 src/keymap/scopes.rs	reference	6	role adapter: registry construction, admission or mode-flow validation
-src/keymap/scopes.rs	validate_keys	8	role adapter: registry construction, admission or mode-flow validation
+src/keymap/scopes.rs	validate_keys	6	role adapter: registry construction, admission or mode-flow validation
+src/keymap/terminal_input.rs	terminal_clipboard_key	1	role adapter: registry construction, admission or mode-flow validation
+src/keymap/terminal_input.rs	terminal_input_route_named	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap/step.rs	compile	2	role adapter: registry construction, admission or mode-flow validation
-src/keymap/terminal_input.rs	build	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap/ui/merge.rs	merge_lookup	1	role adapter: public editing-role identity, lookup or destination selection
 src/keymap/validate.rs	<module>	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/validate.rs	namespace_place	4	role adapter: diagnostics name the role a mode is reached through
-src/keymap/validate.rs	with_input_policy	9	role adapter: registry construction, admission or mode-flow validation
+src/keymap/validate.rs	with_input_policy	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	visible_in	2	role adapter: registry construction, admission or mode-flow validation
-src/keymap.rs	with_plugin_bindings	2	role adapter: registry construction, admission or mode-flow validation
+src/keymap.rs	with_named_plugin_bindings	2	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	rebuild_lookup_index	4	role adapter: registry construction, admission or mode-flow validation
-src/keymap.rs	terminal_clipboard_key	1	role adapter: registry construction, admission or mode-flow validation
 src/keymap.rs	lookup_entry	4	role adapter: registry construction, admission or mode-flow validation
 src/ui.rs	cursor	4	role adapter: legacy theme color slots and inactive terminal presentation
 src/ui.rs	terminal_preview_lines	1	role adapter: legacy theme color slots and inactive terminal presentation

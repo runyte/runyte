@@ -2,7 +2,7 @@
 
 //! Resolves authored key markers against one active keymap.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::command::Mode;
@@ -71,12 +71,64 @@ pub(crate) fn resolve_with_map(
     template: &str,
     keymap: &Keymap,
 ) -> Result<(ResolvedText, Vec<usize>), String> {
+    let mut first = None;
+    let resolved = resolve_into(template, keymap, &mut |error| {
+        first.get_or_insert(error);
+    });
+    match first {
+        Some(error) => Err(error),
+        None => Ok(resolved),
+    }
+}
+
+/// [`resolve_with_map`] for a page shown to a person, which never fails: a
+/// marker that does not resolve is shown as it is written. Runyte escapes the
+/// text people and plugins write, so only Runyte's own markers are read; with
+/// a built-in keymap every one of them must resolve, which debug builds check.
+pub(crate) fn resolve_leniently(template: &str, keymap: &Keymap) -> (ResolvedText, Vec<usize>) {
+    #[cfg(test)]
+    let built_in = STRICT.get()
+        || [false, true]
+            .into_iter()
+            .any(|fast| std::ptr::eq(keymap, &*crate::keymap::keymap_for(fast)));
+    #[cfg(not(test))]
+    let built_in = [false, true]
+        .into_iter()
+        .any(|fast| std::ptr::eq(keymap, &*crate::keymap::keymap_for(fast)));
+    resolve_into(template, keymap, &mut |error| {
+        debug_assert!(!built_in, "a built-in key marker did not resolve: {error}");
+    })
+}
+
+/// The text of `template` with every marker resolved, or `None` when one
+/// names an action or a prefix the keymap leaves unbound.
+pub(crate) fn resolve_bound(template: &str, keymap: &Keymap) -> Option<String> {
+    let mut failed = false;
+    let text = resolve_into(template, keymap, &mut |_| failed = true)
+        .0
+        .text;
+    (!failed && !text.contains("[unbound")).then_some(text)
+}
+
+/// The text of [`resolve_leniently`].
+pub(crate) fn resolve_text(template: &str, keymap: &Keymap) -> String {
+    resolve_leniently(template, keymap).0.text
+}
+
+/// Resolves the markers of `template`, telling `failed` of each that does
+/// not resolve and keeping it as it is written.
+fn resolve_into(
+    template: &str,
+    keymap: &Keymap,
+    failed: &mut dyn FnMut(String),
+) -> (ResolvedText, Vec<usize>) {
     let mut text = String::new();
     let mut substitutions = Vec::new();
     let mut offsets = vec![0; template.chars().count() + 1];
     let mut at = 0;
     let mut source_character = 0;
     let mut output_character = 0;
+    let mut views = Views::new(keymap);
     while at < template.len() {
         offsets[source_character] = output_character;
         let rest = &template[at..];
@@ -103,17 +155,34 @@ pub(crate) fn resolve_with_map(
                 .into_iter()
                 .find(|kind| rest[1..].starts_with(kind))
         {
-            let Some(close) = rest.find('}') else {
-                return Err(format!("unterminated {{{kind} marker"));
+            let spelling = match rest.find('}') {
+                None => Err(format!("unterminated {{{kind} marker")),
+                Some(close) => {
+                    let body = &rest[1 + kind.len()..close];
+                    match kind {
+                        "key:" => command_spelling(body, &mut views),
+                        "binding:" => binding_spelling(body, &mut views),
+                        "prefix:" => prefix_spelling(body, keymap),
+                        "literal-key:" => KeyStroke::parse(body).map(|key| key.label()),
+                        "ui:" => keymap.ui().named_label(body),
+                        _ => unreachable!(),
+                    }
+                    .map(|spelling| (close, spelling))
+                }
             };
-            let body = &rest[1 + kind.len()..close];
-            let spelling = match kind {
-                "key:" => command_spelling(body, keymap)?,
-                "binding:" => binding_spelling(body, keymap)?,
-                "prefix:" => prefix_spelling(body, keymap)?,
-                "literal-key:" => KeyStroke::parse(body)?.label(),
-                "ui:" => keymap.ui().named_label(body)?,
-                _ => unreachable!(),
+            let (close, spelling) = match spelling {
+                Ok(resolved) => resolved,
+                Err(error) => {
+                    // Kept as written: the brace goes through as text, and
+                    // what follows it is read again.
+                    failed(error);
+                    text.push('{');
+                    at += 1;
+                    source_character += 1;
+                    output_character += 1;
+                    offsets[source_character] = output_character;
+                    continue;
+                }
             };
             let start = output_character;
             text.push_str(&spelling);
@@ -135,16 +204,41 @@ pub(crate) fn resolve_with_map(
         output_character += 1;
         offsets[source_character] = output_character;
     }
-    Ok((
+    (
         ResolvedText {
             text,
             substitutions,
         },
         offsets,
-    ))
+    )
 }
 
-fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
+/// The bindings each mode reads in each buffer type, computed once for all
+/// the markers of one text.
+struct Views<'a> {
+    keymap: &'a Keymap,
+    read: HashMap<(Mode, BindingScope), Vec<&'a Binding>>,
+}
+
+impl<'a> Views<'a> {
+    fn new(keymap: &'a Keymap) -> Self {
+        Self {
+            keymap,
+            read: HashMap::new(),
+        }
+    }
+
+    /// [`Keymap::bindings_for_scope`].
+    fn bindings_for_scope(&mut self, mode: Mode, scope: BindingScope) -> &[&'a Binding] {
+        let keymap = self.keymap;
+        self.read
+            .entry((mode, scope))
+            .or_insert_with(|| keymap.bindings_for_scope(mode, scope).collect())
+    }
+}
+
+fn command_spelling(body: &str, views: &mut Views<'_>) -> Result<String, String> {
+    let keymap = views.keymap;
     let mut pieces = body.split(':');
     let name = pieces.next().unwrap_or_default();
     let role = match pieces.next() {
@@ -161,7 +255,7 @@ fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
             && binding.target.name() == name
             && binding.role == role
     }) {
-        return binding_spelling(&original.sequence.to_string(), keymap);
+        return binding_spelling(&original.sequence.to_string(), views);
     }
     let matches = keymap
         .bindings()
@@ -193,7 +287,7 @@ fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
             original,
             &original.sequence,
             &original.modes[..1],
-            keymap,
+            views,
         ));
     }
     if default_keymap()
@@ -208,7 +302,7 @@ fn command_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
     ))
 }
 
-fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
+fn binding_spelling(body: &str, views: &mut Views<'_>) -> Result<String, String> {
     let default = KeySequence::parse(body)?;
     let originals = default_keymap()
         .bindings()
@@ -223,7 +317,7 @@ fn binding_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
         .alias_modes
         .filter(|_| original.alias.as_ref() == Some(&default))
         .unwrap_or(original.modes);
-    Ok(original_spelling(original, &default, modes, keymap))
+    Ok(original_spelling(original, &default, modes, views))
 }
 
 /// How `keymap` types in `modes` what the default preset binds as `original`
@@ -232,12 +326,14 @@ fn original_spelling(
     original: &Binding,
     default: &KeySequence,
     modes: &[Mode],
-    keymap: &Keymap,
+    views: &mut Views<'_>,
 ) -> String {
+    let keymap = views.keymap;
     let mut by_mode = Vec::new();
     for &mode in modes {
-        let mut candidates = keymap
+        let mut candidates = views
             .bindings_for_scope(mode, original.scope)
+            .iter()
             .filter(|binding| {
                 binding.macro_binding == original.macro_binding
                     && (binding.program == original.program
@@ -300,11 +396,19 @@ fn prefix_spelling(body: &str, keymap: &Keymap) -> Result<String, String> {
     keymap
         .spelling_for_default(&default)
         .map(|sequence| {
-            if keymap
-                .namespaces()
-                .iter()
-                .any(|namespace| namespace.sequence == *sequence)
-            {
+            // A prefix works while keys follow it, with a title or without,
+            // in some buffer type: a terminal's own keys can outlive the
+            // others.
+            if BindingScope::ALL.iter().any(|&scope| {
+                [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace]
+                    .into_iter()
+                    .any(|mode| {
+                        matches!(
+                            keymap.lookup_in(mode, scope, sequence),
+                            crate::keymap::Lookup::Prefix(_)
+                        )
+                    })
+            }) {
                 sequence.to_string()
             } else {
                 format!("[unbound prefix: {body}]")
@@ -359,6 +463,36 @@ pub(crate) fn stale_namespace_literals(template: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
+thread_local! {
+    static STRICT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with every page resolved strictly on this thread, as Runyte's own
+/// pages are against the built-in Runyte keymaps: for a keymap compiled from
+/// a configuration that names no text of a person's own, such as the Vim
+/// preset's.
+#[cfg(test)]
+pub(crate) fn strictly<T>(f: impl FnOnce() -> T) -> T {
+    STRICT.set(true);
+    let result = f();
+    STRICT.set(false);
+    result
+}
+
+/// The Vim preset's keymaps, without and with the fast-pane keys.
+#[cfg(test)]
+pub(crate) fn vim_keymaps() -> [std::sync::Arc<Keymap>; 2] {
+    [false, true].map(|fast| {
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str("keys: {preset: vim}").unwrap(),
+            &crate::keymap::keymap_for(fast),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        compiled.keymap
+    })
+}
+
+#[cfg(test)]
 pub(crate) fn assert_authored_template(template: &str) {
     assert_eq!(
         stale_namespace_literals(template),
@@ -378,6 +512,37 @@ mod tests {
     use serde_yaml::Value;
 
     use super::*;
+
+    /// Runyte's own pages resolve every marker against the Vim preset's
+    /// keymaps too, whose pointers the debug check does not know.
+    #[test]
+    fn runyte_pages_resolve_strictly_under_the_vim_preset() {
+        for keymap in vim_keymaps() {
+            strictly(|| {
+                for &scope in BindingScope::ALL {
+                    for topic in [crate::help::HelpTopic::for_context(scope)]
+                        .into_iter()
+                        .chain(crate::help::HelpTopic::ALL.iter().copied())
+                    {
+                        for read_only in [false, true] {
+                            crate::help::render(
+                                topic,
+                                crate::command::GrammarKind::Runyte,
+                                scope,
+                                &keymap,
+                                read_only,
+                            );
+                        }
+                    }
+                }
+                crate::manual::render_document_for(&keymap);
+                crate::about::render_document_for(&keymap);
+                for template in actionable::ALL {
+                    resolve_text(template, &keymap);
+                }
+            });
+        }
+    }
 
     #[test]
     fn unicode_marker_offsets_and_escaped_boundaries_stay_exact() {
@@ -454,18 +619,17 @@ mod tests {
 
     #[test]
     fn configured_spellings_follow_the_resolved_registry() {
-        let value: Value =
-            serde_yaml::from_str("leader: Ctrl-x\nrebind:\n  Space g: Leader G\n").unwrap();
+        let value: Value = serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap();
         let compiled = crate::keymap::configured::compile(&value, default_keymap());
         let rendered = resolve("{binding:Space g l}", &compiled.keymap).unwrap();
-        assert_eq!(rendered.text, "Ctrl-x G l");
+        assert_eq!(rendered.text, "Ctrl-x g l");
     }
 
     #[test]
     fn equivalent_plain_invocation_keeps_the_authored_spelling() {
-        let compiled = crate::keymap::configured::compile(
+        let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(
-                "bind: {normal: {'Space r': null, F6: reload}, select: {'Space r': null, F6: reload}}",
+                "key-tables: {text-normal: {bind: {'Space r': null, F6: reload}}, text-select: {bind: {'Space r': null, F6: reload}}}",
             )
             .unwrap(),
             default_keymap(),
@@ -487,13 +651,12 @@ mod tests {
             resolve("{binding:Space ?}", &compiled.keymap).unwrap().text
         };
         assert_eq!(
-            label("keys: {bind: {select: {Space ?: null}}}"),
+            label("key-tables: {text-select: {bind: {Space ?: null}}}"),
             "Space ? (NOR) / [unbound: show-help] (SEL)"
         );
         assert_eq!(
             label(
-                "modes: {normal: {display-name: NAV}, select: {display-name: PICK}}\n\
-                 keys: {bind: {select: {Space ?: null}}}"
+                "key-tables: {text-select: {display-name: PICK, bind: {Space ?: null}}, text-normal: {display-name: NAV}}"
             ),
             "Space ? (NAV) / [unbound: show-help] (PICK)"
         );
@@ -510,9 +673,11 @@ mod tests {
         let rebound = Keymap::new(bindings).unwrap();
         assert_eq!(resolve("{binding:d}", &rebound).unwrap().text, "F6");
 
-        let replaced = crate::keymap::configured::compile(
-            &serde_yaml::from_str("bind: {normal: {d: cut-selection}, select: {d: cut-selection}}")
-                .unwrap(),
+        let replaced = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str(
+                "key-tables: {text-normal: {bind: {d: cut-selection}}, text-select: {bind: {d: cut-selection}}}",
+            )
+            .unwrap(),
             default_keymap(),
         );
         assert!(replaced.errors.is_empty(), "{:?}", replaced.errors);
@@ -523,11 +688,9 @@ mod tests {
     }
 
     #[test]
-    fn sentinel_map_moves_both_prefixes_a_namespace_and_an_alias_in_both_variants() {
-        let value: Value = serde_yaml::from_str(
-            "leader: Ctrl-x\nwindow: Ctrl-a\nrebind:\n  Space g: Leader G\n  \",\": F12\n",
-        )
-        .unwrap();
+    fn sentinel_map_moves_both_prefixes_and_their_namespaces_in_both_variants() {
+        let value: Value =
+            serde_yaml::from_str("variables: {Leader: Ctrl-x, Window: Ctrl-a}\n").unwrap();
         for fast in [false, true] {
             let built_in = crate::keymap::keymap_for(fast);
             let compiled = crate::keymap::configured::compile(&value, &built_in);
@@ -537,7 +700,7 @@ mod tests {
                 &compiled.keymap,
             )
             .unwrap();
-            assert_eq!(rendered.text, "Ctrl-x Ctrl-a Ctrl-x G Ctrl-x G l F12");
+            assert_eq!(rendered.text, "Ctrl-x Ctrl-a Ctrl-x g Ctrl-x g l ,");
             for template in actionable::ALL {
                 let rendered = resolve(template, &compiled.keymap).unwrap();
                 assert!(!rendered.text.contains("{binding:"));
@@ -549,7 +712,7 @@ mod tests {
     fn ui_markers_resolve_effective_actions_and_escape_external_text() {
         let compiled = crate::keymap::configured::compile(
             &serde_yaml::from_str(
-                "ui: {context-launcher: {open-actions: [F8]}, hover: {accept: []}}",
+                "control-tables: {context-launcher: {Tab: null, F8: open-actions}, hover: {Enter: null}}",
             )
             .unwrap(),
             default_keymap(),

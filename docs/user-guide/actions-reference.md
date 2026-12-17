@@ -19,8 +19,8 @@ when the configuration loads:
 | `extend` | `extend: true` or `false` | `yes` is a motion that can extend from the anchor or move a caret for this step; `—` cannot. |
 | `arg` | `{action: name, arg: text}` | What the argument supplies: one or two operand characters, a search pattern, literal text, a delimiter, a path, a mode name, or palette text. `—` takes no argument. |
 
-The `extend` column describes ordinary text buffers. Bindings under
-`directory-tree` and `session-manager` reject `extend`, and `media` accepts it
+The `extend` column describes ordinary text buffers. In a directory tree and
+the session manager, a binding can't use `extend`. In an image, it can use it
 only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `media-move-up` and `media-move-down`).
 
@@ -49,11 +49,13 @@ end of this chapter, explains them.
 <a id="clipboard-register-and-macro-actions"></a>
 <!-- action-reference:start -->
 
-Use these names in `keys.bind`. The Modes column lists the modes an action can be bound in. A key bound
+Use these names under `bind` in a table.
+The Modes column lists the modes an action can be bound in. A key bound
 in a mode also works in the modes that inherit it, such as Select from Normal in
 the Runyte preset. Position is `any` when another
 action may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,
-the count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.
+the count is dropped silently and the binding runs. A plugin command is bound by its full name
+without the colon, such as `plugin.case.uppercase`, in Normal and Select; it is last.
 
 ### Application actions
 
@@ -462,6 +464,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `terminal-send-key` | insert, replace | — | — | — | optional key | any | Send a key to the program |
 | `terminal-open` | normal, select, insert, replace | — | — | — | optional text | last | Start a terminal in this pane |
 | `terminal-open-list` | normal, select | — | — | — | — | any | Show the running terminals |
 | `terminal-rename` | normal, select | — | — | — | optional text | last unless `arg` | Name the active terminal session |
@@ -581,9 +584,10 @@ step of a program, even when you give it `arg`.
 
 ### Scoped actions
 
-Use an action name or null in `keys.bind.<mode>`. Named modes also support
+Use an action name or null in `key-tables.<table>.bind`. Named modes also support
 the applicable shared actions above. These additional actions belong to the
-indicated buffer owner; raw UI input remains under `keys.ui`.
+indicated buffer owner; the keys of prompts, menus and other controls are
+in their control tables.
 
 #### global
 
@@ -1221,6 +1225,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `terminal-undo-paste` | terminal input | repeats | false | false | none | none | palette argument, if any | terminal: Ask the child to erase the last text Runyte sent, if it has not been submitted | atomic operation |
 | `terminal-enter-input` | mode, presentation | not accepted | false | false | none | none | palette argument, if any | terminal: Return to live output and send subsequent input to the child | mode action |
 | `terminal-paste` | terminal input | interpreted as an address or extent | true | false | none | none | palette argument, if any | terminal: Send register text to the child without changing mode | atomic operation |
+| `terminal-send-key` | terminal input | not accepted | false | false | none | none | one key spelled as in a binding; without it, the variable or key that ends the binding | terminal: Send the key to the child as typing it would, without changing mode | atomic operation |
 | `terminal-clipboard-paste-text` | terminal input | interpreted as an address or extent | false | false | none | none | palette argument, if any | terminal: Send system clipboard text to the child without changing mode | atomic operation |
 | `terminal-search` | prompt, search state, selection, presentation | not accepted | false | false | none | none | nonempty pattern; replaces the prompt | terminal: Prompt for a case-insensitive search of captured output | atomic operation |
 | `terminal-search-regex` | prompt, search state, selection, presentation | not accepted | false | false | none | none | nonempty pattern; replaces the prompt | terminal: Prompt for a regular-expression search of captured output | atomic operation |

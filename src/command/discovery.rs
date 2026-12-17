@@ -333,14 +333,33 @@ fn argument_text(value: &super::InvocationParameters) -> String {
 
 /// Copy only forms the current compiler can represent. The original accepted
 /// value preserves configured argument strings, step order and authored prose.
+/// The copy is a configuration with the key in its table under `key-tables`.
+/// `config` is the configuration the binding came from.
 pub fn binding_yaml(
+    binding: &Binding,
+    mode: Mode,
+    config: Option<&crate::config::Config>,
+    map: &Keymap,
+) -> Result<String, String> {
+    let config = config.map(|config| crate::keymap::table_section::normalised(config).0);
+    binding_yaml_from(
+        binding,
+        mode,
+        config.as_ref().and_then(|config| config.keys.as_ref()),
+        map,
+    )
+}
+
+/// [`binding_yaml`] with the keys section the binding came from, in the
+/// compiler's shape: the keys of each table under `bind`.
+pub(crate) fn binding_yaml_from(
     binding: &Binding,
     mode: Mode,
     config: Option<&Value>,
     map: &Keymap,
 ) -> Result<String, String> {
     if matches!(binding.target, BindingTarget::Plugin(_)) {
-        return Err("Plugin bindings use plugins[].bindings".into());
+        return Err("Keys a plugin registers come from the plugin or plugins[].bindings".into());
     }
     let value = if let Some(mac) = &binding.macro_binding {
         mac.yaml()
@@ -359,8 +378,14 @@ pub fn binding_yaml(
     } else {
         crate::keymap::program_yaml(&binding.program)?
     };
+    // The keys as written, so that the copy moves with its variables as the
+    // binding does.
+    let keys = binding
+        .authored
+        .as_ref()
+        .map_or_else(|| binding.sequence.to_string(), ToString::to_string);
     let mut entries = Mapping::new();
-    entries.insert(Value::String(binding.sequence.to_string()), value);
+    entries.insert(Value::String(keys), value);
     let mut modes = Mapping::new();
     modes.insert(
         Value::String(
@@ -373,16 +398,24 @@ pub fn binding_yaml(
         Value::Mapping(entries),
     );
     let mut section = Mapping::new();
-    section.insert(Value::String("bind".into()), Value::Mapping(modes));
-    let compiled = crate::keymap::configured::compile(&Value::Mapping(section.clone()), map);
+    section.insert(Value::String("bind".into()), Value::Mapping(modes.clone()));
+    let compiled = crate::keymap::configured::compile_section(&Value::Mapping(section), map);
     if !compiled.errors.is_empty() {
         return Err(format!(
             "This binding cannot be copied in the current configuration format: {}",
             compiled.errors.join("; ")
         ));
     }
+    let tables = modes
+        .into_iter()
+        .map(|(name, entries)| {
+            let mut table = Mapping::new();
+            table.insert(Value::String("bind".into()), entries);
+            (name, Value::Mapping(table))
+        })
+        .collect();
     let mut document = Mapping::new();
-    document.insert(Value::String("keys".into()), Value::Mapping(section));
+    document.insert(Value::String("key-tables".into()), Value::Mapping(tables));
     serde_yaml::to_string(&document).map_err(|e| e.to_string())
 }
 
@@ -395,7 +428,7 @@ pub fn admitted_here(id: CommandId, mode: Mode, scope: BindingScope) -> bool {
                 && crate::keymap::admits_scoped_action(scope, mode, c.metadata().name).is_some()
         }
         CommandId::Colon(c) => c.action_policy().global_binding_modes.contains(&mode),
-        CommandId::Plugin(_) => false,
+        CommandId::Plugin(_) | CommandId::PluginName(_) => false,
     }
 }
 

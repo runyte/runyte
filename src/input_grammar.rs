@@ -798,11 +798,13 @@ impl RunyteGrammar {
     ) -> Result<EditorIntent, CommandInvocationError> {
         match target {
             BindingTarget::Editor(command) => self.editor_binding_intent(command, availability),
-            BindingTarget::Colon(_) | BindingTarget::Plugin(_) if availability.is_implemented() => {
+            BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_)
+                if availability.is_implemented() =>
+            {
                 self.count = None;
                 Ok(EditorIntent::Command(target.invocation()?))
             }
-            BindingTarget::Colon(_) | BindingTarget::Plugin(_) => {
+            BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => {
                 self.count = None;
                 Ok(EditorIntent::Notice(GrammarNotice::UnavailableBinding {
                     target,
@@ -848,10 +850,21 @@ impl RunyteGrammar {
                 .mode_graph()
                 .is_some_and(|graph| graph.leave_on_failure(id))
         });
-        let cursor = if hook.is_some() || reports_end {
-            ProgramCursor::with_hook(&binding.program, hook)
+        // A `terminal-send-key` without an `arg` sends the keys that end
+        // the binding, filled in only now so the binding keeps no `arg`.
+        let filled;
+        let program = if binding.program.sends_binding_keys() {
+            filled = binding
+                .program
+                .with_sent_keys(&binding.sent_keys(context.keymap.variables()));
+            &filled
         } else {
-            ProgramCursor::new(&binding.program)
+            &binding.program
+        };
+        let cursor = if hook.is_some() || reports_end {
+            ProgramCursor::with_hook(program, hook)
+        } else {
+            ProgramCursor::new(program)
         };
         let preflight_count = self.count;
         self.program = Some(ProgramExecution {
@@ -1148,7 +1161,7 @@ impl RunyteGrammar {
             if context
                 .keymap
                 .ui()
-                .lookup(crate::keymap::ui::Owner::CharacterInput, key)
+                .lookup_unconditional(crate::keymap::ui::Owner::CharacterInput, key)
                 == Some(crate::keymap::ui::Action::Cancel)
             {
                 self.reset();
@@ -1200,7 +1213,7 @@ impl RunyteGrammar {
         let prefix_action = context
             .keymap
             .ui()
-            .lookup(crate::keymap::ui::Owner::GrammarPrefix, key);
+            .lookup_unconditional(crate::keymap::ui::Owner::GrammarPrefix, key);
         if prefix_action == Some(crate::keymap::ui::Action::Cancel) {
             self.drop_prefixes();
         }
@@ -1445,8 +1458,8 @@ mod tests {
     fn character_input_cancellation_uses_effective_actions_and_keeps_operands_structural() {
         for source in [
             "{}",
-            "ui: {character-input: {cancel: [F8]}}",
-            "ui: {character-input: {cancel: []}}",
+            "control-tables: {character-input: {Any-Esc: null, F8: cancel}}",
+            "control-tables: {character-input: {Any-Esc: null}}",
         ] {
             let compiled = crate::keymap::configured::compile(
                 &serde_yaml::from_str(source).unwrap(),
@@ -1485,7 +1498,7 @@ mod tests {
                                 );
                             } else {
                                 let cancelled = source == "{}" && code == KeyCode::Escape
-                                    || source.contains("[F8]")
+                                    || source.contains("F8: cancel")
                                         && key == KeyStroke::plain(KeyCode::Function(8));
                                 assert_eq!(
                                     intent,
@@ -1507,7 +1520,7 @@ mod tests {
             }
         }
         for alias in ["x", "Ctrl-c", "Alt-x", "Meta-x"] {
-            let source = format!("ui: {{character-input: {{cancel: [{alias}]}}}}");
+            let source = format!("control-tables: {{character-input: {{{alias}: cancel}}}}");
             let compiled = crate::keymap::configured::compile(
                 &serde_yaml::from_str(&source).unwrap(),
                 crate::keymap::default_keymap(),

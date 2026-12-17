@@ -23,6 +23,16 @@ impl App {
         matches!(self.pointer_drag, Some(PointerDrag::Selection { .. }))
     }
 
+    /// What the frontends do when the window loses focus and while no
+    /// frontend is attached: a pointer drag and a control's pending prefix
+    /// both end. Returns whether either was there, so that the frontend
+    /// draws a frame without them.
+    pub fn cancel_frontend_input(&mut self) -> bool {
+        let pending = self.pending_control.take().is_some();
+        let review = self.drop_context_review_prefix();
+        self.cancel_pointer_drag() || pending || review
+    }
+
     /// Ends a pointer gesture when keyboard input or attachment loss takes over.
     /// Returns whether Runyte owned a gesture, rather than the terminal child.
     pub fn cancel_pointer_drag(&mut self) -> bool {

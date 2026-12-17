@@ -27,6 +27,16 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
+        // From any table a terminal's typing modes read, `typing` included;
+        // outside a terminal it says it needs one.
+        C::TerminalSendKey => ActionPolicy {
+            global_binding_modes: INSERT_REPLACE,
+            effects: &[TerminalInput],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::TerminalPaste | C::TerminalClipboardPasteText => ActionPolicy {
             global_binding_modes: NONE,
             effects: &[TerminalInput],

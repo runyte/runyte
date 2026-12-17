@@ -19,6 +19,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::InsertText
         | C::TerminalUndoPaste
         | C::TerminalPaste
+        | C::TerminalSendKey
         | C::TerminalClipboardPasteText
         | C::TerminalSearch
         | C::TerminalSearchRegex

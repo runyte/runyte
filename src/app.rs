@@ -278,6 +278,8 @@ mod command_context;
 mod completion_support;
 mod config_reload;
 mod config_write;
+mod confirmations;
+mod control_input;
 mod counted_insert;
 mod cursor_search;
 mod directory_tree;
@@ -287,6 +289,7 @@ mod file_workflows;
 mod list_close;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
+mod action_menus;
 pub(crate) mod context_access;
 mod floating;
 mod git_comparison;
@@ -331,6 +334,7 @@ mod program_history;
 mod prompt_cancel;
 mod prompt_continuation;
 mod prompt_editing;
+mod prompt_input;
 mod search_history;
 mod search_preview;
 mod selection_history;
@@ -1185,14 +1189,10 @@ impl FileReloadConfirmation {
         );
         if stale {
             message.push('\n');
-            message.push_str(
-                &crate::key_spelling::resolve(
-                    crate::key_spelling::actionable::FILE_RELOAD_NOTE,
-                    keymap,
-                )
-                .expect("file-reload key marker must resolve")
-                .text,
-            );
+            message.push_str(&crate::key_spelling::resolve_text(
+                crate::key_spelling::actionable::FILE_RELOAD_NOTE,
+                keymap,
+            ));
         }
         message.push_str(&format!("\n{accept} confirms.\n{cancel} cancels."));
         message
@@ -2314,10 +2314,20 @@ impl PathClipboardTarget {
         }
     }
 
-    fn mnemonic(self) -> char {
+    /// The row's identity in the menu's snapshot, stable whatever keys the
+    /// target has.
+    fn identity(self) -> &'static str {
         match self {
-            Self::System => 's',
-            Self::Register => 'r',
+            Self::System => "s",
+            Self::Register => "r",
+        }
+    }
+
+    /// The path menu's action for this target, whose keys its table gives.
+    fn action(self) -> crate::keymap::ui::Action {
+        match self {
+            Self::System => crate::keymap::ui::Action::CopyToClipboard,
+            Self::Register => crate::keymap::ui::Action::CopyToRegister,
         }
     }
 }
@@ -3357,6 +3367,22 @@ pub struct App {
     /// The last input was a repeat that would have accepted something, and the
     /// interaction line says so until the next one.
     refused_repeat: bool,
+    /// The keys of a control binding typed so far (`control_input`).
+    pending_control: Option<control_input::PendingControl>,
+    /// Bumped whenever a control that reads keys is opened, so that a
+    /// pending prefix never carries over to a new instance of the same kind
+    /// (`control_input`).
+    control_epoch: u64,
+    /// The key being handled is one the system repeats.
+    repeated_key: bool,
+    /// Runs after each step of a control binding, for tests of what a step
+    /// may open.
+    #[cfg(test)]
+    after_control_step: Option<fn(&mut App)>,
+    /// The physical-input authority each plugin invocation was submitted
+    /// with, for tests of which step of a binding may carry it.
+    #[cfg(test)]
+    plugin_submission_physical: Vec<bool>,
     workspace_startup: workspace_startup::WorkspaceStartup,
     /// Interactive action currently dispatching. Asynchronous requests retain
     /// this identity so their completion cannot rewrite a newer action echo.
@@ -4088,13 +4114,20 @@ impl App {
         let ConfiguredKeymaps {
             keymaps: configured_keymaps,
             errors: key_errors,
+            advice: key_advice,
             rejected: key_rejection_count,
         } = keymap_compilation.1.clone();
         if !key_errors.is_empty() {
-            status.push_str(&format!(
-                " · {} key binding entries rejected",
-                key_rejection_count
-            ));
+            // A leftover keybinds.d alone rejects no entry; the notification
+            // says what it is.
+            if key_rejection_count == 0 {
+                status.push_str(" · key binding configuration reported");
+            } else {
+                status.push_str(&format!(
+                    " · {}",
+                    crate::keymap::configured::rejected_entries(key_rejection_count)
+                ));
+            }
             status_error = true;
         }
         let keymap = configured_keymaps
@@ -4109,10 +4142,10 @@ impl App {
                         || !config.indentation.files.is_empty(),
                 ),
         );
-        let live_help =
-            crate::key_spelling::resolve(crate::key_spelling::actionable::STARTUP_HELP, &keymap)
-                .expect("startup help marker must resolve")
-                .text;
+        let live_help = crate::key_spelling::resolve_text(
+            crate::key_spelling::actionable::STARTUP_HELP,
+            &keymap,
+        );
         status = status.replace(configured_help, &live_help);
         let startup_notification = startup_notification_error.then(|| status.clone());
         let inactive_theme = config
@@ -4233,6 +4266,13 @@ impl App {
             action_feedback: None,
             reason_after_prompt: None,
             refused_repeat: false,
+            pending_control: None,
+            control_epoch: 0,
+            repeated_key: false,
+            #[cfg(test)]
+            after_control_step: None,
+            #[cfg(test)]
+            plugin_submission_physical: Vec::new(),
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
             plugin_physical_input: false,
@@ -4456,14 +4496,7 @@ impl App {
                 message,
             ));
         }
-        if !key_errors.is_empty() {
-            app.push_notification(NotificationDraft::new(
-                NotificationSeverity::Error,
-                "Configuration",
-                "Key bindings",
-                crate::keymap::configured::format_errors(&key_errors),
-            ));
-        }
+        app.notify_key_errors(&key_errors, &key_advice);
         app.apply_pending_launch_position(0);
         app.attach_repository();
         if let Some(path) = binary_argument {
@@ -5695,6 +5728,8 @@ fn parse_buffer(buffer: &Buffer, registry: &Registry) -> Option<DocumentSyntax> 
 pub(crate) struct ConfiguredKeymaps {
     pub keymaps: Option<[Arc<Keymap>; 2]>,
     pub errors: Vec<String>,
+    /// Reports that keep what was written; see `CompiledKeymap::advice`.
+    pub advice: Vec<String>,
     pub rejected: usize,
 }
 
@@ -5741,8 +5776,15 @@ struct KeymapConfiguration {
     preset_errors: Vec<String>,
     macro_errors: Vec<String>,
     macro_conflicts: BTreeMap<String, String>,
+    fragment_errors: Vec<String>,
     keys: Option<OrderedKeymapValue>,
-    modes: Option<OrderedKeymapValue>,
+    tables: Option<OrderedKeymapValue>,
+    pointer: Option<OrderedKeymapValue>,
+    /// Whether the removed `modes` and `namespaces` are there, which is
+    /// reported. What they hold is not read.
+    removed_modes: bool,
+    removed_namespaces: bool,
+    unread_tables: bool,
     buffer_types: Option<OrderedKeymapValue>,
 }
 impl From<&Config> for KeymapConfiguration {
@@ -5764,8 +5806,13 @@ impl From<&Config> for KeymapConfiguration {
             preset_errors: config.preset_errors.clone(),
             macro_errors: config.macro_errors.clone(),
             macro_conflicts: config.macro_conflicts.clone(),
+            fragment_errors: config.fragment_errors.clone(),
             keys: config.keys.clone().map(OrderedKeymapValue),
-            modes: config.modes.clone().map(OrderedKeymapValue),
+            tables: config.tables.clone().map(OrderedKeymapValue),
+            pointer: config.pointer.clone().map(OrderedKeymapValue),
+            removed_modes: config.removed_modes.is_some(),
+            removed_namespaces: config.removed_namespaces.is_some(),
+            unread_tables: config.unread_tables.is_some(),
             buffer_types: config.buffer_types.clone().map(OrderedKeymapValue),
         }
     }
@@ -5829,15 +5876,29 @@ impl KeymapMemo {
 /// key hints reading the same registry after a reload.
 pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
     static MEMO: KeymapMemo = KeymapMemo::new();
-    MEMO.get_or_init(KeymapConfiguration::from(config), || {
-        compile_configured_keymaps_uncached(config)
-    })
+    let key = KeymapConfiguration::from(config);
+    let compile = |key| MEMO.get_or_init(key, || compile_configured_keymaps_uncached(config));
+    // Tests run side by side, each on a thread of its own, and between them
+    // compile far more configurations than the memo keeps. Each test keeps
+    // what it compiled for itself too, where no other test reads it.
+    #[cfg(test)]
+    {
+        thread_local! {
+            static TEST_MEMO: KeymapMemo = const { KeymapMemo::new() };
+        }
+        TEST_MEMO.with(|memo| memo.get_or_init(key.clone(), || compile(key)))
+    }
+    #[cfg(not(test))]
+    compile(key)
 }
 
 fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
     use crate::keymap::configured::{FlowCheck, has_mistake};
     let marker = match config.verified_keymaps.as_ref() {
-        Some(store) if crate::keymap::configured::may_run_flow(config) => {
+        Some(store)
+            if crate::keymap::configured::may_run_flow(config)
+                && crate::keymap::configured::removed_members(config).is_empty() =>
+        {
             crate::verified_keymaps::Store::key(config).map(|key| (store, key))
         }
         _ => None,
@@ -5851,12 +5912,18 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
         FlowCheck::verifying()
     };
     let mut errors = Vec::new();
+    let mut advice = Vec::new();
     let mut rejected = 0;
     let keymaps = (!config.editor.selecting_motions
         || config.keys.is_some()
-        || config.modes.is_some()
+        || config.tables.is_some()
+        || config.pointer.is_some()
+        || config.removed_modes.is_some()
+        || config.removed_namespaces.is_some()
+        || config.unread_tables.is_some()
         || config.buffer_types.is_some()
-        || !config.macro_errors.is_empty())
+        || !config.macro_errors.is_empty()
+        || !config.fragment_errors.is_empty())
     .then(|| {
         let defaults = keymap_for(false);
         let fast = keymap_for(true);
@@ -5888,8 +5955,36 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
                     .map(|error| format!("fast_pane_keys=true: {error}")),
             );
         }
+        // Labelled as the errors are: what both variants report as it is,
+        // and what only one does with the variant's name.
+        advice.extend(
+            normal
+                .advice
+                .iter()
+                .map(|line| match fast.advice.contains(line) {
+                    true => line.clone(),
+                    false => format!("fast_pane_keys=false: {line}"),
+                }),
+        );
+        advice.extend(
+            fast.advice
+                .iter()
+                .filter(|line| !normal.advice.contains(line))
+                .map(|line| format!("fast_pane_keys=true: {line}")),
+        );
+        // A directory or a member that is no longer read rejects no entry of
+        // the keys. Both are known from the configuration itself, so its
+        // reports are told apart by what they are rather than by their text,
+        // which a key's own report could end with.
+        let removed = crate::keymap::configured::removed_members(config);
         rejected = crate::keymap::configured::rejected_entry_count(
-            normal.errors.iter().chain(&fast.errors).map(String::as_str),
+            normal
+                .errors
+                .iter()
+                .chain(&fast.errors)
+                .filter(|error| !config.fragment_errors.contains(error))
+                .filter(|error| !removed.contains(error))
+                .map(String::as_str),
         );
         [normal.keymap, fast.keymap]
     });
@@ -5901,6 +5996,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
     ConfiguredKeymaps {
         keymaps,
         errors,
+        advice,
         rejected,
     }
 }

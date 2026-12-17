@@ -350,15 +350,17 @@ mod tests {
     #[test]
     fn bindings_reject_unknown_names_ui_owners_and_program_steps() {
         for source in [
-            "bind: {normal: {F6: {macro: missing}}}",
-            "bind: {normal: {F6: [{macro-keys: 'j'}]}}",
-            "bind: {normal: {F6: {steps: [{macro-keys: 'j'}]}}}",
-            "bind: {normal: {F6: {macro-keys: 'j', description: nope}}}",
-            "bind: {list: {F6: {macro-keys: 'j'}}}",
+            "key-tables: {text-normal: {bind: {F6: {macro: missing}}}}",
+            "key-tables: {text-normal: {bind: {F6: [{macro-keys: 'j'}]}}}",
+            "key-tables: {text-normal: {bind: {F6: {steps: [{macro-keys: 'j'}]}}}}",
+            "key-tables: {text-normal: {bind: {F6: {macro-keys: 'j', description: nope}}}}",
+            "key-tables: {list: {bind: {F6: {macro-keys: 'j'}}}}",
         ] {
-            let section: Value = serde_yaml::from_str(source).unwrap();
-            let result =
-                super::super::configured::compile(&section, super::super::default_keymap());
+            let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+            let result = super::super::configured::compile_configuration(
+                &config,
+                super::super::default_keymap(),
+            );
             assert!(!result.errors.is_empty(), "{source}");
             if source.contains("list:") {
                 assert!(

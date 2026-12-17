@@ -72,7 +72,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         action = read('.github/actions/core-coverage/action.yml')
         commands = [s.get('run', '') for s in action['runs']['steps']]
         self.assertIn('cargo llvm-cov --locked --package runyte --no-report', commands)
-        self.assertIn('cargo llvm-cov report --fail-under-lines 89', commands)
+        self.assertIn('cargo llvm-cov report --fail-under-lines 90', commands)
         self.assertFalse(any('--ignore-filename-regex' in c for c in commands))
         self.assertTrue(all('if' not in s and 'continue-on-error' not in s
                             for s in action['runs']['steps']))

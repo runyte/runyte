@@ -3,31 +3,13 @@
 editor: {scratch_markdown: false, tab_width: 2}
 buffer-types:
   text: {normal: vim-normal, select: visual, insert: vim-insert}
-modes:
-  vim-normal: {motions: move, display-name: NORMAL}
-  vim-insert: {unbound-keys: pass-to-buffer, display-name: INSERT}
-  operator-motions: {motions: extend}
-  visual: {inherits: operator-motions, display-name: VISUAL}
-  visual-line: {inherits: visual, selection-extent: linewise, display-name: VISUAL-LINE}
-  delete-pending:
-    inherits: operator-motions
-    after-each: [cut-selection, {action: mode-enter, arg: vim-normal}, selection-collapse]
-  change-pending:
-    inherits: operator-motions
-    after-each: [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, selection-collapse-start]
-  yank-pending:
-    inherits: operator-motions
-    after-each: [yank, {action: mode-enter, arg: vim-normal}, selection-collapse]
-  indent-pending:
-    inherits: operator-motions
-    after-each: [{action: indent, count: none}, {action: mode-enter, arg: vim-normal}, selection-collapse]
-  unindent-pending:
-    inherits: operator-motions
-    after-each: [{action: unindent, count: none}, {action: mode-enter, arg: vim-normal}, selection-collapse]
 keys:
   preset: null
-  bind:
-    vim-normal:
+key-tables:
+  vim-normal:
+    motions: move
+    display-name: NORMAL
+    bind:
       ":": open-command-palette
       h: move-left
       j: move-down
@@ -50,7 +32,9 @@ keys:
       'y': {action: mode-enter, arg: yank-pending, keep-count: true, keep-register: true}
       '>': {action: mode-enter, arg: indent-pending, keep-count: true, keep-register: true}
       '<': {action: mode-enter, arg: unindent-pending, keep-count: true, keep-register: true}
-    operator-motions:
+  operator-motions:
+    motions: extend
+    bind:
       h: move-left
       j: move-down
       k: move-up
@@ -61,24 +45,50 @@ keys:
       i w: select-inside-word
       i (: select-inside-parentheses
       a p: select-around-paragraph
-    visual:
+  visual:
+    inherits: operator-motions
+    display-name: VISUAL
+    bind:
       Esc: [selection-collapse, {action: mode-enter, arg: vim-normal}]
       'd': [cut-selection, {action: mode-enter, arg: vim-normal}, selection-collapse]
       'c': [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, selection-collapse-start]
       'y': [yank, {action: mode-enter, arg: vim-normal}, selection-collapse]
       '>': [indent, {action: mode-enter, arg: vim-normal}, selection-collapse]
       '<': [unindent, {action: mode-enter, arg: vim-normal}, selection-collapse]
-    delete-pending:
+  delete-pending:
+    inherits: operator-motions
+    after-each: [cut-selection, {action: mode-enter, arg: vim-normal}, selection-collapse]
+    bind:
       'd': select-line
-    change-pending:
+  change-pending:
+    inherits: operator-motions
+    after-each: [cut-selection-for-change, {action: mode-enter, arg: vim-insert}, selection-collapse-start]
+    bind:
       'c': select-line
-    yank-pending:
+  yank-pending:
+    inherits: operator-motions
+    after-each: [yank, {action: mode-enter, arg: vim-normal}, selection-collapse]
+    bind:
       'y': select-line
-    indent-pending:
+  indent-pending:
+    inherits: operator-motions
+    after-each: [{action: indent, count: none}, {action: mode-enter, arg: vim-normal}, selection-collapse]
+    bind:
       '>': select-line
-    unindent-pending:
+  unindent-pending:
+    inherits: operator-motions
+    after-each: [{action: unindent, count: none}, {action: mode-enter, arg: vim-normal}, selection-collapse]
+    bind:
       '<': select-line
-    vim-insert:
+  vim-insert:
+    unbound-keys: pass-to-buffer
+    display-name: INSERT
+    bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: vim-normal}]
       Enter: insert-newline
       Backspace: delete-char-backward
+  visual-line: {inherits: visual, selection-extent: linewise, display-name: VISUAL-LINE}
+  # Esc goes to the program in a terminal, which needs its own way out.
+  terminal-typing:
+    bind:
+      'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]

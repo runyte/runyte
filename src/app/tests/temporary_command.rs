@@ -3,10 +3,11 @@ use super::*;
 
 fn editor() -> App {
     let mut config: Config =
-        serde_yaml::from_str("keys:\n  preset: vim\n  bind:\n    vim-normal: {}\n").unwrap();
+        serde_yaml::from_str("keys:\n  preset: vim\nkey-tables:\n  vim-normal: {bind: {}}\n")
+            .unwrap();
     config.editor.scratch_markdown = false;
     for (key, action) in [("F6", "goto-word"), ("F7", "describe-key")] {
-        config.keys.as_mut().unwrap()["bind"]["vim-normal"][key] = action.into();
+        config.tables.as_mut().unwrap()["vim-normal"]["bind"][key] = action.into();
     }
     let mut app = App::new(config, None).unwrap();
     assert!(app.key_configuration_errors().is_empty());
@@ -195,18 +196,19 @@ fn one_command_deferred_count_finishes_before_the_next_insert_key() {
 fn one_command_custom_entry_returns_only_at_entry_or_a_role_root() {
     let mut config: Config = serde_yaml::from_str(
         r#"
-modes:
-  command-root: {inherits: normal}
-  pending: {inherits: normal, after-each: [{action: mode-enter, arg: command-root}]}
-  history-mode: {inherits: normal}
-keys:
-  bind:
-    insert:
+key-tables:
+  text-insert:
+    bind:
       F6: {action: mode-enter, arg: command-root, temporary: command}
-    command-root:
+  command-root:
+    inherits: text-normal
+    bind:
       F7: {action: mode-enter, arg: pending}
-    history-mode:
+  history-mode:
+    inherits: text-normal
+    bind:
       F8: {action: mode-enter, arg: command-root}
+  pending: {inherits: text-normal, after-each: [{action: mode-enter, arg: command-root}]}
 "#,
     )
     .unwrap();

@@ -949,6 +949,13 @@ fn render_editor_frame(
         } else {
             draw_list(frame, &app, editor_area);
         }
+        // The keys that continue a prefix pending at the list.
+        if let Some(hints) = overlays
+            .iter()
+            .find(|overlay| overlay.kind == OverlayKind::KeyHints)
+        {
+            draw_snapshot_overlay(frame, &app.theme, hints, snapshot);
+        }
     } else if let Some(choice) = overlays.iter().find(|overlay| {
         overlay.kind == OverlayKind::ResultList
             && overlay.purpose == crate::snapshot::OverlayPurpose::Choice
@@ -4273,12 +4280,12 @@ fn draw_picker(frame: &mut Frame<'_>, app: &TuiApp<'_>, editor_area: Rect) {
         String::new()
     };
     let (found, candidates) = app.picker_progress_counts();
-    let preview_key = app.keymap().ui().label_with_leader(
+    let preview_key = app.keymap().ui().label_with_variables(
         app.picker_ui_owner(),
         crate::keymap::ui::Action::TogglePreview,
         picker.query.is_empty(),
     );
-    let mode_key = app.keymap().ui().label_with_leader(
+    let mode_key = app.keymap().ui().label_with_variables(
         app.picker_ui_owner(),
         crate::keymap::ui::Action::ToggleMode,
         picker.query.is_empty(),
@@ -4472,12 +4479,12 @@ fn draw_resource_finder(
         .as_ref()
         .map_or(String::new(), |error| format!(" · scan failed: {error}"));
     let (found, candidates) = app.picker_progress_counts();
-    let preview_key = app.keymap().ui().label_with_leader(
+    let preview_key = app.keymap().ui().label_with_variables(
         app.picker_ui_owner(),
         crate::keymap::ui::Action::TogglePreview,
         picker.query.is_empty(),
     );
-    let mode_key = app.keymap().ui().label_with_leader(
+    let mode_key = app.keymap().ui().label_with_variables(
         app.picker_ui_owner(),
         crate::keymap::ui::Action::ToggleMode,
         picker.query.is_empty(),
@@ -11168,8 +11175,11 @@ mod tests {
 
     #[test]
     fn standalone_picker_titles_follow_configured_owner_actions() {
-        let mut config = Config::default();
-        config.merge_keys_source("ui: {finder: {toggle-mode: [F9], toggle-preview: [F10]}, file-picker: {toggle-preview: [F11]}}").unwrap();
+        // The Finder and the file picker share the table `picker`.
+        let config: Config = serde_yaml::from_str(
+            "key-tables: {picker: {bind: {Tab: null, F9: toggle-mode, Any-Ctrl-t: null, F10: toggle-preview}}}",
+        )
+        .unwrap();
         let mut app = App::new(config, None).unwrap();
         app.picker = Some(crate::file_picker::FilePicker::new(
             1,
@@ -11185,7 +11195,7 @@ mod tests {
         assert!(!screen.contains("Ctrl-t preview"));
         app.finder = None;
         let screen = rendered(&mut app, 160, 28);
-        assert!(screen.contains("F11 preview"), "{screen}");
+        assert!(screen.contains("F10 preview"), "{screen}");
     }
 
     #[test]

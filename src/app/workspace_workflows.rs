@@ -1433,7 +1433,13 @@ impl App {
         picker.filter = filter;
         picker.selected = selected.min(self.workspace_rows.len().saturating_sub(1));
         picker.show_preview = show_preview;
+        let picker = picker.rebuilding(
+            self.list
+                .as_ref()
+                .filter(|picker| picker.title.starts_with("Sessions")),
+        );
         self.list = Some(picker);
+        self.drop_stale_list_pending();
     }
 
     /// Advances visible elapsed values without rebuilding the manager on
@@ -1949,7 +1955,7 @@ impl App {
             self.action_failed("opening a persistent session needs mux mode");
             return;
         }
-        self.session_navigation.directory = Some(SessionDirectoryChooser {
+        self.set_session_directory(SessionDirectoryChooser {
             root: self.working_directory.clone(),
             query: String::new(),
             paths: Vec::new(),
@@ -2145,46 +2151,66 @@ impl App {
         &mut self,
         key: super::KeyStroke,
     ) -> super::Result<()> {
-        use super::{KeyCode, Modifiers};
-        use crate::keymap::ui::{Action, Owner};
-        let action = self.keymap.ui().lookup(Owner::SessionDirectory, key);
-        match (action, key.code) {
-            (Some(Action::Cancel), _) => {
+        let action = self.control_lookup(crate::keymap::ui::Owner::SessionDirectory, key);
+        if action.is_none() {
+            // The text rule: a key that types a character types it.
+            if let Some(character) = crate::keymap::ui::typed_character(key) {
+                self.session_navigation
+                    .directory
+                    .as_mut()
+                    .unwrap()
+                    .query
+                    .push(character);
+                self.rebuild_session_directory_chooser();
+            }
+            return Ok(());
+        }
+        self.session_directory_step(action)
+    }
+
+    /// Runs one action of this session picker.
+    pub(super) fn session_directory_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> super::Result<()> {
+        use crate::keymap::ui::Action;
+        match action {
+            Some(Action::Cancel) => {
                 let chooser = self.session_navigation.directory.take().unwrap();
                 self.set_editing_role(chooser.previous_mode);
                 self.list = None;
             }
-            (Some(Action::Previous), _) => {
+            Some(Action::Previous) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.up();
                 }
             }
-            (Some(Action::Next), _) => {
+            Some(Action::Next) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.down();
                 }
             }
-            (Some(Action::PageUp), _) => {
+            Some(Action::PageUp) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.page_up(10);
                 }
             }
-            (Some(Action::PageDown), _) => {
+            Some(Action::PageDown) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.page_down(10);
                 }
             }
-            (Some(Action::First), _) => {
+            Some(Action::First) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.first();
                 }
             }
-            (Some(Action::Last), _) => {
+            Some(Action::Last) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.last();
                 }
             }
-            (Some(Action::EnterDirectory | Action::Accept), _) => {
+            Some(Action::EnterDirectory | Action::Accept) => {
                 if let Some(target) = self.selected_session_directory_target() {
                     let path = target.path;
                     if !path.is_dir() {
@@ -2214,26 +2240,13 @@ impl App {
                     }
                 }
             }
-            (Some(Action::Backspace), _) => {
+            Some(Action::Backspace) => {
                 self.session_navigation
                     .directory
                     .as_mut()
                     .unwrap()
                     .query
                     .pop();
-                self.rebuild_session_directory_chooser();
-            }
-            (None, KeyCode::Char(character))
-                if !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
-            {
-                self.session_navigation
-                    .directory
-                    .as_mut()
-                    .unwrap()
-                    .query
-                    .push(character);
                 self.rebuild_session_directory_chooser();
             }
             _ => {}
@@ -2594,6 +2607,18 @@ impl App {
         }
     }
 
+    /// Opens the session inventory; see `control_input`'s setters.
+    fn set_session_inventory(&mut self, inventory: SessionInventory) {
+        self.note_control_opened();
+        self.session_navigation.inventory = Some(inventory);
+    }
+
+    /// Opens the session directory chooser; see `control_input`'s setters.
+    fn set_session_directory(&mut self, chooser: SessionDirectoryChooser) {
+        self.note_control_opened();
+        self.session_navigation.directory = Some(chooser);
+    }
+
     pub(super) fn session_inventory_open(&self) -> bool {
         self.session_navigation.inventory.is_some()
     }
@@ -2628,7 +2653,7 @@ impl App {
         };
         self.session_navigation.generation = self.session_navigation.generation.wrapping_add(1);
         let generation = self.session_navigation.generation;
-        self.session_navigation.inventory = Some(SessionInventory {
+        self.set_session_inventory(SessionInventory {
             path: row.project_root.clone(),
             selection: row.selection(),
             generation,
@@ -2674,11 +2699,28 @@ impl App {
         &mut self,
         key: super::KeyStroke,
     ) -> super::Result<()> {
-        use super::{KeyCode, Modifiers};
-        use crate::keymap::ui::{Action, Owner};
-        let action = self.keymap.ui().lookup(Owner::SessionInventory, key);
-        match (action, key.code) {
-            (Some(Action::Cancel), _) => {
+        let action = self.control_lookup(crate::keymap::ui::Owner::SessionInventory, key);
+        if action.is_none() {
+            // The text rule: a key that types a character types it.
+            if let Some(character) = crate::keymap::ui::typed_character(key)
+                && let Some(picker) = self.list.as_mut()
+                && picker.purpose != super::ListPurpose::Report
+            {
+                picker.push_filter(character);
+            }
+            return Ok(());
+        }
+        self.session_inventory_step(action)
+    }
+
+    /// Runs one action of this session picker.
+    pub(super) fn session_inventory_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> super::Result<()> {
+        use crate::keymap::ui::Action;
+        match action {
+            Some(Action::Cancel) => {
                 let inventory = self.session_navigation.inventory.take().unwrap();
                 self.list = Some(inventory.saved_picker);
                 #[cfg(any(unix, windows))]
@@ -2694,38 +2736,38 @@ impl App {
                     }
                 }
             }
-            (Some(Action::Previous), _) => {
+            Some(Action::Previous) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.up();
                 }
             }
-            (Some(Action::Next), _) => {
+            Some(Action::Next) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.down();
                 }
             }
-            (Some(Action::PageUp), _) => {
+            Some(Action::PageUp) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.page_up(10);
                 }
             }
-            (Some(Action::PageDown), _) => {
+            Some(Action::PageDown) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.page_down(10);
                 }
             }
-            (Some(Action::First), _) => {
+            Some(Action::First) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.first();
                 }
             }
-            (Some(Action::Last), _) => {
+            Some(Action::Last) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.last();
                 }
             }
             #[cfg(any(unix, windows))]
-            (Some(Action::Accept), _) => {
+            Some(Action::Accept) => {
                 let inventory = self.session_navigation.inventory.as_ref().unwrap();
                 let selected = self
                     .list
@@ -2771,20 +2813,9 @@ impl App {
                     }
                 }
             }
-            (Some(Action::Backspace), _) => {
+            Some(Action::Backspace) => {
                 if let Some(picker) = self.list.as_mut() {
                     picker.pop_filter();
-                }
-            }
-            (None, KeyCode::Char(character))
-                if !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
-            {
-                if let Some(picker) = self.list.as_mut()
-                    && picker.purpose != super::ListPurpose::Report
-                {
-                    picker.push_filter(character);
                 }
             }
             _ => {}

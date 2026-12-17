@@ -2854,7 +2854,7 @@ fn a_caret_move_after_append_keeps_escape_where_the_caret_was_put() {
 fn mode_properties_control_motion_without_changing_the_editing_role() {
     for (policy, expected) in [("move", (4, 4)), ("select", (0, 3)), ("extend", (0, 3))] {
         let config: Config = serde_yaml::from_str(&format!(
-            "editor: {{scratch_markdown: false}}\nmodes:\n  normal:\n    motions: {policy}\n"
+            "editor: {{scratch_markdown: false}}\nkey-tables:\n  text-normal:\n    motions: {policy}\n"
         ))
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -2877,7 +2877,7 @@ fn mode_properties_control_motion_without_changing_the_editing_role() {
 
 #[test]
 fn mode_properties_explicit_motion_wins_over_live_shorthand() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false, selecting_motions: false}\nmodes: {normal: {motions: extend}}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false, selecting_motions: false}\nkey-tables: {text-normal: {motions: extend}}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "abc def");
     press(&mut app, 'l');
@@ -2889,7 +2889,7 @@ fn mode_properties_explicit_motion_wins_over_live_shorthand() {
 
 #[test]
 fn mode_properties_custom_mode_inherits_motions_and_step_extend_overrides_them() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  parent: {inherits: normal, motions: extend}\n  child: {inherits: parent}\nbuffer-types: {text: child}\nkeys:\n  bind:\n    child:\n      F2: {action: move-right, extend: false}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables:\n  child:\n    inherits: parent\n    bind:\n      F2: {action: move-right, extend: false}\n  parent: {inherits: text-normal, motions: extend}\nbuffer-types: {text: child}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "abc def");
     press(&mut app, 'l');
@@ -2900,7 +2900,7 @@ fn mode_properties_custom_mode_inherits_motions_and_step_extend_overrides_them()
 
 fn property_input_app(policy: &str) -> App {
     let config: Config = serde_yaml::from_str(&format!(
-        "editor: {{scratch_markdown: false}}\nmodes:\n  normal:\n    unbound-keys: {policy}\n"
+        "editor: {{scratch_markdown: false}}\nkey-tables:\n  text-normal:\n    unbound-keys: {policy}\n"
     ))
     .unwrap();
     let mut app = App::new(config, None).unwrap();
@@ -2928,7 +2928,8 @@ fn mode_properties_reload_retires_overwrite_inverses_and_closes_undo_groups() {
     app.handle_input(InputEvent::Text("X".into())).unwrap();
     assert!(app.replace_session.is_some());
     let config: Config =
-        serde_yaml::from_str("modes: {normal: {unbound-keys: pass-to-buffer}}\n").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {unbound-keys: pass-to-buffer}}\n")
+            .unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -2936,7 +2937,7 @@ fn mode_properties_reload_retires_overwrite_inverses_and_closes_undo_groups() {
     assert!(app.replace_session.is_none());
     app.handle_input(InputEvent::Text("Y".into())).unwrap();
     let config: Config =
-        serde_yaml::from_str("modes: {normal: {unbound-keys: overwrite}}\n").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {unbound-keys: overwrite}}\n").unwrap();
     app.set_keymap(
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap,
@@ -2954,7 +2955,7 @@ fn mode_properties_reload_retires_overwrite_inverses_and_closes_undo_groups() {
 
 #[test]
 fn mode_properties_overwrite_focus_preserves_its_source_role() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  insert: {unbound-keys: overwrite}\n  replace: {unbound-keys: pass-to-buffer}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables:\n  text-insert: {unbound-keys: overwrite}\n  text-replace: {unbound-keys: pass-to-buffer}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "abc");
     app.execute_command("vsplit").unwrap();
@@ -2979,8 +2980,8 @@ fn mode_properties_shorthand_preserves_word_and_find_behavior_for_every_preset_s
         .filter(|(_, mode)| mode.authored().motions == Some(Motions::Select))
         .map(|(_, mode)| mode.name().to_owned())
         .collect::<Vec<_>>();
-    assert!(names.iter().any(|name| name == "help"));
-    assert!(!names.iter().any(|name| name == "terminal"));
+    assert!(names.iter().any(|name| name == "help-normal"));
+    assert!(!names.iter().any(|name| name == "terminal-normal"));
     // Exercise each preset property table over the same text. View-specific
     // command admission is covered independently by the descriptor inventory.
     for enabled in [false, true] {
@@ -3019,13 +3020,13 @@ fn mode_properties_shorthand_preserves_word_and_find_behavior_for_every_preset_s
 #[test]
 fn mode_properties_conflict_only_with_authored_shorthand_and_preserve_user_modes() {
     for (source, expected) in [
-        ("modes: {normal: {motions: move}}\n", 0),
+        ("key-tables: {text-normal: {motions: move}}\n", 0),
         (
-            "editor: {selecting_motions: true}\nmodes: {normal: {motions: move}, help: {motions: extend}}\n",
+            "editor: {selecting_motions: true}\nkey-tables: {text-normal: {motions: move}, help-normal: {motions: extend}}\n",
             1,
         ),
         (
-            "editor: {selecting_motions: false}\nmodes: {custom: {motions: select}}\n",
+            "editor: {selecting_motions: false}\nkey-tables: {custom: {motions: select}}\n",
             0,
         ),
     ] {
@@ -3036,8 +3037,8 @@ fn mode_properties_conflict_only_with_authored_shorthand_and_preserve_user_modes
         );
         assert_eq!(compiled.errors.len(), expected, "{:?}", compiled.errors);
         if expected == 1 {
-            assert!(compiled.errors[0].contains("modes.normal.motions"));
-            assert!(compiled.errors[0].contains("modes.help.motions"));
+            assert!(compiled.errors[0].contains("key-tables.text-normal.motions"));
+            assert!(compiled.errors[0].contains("key-tables.help-normal.motions"));
             assert!(compiled.errors[0].contains("editor.selecting_motions"));
         }
         if let Some(id) = compiled.keymap.mode_graph().unwrap().id("custom") {
@@ -3051,7 +3052,7 @@ fn mode_properties_conflict_only_with_authored_shorthand_and_preserve_user_modes
 
 #[test]
 fn mode_properties_same_input_mode_reentry_preserves_append_and_undo() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkeys: {bind: {insert: {F6: {action: mode-enter, arg: insert}}}}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables: {text-insert: {bind: {F6: {action: mode-enter, arg: insert}}}}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "abc");
     press(&mut app, 'a');
@@ -3067,7 +3068,7 @@ fn mode_properties_same_input_mode_reentry_preserves_append_and_undo() {
 
 #[test]
 fn mode_properties_read_only_input_policy_still_dispatches_bindings() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {help: {unbound-keys: pass-to-buffer}}\nkeys: {bind: {help: {F6: move-right}}}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables: {help-normal: {unbound-keys: pass-to-buffer, bind: {F6: move-right}}}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     app.execute_command("help").unwrap();
     let before = app.active().selection.primary().head;
@@ -3134,7 +3135,7 @@ fn linewise_projection_keeps_half_open_end_exclusive_and_unions_edit_spans() {
 #[test]
 fn linewise_raw_caret_projects_plugin_search_filter_and_preview_content() {
     let config: Config =
-        serde_yaml::from_str("modes: {normal: {selection-extent: linewise}}\n").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {selection-extent: linewise}}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "first word\nsecond\n");
     app.active_mut()
@@ -3217,7 +3218,7 @@ fn explicit_empty_line_change_preserves_dev_separator_consumption() {
 fn insert_exit_previous_is_inherited_overridable_and_grapheme_safe() {
     for (property, expected) in [("null", 1), ("false", 3), ("true", 1)] {
         let config: Config = serde_yaml::from_str(&format!(
-            "modes:\n  insert-keys: {{insert-exit-previous: true}}\n  insert: {{insert-exit-previous: {property}}}\n"
+            "key-tables:\n  typing: {{insert-exit-previous: true}}\n  text-insert: {{insert-exit-previous: {property}}}\n"
         )).unwrap();
         let mut app = App::new(config, None).unwrap();
         assert!(app.key_configuration_errors().is_empty());
@@ -3246,7 +3247,7 @@ fn insert_exit_previous_does_not_cross_rows_or_apply_to_replace() {
         ("abc", 1, 'R', 1),
     ] {
         let config: Config = serde_yaml::from_str(
-            "modes: {insert: {insert-exit-previous: true}, replace: {insert-exit-previous: true}}",
+            "key-tables: {text-insert: {insert-exit-previous: true}, text-replace: {insert-exit-previous: true}}",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -3508,9 +3509,10 @@ fn vim_preset_undo_past_the_last_change_goes_to_it_and_undoing_nothing_stays() {
         ("d d F5 G 9 u", restored, 24),
         ("d d u F6 G 2 Ctrl-r", deleted, 16),
     ] {
-        let mut config: Config =
-            serde_yaml::from_str("keys: {preset: vim, bind: {vim-normal: {F5: undo, F6: redo}}}")
-                .unwrap();
+        let mut config: Config = serde_yaml::from_str(
+            "keys: {preset: vim}\nkey-tables: {vim-normal: {bind: {F5: undo, F6: redo}}}",
+        )
+        .unwrap();
         config.editor.soft_wrap = false;
         let mut app = App::new(config, Some(path.clone())).unwrap();
         app.replace_active_selection(Selection::point(8));
@@ -3563,13 +3565,9 @@ fn undoing_nothing_keeps_the_change_an_earlier_step_of_the_binding_undid() {
     ] {
         let mut config: Config = serde_yaml::from_str(
             r#"
-modes:
-  undoing:
-    after-each: [undo, move-to-undone-change, {action: mode-enter, arg: normal}]
-keys:
-  preset: vim
-  bind:
-    vim-normal:
+key-tables:
+  vim-normal:
+    bind:
       F5: undo
       F6: redo
       F7: move-to-undone-change
@@ -3577,8 +3575,12 @@ keys:
       F9: [redo, redo, move-to-undone-change]
       F10: {action: mode-enter, arg: undoing}
       F11: [undo, move-to-undone-change, undo, move-to-undone-change]
-    undoing:
+  undoing:
+    after-each: [undo, move-to-undone-change, {action: mode-enter, arg: normal}]
+    bind:
       F5: undo
+keys:
+  preset: vim
 "#,
         )
         .unwrap();

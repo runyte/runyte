@@ -2,14 +2,22 @@
 
 This register records the shipped Runyte preset, audited against the 0.5
 implementation on 2026-11-28. Custom assignments do not change the default-key
-comparison below. `keys.bind.<mode>` overrides effective bindings through one
-named inheritance chain; `buffer-types` selects each buffer type's role modes.
-`modal-keys` shares modal text bindings. `git-browser-keys` has no default keys;
-it sits between the Git browsers' modes and `modal-keys`, or `vim-normal` in the
-Vim-style preset, for keys a person wants in all of them. Prefix remaps and
-aliases remain configurable. `keys.preset: null` removes assignable global
-defaults while retaining specialized defaults and structural input; see the
-[migration guide](../../docs/user-guide/migrating-to-0.5.md).
+comparison below. `key-tables.<table>.bind` overrides effective bindings through one
+named inheritance chain; `buffer-types` selects each buffer type's role modes,
+which are named after the buffer type and role, such as `text-normal` and
+`directory-select`.
+`modal` shares modal text bindings. `git-lists` has no default keys;
+it sits between the Git browsers' modes and `modal`, or `vim-normal` in the
+Vim-style preset, for keys a person wants in all of them. Typing keys sit in
+`typing`, with text editing keys in `text-typing` and terminal-only keys in
+`terminal-typing`. The 24 key variables under `keys.variables` move every key
+the presets write with them; aliases remain configurable. The 38 control
+tables of prompts, menus and other controls, and the pointer tables, belong
+to the editor. `keys.preset: null` removes assignable global defaults while
+retaining specialized defaults, the control and pointer tables, and
+structural input; see the migration guides
+[to 0.5](../../docs/user-guide/migrating-to-0.5.md) and
+[to 0.6](../../docs/user-guide/migrating-to-0.6.md).
 
 The retired Vim interpreter is absent. `editor.grammar` and `:grammar` accept
 `runyte` and its `helix` alias; `vim` is rejected. The Vim-style and no-Select
@@ -148,7 +156,7 @@ in its own mode. Prompts, lists and confirmations retain separate UI owners.
 | `>`, `<` | indent/unindent | matching indentation commands | Implemented · Deviation | Each selected row's indentation becomes exactly one `tab_width` wider or narrower, measured in display columns and stopping at zero, and is rewritten whole in the buffer's effective `indent` style: spaces, or tabs followed by any spaces left over. Helix only inserts or removes indent characters at the row's start, so mixed indentation stays mixed there. A count is the number of levels, as in Helix (`indent` and `unindent` in `helix-term/src/commands.rs`). Empty rows stay empty. Runyte takes the style and width from its settings and overrides; Helix chooses indentation per language. |
 | `Ctrl-c`, Insert `Ctrl-c` | `toggle_comments` | `toggle-comments` | Implemented · Deviation | Comments or uncomments every line the selection touches. The marker comes from a `line_comment` declared per language in `syntax::grammars` rather than from a text heuristic, so it is `//` for Rust, C, C++, Go, Java, JavaScript, TypeScript, TSX, Kotlin, and Swift, and `#` for Python, Bash, TOML, and YAML. CSS, HTML, JSON, Markdown, and a buffer with no detected language have no line comment and are reported as such rather than falling back to a block pair or to a borrowed marker; Helix's `toggle_block_comments` has no counterpart. The marker is inserted at the block's shared minimum indent rather than at each line's own, so relative indentation inside a nested block survives the round trip, and blank lines are skipped in both directions. A recognized first-line shebang is also skipped when it is an extensionless document's only language signal; changing it would discard the language and make the inverse press unavailable, while any other selected rows still toggle. Uncommenting consumes the marker and at most one following space, which means a marker that merely begins with the language's own is treated as a comment: under `//` a Rust doc comment `/// x` uncomments to `/ x`, as it does in Helix. A partly commented block commits to fully commented first, so a second press is always the inverse of the first. The Insert-mode binding is the deviation: Helix binds `Ctrl-c` only in Normal and Select. It joins the Insert `Ctrl-s`/`Ctrl-u`/`Ctrl-k` family and acts on each caret's own line, since entering Insert mode collapses every range to a point and a block can therefore only be chosen in Normal or Select mode. `Ctrl-c` keeps its unrelated cancel meaning in prompts and pickers and its pass-through in Terminal Insert, both of which are handled before the buffer keymap is consulted. |
 | `d`, `c` | `delete_selection`/`change_selection` | `cut-selection → Normal`/`cut-selection-for-change → Insert` | Implemented | Applies to every selection. An empty range represents one character. Both write the selected register before removing the text, as Helix does. `d` after a transient `x`/`X` selection writes and removes whole lines, while an explicit `v` selection remains characterwise. In a directory buffer the register records the entries as a move, so `d` then `p` reviews as one move. `[yank, delete-selection]` is not a substitute in a directory buffer: `yank` leaves the selection for the delete to act on, but its register records the entries as a copy rather than a move. |
-| `Alt-d`, `Alt-c` | `delete_selection_noyank`/`change_selection_noyank` | `delete-selection`/`delete-selection-for-change` | Deviation | Both delete without writing a register or changing mode. Delete clamps the caret and honors transient whole rows; change preserves the insertion seam and deletes operative spans. Append explicit Normal/Insert entry for delete/change programs. Neither key is bound by default; bind through `keys.bind`. A register selected with `"` is consumed and left unwritten. |
+| `Alt-d`, `Alt-c` | `delete_selection_noyank`/`change_selection_noyank` | `delete-selection`/`delete-selection-for-change` | Deviation | Both delete without writing a register or changing mode. Delete clamps the caret and honors transient whole rows; change preserves the insertion seam and deletes operative spans. Append explicit Normal/Insert entry for delete/change programs. Neither key is bound by default; bind through `key-tables`. A register selected with `"` is consumed and left unwritten. |
 | `v` | `select_mode` | Conditional Select entry / collapse and Normal entry | Implemented | Toggles Select mode; `{action: mode-enter, arg: select}` only enters Select. |
 | `x` | `extend_line_below` | `select-line` | Implemented · Deviation | The first press snaps partial or empty ranges to whole lines, then grows the lower outer edge, per selection, and never shrinks it, whatever `X` did before; a non-empty selection whose text already spans whole lines grows on the first press, the same rule `X` uses; this deliberately differs from Helix, whose `x` also requires the line ending to be selected, under Runyte's full-row growth rule; explicit linewise extent is recorded separately from characterwise ranges. `X` follows the same rule. `select-line` and `extend-line-below` behave identically; only `select-line-up` walks the moving edge. The primitive preserves mode and sets linewise extent; the default program adds temporary Select entry, whose next command restores the prior mode unless it explicitly changes mode. |
 | `X` | `extend_line_above` | `extend-line-above` | Implemented · Deviation | Snaps partial selections to whole lines, then grows at the upper outer edge without shrinking. `x x X` adds the line above. `extend-line-below` is available for custom bindings; `select-line-up` retains the old edge walk for custom bindings. Neither, nor `extend-line-above`, has a `:` spelling. The default program adds temporary Select entry; the primitive itself preserves mode and sets linewise extent. |
@@ -299,14 +307,20 @@ Helix-style surface. Registry role metadata calls canonical/default bindings
 **Primary**, selected short `Space` paths **Fast**, and retained historical
 aliases **Compatibility**. These roles do not duplicate command descriptions:
 dispatch, help, and which-key hints still obtain the description from the
-semantic command inventory. Labelled namespace rows are generated from that
-same registry and are not executable exact bindings. Every prefix the built-in
-keymaps use is declared with a label. Plugin and configured bindings may use a
-prefix nobody declared; when more than one binding lies beyond that next key,
-and none is bound to the prefix itself, the hints fold them into one namespace
-row labelled by their shared command name, cut at a `-` or `.` separator, or
-by count. This is a projection of the effective keymap, not a declared
-namespace, so validation, dispatch, and help are unaffected.
+semantic command inventory. Menu rows, the labelled prefixes, are generated
+from that same registry and are not executable exact bindings. A menu's title
+is a `{ menu: TITLE }` entry on the prefix in a table, inherited along the
+binding chain like a key; the built-in presets title every prefix they use,
+and a configuration or preset of one's own can title, retitle or (with
+`null`) drop the title of any prefix in its tables. A title is 1 to 64 bytes
+with a visible character and no control or invisible format characters, and a
+hint row shortens one wider than the row's 44 cells with `…`, keeping the
+menu marker and any unavailability reason whole. Plugin and configured
+bindings may still use a prefix nobody titled; when more than one binding lies
+beyond that next key, and none is bound to the prefix itself, the hints fold
+them into one row labelled by their shared command name, cut at a `-` or `.`
+separator, or by count. That fold is a projection of the effective keymap, not
+a title, so validation, dispatch, and help are unaffected.
 
 An overflowing key-hint popup scrolls unconditionally with `Ctrl-n` and
 `Ctrl-p`, without adding either key to the pending sequence. In Normal and
@@ -345,7 +359,10 @@ its one command that needs a pane showing a terminal reports that itself, and
 `Space t s` is meant to be reached from a pane that is showing a document.
 
 Mouse input is grammar-independent application input. Its editor-owned actions
-resolve through the shared `keys.pointer` registry; the following describes defaults. Left click on a session-strip entry switches to that running
+resolve through the pointer tables, the top-level `pointer` (one table per
+region: `pane`, `border`, `text`, `tree`, `sessions`, `media`, `preview`,
+`window`), which compile to one mask per action; the following describes the
+built-in entries. Left click on a session-strip entry switches to that running
 persistent session, including unnumbered sessions, through the same guarded
 attachment path as keyboard navigation. Left click in a pane focuses/places, Shift-click extends, left drag
 selects, wheel events scroll the pane under the pointer, and a drag on a shared
@@ -365,8 +382,9 @@ neighbours close like `:wc`; remaining neighbours resize to fill the editor.
 The drop outline previews the final rectangle, and Escape cancels either gesture.
 Shared borders retain ordinary resizing. Both gestures belong to the editor
 even over a terminal requesting mouse reports or a native document preview.
-`keys.pointer.pane-move` and `pane-extend` replace their exact modifier aliases;
-left, middle and right drags are supported. The initiating button and action
+`pointer.pane` entries bind `pane-move` and `pane-extend` over the built-in
+`Alt-LeftDrag` and `Alt-Shift-LeftDrag`, which `null` removes; left, middle and
+right drags are supported. The initiating button and action
 remain captured across configuration reloads and modifier changes. Selection,
 extension, pane/tree resizing, copying, native link opening, wheel directions,
 tree row selection/opening and session-strip activation have effective pointer
@@ -374,12 +392,14 @@ actions in the same registry. Their hit-region precedence is preserved; live
 terminal SGR reports stay raw. Config-only reload rejects old-frame presses and
 wheel events while captured drags retain their semantic action and button.
 
-Native media and document-preview pointer actions also resolve through
-`keys.pointer`: `media-pan`, `media-region`, `media-auto-select`,
+Native media and document-preview pointer actions also resolve through the
+`pointer.media` and `pointer.preview` tables: `media-pan`, `media-region`, `media-auto-select`,
 `media-toggle-zoom`, `media-zoom`, `media-horizontal`, `media-scroll`,
 `preview-select`, `preview-zoom`, `preview-horizontal`, and `preview-scroll`. The native input-loss
-banner exposes `input-overflow-dismiss`. Their factory
-modifier precedence and content-dependent selection remain unchanged. Native
+banner exposes `input-overflow-dismiss` (`pointer.window`). Their built-in
+modifier precedence, now written as entries (exact first, then the `Any-` entry
+with the most required modifiers, `ignore` for the double-click zoom's Alt and
+Shift), and content-dependent selection remain unchanged. Native
 wheel aliases use continuous `Wheel` deltas; host wheel directions remain
 separate actions. Native captures include pane/page/source identity, and inactive
 preview focus does not depend on the source editor's selection or link bindings.
@@ -582,17 +602,20 @@ never restart stopped sessions or take over an occupied attachment.
   deterministic.
 - Planned and unsupported bindings use the same registry and command metadata
   as implemented bindings.
-- Picker and text-prompt editing remain overlay-specific handlers because
-  picker/prompt are not editor `Mode` values in V1. The V4 Phase 2 result
-  picker and completion popup follow that same precedent: their entry points
-  are registry commands, and only their internal navigation is overlay-local.
+- Pickers, prompts, menus, confirmations and the other controls are not
+  editor `Mode` values. Their entry points are registry commands; their keys
+  are resolved against their control tables by the control input router
+  (`src/app/control_input.rs`), which also owns pending prefixes and steps.
 - A terminal is a pane content type, not a `BufferKind`. `Pane::terminal`
   names the live session a pane shows *instead of* its buffer, and `buffer`
   keeps its ordinary meaning as the document that pane returns to. Nothing in
   `src/terminal/` is a rope, a transaction, or an undo group, because a
   terminal has no answer to what any of them ask.
-- Terminal Insert sends keys directly except for `Ctrl-\` and `Ctrl-w`, plus
-  `Ctrl-h/j/k/l` while `editor.fast_pane_keys` is on.
+- Terminal Insert sends keys directly except for the keys its typing tables
+  (`terminal-insert`, `terminal-typing`, `typing`) bind. In the Runyte preset
+  these are `Ctrl-\` (and `Ctrl-4`), the window key's menu, `Ctrl-C` copy and,
+  in a persistent session, `Shift-Left`/`Shift-Right`, plus `Ctrl-h/j/k/l`
+  while `editor.fast_pane_keys` is on.
   `Ctrl-\` reaches `[fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]`; `Ctrl-w` enters the restricted window
   grammar used by buffers. The terminal input mode declares its terminal-safe
   continuations, keeping execution, help, and hints in one source of truth.
@@ -644,10 +667,11 @@ Runyte has no `:config-open`. `:config` and its `settings` alias open the
 registry-backed settings page rather than the YAML file, which is a Deviation
 recorded here because the two editors give the same word different subjects.
 
-A `keys` section is recompiled by the same code startup uses, so dispatch,
-help, and key hints continue to read one registry after a reload; rejected
-entries are counted in the result exactly as they are at startup, and the
-rebinding rules recorded above are unchanged by reloading. A replacement that
+The `keys`, `key-tables`, `buffer-types` and `pointer` sections are recompiled
+by the same code startup uses, so dispatch, help, and key hints continue to
+read one registry after a reload; rejected entries are counted in the result
+exactly as they are at startup, and the key table rules recorded above are
+unchanged by reloading. A replacement that
 cannot be parsed or validated leaves the compiled keymap, and the rest of the
 running configuration, untouched. The compiled maps also carry the keys of
 every plugin running at the time, which are laid back over the reloaded
@@ -665,14 +689,15 @@ page offers.
 command-only identities in the Configuration category with no default binding.
 Helix has no counterpart, so both are deliberate Runyte additions. They write
 the saved configuration and language servers to the per-user configuration file
-when no path is given, even when `--config` loaded another file. Custom themes
-and key bindings go into `themes.d` and `keybinds.d` beside it, and a preset
-of the person's own is copied into `presets.d`. Unchanged built-in
-bindings are commented examples, and there are none under `keys.preset:
-null`; explicit assignments remain active. The
-65,536-assignment bound counts active `bind` entries across all files. Export
-validates the prospective files, including retained fragments, both keymap
-variants and directory counts before writing. The plain form refuses to replace an
+when no path is given, even when `--config` loaded another file. The `keys`,
+`key-tables`, `buffer-types` and `pointer` sections are written inline with
+the explicit assignments only; built-in bindings and built-in control and
+pointer entries are not written. Custom themes go into `themes.d` beside it, and a
+preset of the person's own is copied into `presets.d`. `keybinds.d` is no
+longer written or read. The 65,536-assignment bound counts active `bind`
+entries. Export validates the prospective files, including retained theme,
+macro and preset files, both keymap variants and directory counts before
+writing. The plain form refuses to replace an
 existing file or link; the `!` form replaces it, following a symlink to its
 target, the same pairing as `:write` and `:write!`.
 
@@ -702,8 +727,8 @@ paging, first/last, preview and close-target keys from the list keymap scope;
 Tab retains the selected resource's actions. The terminal list includes
 exited terminals after running ones; the Navigator includes only running ones.
 Runyte adds `Space n` as a complete Navigator binding, with `Ctrl-w n` in all
-editor modes and Terminal Insert. Both read the shared registry; `keys.leader`
-and `keys.window` change dispatch, help and hints together. `Ctrl-w p` shows or hides all floating panes. The rebindable `previous-destination` action returns
+editor modes and Terminal Insert. Both read the shared registry; the `Leader`
+and `Window` variables under `keys.variables` change dispatch, help and hints together. `Ctrl-w p` shows or hides all floating panes. The rebindable `previous-destination` action returns
 to the previous open buffer/terminal in the active pane. `Ctrl-w a` returns to
 the previously visited persistent session. These are deliberate Runyte additions.
 
@@ -736,11 +761,15 @@ occupied sessions are skipped. With no available destination, the TUI exits.
 
 Enabled process plugins register namespaced `plugin.<id>.<command>` commands.
 Their optional physical bindings enter the same keymap in Normal and Select
-modes and appear in view help and key hints. Effective-scope validation rejects
-collisions in both fast-pane variants; built-in keys are unchanged. Plugin
-bindings are configured under `plugins[].bindings`; `keys.rebind` continues to
-address authored built-in defaults. `plugin.<id>.stop` removes the runtime
-commands and bindings. These are Runyte extension commands, not Helix bindings.
+modes and appear in contextual help and key hints. Effective-scope validation rejects
+collisions in both fast-pane variants; built-in keys are unchanged. A key table
+binds a plugin command by its full name without the colon, looked up when the
+key is pressed; while the plugin is not running the key reports why, runs no
+step and reaches no other binding, and hints and help mark it. Such an entry
+turns off the command's negotiated default key and primary Enter.
+`plugins[].bindings` remains; key variables move only the built-in keys the
+presets write with them. `plugin.<id>.stop` removes the runtime commands and
+their registered keys. These are Runyte extension commands, not Helix bindings.
 The wire and lifecycle contract is [the plugin guide](../../docs/plugins.md).
 
 The host's `:plugins` manager and `:plugin-stop <id>` / `:plugin-restart <id>`
@@ -851,7 +880,7 @@ share the registry. Native mouse mappings are documented in the user guide.
 Native window font controls use `keymap::native_window`: Ctrl-plus/Ctrl-equals
 increase and Ctrl-minus decreases the window-local font size. Ctrl-Shift-v
 pastes system clipboard text as literal frontend input. These window controls
-are shared configurable UI actions under `keys.ui.native-window`, and their help
+are shared configurable UI actions in the control table `native-window`, and their help
 and execution read the same effective registry. Factory controls retain their
 precedence while overlays or terminals own input; authored character chords yield
 to structural operands and text owners. Painted input captures its binding map,
@@ -866,7 +895,7 @@ available. These Command aliases do not change other Command keys.
 Native document previews project the supported single semantic navigation actions
 from effective Media Normal bindings. Source mode/scope owns forwarded commands;
 chains and unsupported Media-only commands never execute partially in the preview.
-`keys.ui.native-preview` configures native Back, Copy, keep-open forwarding and
+The control table `native-preview` configures native Back, Copy, keep-open forwarding and
 compatibility pane bypasses. Current source/pane/generation eligibility is separate
 from captured bindings. Back and intentional dismissal preserve queued same-source
 typing; unrelated replacement targets do not inherit it. Prefix state belongs to
@@ -922,14 +951,20 @@ the caret fits; vertical scrolling is unchanged.
 ### MCP permission review
 
 By default, the native MCP permission review uses Up/Down and Tab/Shift-Tab for the
-Reject/Apply permissions choices regardless of content length. Its scrolling
-dispatch reads the active Normal-mode registry's page, half-page and
-file-start/end commands (`Ctrl-b/f`, `Ctrl-u/d`, `gg`/`ge` by default), without
-executing other editor commands or configured action chains. Home/End remain
-review aliases; pointer input neither scrolls nor approves. Enter applies the
-selected choice only through the existing native presentation checks; Escape
-closes without applying. `keys.ui.context-review` can replace these review actions;
-its footer and dispatch use the effective bindings and the same motion registry.
+Reject/Apply permissions choices regardless of content length. It scrolls with
+the keys of its own control table, not the Normal table: `PageUp`/`Ctrl-b`,
+`PageDown`/`Ctrl-f`, `Ctrl-u`, `Ctrl-d`, `g g`, `G`, `g e`, `Home`, `End`, and
+the page keys of the `z` and `Z` view menus (`z Ctrl-d` and so on), so a
+rebound Normal motion does not move it. A key that does not continue a pending
+prefix only spends it. No sequence reaches the accept key or the option keys
+`x r n 1 2`. These run `revoke`, `toggle-remember`, `next-identity`,
+`toggle-read` and `toggle-write`. They are entries a person can move, but never
+use in a sequence. `revoke` decides, so it is only ever a binding's first step.
+A replayed or recording macro never runs it. Pointer input
+neither scrolls nor approves. Enter applies the selected choice only through the
+existing native presentation checks; Escape closes without applying. The control
+table `context-review` can rebind these review actions; its footer and dispatch use
+the effective bindings of that table.
 
 ## Focus fading
 
@@ -942,7 +977,7 @@ opacity; `:config-reload` applies them without changing the toggle.
 
 Delete (`Fn-Delete` on compact Mac keyboards) invokes `list-close-target` in
 buffer, terminal and persistent-session lists, including the Navigator's local
-destinations. This Runyte-specific action is configurable through `keys.bind.list` and `keys.bind.session-manager`.
+destinations. This Runyte-specific action is configurable through `key-tables.list.bind` and `key-tables.session-manager.bind`.
 `list-clear-filter` remains configurable but unbound; Backspace only edits the
 filter. Buffer and persistent-session requests capture their target and require
 confirmation, with Cancel initially selected. Dirty buffers offer saving or
@@ -950,7 +985,7 @@ explicit discard before close. Terminal Close and Delete share the same policy:
 exited or established idle terminals close immediately, running or unknown jobs
 ask. Linux idle detection requires cooperative OSC 133 B plus bounded process
 checks; other platforms ask. See the terminal guide for limitations.
-`keys.ui.list-close` owns next/previous/accept/cancel and supplies the choice
+The control table `question` owns next/previous/accept/cancel and supplies the choice
 legend. Repeated opening keys and repeated approval cannot accept a confirmation.
 
 Once any input has been submitted to a terminal, live close requires confirmation

@@ -14,7 +14,7 @@ struct Preset {
 
 const RUNYTE: Preset = Preset {
     name: "runyte",
-    normal: "normal",
+    normal: "text-normal",
     delete: "d",
 };
 
@@ -27,7 +27,7 @@ const VIM: Preset = Preset {
 fn editor(preset: &Preset, bindings: &str) -> App {
     let Preset { name, normal, .. } = preset;
     let mut config: Config = serde_yaml::from_str(&format!(
-        "keys:\n  preset: {name}\n  bind:\n    {normal}: {{{bindings}}}\n"
+        "keys:\n  preset: {name}\nkey-tables:\n  {normal}: {{bind: {{{bindings}}}}}\n"
     ))
     .unwrap();
     config.editor.scratch_markdown = false;

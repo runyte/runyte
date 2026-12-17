@@ -2,7 +2,10 @@
 
 pub mod descriptor;
 pub mod discovery;
+pub mod plugin_name;
 pub mod supplied;
+
+pub use plugin_name::PluginCommandName;
 
 use std::{fmt, path::PathBuf};
 
@@ -1174,6 +1177,7 @@ editor_commands! {
     TerminalUndoPaste => ("terminal-undo-paste", "Ask the child to erase the last paste"),
     TerminalEnterInput => ("terminal-enter-input", "Return to live terminal input"),
     TerminalPaste => ("terminal-paste", "Send register text to the terminal child"),
+    TerminalSendKey => ("terminal-send-key", "Send a key to the program"),
     TerminalClipboardPasteText => ("terminal-clipboard-paste-text", "Send clipboard text to the terminal child"),
     TerminalSearch => ("terminal-search", "Search captured terminal output"),
     TerminalSearchRegex => ("terminal-search-regex", "Search terminal output with a regex"),
@@ -1853,6 +1857,7 @@ impl EditorCommand {
             Self::TerminalUndoPaste
             | Self::TerminalEnterInput
             | Self::TerminalPaste
+            | Self::TerminalSendKey
             | Self::TerminalClipboardPasteText
             | Self::TerminalSearch
             | Self::TerminalSearchRegex
@@ -1885,6 +1890,8 @@ pub const INTERNAL_EDITOR_COMMANDS: &[EditorCommand] = &[
 pub enum CommandId {
     /// Host-lifetime runtime identity; never serialized as an extension API.
     Plugin(u64),
+    /// A plugin command a key table names, looked up when the key is pressed.
+    PluginName(PluginCommandName),
     Editor(EditorCommand),
     Colon(ColonCommand),
 }
@@ -1943,7 +1950,7 @@ impl CommandId {
 
     pub const fn category(self) -> CommandCategory {
         match self {
-            Self::Plugin(_) => CommandCategory::Editing,
+            Self::Plugin(_) | Self::PluginName(_) => CommandCategory::Editing,
             Self::Editor(command) => command.category(),
             Self::Colon(command) => command.category(),
         }
@@ -1951,7 +1958,7 @@ impl CommandId {
 
     pub const fn capability(self) -> Option<CommandCapability> {
         match self {
-            Self::Plugin(_) => None,
+            Self::Plugin(_) | Self::PluginName(_) => None,
             Self::Editor(command) => command.capability(),
             Self::Colon(ColonCommand::Format) => Some(CommandCapability::LspDocument),
             Self::Colon(ColonCommand::LspRestart | ColonCommand::LspStatus) => {
@@ -1992,7 +1999,7 @@ impl CommandId {
         use EditorCommand as Editor;
 
         match self {
-            Self::Plugin(_) => None,
+            Self::Plugin(_) | Self::PluginName(_) => None,
             Self::Editor(command) => match command {
                 Editor::OpenTerminalFileDirectory => Some(Context::FileDirectory),
                 Editor::OpenTerminalDirectoryRoot
@@ -3455,7 +3462,7 @@ impl CommandInvocation {
         execution: CommandExecutionContext,
     ) -> Result<Self, CommandInvocationError> {
         let valid = match id {
-            CommandId::Plugin(_) => {
+            CommandId::Plugin(_) | CommandId::PluginName(_) => {
                 matches!(
                     parameters,
                     InvocationParameters::None | InvocationParameters::OptionalText(_)
@@ -3528,6 +3535,15 @@ impl CommandInvocation {
                 } else {
                     false
                 }
+            }
+            // One key as written in a binding (the step's own check), or
+            // the keys of the variable that ends the binding when filled in.
+            CommandId::Editor(EditorCommand::TerminalSendKey) => {
+                validate_editor_execution(EditorCommand::TerminalSendKey, execution)?;
+                matches!(&parameters, InvocationParameters::OptionalText(Some(keys))
+                if crate::keymap::KeySequence::parse(keys).is_ok_and(|keys| {
+                    (1..=crate::keymap::variables::MAX_KEYS).contains(&keys.as_slice().len())
+                }))
             }
             CommandId::Editor(
                 command @ (EditorCommand::InsertText | EditorCommand::InsertCounted),
@@ -4207,7 +4223,7 @@ fn invocation_from_parts(
 ) -> Result<CommandInvocation, CommandParseError> {
     let invalid = || CommandParseError::InvalidInventory(id);
     match id {
-        CommandId::Plugin(_) => Err(invalid()),
+        CommandId::Plugin(_) | CommandId::PluginName(_) => Err(invalid()),
         CommandId::Editor(command) => match (command, argument) {
             (EditorCommand::MergeBranch, ParsedArgument::None)
             | (EditorCommand::OpenGitConflicts, ParsedArgument::None)
@@ -4651,7 +4667,7 @@ mod tests {
             .iter()
             .filter_map(|spec| match spec.id {
                 CommandId::Colon(command) => Some(command),
-                CommandId::Editor(_) | CommandId::Plugin(_) => None,
+                CommandId::Editor(_) | CommandId::Plugin(_) | CommandId::PluginName(_) => None,
             })
             .collect::<Vec<_>>();
         let registered = registered_commands.iter().copied().collect::<HashSet<_>>();

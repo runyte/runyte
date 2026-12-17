@@ -132,35 +132,6 @@ fn pane(binding: &Binding) -> bool {
         && binding.availability == BindingAvailability::Implemented
         && binding.target.id().category() == crate::command::CommandCategory::Window
 }
-pub(super) fn legacy_ui(key: KeyStroke) -> Option<ui::Action> {
-    use ui::Action::*;
-    if (key.modifiers == Modifiers::CONTROL
-        && matches!(
-            key.code,
-            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
-        ))
-        || super::is_fast_pane_key(key)
-    {
-        return Some(ForwardPane);
-    }
-    if key.code == KeyCode::Escape {
-        return Some(Back);
-    }
-    if matches!(key.code, KeyCode::Char('c' | 'C'))
-        && key
-            .modifiers
-            .intersects(Modifiers::CONTROL | Modifiers::SUPER)
-    {
-        return Some(Copy);
-    }
-    if matches!(key.code, KeyCode::Char(':' | ' '))
-        || key.code == KeyCode::Char('w') && key.modifiers.contains(Modifiers::CONTROL)
-    {
-        return Some(KeepOpenAndContinue);
-    }
-    None
-}
-
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Bindings {
     entries: Arc<[(KeySequence, Action)]>,
@@ -579,7 +550,7 @@ fn project(
             fallback.push((key, projected));
             if matches!(key.code, KeyCode::Char(_)) {
                 let shifted = KeyStroke::new(key.code, key.modifiers | Modifiers::SHIFT);
-                if shifted != key && legacy_ui(shifted) == Some(action) {
+                if shifted != key && map.ui().ignores_extra_modifiers(Owner::NativePreview, key) {
                     fallback.push((shifted, projected));
                 }
             }
@@ -603,7 +574,7 @@ fn project(
 mod tests {
     use super::*;
     fn configured(source: &str) -> std::sync::Arc<Keymap> {
-        let result = super::super::configured::compile(
+        let result = super::super::configured::compile_configuration(
             &serde_yaml::from_str(source).unwrap(),
             super::super::default_keymap(),
         );
@@ -616,7 +587,7 @@ mod tests {
     #[test]
     fn named_source_modes_keep_distinct_preview_forwarding_and_cached_help() {
         let config = serde_yaml::from_str(
-            "modes:\n  edit-nav: {inherits: normal}\n  view-nav: {inherits: normal}\nkeys:\n  bind:\n    edit-nav: {j: delete-selection, F8: pane-focus-right}\n    view-nav: {F9: pane-focus-left}\n",
+            "key-tables:\n  edit-nav: {inherits: text-normal, bind: {j: delete-selection, F8: pane-focus-right}}\n  view-nav: {inherits: text-normal, bind: {F9: pane-focus-left}}\n",
         ).unwrap();
         let compiled = super::super::configured::compile_configuration(
             &config,
@@ -652,7 +623,7 @@ mod tests {
     #[test]
     fn only_exact_effective_focus_bindings_grant_a_focus_handoff() {
         let map = configured(
-            "bind: {normal: {F8: pane-focus-right, 'F9 h': pane-focus-left, 'F9 x': pane-close}}",
+            "key-tables: {text-normal: {bind: {F8: pane-focus-right, 'F9 h': pane-focus-left, 'F9 x': pane-close}}}",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(
@@ -689,7 +660,9 @@ mod tests {
             factory.fallback_action(KeyStroke::plain(KeyCode::Escape)),
             Some(Action::Back)
         );
-        let map = configured("bind:\n  media:\n    j: null\n    F8: media-move-down\n");
+        let map = configured(
+            "key-tables:\n  media-normal:\n    bind:\n      j: null\n      F8: media-move-down\n",
+        );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(preview.lookup(&sequence("j")), Lookup::None);
         assert_eq!(
@@ -719,7 +692,7 @@ mod tests {
                 (Mode::Select, BindingScope::Global, "visual"),
                 (Mode::Select, BindingScope::Global, "visual-line"),
                 (Mode::Select, BindingScope::Global, "visual-block"),
-                (Mode::Normal, BindingScope::Markdown, "markdown"),
+                (Mode::Normal, BindingScope::Markdown, "markdown-normal"),
                 (Mode::Select, BindingScope::Markdown, "markdown-select"),
             ] {
                 let id = map.mode_graph().unwrap().id(named);
@@ -798,7 +771,7 @@ mod tests {
 
         let steps = "{action: mode-enter, arg: normal}, {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}";
         let map = configured(&format!(
-            "bind: {{media: {{F8: [{steps}], F9: [media-zoom-in, {steps}], F10: {{if: media-at-fit, then: [move-down], else: [view-scroll-down]}}, F11: [media-fit, media-leave], k: [move-up, move-up]}}}}"
+            "key-tables: {{media-normal: {{bind: {{F8: [{steps}], F9: [media-zoom-in, {steps}], F10: {{if: media-at-fit, then: [move-down], else: [view-scroll-down]}}, F11: [media-fit, media-leave], k: [move-up, move-up]}}}}}}"
         ));
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(
@@ -811,7 +784,7 @@ mod tests {
 
         // Keys spelled out in a page list return to it without acting there.
         let map = configured(
-            "bind: {pdf-pages: {q: {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}, Esc: media-leave}}",
+            "key-tables: {pdf-pages-normal: {bind: {q: {if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}, Esc: media-leave}}}",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::PdfPages);
         for (key, action) in [("q", Action::Back), ("Esc", Action::DismissAndForward)] {
@@ -823,7 +796,7 @@ mod tests {
         }
 
         // Replacing Back still removes the keys the preset gives it.
-        let map = configured("ui: {native-preview: {back: [F8]}}");
+        let map = configured("key-tables: {native-preview: {bind: {F8: back, Any-Esc: null}}}");
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(preview.lookup(&sequence("q")), Lookup::None);
         assert_eq!(preview.lookup(&sequence("Esc")), Lookup::None);
@@ -834,8 +807,9 @@ mod tests {
     }
     #[test]
     fn preview_does_not_truncate_action_chains_or_steal_host_prefixes() {
-        let map =
-            configured("bind: {normal: {'g x': move-word-forward, F8: [move-down, move-up]}}");
+        let map = configured(
+            "key-tables: {text-normal: {bind: {'g x': move-word-forward, F8: [move-down, move-up]}}}",
+        );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(
             preview.lookup(&sequence("g")),
@@ -848,7 +822,7 @@ mod tests {
     #[test]
     fn preview_ui_replacement_suppresses_inherited_aliases_and_keeps_authored_media() {
         let map = configured(
-            "ui:\n  native-preview:\n    back:\n    - F8\n    copy: []\n    forward-pane: []\nbind:\n  media:\n    F7: media-back\n",
+            "key-tables:\n  native-preview:\n    bind:\n      F8: back\n      Any-Esc: null\n      Any-Ctrl-c: null\n      Any-Super-c: null\n      Ctrl-Left: null\n      Ctrl-Right: null\n      Ctrl-Up: null\n      Ctrl-Down: null\n      Ctrl-h: null\n      Ctrl-j: null\n      Ctrl-k: null\n      Ctrl-l: null\n  media-normal:\n    bind:\n      F7: media-back\n",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(
@@ -878,13 +852,13 @@ mod tests {
                 .label(Action::Back),
             "Esc"
         );
-        let map = configured("ui: {native-preview: {back: [F8]}}");
+        let map = configured("key-tables: {native-preview: {bind: {F8: back, Any-Esc: null}}}");
         assert_eq!(
             map.native_preview(Mode::Normal, BindingScope::Global)
                 .label(Action::Back),
             "F8"
         );
-        let map = configured("ui: {native-preview: {back: []}}");
+        let map = configured("key-tables: {native-preview: {bind: {Any-Esc: null}}}");
         assert_eq!(
             map.native_preview(Mode::Normal, BindingScope::Global)
                 .label(Action::Back),
@@ -926,10 +900,19 @@ mod policy_tests {
                 KeyCode::Left,
             ] {
                 let key = KeyStroke::new(code, Modifiers::from_bits(bits).unwrap());
-                let expected = match legacy_ui(key) {
+                let expected = match ui::legacy::native_preview_action(key) {
                     Some(ui::Action::Back) => Some(Action::Back),
                     Some(ui::Action::Copy) => Some(Action::Copy),
-                    Some(ui::Action::KeepOpenAndContinue) => Some(Action::Forward),
+                    // The leader and the window key keep the preview open
+                    // as the variables are: exactly.
+                    Some(ui::Action::KeepOpenAndContinue)
+                        if code == KeyCode::Char(':')
+                            || key == KeyStroke::char(' ')
+                            || key == KeyStroke::ctrl('w') =>
+                    {
+                        Some(Action::Forward)
+                    }
+                    Some(ui::Action::KeepOpenAndContinue) => None,
                     Some(ui::Action::ForwardPane) => {
                         assert!(matches!(
                             map.lookup(&KeySequence::from(key)),

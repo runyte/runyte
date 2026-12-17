@@ -6,6 +6,10 @@ keys. Runyte is still selection-first.
 0.5 also adds an optional [Vim-style preset](vim-preset.md). It is Vim-style,
 not a promise of Vim compatibility.
 
+The examples on this page are in the 0.5 format, with `keys.bind` and `modes`. Runyte
+0.6 doesn't read that format: once your file works with 0.5, go on to [Migrating to
+0.6](migrating-to-0.6.md).
+
 If you never changed `keys`, your configuration needs no changes. Otherwise:
 
 1. Back up your configuration.
@@ -42,8 +46,8 @@ keys:
       F6: save
 ```
 
-An old `keys.scopes` section reports `keys.scopes was removed in 0.5; use
-keys.bind.<mode> and buffer-types role maps`.
+For an old `keys.scopes` section, 0.5 reported `keys.scopes was removed in
+0.5; use keys.bind.<mode> and buffer-types role maps`.
 
 To use a mode of your own for a buffer type, declare it and map the buffer
 type's roles to it:
@@ -409,4 +413,4 @@ instead.
 | `syntax-expand-selection` | `syntax-extend-selection` |
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Diagnostics and logging](diagnostics-and-logging.md) · [Next: Project layout](project-layout.md)
+[Contents](README.md) · [Previous: Diagnostics and logging](diagnostics-and-logging.md) · [Next: Migrating to 0.6](migrating-to-0.6.md)

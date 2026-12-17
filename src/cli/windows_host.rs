@@ -679,7 +679,7 @@ async fn run_loop(
         let attached = clients.attached();
         host.note_plugin_frontend(attached);
         if !attached {
-            host.cancel_pointer_drag();
+            host.cancel_frontend_input();
         }
         host.sync_plugin_observers();
         host.sync_context();

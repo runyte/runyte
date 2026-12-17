@@ -45,6 +45,9 @@ pub struct KeyHintRow {
     pub availability: BindingAvailability,
     pub capability: Option<CommandCapability>,
     pub unavailable_reason: Option<String>,
+    /// The plugin commands the row's binding names, looked up when its key is
+    /// pressed. The frontend marks the row while one of them cannot run.
+    pub plugin_commands: Vec<crate::command::PluginCommandName>,
     pub role: BindingRole,
     pub exact: bool,
     pub namespace: bool,
@@ -70,6 +73,7 @@ impl KeyHintRow {
             availability: binding.availability,
             capability: binding.action_capability(),
             unavailable_reason: None,
+            plugin_commands: binding.plugin_commands().collect(),
             role: binding.role,
             exact,
             namespace: false,
@@ -84,11 +88,12 @@ impl KeyHintRow {
             alias_modes: None,
             alias_mode_labels: None,
             target: None,
-            description: namespace.description.into(),
+            description: namespace.description.clone(),
             short_description: None,
             availability: BindingAvailability::Implemented,
             capability: namespace.capability,
             unavailable_reason: None,
+            plugin_commands: Vec::new(),
             role: BindingRole::Primary,
             exact: false,
             namespace: true,
@@ -110,6 +115,7 @@ impl KeyHintRow {
             availability: BindingAvailability::Implemented,
             capability: None,
             unavailable_reason: None,
+            plugin_commands: Vec::new(),
             role: members
                 .iter()
                 .map(|binding| binding.role)
@@ -123,6 +129,10 @@ impl KeyHintRow {
     /// Applies one active-buffer capability snapshot to this presentation row.
     /// Platform refusal takes precedence; other planned/unsupported metadata remains authoritative.
     pub fn apply_capabilities(&mut self, capabilities: &AppCapabilitySnapshot) {
+        // Set from the plugin registry, which this snapshot does not cover.
+        if !self.plugin_commands.is_empty() && self.unavailable_reason.is_some() {
+            return;
+        }
         if let Some(reason) = self
             .target
             .and_then(|target| target.id().platform_unavailable())
@@ -202,18 +212,18 @@ pub fn key_hint_description(row: &KeyHintRow) -> String {
     // Keep their complete text in the snapshot/help and abbreviate only the
     // fixed-width hint cell, rather than replacing it with the first action.
     if row.target.is_none() && !row.namespace && row.grouped_keys.is_none() {
-        let mut abbreviated = String::new();
-        for character in compose(&row.description, &full_reason).chars() {
-            if UnicodeWidthStr::width(abbreviated.as_str())
-                + unicode_width::UnicodeWidthChar::width(character).unwrap_or(0)
-                >= KEY_HINT_MAX_DESCRIPTION_WIDTH
-            {
-                break;
-            }
-            abbreviated.push(character);
-        }
-        abbreviated.push('…');
-        return abbreviated;
+        return abbreviated(
+            &compose(&row.description, &full_reason),
+            KEY_HINT_MAX_DESCRIPTION_WIDTH,
+        );
+    }
+    // A menu's title can be a person's own, up to 64 bytes: it is shortened,
+    // and the marker and the reason it is unavailable stay whole.
+    if row.namespace {
+        let tail = format!("{marker}{short_reason}");
+        let room =
+            KEY_HINT_MAX_DESCRIPTION_WIDTH.saturating_sub(UnicodeWidthStr::width(tail.as_str()));
+        return format!("{}{tail}", abbreviated(&row.description, room));
     }
     let name = match row.target {
         None => row.description.to_string(),
@@ -231,6 +241,27 @@ pub fn key_hint_description(row: &KeyHintRow) -> String {
         "key-hint description exceeds {KEY_HINT_MAX_DESCRIPTION_WIDTH} cells: {text}"
     );
     text
+}
+
+/// `text`, or as much of it as fits in `width` cells with an ellipsis after it.
+fn abbreviated(text: &str, width: usize) -> String {
+    if UnicodeWidthStr::width(text) <= width {
+        return text.to_owned();
+    }
+    let mut shortened = String::new();
+    let mut used = 0;
+    for character in text.chars() {
+        let cells = unicode_width::UnicodeWidthChar::width(character).unwrap_or(0);
+        if used + cells >= width {
+            break;
+        }
+        used += cells;
+        shortened.push(character);
+    }
+    if width > 0 {
+        shortened.push('…');
+    }
+    shortened
 }
 
 /// What fits beside a wording when the full reason does not.
@@ -619,7 +650,7 @@ impl KeyHintState {
         if let Some(action) = keymap.ui().unconditional_hint_action(key) {
             return Some(action);
         }
-        let action = keymap.ui().lookup(Owner::KeyHints, key)?;
+        let action = keymap.ui().lookup_unconditional(Owner::KeyHints, key)?;
         (key.modifiers.is_empty() && self.scrolls_with_arrow_in(key.code, mode, scope, keymap))
             .then_some(action)
     }
@@ -756,9 +787,11 @@ impl KeyHintState {
         self.binding_mode = named;
         let key = key.into();
         self.expire_at(now);
+        // While typing, only a key the current table binds as a prefix opens
+        // the hints: the same lookup that decides what a terminal takes.
         if self.literal_input(mode, scope, keymap)
             && !self.is_pending()
-            && key.canonical_for_binding() != keymap.window_prefix()
+            && !named.is_some_and(|named| keymap.is_typing_prefix(named, key))
         {
             self.clear();
             return HintEventResult::Forward;
@@ -784,7 +817,7 @@ impl KeyHintState {
                 .then(|| {
                     keymap
                         .ui()
-                        .lookup(crate::keymap::ui::Owner::GrammarPrefix, key)
+                        .lookup_unconditional(crate::keymap::ui::Owner::GrammarPrefix, key)
                 })
                 .flatten()
         } else {
@@ -870,12 +903,30 @@ impl KeyHintState {
         if self.pending.is_empty() {
             return Vec::new();
         }
+        // A `Ctrl-4` that nothing here begins with is read as `Ctrl-\`, as
+        // dispatch reads it, so the rows are those of the keys as written.
+        let aliased = |bindings: &[&crate::keymap::Binding]| {
+            !bindings.is_empty()
+                && bindings
+                    .iter()
+                    .all(|binding| !binding.sequence.starts_with(&self.pending))
+        };
+        if let Some(alias) = crate::keymap::legacy_control_alias(&self.pending)
+            && match self.lookup(keymap, mode, scope, &self.pending) {
+                Lookup::Prefix(bindings) => aliased(&bindings),
+                Lookup::ExactAndPrefix { continuations, .. } => aliased(&continuations),
+                Lookup::NoMatch | Lookup::Exact(_) => false,
+            }
+        {
+            let mut aliased = self.clone();
+            aliased.pending = alias;
+            return aliased.build_rows_in(keymap, mode, scope);
+        }
         let namespaces = keymap
-            .namespaces_for_scope(mode, scope)
-            .filter(|namespace| {
-                namespace.sequence.len() == self.pending.len() + 1
-                    && namespace.sequence.starts_with(&self.pending)
+            .menus_in(mode, scope, self.binding_mode, |keys| {
+                keys.len() == self.pending.len() + 1 && keys.starts_with(&self.pending)
             })
+            .into_iter()
             // A group is offered only when something in it works in this view,
             // by the rule dispatch refuses by and help lists by.
             .filter(
@@ -1102,10 +1153,10 @@ mod tests {
             .map(BindingTarget::Editor)
             .chain(COMMANDS.iter().filter_map(|spec| match spec.id {
                 CommandId::Colon(command) => Some(BindingTarget::Colon(command)),
-                CommandId::Editor(_) | CommandId::Plugin(_) => None,
+                CommandId::Editor(_) | CommandId::Plugin(_) | CommandId::PluginName(_) => None,
             }))
             .collect::<Vec<_>>();
-        assert_eq!(targets.len(), 563, "the command inventory changed");
+        assert_eq!(targets.len(), 564, "the command inventory changed");
         for target in targets {
             let mut row = KeyHintRow {
                 sequence: KeySequence::default(),
@@ -1119,6 +1170,7 @@ mod tests {
                 availability: BindingAvailability::Implemented,
                 capability: target.id().capability(),
                 unavailable_reason: None,
+                plugin_commands: Vec::new(),
                 role: BindingRole::Primary,
                 exact: true,
                 namespace: false,
@@ -1250,7 +1302,7 @@ mod tests {
             let target = match id {
                 CommandId::Editor(command) => BindingTarget::Editor(command),
                 CommandId::Colon(command) => BindingTarget::Colon(command),
-                CommandId::Plugin(_) => continue,
+                CommandId::Plugin(_) | CommandId::PluginName(_) => continue,
             };
             let mut row = KeyHintRow::from_binding(
                 &Binding::implemented(&[Mode::Normal], KeySequence::from(Key::char('x')), target),
@@ -1388,7 +1440,7 @@ mod tests {
             "Space l c, INS/REP Ctrl-x"
         );
         let config: crate::config::Config = serde_yaml::from_str(
-            "modes: {insert: {display-name: TYPE}, replace: {display-name: OVER}}",
+            "key-tables: {text-insert: {display-name: TYPE}, text-replace: {display-name: OVER}}",
         )
         .unwrap();
         let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
@@ -1396,6 +1448,28 @@ mod tests {
         assert_eq!(
             completion_keys(&compiled.keymap),
             "Space l c, TYPE/OVER Ctrl-x"
+        );
+    }
+
+    /// A prefix written `Ctrl-\\` and received as `Ctrl-4`, as terminals
+    /// without the kitty keyboard protocol report it, shows its keys.
+    #[test]
+    fn a_ctrl_4_prefix_shows_the_rows_of_ctrl_backslash() {
+        let config: crate::config::Config = serde_yaml::from_str(
+            "key-tables: {modal: {bind: {Ctrl-4: null, 'Ctrl-\\': null, 'Ctrl-\\ x': select-all}}}",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let mut hints = KeyHintState::default();
+        hints.observe(KeyStroke::ctrl('4'), Mode::Normal, &compiled.keymap);
+        let rows = hints.rows(&compiled.keymap, Mode::Normal);
+        assert!(
+            rows.iter().any(
+                |row| row.sequence == KeySequence::parse("Ctrl-\\ x").unwrap()
+                    && row.description == "select-all"
+            ),
+            "{rows:?}"
         );
     }
 
@@ -1701,8 +1775,9 @@ mod tests {
     }
 
     #[test]
-    fn configured_window_prefix_opens_insert_hints_from_canonical_input() {
-        let section: serde_yaml::Value = serde_yaml::from_str("window: Ctrl-Q\n").unwrap();
+    fn a_moved_window_key_opens_insert_hints_from_canonical_input() {
+        let section: serde_yaml::Value =
+            serde_yaml::from_str("variables: {Window: Ctrl-Q}\n").unwrap();
         let compiled = crate::keymap::configured::compile(&section, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let mut hints = KeyHintState::default();
@@ -1751,6 +1826,9 @@ mod tests {
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
+            when: None,
         };
         let keymap = Keymap::new(vec![unavailable]).unwrap();
         let mut hints = KeyHintState::default();

@@ -35,7 +35,10 @@ def main():
     if args.runs < 1:
         parser.error("--runs must be positive")
     baseline, candidate = args.baseline.resolve(), args.candidate.resolve()
-    source = (Path(__file__).resolve().parents[1] / "tests/fixtures/keymap/vim-acceptance.yaml").read_text()
+    here = Path(__file__).resolve().parent
+    source = (here.parent / "tests/fixtures/keymap/vim-acceptance.yaml").read_text()
+    # The same keys in the format the baseline binary reads.
+    baseline_source = (here / "vim-acceptance-0.5.yaml").read_text()
     samples = []
     with tempfile.TemporaryDirectory(prefix="runyte-keymap-readiness-") as temporary:
         root = Path(temporary)
@@ -57,16 +60,19 @@ def main():
                "RUNYTE_TEST_SOCKET_HOME": str(roots["state"])}
         marker = roots["cache"] / "runyte/keymaps/verified"
 
-        # The acceptance fixtures compare binaries. The shipped preset is new,
-        # so its baseline is the candidate binary with the default Runyte keys.
-        cases = {"vim-defaults-off": (source, None),
-                 "vim-defaults-on": (source.replace("preset: null", "preset: runyte"), None),
-                 "vim-preset": ("keys:\n  preset: vim", "")}
+        # The acceptance fixtures compare binaries, each given the keys in the
+        # format it reads. The shipped preset is new, so its baseline is the
+        # candidate binary with the default Runyte keys.
+        def on(text):
+            return text.replace("preset: null", "preset: runyte")
+        cases = {"vim-defaults-off": (source, None, baseline_source),
+                 "vim-defaults-on": (on(source), None, on(baseline_source)),
+                 "vim-preset": ("keys:\n  preset: vim", "", None)}
 
         def sample(case, kind, index):
-            text, default_keys = cases[case]
-            if kind == "baseline" and default_keys is not None:
-                text = default_keys
+            text, default_keys, baseline_text = cases[case]
+            if kind == "baseline":
+                text = default_keys if default_keys is not None else baseline_text
             if kind == "baseline" and args.baseline_defaults:
                 text = text.replace("preset: null", "defaults: false").replace("preset: runyte", "defaults: true")
             (config / "config.yaml").write_text(text + "\nlsp: {enable: false}\n")

@@ -43,7 +43,25 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
     fn canonical(lines: impl Iterator<Item = String>) -> Vec<String> {
         let mut result = Vec::new();
         let mut bindings = Vec::new();
+        let mut namespaces = Vec::new();
         for line in lines {
+            // Stage 4d repeats the fast pane keys `Ctrl-j` and `Ctrl-k` in
+            // `text-typing`, over its own, which terminals don't inherit.
+            if line.contains("binding_mode: Some(\"text-typing\")") && line.contains("role: Fast") {
+                continue;
+            }
+            // Stage 4d adds `Window Window`, which sends the window key on.
+            if line.contains("TerminalSendKey") {
+                continue;
+            }
+            // Stage 4c writes the leader's roles in lists and merge reviews
+            // as entries on `Leader` alone, which the frozen preset did as
+            // built-in rewrites to Esc.
+            if line.starts_with("Binding {")
+                && line.contains("authored: Some(Authored([Variable(\"Leader\")]))")
+            {
+                continue;
+            }
             // Floating panes intentionally replace the old window p/t defaults.
             // Their current behavior is exercised by keymap and floating tests;
             // this fixture continues to protect the unchanged pre-YAML preset.
@@ -56,6 +74,24 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
                 || line.contains("PreviousDestination")
                 || (line.contains("Editor(OpenTerminal)") && line.contains("role: Compatibility"))
             {
+                continue;
+            }
+            // The keys as written with key variables are the last fields of
+            // a binding and a menu title, and came after this fixture.
+            let line = match line.find(", authored: ") {
+                Some(start) => format!("{} }}", &line[..start]),
+                None => line,
+            };
+            // A menu title now names the table it is in, and the titles come
+            // in the order of their tables.
+            if line.starts_with("BindingNamespace {") {
+                let line = match (line.find(", table: "), line.find(", capability: ")) {
+                    (Some(start), Some(end)) if start < end => {
+                        format!("{}{}", &line[..start], &line[end..])
+                    }
+                    _ => line,
+                };
+                namespaces.push(line);
                 continue;
             }
             if line.starts_with("Binding {") {
@@ -82,6 +118,8 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
                 result.push(line);
             }
         }
+        namespaces.sort();
+        result.extend(namespaces);
         bindings.sort();
         result.extend(bindings);
         result

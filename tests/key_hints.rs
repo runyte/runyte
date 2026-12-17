@@ -188,7 +188,11 @@ fn type_colon(app: &mut App, command: &str) {
 fn numbered_session_hints_group_with_the_active_leader_and_keep_each_binding() {
     for (section, leader, label) in [
         ("{}", KeyStroke::char(' '), "Space 1-9"),
-        ("leader: Ctrl-x", KeyStroke::ctrl('x'), "Ctrl-x 1-9"),
+        (
+            "variables: {Leader: Ctrl-x}",
+            KeyStroke::ctrl('x'),
+            "Ctrl-x 1-9",
+        ),
     ] {
         let compiled = runyte::keymap::configured::compile(
             &serde_yaml::from_str(section).unwrap(),
@@ -240,8 +244,11 @@ fn numbered_session_hints_group_with_the_active_leader_and_keep_each_binding() {
 
 #[test]
 fn remapped_session_destination_keeps_individual_hints() {
-    let compiled = runyte::keymap::configured::compile(
-        &serde_yaml::from_str("rebind:\n  Space 5: Space 0\n").unwrap(),
+    let compiled = runyte::keymap::configured::compile_configuration(
+        &serde_yaml::from_str(
+            "key-tables: {modal: {bind: {Leader 5: null, Leader 0: session-5}}}\n",
+        )
+        .unwrap(),
         default_keymap(),
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -249,11 +256,15 @@ fn remapped_session_destination_keeps_individual_hints() {
     hints.observe(KeyStroke::char(' '), Mode::Normal, &compiled.keymap);
     let rows = hints.rows(&compiled.keymap, Mode::Normal);
     assert!(rows.iter().all(|row| row.grouped_keys.is_none()));
+    // The key bound again is the person's own row, which names its action.
     let remapped = rows
         .iter()
-        .find(|row| row.target == Some(BindingTarget::Editor(EditorCommand::Session5)))
+        .find(|row| key_hint_keys(row) == "Space 0")
         .unwrap();
-    assert_eq!(key_hint_keys(remapped), "Space 0");
+    assert_eq!(
+        remapped.description,
+        BindingTarget::Editor(EditorCommand::Session5).name()
+    );
     assert!(rows.iter().any(|row| key_hint_keys(row) == "Space 1"));
     assert!(!rows.iter().any(|row| key_hint_keys(row) == "Space 5"));
 }
@@ -1159,8 +1170,9 @@ fn help_scrolls_and_searches_like_any_other_buffer() {
     app.handle_key(KeyStroke::char('g')).unwrap();
     app.handle_key(KeyStroke::char('e')).unwrap();
     let end = render(80, 24, &mut app, &hints);
+    // The end is the command prompt's keys, generated from its table.
     assert!(
-        end.contains("Command"),
+        end.contains("Save the active file"),
         "moving to the end did not scroll help:\n{end}"
     );
 

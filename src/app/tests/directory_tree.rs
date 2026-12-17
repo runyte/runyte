@@ -940,8 +940,7 @@ fn tree_cached_legend_and_help_follow_remapped_keys_and_resize() {
         spellings.insert(old, new);
     }
     let remapped = Keymap::new(bindings).unwrap().with_spelling_metadata(
-        KeyStroke::char(' '),
-        KeyStroke::ctrl('w'),
+        std::sync::Arc::new(crate::keymap::variables::Variables::fallback()),
         spellings,
     );
     app.set_keymap(Arc::new(remapped));
@@ -1573,7 +1572,7 @@ fn configured_tree_destination_edits_and_accepts_the_captured_pane() {
     app.split(Axis::Horizontal, None).unwrap();
     let second = app.active_pane;
     let source = serde_yaml::from_str(
-        "ui: {tree-destination: {accept: [F8], cancel: [Ctrl-F10], backspace: [F7]}}",
+        "control-tables: {tree-destination: {Any-Enter: null, F8: accept, Any-Esc: null, Any-Ctrl-c: null, Leader: null, Ctrl-F10: cancel, Any-Backspace: null, F7: backspace}}",
     )
     .unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
@@ -1644,7 +1643,7 @@ fn configured_tree_delete_cancel_keeps_structural_choices_and_default_modifier_r
     app.set_trash_backend(Box::new(TreeTestTrash(root.join("trashed.txt"))));
     app.open_file(file.clone()).unwrap();
     chord(&mut app, 'd');
-    let source = serde_yaml::from_str("ui: {tree-delete: {cancel: [Ctrl-F10]}}").unwrap();
+    let source = serde_yaml::from_str("control-tables: {tree-delete: {Any-Enter: null, Any-Esc: null, Leader: null, Ctrl-F10: cancel}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty());
     app.keymap = compiled.keymap;
@@ -1674,7 +1673,7 @@ fn configured_tree_delete_cancel_keeps_structural_choices_and_default_modifier_r
 }
 
 #[test]
-fn tree_delete_structural_masks_and_inherited_leader_match_the_presented_hint() {
+fn tree_delete_structural_masks_match_the_presented_hint_and_refuse_a_leader_on_them() {
     let (mut app, root) = isolated("tree-delete-masks");
     let file = root.join("file.txt");
     fs::write(&file, "original").unwrap();
@@ -1683,7 +1682,8 @@ fn tree_delete_structural_masks_and_inherited_leader_match_the_presented_hint() 
     press(&mut app, 'd');
     for bits in 0..64 {
         let modifiers = Modifiers::from_bits(bits).unwrap();
-        let allowed = !modifiers.intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER);
+        // The option keys are exact apart from Shift.
+        let allowed = modifiers.without(Modifiers::SHIFT).is_empty();
         for character in ['y', 'Y', 'n', 'N'] {
             let key = KeyStroke::new(KeyCode::Char(character), modifiers);
             let expected = allowed.then_some(matches!(character, 'y' | 'Y'));
@@ -1694,17 +1694,64 @@ fn tree_delete_structural_masks_and_inherited_leader_match_the_presented_hint() 
             );
         }
     }
+    // A leader on `y` meets the question's own `y` and is refused, so `y`
+    // still answers yes and the question still offers it.
+    let prompt = app.tree_interaction().unwrap();
     app.keymap = Arc::new(crate::keymap::Keymap::new(vec![]).unwrap());
-    let source = serde_yaml::from_str("leader: y").unwrap();
+    let source = serde_yaml::from_str("variables: {Leader: y}").unwrap();
+    let compiled = crate::keymap::configured::compile(&source, &app.keymap);
+    assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+    assert!(compiled.errors[0].starts_with("keys.variables.Leader rejected"));
+    app.keymap = compiled.keymap;
+    assert_eq!(app.tree_delete_choice(KeyStroke::char('y')), Some(true));
+    assert!(app.input_requires_presented_approval(&InputEvent::Key(KeyStroke::char('y'))));
+    assert_eq!(app.tree_interaction().unwrap(), prompt);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn tree_delete_option_keys_with_other_modifiers_neither_approve_nor_answer() {
+    let (mut app, root) = isolated("tree-delete-exact-options");
+    let file = root.join("file.txt");
+    fs::write(&file, "original").unwrap();
+    app.open_file(file.clone()).unwrap();
+    chord(&mut app, 'd');
+    press(&mut app, 'd');
+    for modifiers in [
+        Modifiers::HYPER,
+        Modifiers::META,
+        Modifiers::CONTROL,
+        Modifiers::ALT,
+        Modifiers::SUPER,
+    ] {
+        for character in ['y', 'Y'] {
+            let stroke = KeyStroke::new(KeyCode::Char(character), modifiers);
+            assert_eq!(app.tree_delete_choice(stroke), None, "{stroke:?}");
+            assert!(!app.key_accepts_decision(stroke), "{stroke:?}");
+            assert!(
+                !app.input_requires_presented_approval(&InputEvent::Key(stroke)),
+                "{stroke:?}"
+            );
+            key(&mut app, KeyCode::Char(character), modifiers);
+            assert!(app.directory_tree_delete.is_some(), "{stroke:?}");
+            assert!(file.exists(), "{stroke:?}");
+        }
+    }
+    // Upper case arrives with Shift on some frontends and without it on
+    // others; both answer.
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
+        let stroke = KeyStroke::new(KeyCode::Char('Y'), modifiers);
+        assert_eq!(app.tree_delete_choice(stroke), Some(true));
+        assert!(app.key_accepts_decision(stroke));
+    }
+    // The freed keys can be configured.
+    let source = serde_yaml::from_str("control-tables: {tree-delete: {Any-Enter: null, Any-Esc: null, Leader: null, Hyper-y: cancel, Esc: cancel}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;
-    assert_eq!(app.tree_delete_choice(KeyStroke::char('y')), Some(false));
-    assert!(!app.input_requires_presented_approval(&InputEvent::Key(KeyStroke::char('y'))));
-    assert!(app.tree_interaction().unwrap().contains("[Y/N]"));
-    press(&mut app, 'y');
+    key(&mut app, KeyCode::Char('y'), Modifiers::HYPER);
     assert!(app.directory_tree_delete.is_none());
-    assert!(root.join("file.txt").exists());
+    assert!(file.exists());
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1715,11 +1762,9 @@ fn remapped_tree_open_tracks_button_map_and_double_click_target() {
     chord(&mut app, 'd');
     app.directory_tree.refresh(root.clone());
     wait_for_tree_rows(&mut app, 2);
-    let section = serde_yaml::from_str(
-        "pointer: {tree-select: [], tree-open: [MiddleDoubleClick], tree-resize: [RightDrag]}",
-    )
-    .unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {tree: {Any-LeftClick: null, Any-LeftDoubleClick: null, MiddleDoubleClick: tree-open, Any-LeftDrag: null, RightDrag: tree-resize}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     let view = app.prepare_view(geometry(80, 20));
@@ -1956,10 +2001,10 @@ fn directory_tree_configuration_uses_tree_search_identities() {
         ("directory-tree-search-next", true),
         ("directory-tree-search-previous", true),
     ] {
-        let mut config = Config::default();
-        config
-            .merge_keys_source(&format!("bind:\n  directory-tree:\n    F6: {name}\n"))
-            .unwrap();
+        let config: Config = serde_yaml::from_str(&format!(
+            "key-tables:\n  directory-tree-normal:\n    bind:\n      F6: {name}\n"
+        ))
+        .unwrap();
         let result = crate::keymap::configured::compile_configuration(
             &config,
             crate::keymap::default_keymap(),
@@ -1988,7 +2033,7 @@ fn temporary_mode_ends_at_tree_and_help_boundaries() {
         assert_eq!(app.line_select.is_some(), sequence == "x");
     }
     assert_eq!(app.key_binding_scope(), crate::keymap::BindingScope::Help);
-    assert_eq!(app.binding_mode_name().as_deref(), Some("help"));
+    assert_eq!(app.binding_mode_name().as_deref(), Some("help-normal"));
     let enter = crate::keymap::KeySequence::parse("Enter").unwrap();
     if let crate::keymap::Lookup::Exact(binding) = app.lookup_active_binding(&enter) {
         assert_ne!(binding.target.name(), "directory-open-entry");
@@ -2036,7 +2081,7 @@ fn supplied_tree_search_uses_visible_entries_and_continues_without_a_prompt() {
     let (mut app, root) = isolated("supplied-tree-search");
     fs::write(root.join("alpha.txt"), "unchanged").unwrap();
     fs::write(root.join("beta.txt"), "unchanged").unwrap();
-    app.config.merge_keys_source("bind: {directory-tree: {F6: {action: directory-tree-search, arg: beta}, F7: [{action: directory-tree-search, arg: absent}, directory-tree-select-parent], F8: [{action: directory-tree-search, arg: alpha}, directory-tree-select-parent]}}").unwrap();
+    app.config.tables = Some(serde_yaml::from_str("directory-tree-normal: {bind: {F6: {action: directory-tree-search, arg: beta}, F7: [{action: directory-tree-search, arg: absent}, directory-tree-select-parent], F8: [{action: directory-tree-search, arg: alpha}, directory-tree-select-parent]}}").unwrap());
     let compiled = crate::keymap::configured::compile_configuration(
         &app.config,
         crate::keymap::default_keymap(),
@@ -2069,7 +2114,7 @@ fn a_typed_tree_search_runs_the_steps_after_it() {
     for name in ["alpha.txt", "beta.txt"] {
         fs::write(root.join(name), "unchanged").unwrap();
     }
-    app.config.merge_keys_source("bind: {directory-tree: {F6: [directory-tree-search, directory-tree-select-parent], F7: [directory-tree-search, directory-tree-search-next], F8: directory-tree-search}}").unwrap();
+    app.config.tables = Some(serde_yaml::from_str("directory-tree-normal: {bind: {F6: [directory-tree-search, directory-tree-select-parent], F7: [directory-tree-search, directory-tree-search-next], F8: directory-tree-search}}").unwrap());
     let compiled = crate::keymap::configured::compile_configuration(
         &app.config,
         crate::keymap::default_keymap(),

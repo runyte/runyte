@@ -17,13 +17,13 @@ use super::{
     FileComparison, GeneralWorktreeRow, GeneratedViewIdentity, GitDiscardConfirmation, GitMutation,
     GitOperation, GitProvider, GitRequestId, GitResponse, GitServiceEvent, GitServiceHandle,
     GitServiceProgress, GitServiceState, GitStashConfirmation, GitTracker, HashMap, HashSet,
-    Instant, KeyStroke, LineChange, ListAction, ListPicker, LogCursor, LogPage, LogRequest,
-    LogViewRequest, MAX_BLAME_INPUT_BYTES, MAX_BLAME_LINES, MAX_DIFF_BYTES, Mode,
-    PartialStageSelection, PatchHunk, Path, PathBuf, PickerItem, PromptKind,
-    PullRebaseConfirmation, RefreshSpec, Repository, RepositoryGeneration, RepositorySnapshot,
-    Result, Selection, StashEntry, StashMutation, StashScope, StatusSide, WorkspaceSwitchRequest,
-    Worktree, WorktreeCreate, WorktreeRemovalConfirmation, WorktreeRemovalPlan, buffer_language,
-    commit_message_body, is_refreshed_projection, selection_is_deliberate,
+    Instant, LineChange, ListAction, ListPicker, LogCursor, LogPage, LogRequest, LogViewRequest,
+    MAX_BLAME_INPUT_BYTES, MAX_BLAME_LINES, MAX_DIFF_BYTES, Mode, PartialStageSelection, PatchHunk,
+    Path, PathBuf, PickerItem, PromptKind, PullRebaseConfirmation, RefreshSpec, Repository,
+    RepositoryGeneration, RepositorySnapshot, Result, Selection, StashEntry, StashMutation,
+    StashScope, StatusSide, WorkspaceSwitchRequest, Worktree, WorktreeCreate,
+    WorktreeRemovalConfirmation, WorktreeRemovalPlan, buffer_language, commit_message_body,
+    is_refreshed_projection, selection_is_deliberate,
 };
 
 const AUTOMATIC_GIT_INTERACTION_QUIET: Duration = Duration::from_millis(250);
@@ -3533,7 +3533,7 @@ impl App {
             return;
         }
         if worktree.bare {
-            self.action_failed("cannot remove a bare worktree from this view");
+            self.action_failed("cannot remove a bare worktree from this list");
             return;
         }
         if let Some(reason) = worktree.locked.as_deref() {
@@ -3614,7 +3614,7 @@ impl App {
             input: String::new(),
             cursor: 0,
         };
-        self.git_worktree_removal = Some(confirmation);
+        self.set_git_worktree_removal(confirmation);
         self.status_confirmation();
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
     }
@@ -4843,7 +4843,7 @@ impl App {
             StashScope::TrackedAndUntracked => "tracked worktree, index, and untracked files",
         };
         let message = format!("Create stash `{name}` containing {contents}?");
-        self.git_stash_confirmation = Some(GitStashConfirmation {
+        self.set_git_stash_confirmation(GitStashConfirmation {
             repository: repository.clone(),
             mutation: StashMutation::Create { name, scope },
             message: message.clone(),
@@ -4867,7 +4867,7 @@ impl App {
         } else {
             format!("Apply {} without dropping it?", entry.selector)
         };
-        self.git_stash_confirmation = Some(GitStashConfirmation {
+        self.set_git_stash_confirmation(GitStashConfirmation {
             repository: repository.clone(),
             mutation: if drop {
                 StashMutation::Drop { oid: entry.oid }
@@ -4878,53 +4878,6 @@ impl App {
         });
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
         self.status_confirmation();
-    }
-
-    pub(super) fn handle_git_stash_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
-            Some(crate::keymap::ui::Action::Cancel) => {
-                self.git_stash_confirmation = None;
-                self.status("stash action cancelled");
-            }
-            Some(crate::keymap::ui::Action::Accept) => {
-                let Some(confirmation) = self.git_stash_confirmation.take() else {
-                    return Ok(());
-                };
-                let GitStashConfirmation {
-                    repository: expected_repository,
-                    mutation,
-                    ..
-                } = confirmation;
-                let Some(repository) = self.git.repository().cloned() else {
-                    return Ok(());
-                };
-                if repository != expected_repository {
-                    self.action_failed(
-                        "stash confirmation belongs to a different repository; retry",
-                    );
-                    return Ok(());
-                }
-                let action = match mutation {
-                    StashMutation::Create { .. } => "create a stash",
-                    StashMutation::Apply { .. } => "apply a stash",
-                    StashMutation::Drop { .. } => "drop a stash",
-                };
-                if !matches!(mutation, StashMutation::Drop { .. })
-                    && !self.repository_buffers_clean(&repository, action)
-                {
-                    return Ok(());
-                }
-                let mut refresh = self.git_refresh_spec(&repository);
-                refresh.stashes = true;
-                let _ = self.request_git(GitOperation::Mutate {
-                    repository,
-                    mutation: GitMutation::Stash(mutation),
-                    refresh,
-                });
-            }
-            _ => {}
-        }
-        Ok(())
     }
 
     pub(super) fn next_git_log_page(&mut self) {
@@ -5511,7 +5464,7 @@ impl App {
                 input: String::new(),
                 cursor: 0,
             };
-            self.git_branch_switch = Some(confirmation);
+            self.set_git_branch_switch(confirmation);
             self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
             self.status_confirmation();
             return;
@@ -5587,7 +5540,11 @@ impl App {
         self.finish_branch_switch(&repository, &branch, outcome);
     }
 
-    fn repository_buffers_clean(&mut self, repository: &Repository, action: &str) -> bool {
+    pub(super) fn repository_buffers_clean(
+        &mut self,
+        repository: &Repository,
+        action: &str,
+    ) -> bool {
         if self.buffers.iter().enumerate().any(|(index, buffer)| {
             !self.closed_buffers.contains(&index)
                 && buffer.dirty
@@ -5803,7 +5760,7 @@ impl App {
                 ahead: *ahead,
                 behind: *behind,
             };
-            self.git_pull_rebase = Some(confirmation);
+            self.set_git_pull_rebase(confirmation);
             self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
             self.status_confirmation();
             return;
@@ -6125,7 +6082,7 @@ impl App {
             input: String::new(),
             cursor: 0,
         };
-        self.git_branch_deletion = Some(confirmation);
+        self.set_git_branch_deletion(confirmation);
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
         self.status_confirmation();
     }
@@ -6740,7 +6697,7 @@ impl App {
             paths: tracked,
             skipped_untracked: skipped.len(),
         };
-        self.git_discard_confirmation = Some(confirmation);
+        self.set_git_discard_confirmation(confirmation);
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
         self.status_confirmation();
     }

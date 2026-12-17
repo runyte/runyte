@@ -378,7 +378,7 @@ impl App {
 
     pub(super) fn open_explorer_system(&mut self) {
         if !self.active_buffer().is_directory() {
-            self.action_failed("the active view is not a directory buffer");
+            self.action_failed("the active pane is not showing a directory buffer");
             return;
         }
         let directory = self
@@ -545,7 +545,7 @@ impl App {
                 destination: None,
                 focus_entry: None,
             };
-            self.directory_reload_confirmation = Some(confirmation);
+            self.set_directory_reload_confirmation(confirmation);
             self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
             self.status_confirmation();
             return Ok(());
@@ -894,7 +894,7 @@ impl App {
                 destination: Some(path.to_path_buf()),
                 focus_entry: None,
             };
-            self.directory_reload_confirmation = Some(confirmation);
+            self.set_directory_reload_confirmation(confirmation);
             self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
             self.status_confirmation();
             return Ok(None);
@@ -1942,7 +1942,7 @@ impl App {
                 }
                 Ok(plan) => {
                     let count = plan.operations().len();
-                    self.fs_confirmation = Some(FsConfirmation {
+                    self.set_fs_confirmation(FsConfirmation {
                         origin: super::FsConfirmationOrigin::Explorer { buffer: buffer_id },
                         plan,
                         selected: 0,
@@ -2265,7 +2265,7 @@ impl App {
             generation: observation.generation,
             observation: observation.observation,
         };
-        self.file_reload_confirmation = Some(confirmation);
+        self.set_file_reload_confirmation(confirmation);
         self.status_confirmation();
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
         Ok(())

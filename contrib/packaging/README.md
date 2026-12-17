@@ -209,7 +209,7 @@ as specified in the release runbook.
 
 ## Artwork and checks
 
-`logo/runyte_logo.svg` remains the source of the mark. Generated desktop icons
+`resources/logo/runyte_logo.svg` remains the source of the mark. Generated desktop icons
 retain its charcoal fill and geometry, with a light rounded backplate to
 preserve contrast on dark panels. Regenerate with Python and `rsvg-convert`:
 

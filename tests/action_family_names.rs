@@ -48,7 +48,7 @@ fn family_migrations_are_unique_documented_and_refused_in_every_binding_form() {
     let names: HashSet<_> = C::ALL.iter().map(|c| c.metadata().name).collect();
     assert_eq!(names.len(), C::ALL.len());
     let mut old_names = HashSet::new();
-    let mut yaml = String::from("bind:\n  normal:\n");
+    let mut yaml = String::from("key-tables:\n  text-normal:\n    bind:\n");
     let mut cases = Vec::new();
     for (old, new) in guide {
         assert!(old_names.insert(old.clone()));
@@ -78,14 +78,14 @@ fn family_migrations_are_unique_documented_and_refused_in_every_binding_form() {
                 char::from(b'a' + (index / 26) as u8),
                 char::from(b'a' + (index % 26) as u8)
             );
-            yaml.push_str(&format!("    '{key}': {binding}\n"));
+            yaml.push_str(&format!("      '{key}': {binding}\n"));
             cases.push((key, old.clone(), replacement.clone()));
         }
     }
     // Validate all forms in one compilation; invalid programs must install no
     // partial binding, including the valid move-right prefix in each sequence.
     let value = serde_yaml::from_str(&yaml).unwrap();
-    let result = configured::compile(&value, default_keymap());
+    let result = configured::compile_configuration(&value, default_keymap());
     assert_eq!(result.errors.len(), cases.len());
     for (key, old, replacement) in cases {
         assert!(
@@ -147,18 +147,18 @@ fn final_family_hints_compile_as_normal_mode_bindings() {
         include_str!("../context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md"),
         "### Decision 68",
     );
-    let mut yaml = String::from("bind:\n  normal:\n");
+    let mut yaml = String::from("key-tables:\n  text-normal:\n    bind:\n");
     for (index, (old, new)) in renames.iter().enumerate() {
         let hint = command::removed_action_replacement(old).unwrap();
         assert_eq!(hint.strip_prefix("use "), Some(new.as_str()));
         yaml.push_str(&format!(
-            "    'F7 {} {}': {}\n",
+            "      'F7 {} {}': {}\n",
             char::from(b'a' + (index / 26) as u8),
             char::from(b'a' + (index % 26) as u8),
             &hint[4..]
         ));
     }
     let value = serde_yaml::from_str(&yaml).unwrap();
-    let result = configured::compile(&value, default_keymap());
+    let result = configured::compile_configuration(&value, default_keymap());
     assert!(result.errors.is_empty(), "{:?}", result.errors);
 }

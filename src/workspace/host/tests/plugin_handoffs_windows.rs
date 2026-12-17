@@ -424,7 +424,7 @@ async fn configured_prompt_acceptance_requires_fresh_input_for_native_handoff() 
             let config = root.path().join("config.yaml");
             std::fs::write(
                 &config,
-                format!("keys:\n  ui:\n    command-prompt:\n      accept: [{spelling}]\n"),
+                format!("key-tables:\n  command-prompt:\n    bind:\n      Any-Enter: null\n      {spelling}: accept\n"),
             )
             .unwrap();
             host.app.note_loaded_config(&config);

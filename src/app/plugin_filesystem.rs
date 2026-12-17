@@ -16,7 +16,7 @@ impl App {
         let buffer = self.active().buffer;
         self.plugins.filesystem_confirmation =
             Some((owner, handle, self.confirmation_revision, buffer));
-        self.fs_confirmation = Some(FsConfirmation {
+        self.set_fs_confirmation(FsConfirmation {
             origin: super::FsConfirmationOrigin::Plugin { buffer },
             plan,
             selected: 0,

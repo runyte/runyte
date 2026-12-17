@@ -13,6 +13,8 @@ use super::{Binding, BindingNamespace, BindingScope, ContextAction, KeySequence}
 pub enum ViolationKind {
     InvalidProgram,
     ReservedGrammarKey,
+    /// A binding while typing that starts with a key that types text.
+    TextKeyWhileTyping,
     DuplicateEffectiveSequence,
     ExactAndPrefix,
     GlobalScopedShadowing,
@@ -92,10 +94,11 @@ pub(super) fn broken_aliases(
     overrides: &super::effective::Overrides,
 ) -> HashSet<(KeySequence, KeySequence)> {
     let mut views: HashMap<(Mode, BindingScope), Vec<usize>> = HashMap::new();
+    let mut effective = super::effective::Views::new(bindings, overrides);
     alias_violations(bindings, overrides, |mode, scope| {
         views
             .entry((mode, scope))
-            .or_insert_with(|| super::effective::indices(bindings, overrides, mode, scope))
+            .or_insert_with(|| effective.indices(mode, scope))
             .iter()
             .map(|&index| &bindings[index])
             .collect::<Vec<_>>()
@@ -181,6 +184,7 @@ pub(super) fn with_input_policy(
     policy: Option<&super::ui::Bindings>,
 ) -> Vec<Violation> {
     let mut violations = Vec::new();
+    let mut effective_views = super::effective::Views::new(bindings, overrides);
     if let Some(tables) = &overrides.1 {
         let mut owners = HashSet::new();
         for binding in bindings {
@@ -194,22 +198,33 @@ pub(super) fn with_input_policy(
                     mode: Mode::Normal,
                     scope: binding.scope,
                     sequences: vec![binding.sequence.clone()],
-                    message: format!("duplicate {} in mode {owner}", binding.sequence),
+                    message: format!("duplicate {} in table {owner}", binding.sequence),
                 });
             }
         }
         for (id, mode) in tables.graph.modes() {
-            let effective = tables.indices(bindings, id);
-            let exact: HashSet<_> = effective
+            let effective = effective_views.named(id);
+            // By their keys, which every sequence holds canonical, so that a
+            // prefix is copied only when it is a conflict.
+            let exact: HashSet<&[super::Key]> = effective
                 .iter()
-                .map(|&index| &bindings[index].sequence)
+                .map(|&index| bindings[index].sequence.as_slice())
                 .collect();
-            for &index in &effective {
+            for &index in effective {
                 let binding = &bindings[index];
                 for length in 1..binding.sequence.len() {
-                    let prefix =
-                        KeySequence::new(binding.sequence.as_slice()[..length].iter().copied());
-                    if exact.contains(&prefix) {
+                    let keys = &binding.sequence.as_slice()[..length];
+                    if exact.contains(keys) {
+                        let prefix = KeySequence::new(keys.iter().copied());
+                        // The table both keys are written in, where there is
+                        // one, rather than the first table that reads them.
+                        let table = effective
+                            .iter()
+                            .map(|&other| &bindings[other])
+                            .filter(|other| other.sequence == prefix)
+                            .flat_map(Binding::owners)
+                            .find(|owner| binding.owned_by(owner))
+                            .unwrap_or(mode.name());
                         violations.push(Violation {
                             named_mode: Some(id),
                             kind: ViolationKind::ExactAndPrefix,
@@ -217,9 +232,8 @@ pub(super) fn with_input_policy(
                             scope: binding.scope,
                             sequences: vec![prefix.clone(), binding.sequence.clone()],
                             message: format!(
-                                "{prefix} is executable and prefixes {} in mode {}",
+                                "{prefix} is executable and prefixes {} in table {table}",
                                 binding.sequence,
-                                mode.name()
                             ),
                         });
                     }
@@ -250,7 +264,8 @@ pub(super) fn with_input_policy(
                 .copied()
                 .filter(|binding| binding.visible_in(mode, scope))
                 .collect::<Vec<_>>();
-            let effective = super::effective::indices(bindings, overrides, mode, scope)
+            let effective = effective_views
+                .indices(mode, scope)
                 .into_iter()
                 .map(|index| &bindings[index])
                 .collect::<Vec<_>>();
@@ -283,41 +298,56 @@ pub(super) fn with_input_policy(
                         .any(|(index, key)| {
                             (index > 0
                                 && policy.is_some_and(|ui| {
-                                    ui.lookup(super::ui::Owner::GrammarPrefix, *key).is_some()
+                                    ui.lookup_unconditional(super::ui::Owner::GrammarPrefix, *key)
+                                        .is_some()
                                 }))
                                 || (index == 0
                                     && scope != BindingScope::DirectoryTree
                                     && key.modifiers.is_empty()
                                     && matches!(key.code, KeyCode::Char('1'..='9')))
                         });
-                // Modal discovery observes every prefix. Insert/Replace
-                // discovery opens only for the declared window namespace;
-                // other configured prefixes go directly to the grammar.
-                let observes_hints = matches!(mode, Mode::Normal | Mode::Select)
-                    || (matches!(mode, Mode::Insert | Mode::Replace)
-                        && namespaces.iter().any(|namespace| {
-                            namespace.modes.contains(&mode)
-                                && namespace.sequence.len() == 1
-                                && binding.sequence.starts_with(&namespace.sequence)
-                        }));
-                let hint_reservation = observes_hints
+                // Typed text stays text: a key that types a character can't
+                // start a binding while typing, where it would be lost.
+                if matches!(mode, Mode::Insert | Mode::Replace)
+                    && binding.sequence.as_slice().first().is_some_and(|key| {
+                        matches!(key.code, KeyCode::Char(_))
+                            && !key.modifiers.intersects(
+                                crate::input::Modifiers::CONTROL
+                                    | crate::input::Modifiers::ALT
+                                    | crate::input::Modifiers::SUPER,
+                            )
+                    })
+                {
+                    violations.push(Violation {
+                        named_mode: None,
+                        kind: ViolationKind::TextKeyWhileTyping,
+                        mode,
+                        scope,
+                        sequences: vec![binding.sequence.clone()],
+                        // The path the configuration reports names the table.
+                        message: format!(
+                            "{} starts with a key that types text, which can't start a binding in a typing table",
+                            binding.sequence,
+                        ),
+                    });
+                }
+                // Discovery observes every prefix of the editing modes, while
+                // typing too, so its scroll keys are reserved after the first
+                // key of any there. A list's prefix hints do not scroll, and
+                // a merge review reads its own keys.
+                let hint_reservation = mode != Mode::List
                     && !scope.is_merge_review()
                     && binding.sequence.as_slice().iter().skip(1).any(|key| {
                         policy.is_some_and(|ui| ui.unconditional_hint_action(*key).is_some())
                     });
                 if modal_reservation || hint_reservation {
                     violations.push(Violation {
-                    named_mode: None,
+                        named_mode: None,
                         kind: ViolationKind::ReservedGrammarKey,
                         mode,
                         scope,
                         sequences: vec![binding.sequence.clone()],
-                        message: format!(
-                            "{} uses a reserved count, prefix-cancellation, or hint-scroll key in {} {:?}",
-                            binding.sequence,
-                            mode.label(),
-                            scope
-                        ),
+                        message: reserved_key_message(&binding.sequence, scope, policy),
                     });
                 }
                 if let Some(previous) = by_sequence.insert(&binding.sequence, binding) {
@@ -328,29 +358,30 @@ pub(super) fn with_input_policy(
                         scope,
                         sequences: vec![previous.sequence.clone(), binding.sequence.clone()],
                         message: format!(
-                            "{} reaches both {} and {} in {} {:?}",
+                            "{} reaches both {} and {} in {}",
                             binding.sequence,
                             previous.target.name(),
                             binding.target.name(),
-                            mode.label(),
-                            scope
+                            place(mode, scope, &[binding, previous])
                         ),
                     });
                 }
             }
 
-            let mut proper_prefixes = HashMap::new();
+            let mut proper_prefixes: HashMap<&[super::Key], &KeySequence> = HashMap::new();
             for binding in &effective {
                 for length in 1..binding.sequence.len() {
                     proper_prefixes
-                        .entry(KeySequence::new(
-                            binding.sequence.as_slice()[..length].iter().copied(),
-                        ))
-                        .or_insert_with(|| binding.sequence.clone());
+                        .entry(&binding.sequence.as_slice()[..length])
+                        .or_insert(&binding.sequence);
                 }
             }
             for binding in &effective {
-                if let Some(longer) = proper_prefixes.get(&binding.sequence) {
+                if let Some(&longer) = proper_prefixes.get(binding.sequence.as_slice()) {
+                    let longer_binding = effective.iter().find(|other| other.sequence == *longer);
+                    let pair = std::iter::once(*binding)
+                        .chain(longer_binding.copied())
+                        .collect::<Vec<_>>();
                     violations.push(Violation {
                         named_mode: None,
                         kind: ViolationKind::ExactAndPrefix,
@@ -358,11 +389,10 @@ pub(super) fn with_input_policy(
                         scope,
                         sequences: vec![binding.sequence.clone(), longer.clone()],
                         message: format!(
-                            "{} is executable and prefixes {} in {} {:?}",
+                            "{} is executable and prefixes {} in {}",
                             binding.sequence,
                             longer,
-                            mode.label(),
-                            scope
+                            place(mode, scope, &pair)
                         ),
                     });
                 }
@@ -389,11 +419,10 @@ pub(super) fn with_input_policy(
                             scope,
                             sequences: vec![scoped.sequence.clone(), global.sequence.clone()],
                             message: format!(
-                                "{} shadows global command {} in {} {:?}",
+                                "{} shadows global command {} in {}",
                                 scoped.sequence,
                                 global.target.name(),
-                                mode.label(),
-                                scope
+                                place(mode, scope, &[scoped])
                             ),
                         });
                     }
@@ -404,7 +433,58 @@ pub(super) fn with_input_policy(
     }
 
     let mut seen_namespaces = HashSet::new();
+    // A table's titles are checked against the modes that read the table.
+    let mut seen_titles = HashSet::new();
+    if let Some(tables) = &overrides.1 {
+        let titled = namespaces
+            .iter()
+            .filter_map(|namespace| {
+                Some((tables.graph.id(namespace.table.as_deref()?)?, namespace))
+            })
+            .collect::<Vec<_>>();
+        let super::effective::Views::Named(effective) = &mut effective_views else {
+            unreachable!("the views of a named graph");
+        };
+        let index = super::named::MenuIndex::with(
+            effective,
+            titled
+                .iter()
+                .map(|(table, namespace)| (*table, &namespace.sequence)),
+        );
+        for (table, namespace) in titled {
+            let name = namespace.table.as_deref().unwrap_or_default();
+            // Copies of a title for other buffer types, as `preset: null`
+            // makes, differ in their modes or scope.
+            let kind = if !seen_titles.insert((
+                namespace.modes,
+                namespace.scope,
+                &namespace.sequence,
+                &namespace.table,
+            )) {
+                Some((ViolationKind::NamespaceDuplicate, "is titled twice"))
+            } else if index.runs(table, &namespace.sequence) {
+                Some((ViolationKind::NamespaceExecutable, "also runs an action"))
+            } else if !index.opens(table, &namespace.sequence) {
+                Some((ViolationKind::NamespaceUnreachable, "has no key under it"))
+            } else {
+                None
+            };
+            if let Some((kind, what)) = kind {
+                violations.push(Violation {
+                    named_mode: Some(table),
+                    kind,
+                    mode: Mode::Normal,
+                    scope: namespace.scope,
+                    sequences: vec![namespace.sequence.clone()],
+                    message: format!("menu {} {what} in table {name}", namespace.sequence),
+                });
+            }
+        }
+    }
     for namespace in namespaces {
+        if overrides.1.is_some() && namespace.table.is_some() {
+            continue;
+        }
         for &mode in namespace.modes {
             if overrides
                 .1
@@ -413,14 +493,20 @@ pub(super) fn with_input_policy(
             {
                 continue;
             }
-            if !seen_namespaces.insert((mode, namespace.scope, namespace.sequence.clone())) {
+            // Tables give titles one over another; one table gives one.
+            if !seen_namespaces.insert((
+                mode,
+                namespace.scope,
+                namespace.sequence.clone(),
+                namespace.table.clone(),
+            )) {
                 violations.push(Violation {
                     named_mode: None,
                     kind: ViolationKind::NamespaceDuplicate,
                     mode,
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
-                    message: format!("duplicate namespace {}", namespace.sequence),
+                    message: format!("duplicate menu {}", namespace.sequence),
                 });
             }
             let effective = &views[&(mode, namespace.scope)];
@@ -439,7 +525,7 @@ pub(super) fn with_input_policy(
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
                     message: format!(
-                        "namespace {} is executable {}",
+                        "menu {} also runs an action {}",
                         namespace.sequence,
                         namespace_place(overrides, mode, namespace.scope)
                     ),
@@ -454,7 +540,7 @@ pub(super) fn with_input_policy(
                     scope: namespace.scope,
                     sequences: vec![namespace.sequence.clone()],
                     message: format!(
-                        "namespace {} has no reachable binding {}",
+                        "menu {} has no key under it {}",
                         namespace.sequence,
                         namespace_place(overrides, mode, namespace.scope)
                     ),
@@ -500,6 +586,67 @@ pub fn assert_valid(keymap: &super::Keymap) {
             .collect::<Vec<_>>()
             .join("; ")
     );
+}
+
+/// Where a conflict is, as a person reads it: the table its keys are written
+/// in, the one they share where there is one, or else the mode's label and
+/// the buffer type.
+fn place(mode: Mode, scope: BindingScope, bindings: &[&Binding]) -> String {
+    let shared = bindings.first().and_then(|first| {
+        first
+            .owners()
+            .find(|owner| bindings.iter().all(|binding| binding.owned_by(owner)))
+    });
+    if let Some(table) =
+        shared.or_else(|| bindings.iter().flat_map(|binding| binding.owners()).next())
+    {
+        return format!("table {table}");
+    }
+    if scope == BindingScope::Global {
+        format!("{} mode", mode.label())
+    } else {
+        format!("{} mode of {} buffers", mode.label(), scope.name())
+    }
+}
+
+/// Why `sequence` cannot have a key the editor reserves while a key
+/// sequence is pending, and what the person can do instead.
+fn reserved_key_message(
+    sequence: &KeySequence,
+    scope: BindingScope,
+    policy: Option<&super::ui::Bindings>,
+) -> String {
+    use super::ui::{Action, Owner};
+    let keys = sequence.as_slice();
+    if scope != BindingScope::DirectoryTree
+        && keys.first().is_some_and(|key| {
+            key.modifiers.is_empty() && matches!(key.code, KeyCode::Char('1'..='9'))
+        })
+    {
+        return format!(
+            "{sequence}: a digit first starts a count in Normal and Select; begin the sequence with another key"
+        );
+    }
+    let found = keys.iter().skip(1).find_map(|key| {
+        let ui = policy?;
+        let what = match ui.lookup_unconditional(Owner::GrammarPrefix, *key) {
+            Some(Action::Cancel) => "cancels an unfinished key sequence",
+            Some(Action::Back) => "steps back in an unfinished key sequence",
+            _ => match ui.unconditional_hint_action(*key)? {
+                Action::Next | Action::Previous => "scrolls the key hints",
+                _ => return None,
+            },
+        };
+        Some((*key, what))
+    });
+    match found {
+        Some((key, what)) => format!(
+            "{sequence}: after the first key, {key} {what}; use another key there, or give that role another key in key-tables.prefix.bind"
+        ),
+        None => {
+            format!("{sequence} uses a key the editor reserves while a key sequence is pending")
+        }
+    }
 }
 
 #[cfg(test)]

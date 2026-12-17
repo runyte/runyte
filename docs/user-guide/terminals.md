@@ -98,9 +98,9 @@ floating cycle. Otherwise it behaves like any
 would rather have `Ctrl-w t` do that too, bind it:
 
 ```yaml
-keys:
-  bind:
-    normal:
+key-tables:
+  text-normal:
+    bind:
       Ctrl-w t: terminal-open
 ```
 
@@ -165,13 +165,24 @@ Every key goes to the program, except these:
 
 | Key | Effect |
 | --- | --- |
-| `Ctrl-\` | Leave to live Normal |
+| `Ctrl-\` (`Ctrl-4` in some terminals) | Leave to live Normal |
 | `Ctrl-w` | Start a pane command |
+| `Ctrl-w Ctrl-w` | Send `Ctrl-w` itself to the program |
+| `Ctrl-C` (Ctrl-Shift-c), `Cmd-c` on macOS | Copy the selection to the system clipboard |
 | `Ctrl-h/j/k/l` | Move between panes, only with `editor.fast_pane_keys` on |
 | `Shift-Left` / `Shift-Right` | Previous / next running persistent session, in `mux` |
 
 `Esc`, `Ctrl-c`, `Ctrl-o`, `Space` and everything else reach the program
 unchanged.
+
+The rule behind this table is the same for every key: a key that the terminal's
+typing tables bind goes to Runyte, and every other key goes to the program. Those
+tables are `terminal-insert`, `terminal-typing` and `typing`. Bind a key in one of
+them and the program doesn't get it. Give a key `null` in `terminal-insert`, and the
+program gets it back. A key that starts longer keys, such as `Ctrl-w`, stays with
+Runyte while any of them is bound. Give every `Window` key `null` too, or move
+`Window` to another key. See [Keys while you type in a
+terminal](key-binding-advanced.md#keys-while-you-type-in-a-terminal).
 
 From a terminal, `Ctrl-w h/j/k/l` (or `Ctrl-w Ctrl-h/j/k/l`) moves to another
 pane at once. `Ctrl-w v/s` splits, leaving the program running in its pane,
@@ -184,8 +195,9 @@ it is in Insert mode. A terminal you left in review stays in review until you
 press `i`, `a`, `o` or another insert key. A file you reach from a terminal
 starts in Normal mode.
 
-On macOS, a terminal without the enhanced keyboard protocol sends `Ctrl-\` as
-`Ctrl-4`. Both work.
+A terminal without the enhanced keyboard protocol, such as tmux with its defaults,
+GNOME Terminal or Terminal.app, sends `Ctrl-\` as `Ctrl-4`. Runyte reads a `Ctrl-4`
+that isn't bound itself as `Ctrl-\`, with any preset and without one, so both work.
 
 #### Review mode
 

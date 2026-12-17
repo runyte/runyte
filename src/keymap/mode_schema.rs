@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-//! The public mode property schema, shared by the guide and embedded help.
+//! What a table can have, shared by the guide and embedded help: its keys
+//! under `bind`, and the properties that decide how it behaves as a mode.
 
 pub struct Property {
     pub name: &'static str,
@@ -10,16 +11,22 @@ pub struct Property {
 
 pub const PROPERTIES: &[Property] = &[
     Property {
-        name: "inherits",
-        values: "A declared mode name, or null",
+        name: "bind",
+        values: "Keys, each with what it runs or a menu title; null removes a key or a title",
         default: "none",
-        meaning: "Parent binding table searched after this mode's own bindings.",
+        meaning: "The table's own keys. They come before the keys of the tables it borrows from and inherits. `{ menu: TITLE }` on a prefix gives the menu its title, which follows the rules of `display-name`.",
+    },
+    Property {
+        name: "inherits",
+        values: "A table name, or null",
+        default: "none",
+        meaning: "Parent table searched after this table's own keys.",
     },
     Property {
         name: "use-bindings",
-        values: "Up to 64 declared mode names; null or [] imports none",
+        values: "Up to 64 table names; null or [] imports none",
         default: "none",
-        meaning: "Direct binding tables searched in order after this mode's own bindings and before its parent. Does not import properties, parents or further imports.",
+        meaning: "Tables whose own keys are searched in order after this table's keys and before its parent. Does not import properties, parents or further imports.",
     },
     Property {
         name: "unbound-keys",
@@ -83,8 +90,8 @@ pub const PROPERTIES: &[Property] = &[
     },
     Property {
         name: "display-name",
-        values: "1–64 UTF-8 bytes without control characters; null resets to the mode name",
-        default: "the mode name",
+        values: "1–64 UTF-8 bytes with a visible character and no control or invisible format characters; null resets to the table name",
+        default: "the table name",
         meaning: "Label shown in the status line. This property is not inherited.",
     },
 ];

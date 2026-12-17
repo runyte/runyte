@@ -27,6 +27,12 @@ pub(super) struct CloseTarget {
     pub opened_by: Option<KeyStroke>,
 }
 impl CloseTarget {
+    /// What the question closes and how it asks: not its selection, which
+    /// its steps change, or the key that opened it.
+    pub fn identity(&self) -> String {
+        format!("{:?} {}", self.target, self.message)
+    }
+
     pub fn title(&self) -> &'static str {
         match self.target {
             Target::Buffer { .. } => "Close buffer",
@@ -154,7 +160,7 @@ impl App {
         }
     }
     fn show_list_close(&mut self, target: Target, message: String) {
-        self.list_close = Some(CloseTarget {
+        self.set_list_close(CloseTarget {
             target,
             selected: 0,
             message,
@@ -163,27 +169,56 @@ impl App {
         self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
     }
     pub(super) fn handle_list_close_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        // The opening key is never a confirmation, even when customized UI keys overlap.
-        if self
-            .list_binding_for(key)
-            .is_some_and(|binding| binding.runs(EditorCommand::ListCloseTarget))
-        {
+        let action = self.control_lookup(crate::keymap::ui::Owner::ListClose, key);
+        if self.list_close_refuses(&[key], action) {
             return Ok(());
         }
-        match self.keymap.ui().lookup(Owner::ListClose, key) {
+        self.list_close_step(action)
+    }
+
+    /// Whether the close question refuses a binding because of the key it
+    /// starts with, for a single key and a sequence alike. A key the list
+    /// binds to `list-close-target` is never an answer, even when the
+    /// question's keys overlap the list's; and the key that opened the
+    /// question, which its list's `after-each` can have read twice, does not
+    /// start a binding whose first step accepts. `first` is the binding's
+    /// first step, `None` for a prefix still pending.
+    pub(super) fn list_close_refuses(
+        &self,
+        keys: &[KeyStroke],
+        first: Option<crate::keymap::ui::Action>,
+    ) -> bool {
+        let Some(&key) = keys.first() else {
+            return false;
+        };
+        self.list_binding_for(key)
+            .is_some_and(|binding| binding.runs(EditorCommand::ListCloseTarget))
+            || first == Some(crate::keymap::ui::Action::Accept)
+                && self.list_close.as_ref().and_then(|close| close.opened_by) == Some(key)
+    }
+
+    /// Runs one action of the close question: for a single key from
+    /// `handle_list_close_key`, and for a binding of several keys or steps
+    /// from the router, each after `list_close_refuses` has passed the keys
+    /// that typed it.
+    pub(super) fn list_close_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        use crate::keymap::ui::Action;
+        if self.list_close.is_none() {
+            return Ok(());
+        }
+        match action {
             Some(Action::Cancel) => {
                 self.list_close = None;
             }
             Some(Action::Next | Action::Previous) => {
-                let backwards =
-                    self.keymap.ui().lookup(Owner::ListClose, key) == Some(Action::Previous);
+                let backwards = action == Some(Action::Previous);
                 let close = self.list_close.as_mut().unwrap();
                 let count = close.labels().len();
                 close.selected = (close.selected + if backwards { count - 1 } else { 1 }) % count;
             }
-            Some(Action::Accept)
-                if self.list_close.as_ref().and_then(|close| close.opened_by) == Some(key) => {}
             Some(Action::Accept) => {
                 let close = self.list_close.take().unwrap();
                 if close.selected == 0 {

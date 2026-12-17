@@ -52,6 +52,7 @@ the [main README](../../README.md).
 - [Commands - The command palette and every `:` command](commands.md)
 - [Diagnostics and logging - The diagnostic log](diagnostics-and-logging.md)
 - [Migrating to 0.5 - Configuration changes and compatibility](migrating-to-0.5.md)
+- [Migrating to 0.6 - What changed in key configuration, and what to write instead](migrating-to-0.6.md)
 - [Project layout - How the source code is organised](project-layout.md)
 - [License](license.md)
 

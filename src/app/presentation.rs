@@ -895,19 +895,15 @@ impl App {
     pub(crate) fn list_action_keys(&self, command: crate::command::EditorCommand) -> String {
         use crate::keymap::{BindingRole, BindingTarget};
         let target = BindingTarget::Editor(command);
-        let reaches = |key| {
-            self.list_binding_for(key)
-                .is_some_and(|binding| self.list_binding_action(binding) == Some(target))
-        };
-        // Both a key's own row and the one it resolves to, such as its
-        // leader's, have to do it.
+        // Both a key's own row and the one it resolves to now have to do it:
+        // an entry whose condition does not hold resolves to nothing.
         let rows = |does: &dyn Fn(&crate::keymap::Binding) -> bool| {
             self.keymap
                 .bindings_for_scope(Mode::List, self.list_binding_scope())
                 .filter(|binding| {
                     does(binding)
                         && self
-                            .list_binding_for(binding.sequence.as_slice()[0])
+                            .list_sequence_binding(&binding.sequence)
                             .is_some_and(does)
                 })
                 .collect::<Vec<_>>()
@@ -929,19 +925,11 @@ impl App {
                 bindings = rows(&|binding| binding.can_start_with(command));
             }
         }
-        let mut primary = bindings
+        let primary = bindings
             .iter()
             .filter(|binding| binding.role == BindingRole::Primary)
             .map(|binding| binding.sequence.to_string())
             .collect::<Vec<_>>();
-        let leader = self.keymap.leader();
-        if primary.is_empty()
-            && self.list_leader_active(leader)
-            && reaches(leader)
-            && !primary.contains(&leader.label())
-        {
-            primary.push(leader.label());
-        }
         if !primary.is_empty() {
             primary.join("/")
         } else {
@@ -1288,7 +1276,7 @@ impl App {
             self.keymap(),
             self.active_buffer().is_read_only(),
             plugin.as_ref(),
-            |target| self.plugin_binding_description(target).map(str::to_owned),
+            self,
         );
         let mut text = document.text().to_owned();
         if let Some(id) = self.current_binding_mode()
@@ -1812,6 +1800,11 @@ impl App {
     /// catches up; accepting the decision requires its current painted frame.
     pub fn input_requires_presented_approval(&self, input: &crate::input::InputEvent) -> bool {
         use crate::input::{InputEvent, KeyCode};
+        // A pane preview reads every key first; what is beneath decides
+        // nothing until it closes.
+        if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            return false;
+        }
 
         let pending = self.context_overlay_active()
             || self.plugins.input.is_some()
@@ -1844,12 +1837,17 @@ impl App {
         if self.context_overlay_active() {
             return self.context_input_requires_presented_approval(*key);
         }
-        if self.provider_ui_owner().is_some() {
-            return self.provider_accept_key(*key);
+        if let Some(owner) = self.provider_ui_owner() {
+            // Only physical input approves these, so every key of a sequence
+            // waits for its frame, a prefix's included.
+            return self.provider_accept_key(*key) || self.control_key_in_sequence(owner, *key);
         }
         if self.plugins.input.is_some() {
+            // A plugin control that takes sequences holds every key of one
+            // to its frame, as the provider decisions do.
             return self.macro_replay.is_none()
-                && self.plugin_input_requires_presented_approval(*key);
+                && (self.plugin_input_requires_presented_approval(*key)
+                    || self.plugin_key_in_sequence(*key));
         }
         if self.merge_review_reads_keys() {
             return matches!(
@@ -1873,7 +1871,7 @@ impl App {
                 .any(|action| matches!(action, super::ListAction::LspTrust { .. }))
         {
             return self
-                .list_binding_for(*key)
+                .list_key_binding(*key)
                 .is_some_and(|binding| binding.runs(crate::command::EditorCommand::ListAccept));
         }
         if let Some(accepts) = self.confirmation_accepts(*key) {
@@ -1890,6 +1888,11 @@ impl App {
     /// repeats accepts none of these, while a macro may. The decisions that
     /// refuse both check that themselves.
     pub(super) fn key_accepts_decision(&self, key: crate::input::KeyStroke) -> bool {
+        // A pane preview reads every key first, and accepting it approves
+        // nothing (`Owner::approves`).
+        if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            return false;
+        }
         self.armed_menu_accepts(key)
             .or_else(|| self.confirmation_accepts(key))
             .unwrap_or_else(|| self.merge_review_key_approves(key) || self.list_key_decides(key))
@@ -1900,9 +1903,7 @@ impl App {
         use crate::keymap::ui::{Action, Owner};
         Some(match self.confirmation_ui_owner()? {
             Owner::TreeDestination => false,
-            Owner::ListClose => {
-                self.keymap.ui().lookup(Owner::ListClose, key) == Some(Action::Accept)
-            }
+            Owner::ListClose => self.control_action(Owner::ListClose, key) == Some(Action::Accept),
             Owner::TreeDelete => self.tree_delete_choice(key) == Some(true),
             Owner::FilesystemConfirmation => {
                 self.confirmation_action(key) == Some(Action::Accept)
@@ -1916,28 +1917,16 @@ impl App {
     /// second press.
     fn armed_menu_accepts(&self, key: crate::input::KeyStroke) -> Option<bool> {
         let owner = self.armed_menu_owner()?;
-        Some(self.keymap.ui().lookup(owner, key) == Some(crate::keymap::ui::Action::Accept))
+        Some(self.control_action(owner, key) == Some(crate::keymap::ui::Action::Accept))
     }
 
     /// The menu reading keys, if its action has asked for a second press.
     fn armed_menu_owner(&self) -> Option<crate::keymap::ui::Owner> {
-        use crate::keymap::ui::Owner;
         if !self.list_layer_input_active() {
             return None;
         }
-        let owner = self.list_menu_ui_owner()?;
-        let armed = match owner {
-            Owner::TerminalActions => self
-                .terminal_action_menu
-                .as_ref()
-                .is_some_and(|menu| menu.close_armed),
-            Owner::SessionActions => self
-                .session_action_menu
-                .as_ref()
-                .is_some_and(|menu| menu.force_armed),
-            _ => false,
-        };
-        armed.then_some(owner)
+        self.list_menu_ui_owner()
+            .filter(|owner| self.menu_armed(*owner))
     }
 
     pub(crate) fn has_native_input_overlay(&self) -> bool {
@@ -1981,11 +1970,11 @@ impl App {
             return vec![];
         }
         let label = |action| {
-            self.keymap.ui().compact_label_with_leader(
+            self.keymap.ui().compact_label_with_variables(
                 Owner::FilesystemConfirmation,
                 action,
                 1,
-                self.space_dismisses_input_overlay(),
+                self.control_leader_applies(Owner::FilesystemConfirmation),
             )
         };
         let previous = label(Action::Previous);
@@ -1999,8 +1988,12 @@ impl App {
             label(Action::Accept),
             "apply with trash",
         )];
-        if self.filesystem_permanent_choice(crate::input::KeyStroke::char('P')) {
-            actions.push(OverlayAction::new("P", "apply with permanent deletion"));
+        let permanent = label(Action::AcceptPermanent);
+        if permanent != "unbound" {
+            actions.push(OverlayAction::new(
+                permanent,
+                "apply with permanent deletion",
+            ));
         }
         actions.push(OverlayAction::new(navigation, "review operations"));
         actions.push(OverlayAction::new(label(Action::Cancel), "cancel"));
@@ -2017,11 +2010,11 @@ impl App {
         use crate::keymap::ui::{Action, Owner};
         let owner = self.confirmation_ui_owner().unwrap_or(Owner::Confirmation);
         let label = |action| {
-            self.keymap.ui().compact_label_with_leader(
+            self.keymap.ui().compact_label_with_variables(
                 owner,
                 action,
                 1,
-                self.space_dismisses_input_overlay(),
+                self.control_leader_applies(owner),
             )
         };
         let cancel = label(Action::Cancel);
@@ -2618,7 +2611,7 @@ impl App {
             let label = |action| {
                 self.keymap
                     .ui()
-                    .label_with_leader(owner, action, picker.query.is_empty())
+                    .label_with_variables(owner, action, picker.query.is_empty())
             };
             if let Some(finder) = &self.finder {
                 // The header carries paced counts instead of saying whether a
@@ -2991,11 +2984,10 @@ impl App {
                 OverlayKind::BufferActions,
                 format!("Actions · {}", self.active_buffer().display_name()),
                 "",
-                context_action_rows(
-                    &menu.actions,
-                    &self.command_capabilities(),
-                    self.keymap.ui(),
-                ),
+                context_action_rows(&menu.actions, &self.command_capabilities(), |key| {
+                    self.control_lookup(crate::keymap::ui::Owner::ContextActions, key)
+                        .is_some()
+                }),
                 Some(menu.selected),
                 None,
             );
@@ -3014,23 +3006,16 @@ impl App {
                     menu.actions
                         .iter()
                         .map(|action| {
-                            row(
-                                action.mnemonic().to_string(),
-                                if self
-                                    .keymap
-                                    .ui()
-                                    .lookup(
-                                        crate::keymap::ui::Owner::PathActions,
-                                        crate::input::KeyStroke::char(action.mnemonic()),
-                                    )
-                                    .is_some()
-                                {
-                                    String::new()
-                                } else {
-                                    action.mnemonic().to_string()
-                                },
-                                action.label(),
-                            )
+                            // The key its table gives the target, if any.
+                            let key = self
+                                .keymap
+                                .ui()
+                                .shortest_spelling(
+                                    crate::keymap::ui::Owner::PathActions,
+                                    action.action(),
+                                )
+                                .unwrap_or_default();
+                            row(action.identity(), key, action.label())
                         })
                         .collect(),
                     Some(menu.selected),
@@ -3279,11 +3264,11 @@ impl App {
             if let Some(owner) = self.confirmation_ui_owner() {
                 use crate::keymap::ui::Action;
                 let label = |action| {
-                    self.keymap.ui().compact_label_with_leader(
+                    self.keymap.ui().compact_label_with_variables(
                         owner,
                         action,
                         1,
-                        self.space_dismisses_input_overlay(),
+                        self.control_leader_applies(owner),
                     )
                 };
                 overlay.actions = vec![
@@ -3915,7 +3900,89 @@ impl App {
             }
             overlays.push(snapshot);
         }
+        // The keys that continue a prefix pending at a list, over the list.
+        if let Some(hints) = self.list_prefix_hints() {
+            overlays.push(hints);
+        }
         overlays
+    }
+
+    /// The key hints for the prefix pending at the open list: the keys of
+    /// its list table that continue it, with their menu titles. The key
+    /// hints a frontend keeps follow the editor, not a list, so the list's
+    /// come from here.
+    pub(crate) fn list_prefix_hints(&self) -> Option<crate::snapshot::OverlaySnapshot> {
+        use crate::key_hints::{KeyHintState, key_hint_description, key_hint_keys};
+        use crate::snapshot::{
+            OverlayAction, OverlayIdentity, OverlayInput, OverlayKind, OverlayLayout,
+            OverlayPurpose, OverlayRow, OverlaySnapshot,
+        };
+        const ROW_LIMIT: usize = 512;
+        let keys = self.live_list_pending()?;
+        let mut state = KeyHintState::default();
+        for key in keys {
+            state.push(*key);
+        }
+        let scope = self.list_binding_scope();
+        let named = self.keymap.named_mode_for(Mode::List, scope);
+        let capabilities = self.command_capabilities();
+        let mut hints = state.rows_named(&self.keymap, Mode::List, scope, named);
+        // A continuation whose `when:` doesn't hold now would not run.
+        hints.retain(|hint| {
+            self.list_sequence_binding(&hint.sequence).is_some()
+                || self.list_sequence_pending(&hint.sequence)
+        });
+        for hint in &mut hints {
+            hint.apply_capabilities(&capabilities);
+        }
+        if hints.is_empty() {
+            return None;
+        }
+        let total_rows = hints.len();
+        let rows = hints
+            .into_iter()
+            .take(ROW_LIMIT)
+            .map(|hint| OverlayRow {
+                heading: false,
+                identity: OverlayIdentity::Text(hint.sequence.to_string()),
+                label: key_hint_keys(&hint),
+                detail: key_hint_description(&hint),
+                trailing_detail: String::new(),
+                available: hint.availability.is_implemented() && hint.unavailable_reason.is_none(),
+                dimmed: false,
+                muted: Vec::new(),
+                emphasis: Vec::new(),
+                detail_emphasis: Vec::new(),
+                tints: Vec::new(),
+                elide_from: None,
+            })
+            .collect::<Vec<_>>();
+        Some(OverlaySnapshot {
+            kind: OverlayKind::KeyHints,
+            purpose: OverlayPurpose::Context,
+            input: OverlayInput::None,
+            layout: OverlayLayout::Bottom,
+            legend: Vec::new(),
+            actions: vec![OverlayAction::new("Esc", "drop the keys")],
+            title: match self.list_prefix_title(keys) {
+                Some(title) => format!("Keys: {} … {title}", state.display_pending()),
+                None => format!("Keys: {} …", state.display_pending()),
+            },
+            query: String::new(),
+            query_placeholder: String::new(),
+            column_header: None,
+            rows,
+            selected: None,
+            scroll_anchor: Some(0),
+            row_offset: 0,
+            message: None,
+            omitted_rows: total_rows.saturating_sub(ROW_LIMIT),
+            total_rows,
+            query_cursor: None,
+            show_preview: false,
+            preview_title: None,
+            preview: None,
+        })
     }
 }
 
@@ -3958,7 +4025,7 @@ fn file_overlay_preview(
 fn context_action_rows(
     actions: &[ContextAction],
     capabilities: &crate::service_health::AppCapabilitySnapshot,
-    bindings: &crate::keymap::ui::Bindings,
+    bound: impl Fn(crate::input::KeyStroke) -> bool,
 ) -> Vec<crate::snapshot::OverlayRow> {
     use crate::snapshot::OverlayRow;
 
@@ -3995,10 +4062,7 @@ fn context_action_rows(
             OverlayRow {
                 heading: false,
                 identity: action.mnemonic.label().into(),
-                label: if bindings
-                    .lookup(crate::keymap::ui::Owner::ContextActions, action.mnemonic)
-                    .is_some()
-                {
+                label: if bound(action.mnemonic) {
                     String::new()
                 } else {
                     action.mnemonic.label()

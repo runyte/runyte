@@ -219,6 +219,7 @@ pub(super) fn commands(
                 local: name.into(),
                 description: name.into(),
                 binding: None,
+                default_binding: None,
                 context: api::CommandContext::View,
             },
         );
@@ -770,7 +771,10 @@ fn configured_prompt_acceptance_preserves_plugin_handoff_authority_for_fresh_inp
             let mut receiver = commands(&mut app, buffer, value, projection);
             if configured {
                 let compiled = crate::keymap::configured::compile(
-                    &serde_yaml::from_str("ui: {command-prompt: {accept: [Ctrl-F9]}}").unwrap(),
+                    &serde_yaml::from_str(
+                        "control-tables: {command-prompt: {Any-Enter: null, Ctrl-F9: accept}}",
+                    )
+                    .unwrap(),
                     &app.keymap,
                 );
                 assert!(compiled.errors.is_empty());
@@ -807,16 +811,18 @@ fn configured_list_acceptance_preserves_plugin_handoff_authority_for_fresh_input
         (None, "Shift-Enter", false),
         (Some("Ctrl-F9"), "Ctrl-F9", true),
         (Some("Shift-Enter"), "Shift-Enter", true),
-        (Some("Esc"), "Space", true),
+        (Some("Esc"), "Esc", true),
     ] {
         for delivery in ["fresh", "repeat", "replay"] {
             let value = model(&["row"]);
             let (mut app, buffer, projection) = fixture(value.clone());
             let mut receiver = commands(&mut app, buffer, value, projection);
             if let Some(binding) = configured {
-                let compiled = crate::keymap::configured::compile(
-                    &serde_yaml::from_str(&format!("bind: {{list: {{'{binding}': list-accept}}}}"))
-                        .unwrap(),
+                let compiled = crate::keymap::configured::compile_configuration(
+                    &serde_yaml::from_str(&format!(
+                        "key-tables: {{list: {{bind: {{'{binding}': list-accept}}}}}}"
+                    ))
+                    .unwrap(),
                     &app.keymap,
                 );
                 assert!(compiled.errors.is_empty());

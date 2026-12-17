@@ -67,7 +67,8 @@ directory and press `Tab s`. Switch between the two with `Shift-Left` and
 | `:session-clean` | Clean verified stopped history (Windows) |
 | `:detach` | Leave, and keep the session running |
 
-`Space 1`–`Space 9` work in Normal and Select modes and follow `keys.leader`.
+`Space 1`–`Space 9` work in Normal and Select modes and follow the
+[leader](key-binding-basics.md#leaders).
 You can rebind them as `session-1` through `session-9`.
 
 Stopping a session refuses while it has unsaved buffers, waiting `--wait`

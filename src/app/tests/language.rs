@@ -3373,12 +3373,13 @@ fn word_completion_geometry() -> FrameGeometry {
     }
 }
 
-fn configurable_completion(source: CompletionSource, keys: &str) -> App {
+fn configurable_completion(source: CompletionSource, document: &str) -> App {
     let mut app = App::new(Config::default(), None).unwrap();
     seed(&mut app, "abc");
     app.mode = Mode::Insert;
-    let section = serde_yaml::from_str(keys).unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let config = serde_yaml::from_str(document).unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
     app.completion = Some(CompletionState {
@@ -3409,7 +3410,7 @@ fn configurable_completion(source: CompletionSource, keys: &str) -> App {
 fn completion_actions_remap_navigation_acceptance_and_live_hints() {
     let mut app = configurable_completion(
         CompletionSource::Word,
-        "ui: {completion: {next: [F6], previous: [F7], accept: [F8]}}",
+        "key-tables: {completion: {bind: {Any-Down: null, Any-Ctrl-n: null, F6: next, Any-Up: null, Any-Ctrl-p: null, F7: previous, Any-Tab: null, F8: accept}}}",
     );
     key(&mut app, KeyCode::Down, Modifiers::NONE);
     assert!(
@@ -3418,7 +3419,7 @@ fn completion_actions_remap_navigation_acceptance_and_live_hints() {
     );
     let mut app = configurable_completion(
         CompletionSource::Word,
-        "ui: {completion: {next: [F6], previous: [F7], accept: [F8]}}",
+        "key-tables: {completion: {bind: {Any-Down: null, Any-Ctrl-n: null, F6: next, Any-Up: null, Any-Ctrl-p: null, F7: previous, Any-Tab: null, F8: accept}}}",
     );
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
     assert_eq!(app.completion.as_ref().unwrap().selected, 1);
@@ -3449,7 +3450,7 @@ fn completion_conditional_dismissal_forwards_the_actual_key_once() {
     ] {
         let mut app = configurable_completion(
             source,
-            "ui: {completion: {cancel-or-continue: [F9]}}\nbind: {insert: {F9: insert-newline}}",
+            "key-tables: {completion: {bind: {Any-Esc: null, F9: cancel-or-continue}}, text-insert: {bind: {F9: insert-newline}}}",
         );
         key(&mut app, KeyCode::Function(9), Modifiers::NONE);
         assert!(app.completion.is_none());
@@ -3461,7 +3462,7 @@ fn completion_conditional_dismissal_forwards_the_actual_key_once() {
     }
     let mut app = configurable_completion(
         CompletionSource::Word,
-        "bind: {insert: {Esc: insert-newline}}",
+        "key-tables: {text-insert: {bind: {Esc: insert-newline}}}",
     );
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(text(&app).matches('\n').count(), 1);
@@ -3472,7 +3473,7 @@ fn completion_conditional_dismissal_forwards_the_actual_key_once() {
 fn completion_removal_has_no_hidden_old_handler_and_defaults_keep_modifier_policies() {
     let mut app = configurable_completion(
         CompletionSource::Language,
-        "ui: {completion: {cancel: [], accept: [], next: [], previous: []}}",
+        "key-tables: {completion: {bind: {Any-Ctrl-c: null, Any-Tab: null, Any-Down: null, Any-Ctrl-n: null, Any-Up: null, Any-Ctrl-p: null}}}",
     );
     for stroke in [
         KeyStroke::ctrl('c'),
@@ -3505,7 +3506,7 @@ fn completion_forwarding_does_not_synthesize_old_keys_or_consume_literal_text() 
     ] {
         let mut app = configurable_completion(
             source,
-            "ui: {completion: {dismiss-and-continue: [F9]}}\nbind: {insert: {F9: insert-newline}}",
+            "key-tables: {completion: {bind: {Any-Enter: null, F9: dismiss-and-continue}}, text-insert: {bind: {F9: insert-newline}}}",
         );
         key(&mut app, KeyCode::Function(9), Modifiers::NONE);
         assert!(app.completion.is_none());
@@ -3514,7 +3515,7 @@ fn completion_forwarding_does_not_synthesize_old_keys_or_consume_literal_text() 
     }
     let mut app = configurable_completion(
         CompletionSource::Path,
-        "ui: {completion: {cancel-or-continue: [F9]}}\nbind: {insert: {F9: insert-newline}}",
+        "key-tables: {completion: {bind: {Any-Esc: null, F9: cancel-or-continue}}, text-insert: {bind: {F9: insert-newline}}}",
     );
     app.buffers[0].kind = BufferKind::Directory;
     key(&mut app, KeyCode::Function(9), Modifiers::NONE);
@@ -3529,8 +3530,10 @@ fn completion_forwarding_does_not_synthesize_old_keys_or_consume_literal_text() 
     );
     assert!(app.completion.is_none());
     assert_eq!(text(&app), "abc");
-    let mut app =
-        configurable_completion(CompletionSource::Word, "ui: {completion: {accept: [F9]}}");
+    let mut app = configurable_completion(
+        CompletionSource::Word,
+        "key-tables: {completion: {bind: {Any-Tab: null, F9: accept}}}",
+    );
     press(&mut app, 'z');
     app.handle_input(InputEvent::Text("世界".into())).unwrap();
     assert!(text(&app).contains("z世界"));
@@ -5077,7 +5080,7 @@ fn completion_does_not_request_or_open_overlay_when_insert_role_is_absent() {
     let (mut app, _, mut queue) = rust_app("left\n");
     ready(&mut app, Encoding::Utf8);
     drain(&mut queue);
-    let config: Config = serde_yaml::from_str("buffer-types: {text: {normal: normal}}\nkeys: {preset: null, bind: {normal: {F5: open-command-palette}}}").unwrap();
+    let config: Config = serde_yaml::from_str("buffer-types: {text: {normal: text-normal, insert: null, replace: null}}\nkeys: {preset: null}\nkey-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, text-normal: {bind: {F5: open-command-palette}}}").unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

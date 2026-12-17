@@ -656,24 +656,21 @@ Helix source code.
 
 ### Runyte logo
 
-Files:
+File:
 
-- `logo/runyte_logo.svg`, SHA-256
-  `57b62be0f987bf4ac4b22679e12ae1dce9f6944831021a13b1f606d627f368c3`; and
-- `logo/runyte.png`, SHA-256
-  `ab90034c188786a35d676f93bb2d515400394b52dd5051c52312e07e7a356876`.
+- `resources/logo/runyte_logo.svg`, SHA-256
+  `ad41c19e469103da0c1e4ff53dca3adeb08206d207dd15ac9d26761a57c5cdf2`.
 
 The logo is an original design drawn by the project owner in Inkscape. It is
 not AI-generated, and it incorporates no third-party artwork. The SVG is the
-source; the PNG is a 300x300 export of it. Neither file carries a C2PA
-manifest or any other generative-provenance claim; the PNG's only text chunk
-records Inkscape as the exporting software.
+source. It carries no C2PA manifest or any other generative-provenance claim.
+A 300x300 PNG export of it, `runyte.png`, is not part of the repository.
 
-The assets are the project owner's own work and are covered by the root
-`LICENSE` along with the rest of the repository. They are binary and SVG
-artwork and have not been given textual SPDX headers.
+The asset is the project owner's own work and is covered by the root
+`LICENSE` along with the rest of the repository. It is SVG artwork and has
+not been given a textual SPDX header.
 
-This entry supersedes the AI-generated `logo/R.png` that these files replaced.
+This entry supersedes the AI-generated `logo/R.png` that this file replaced.
 
 ## Desktop edition frontend dependencies
 

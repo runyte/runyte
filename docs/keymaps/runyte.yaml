@@ -1,116 +1,84 @@
 # SPDX-License-Identifier: MPL-2.0
-# Every mode and key of the Runyte preset, written as you would write them in
+# Every table and key of the Runyte preset, written as you would write them in
 # your own configuration. Use it as a reference: your file needs only the keys
 # you change. Guide: docs/user-guide/key-binding-advanced.md, "Complete examples".
 #
 # A few keys are fixed, and a configuration cannot bind them. They are comments.
-# The keys of the Finder, prompts and menus are under keys.ui, not here.
+# The keys of the Finder, prompts and menus are in control tables, not here.
 #
 # A test compares this file with the built-in preset,
-# src/keymap/presets/runyte.yaml. Change both together.
+# resources/key-tables/presets/runyte.yaml. Change both together.
 
 # The mode each kind of buffer uses for Normal, Select, Insert and Replace.
+# A role a buffer type leaves out comes from default; null means it has none.
 buffer-types:
-  text: {normal: normal, select: select, insert: insert, replace: replace}
-  media: {normal: media, select: media-select, insert: insert, replace: replace}
-  pdf-pages: {normal: pdf-pages, select: pdf-pages-select, insert: insert, replace: replace}
-  directory: {normal: directory, select: directory-select, insert: insert, replace: replace}
-  directory-tree: {normal: directory-tree, select: directory-tree-select, insert: insert, replace: replace}
-  settings: {normal: settings, select: settings-select, insert: insert, replace: replace}
-  git-status: {normal: git-status, select: git-status-select, insert: insert, replace: replace}
-  git-branches: {normal: git-branches, select: git-branches-select, insert: insert, replace: replace}
-  git-conflicts: {normal: git-conflicts, select: git-conflicts-select, insert: insert, replace: replace}
-  git-conflict-file: {normal: git-conflict-file, select: git-conflict-file-select, insert: insert, replace: replace}
-  git-conflict-markdown: {normal: git-conflict-markdown, select: git-conflict-markdown-select, insert: insert, replace: replace}
-  git-merge-review: {normal: git-merge-review, select: git-merge-review-select}
-  git-merge-detail: {normal: git-merge-detail, select: git-merge-detail-select}
-  git-merge-input: {normal: git-merge-input, select: git-merge-input-select}
-  terminal: {normal: terminal, select: terminal-select, insert: terminal-insert, replace: terminal-replace}
-  git-worktrees: {normal: git-worktrees, select: git-worktrees-select, insert: insert, replace: replace}
-  git-comparison: {normal: git-comparison, select: git-comparison-select, insert: insert, replace: replace}
-  git-revision-diff: {normal: git-revision-diff, select: git-revision-diff-select, insert: insert, replace: replace}
-  git-log: {normal: git-log, select: git-log-select, insert: insert, replace: replace}
-  git-network: {normal: git-network, select: git-network-select, insert: insert, replace: replace}
-  git-blame: {normal: git-blame, select: git-blame-select, insert: insert, replace: replace}
-  git-stash: {normal: git-stash, select: git-stash-select, insert: insert, replace: replace}
-  workspace-search: {normal: workspace-search, select: workspace-search-select, insert: insert, replace: replace}
-  help: {normal: help, select: help-select, insert: insert, replace: replace}
-  commit-message: {normal: commit-message, select: commit-message-select, insert: insert, replace: replace}
-  diff: {normal: diff, select: diff-select, insert: insert, replace: replace}
-  markdown: {normal: markdown, select: markdown-select, insert: insert, replace: replace}
-
-# The modes, where each gets more keys from (inherits), and how it behaves.
-modes:
-  common: {}
-  modal-keys: {inherits: common}
-  git-browser-keys: {inherits: modal-keys} # no keys here: for your own in all the Git lists
-  insert-keys: {inherits: common}
-  normal: {inherits: modal-keys, motions: select, display-name: NOR}
-  select: {inherits: normal, motions: extend, display-name: SEL}
-  insert: {inherits: insert-keys, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
-  replace: {inherits: insert-keys, motions: move, display-name: REP, unbound-keys: overwrite}
-  list: {}
-  session-manager: {inherits: list, display-name: LST}
-  media: {inherits: modal-keys, display-name: NOR, motions: select}
-  media-select: {inherits: media, motions: extend, display-name: SEL}
-  pdf-pages: {inherits: modal-keys, display-name: NOR, motions: select}
-  pdf-pages-select: {inherits: pdf-pages, motions: extend, display-name: SEL}
-  directory: {inherits: modal-keys, display-name: NOR, motions: select}
-  directory-select: {inherits: directory, motions: extend, display-name: SEL}
-  directory-tree: {inherits: modal-keys, display-name: NOR, motions: select}
-  directory-tree-select: {inherits: directory-tree, motions: extend, display-name: SEL}
-  settings: {inherits: modal-keys, display-name: NOR, motions: select}
-  settings-select: {inherits: settings, motions: extend, display-name: SEL}
-  git-status: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-status-select: {inherits: git-status, motions: extend, display-name: SEL}
-  git-branches: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-branches-select: {inherits: git-branches, motions: extend, display-name: SEL}
-  git-conflicts: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-conflicts-select: {inherits: git-conflicts, motions: extend, display-name: SEL}
-  git-conflict-file: {inherits: modal-keys, display-name: NOR, motions: select}
-  git-conflict-file-select: {inherits: git-conflict-file, motions: extend, display-name: SEL}
-  git-conflict-markdown: {inherits: markdown, display-name: NOR, motions: select}
-  git-conflict-markdown-select: {inherits: git-conflict-markdown, motions: extend, display-name: SEL}
-  git-merge-review: {inherits: common, display-name: NOR, motions: select}
-  git-merge-review-select: {inherits: git-merge-review, motions: extend, display-name: SEL}
-  git-merge-detail: {inherits: common, display-name: NOR, motions: select}
-  git-merge-detail-select: {inherits: git-merge-detail, motions: extend, display-name: SEL}
-  git-merge-input: {inherits: common, display-name: NOR, motions: select}
-  git-merge-input-select: {inherits: git-merge-input, motions: extend, display-name: SEL}
-  terminal: {inherits: modal-keys, display-name: NOR}
-  terminal-select: {inherits: terminal, motions: extend, display-name: SEL}
-  terminal-insert: {inherits: insert-keys, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
-  terminal-replace: {inherits: insert-keys, motions: move, display-name: REP, unbound-keys: overwrite}
-  git-worktrees: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-worktrees-select: {inherits: git-worktrees, motions: extend, display-name: SEL}
-  git-comparison: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-comparison-select: {inherits: git-comparison, motions: extend, display-name: SEL}
-  git-revision-diff: {inherits: modal-keys, display-name: NOR, motions: select}
-  git-revision-diff-select: {inherits: git-revision-diff, motions: extend, display-name: SEL}
-  git-log: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-log-select: {inherits: git-log, motions: extend, display-name: SEL}
-  git-network: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-network-select: {inherits: git-network, motions: extend, display-name: SEL}
-  git-blame: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-blame-select: {inherits: git-blame, motions: extend, display-name: SEL}
-  git-stash: {inherits: git-browser-keys, display-name: NOR, motions: select}
-  git-stash-select: {inherits: git-stash, motions: extend, display-name: SEL}
-  workspace-search: {inherits: modal-keys, display-name: NOR, motions: select}
-  workspace-search-select: {inherits: workspace-search, motions: extend, display-name: SEL}
-  help: {inherits: modal-keys, display-name: NOR, motions: select}
-  help-select: {inherits: help, motions: extend, display-name: SEL}
-  commit-message: {inherits: modal-keys, display-name: NOR, motions: select}
-  commit-message-select: {inherits: commit-message, motions: extend, display-name: SEL}
-  diff: {inherits: modal-keys, display-name: NOR, motions: select}
-  diff-select: {inherits: diff, motions: extend, display-name: SEL}
-  markdown: {inherits: normal, display-name: NOR, motions: select}
-  markdown-select: {inherits: markdown, motions: extend, display-name: SEL}
+  default: {insert: text-insert, replace: text-replace}
+  text: {normal: text-normal, select: text-select}
+  media: {normal: media-normal, select: media-select}
+  pdf-pages: {normal: pdf-pages-normal, select: pdf-pages-select}
+  directory: {normal: directory-normal, select: directory-select}
+  directory-tree: {normal: directory-tree-normal, select: directory-tree-select}
+  settings: {normal: settings-normal, select: settings-select}
+  git-status: {normal: git-status-normal, select: git-status-select}
+  git-branches: {normal: git-branches-normal, select: git-branches-select}
+  git-conflicts: {normal: git-conflicts-normal, select: git-conflicts-select}
+  git-conflict-file: {normal: git-conflict-file-normal, select: git-conflict-file-select}
+  git-conflict-markdown: {normal: git-conflict-markdown-normal, select: git-conflict-markdown-select}
+  git-merge-review: {normal: git-merge-review-normal, select: git-merge-review-select, insert: null, replace: null}
+  git-merge-detail: {normal: git-merge-detail-normal, select: git-merge-detail-select, insert: null, replace: null}
+  git-merge-input: {normal: git-merge-input-normal, select: git-merge-input-select, insert: null, replace: null}
+  terminal: {normal: terminal-normal, select: terminal-select, insert: terminal-insert, replace: terminal-replace}
+  git-worktrees: {normal: git-worktrees-normal, select: git-worktrees-select}
+  git-comparison: {normal: git-comparison-normal, select: git-comparison-select}
+  git-revision-diff: {normal: git-revision-diff-normal, select: git-revision-diff-select}
+  git-log: {normal: git-log-normal, select: git-log-select}
+  git-network: {normal: git-network-normal, select: git-network-select}
+  git-blame: {normal: git-blame-normal, select: git-blame-select}
+  git-stash: {normal: git-stash-normal, select: git-stash-select}
+  workspace-search: {normal: workspace-search-normal, select: workspace-search-select}
+  help: {normal: help-normal, select: help-select}
+  commit-message: {normal: commit-message-normal, select: commit-message-select}
+  diff: {normal: diff-normal, select: diff-select}
+  markdown: {normal: markdown-normal, select: markdown-select}
 
 keys:
   preset: runyte
-  bind:
-    # Normal and Select, in almost every buffer type.
-    modal-keys:
+  # The variables the keys below are written with. Give one other keys in
+  # your own keys.variables, and every key written with it moves.
+  variables:
+    Leader: Space
+    Window: Ctrl-w
+    Buffers: Leader b
+    Clipboard: Leader c
+    Tree: Leader d
+    Git: Leader g
+    Help: Leader h
+    Lsp: Leader l
+    Macros: Leader m
+    Config: Leader o
+    Layout: Leader p
+    Selections: Leader s
+    Terminals: Leader t
+    Search: Leader /
+    Panes: Leader w
+    Syntax: Leader x
+    LspGoto: Lsp g
+    SyntaxPrevious: Syntax [
+    SyntaxNext: Syntax ]
+    Goto: g
+    Match: m
+    MatchInside: Match i
+    MatchAround: Match a
+    View: z
+
+# The tables: where each gets more keys from (inherits), how it behaves when
+# it is a mode, and its keys (bind).
+key-tables:
+  common: {}
+  # Normal and Select, in almost every buffer type.
+  modal:
+    inherits: common
+    bind:
       .: repeat-last-change
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
@@ -160,8 +128,10 @@ keys:
       '~': [toggle-case, {action: mode-enter, arg: normal}]
       Alt-u: selection-undo
       Alt-U: selection-redo
-      Space s u: selection-undo
-      Space s U: selection-redo
+      # Each menu title sits right above its first entry; the key hints show it.
+      Selections: {menu: Selections}
+      Selections u: selection-undo
+      Selections U: selection-redo
       u: undo
       U: redo
       'y': [yank, selection-collapse, {action: mode-enter, arg: normal}]
@@ -194,13 +164,14 @@ keys:
       '&': selections-align
       _: trim-trailing-whitespace
       Alt-_: selections-trim
-      Space p w: hard-wrap
-      Space p r: reflow
-      Space p s: toggle-soft-wrap
-      Space p .: toggle-whitespace
-      Space p j: join-selections
+      Layout: {menu: Text layout and whitespace}
+      Layout w: hard-wrap
+      Layout r: reflow
+      Layout s: toggle-soft-wrap
+      Layout .: toggle-whitespace
+      Layout j: join-selections
       J: join-lines
-      Space p t: format-table
+      Layout t: format-table
       s: search
       /: search-regex
       'n': [search-next, {action: mode-enter, arg: select}]
@@ -215,41 +186,44 @@ keys:
       Alt-o: jump-backward-buffer
       Alt-i: jump-forward-buffer
       Ctrl-i: jump-forward
+      Goto: {menu: Goto}
       # Tab is fixed: code-action
-      g g: move-file-start
+      Goto g: move-file-start
       G: move-file-end
-      g e: move-file-end
-      g h: move-line-start
-      g l: move-line-end
-      g s: move-first-non-whitespace
-      g t: goto-window-top
-      g c: goto-window-center
-      g b: goto-window-bottom
+      Goto e: move-file-end
+      Goto h: move-line-start
+      Goto l: move-line-end
+      Goto s: move-first-non-whitespace
+      Goto t: goto-window-top
+      Goto c: goto-window-center
+      Goto b: goto-window-bottom
       H: goto-window-top
       M: goto-window-center
       L: goto-window-bottom
-      g f: goto-file
-      g w: goto-word
-      g d: goto-definition
-      g D: goto-declaration
-      g y: goto-type-definition
-      g r: goto-references
-      g i: goto-implementation
-      z z: view-align-center
-      z c: view-align-center
-      z t: view-align-top
-      z b: view-align-bottom
-      z m: view-align-middle
-      z j: view-scroll-down
-      z Down: view-scroll-down
-      z k: view-scroll-up
-      z Up: view-scroll-up
-      z Ctrl-f: view-page-down
-      z PageDown: view-page-down
-      z Ctrl-b: view-page-up
-      z PageUp: view-page-up
-      z Ctrl-u: view-page-up-half
-      z Ctrl-d: view-page-down-half
+      Goto f: goto-file
+      Goto w: goto-word
+      Goto d: goto-definition
+      Goto D: goto-declaration
+      Goto y: goto-type-definition
+      Goto r: goto-references
+      Goto i: goto-implementation
+      View: {menu: View alignment}
+      View z: view-align-center
+      View c: view-align-center
+      View t: view-align-top
+      View b: view-align-bottom
+      View m: view-align-middle
+      View j: view-scroll-down
+      View Down: view-scroll-down
+      View k: view-scroll-up
+      View Up: view-scroll-up
+      View Ctrl-f: view-page-down
+      View PageDown: view-page-down
+      View Ctrl-b: view-page-up
+      View PageUp: view-page-up
+      View Ctrl-u: view-page-up-half
+      View Ctrl-d: view-page-down-half
+      Z: {menu: "View alignment, staying open"}
       Z z: view-align-center
       Z c: view-align-center
       Z t: view-align-top
@@ -265,222 +239,253 @@ keys:
       Z PageUp: view-page-up
       Z Ctrl-u: view-page-up-half
       Z Ctrl-d: view-page-down-half
-      Space e: directory-open
-      Space d t: directory-tree-toggle
-      Space d d: directory-tree-focus
-      Space E: directory-open-working-directory
-      Space Space: session-list
-      Space 1: session-1
-      Space 2: session-2
-      Space 3: session-3
-      Space 4: session-4
-      Space 5: session-5
-      Space 6: session-6
-      Space 7: session-7
-      Space 8: session-8
-      Space 9: session-9
-      Space n: open-navigator
-      Ctrl-w n: open-navigator
-      Ctrl-w p: pane-floating-toggle-all
-      Ctrl-w P: pane-floating-new
-      Ctrl-w a: session-previous
+      Leader: {menu: Application commands}
+      Leader e: directory-open
+      Tree: {menu: Directory tree}
+      Tree t: directory-tree-toggle
+      Tree d: directory-tree-focus
+      Leader E: directory-open-working-directory
+      Leader Space: session-list
+      Leader 1: session-1
+      Leader 2: session-2
+      Leader 3: session-3
+      Leader 4: session-4
+      Leader 5: session-5
+      Leader 6: session-6
+      Leader 7: session-7
+      Leader 8: session-8
+      Leader 9: session-9
+      Leader n: open-navigator
+      Window: {menu: Pane commands}
+      Window n: open-navigator
+      Window p: pane-floating-toggle-all
+      Window P: pane-floating-new
+      Window a: session-previous
       Shift-Left: session-previous-running
       Shift-Right: session-next-running
-      'Space ?': show-help
-      Space h k: describe-key
-      Space h m: describe-mode
-      Space h a: browse-actions
-      Space b b: open-buffer-picker
-      Space b c: close
-      Space b d: diff-disk
-      Space b n: new-buffer
-      Space t t: terminal-open-list
-      Space t n: terminal-open
-      Space t f: terminal-floating-toggle
-      Space t N: terminal-floating-new
-      Space t c: terminal-floating-next
-      Space t q: terminal-leave
-      Space t r: terminal-rename
-      Space t y: terminal-copy-output
-      Space t s: terminal-send
-      Space / s: search-workspace
-      Space / /: search-workspace-regex
-      Space / f: open-file-picker
-      Space f: open-file-picker
-      Space / a: open-all-files-picker
-      Space / p: open-path-file-picker
-      Space s e: [selection-split-at-line-ends, {action: mode-enter, arg: normal}]
-      Space s b: [selection-split-at-line-starts, {action: mode-enter, arg: normal}]
-      Space s c: selection-keep-primary
-      Space s a: selections-align
-      Space s k: selections-keep-matching
-      Space s r: selections-remove-matching
-      Space r: reload
-      Space g b: git-branches
-      Space g g: git-status
-      Space g w: git-worktrees
-      Space g l: git-log
-      Space g n: git-network
-      Space g f: git-search-commits
-      Space g B: git-blame-file
-      Space g d: git-diff
-      Space g D: git-diff-side-by-side
-      Space g r: git-refresh
-      Space g t: git-stashes
-      Space c y: clipboard-yank
-      Space c p: [clipboard-paste-after, {action: mode-enter, arg: normal}]
-      Space c P: [clipboard-paste-before, {action: mode-enter, arg: normal}]
-      Space l h: show-documentation
-      Space l c: trigger-completion
-      Space l s: document-symbols
-      Space l S: workspace-symbols
-      Space l d: diagnostics
-      Space l r: rename-symbol
-      Space l a: code-action
-      Space l f: format
-      Space l R: lsp-restart
-      'Space l ?': lsp-status
-      Space o o: open-settings
-      Space o t: open-theme-settings
-      Space o s: service-health
-      Space l g d: goto-definition
-      Space l g D: goto-declaration
-      Space l g y: goto-type-definition
-      Space l g r: goto-references
-      Space l g i: goto-implementation
-      Space x e: [syntax-extend-selection, {action: mode-enter, arg: select}]
-      Space x s: syntax-shrink-selection
-      Space x p: [select-syntax-parent, {action: mode-enter, arg: select}]
-      Space x c: [select-syntax-child, {action: mode-enter, arg: select}]
-      Space x h: [select-previous-syntax-sibling, {action: mode-enter, arg: select}]
-      Space x l: [select-next-syntax-sibling, {action: mode-enter, arg: select}]
-      Space x o: syntax-document-outline
-      Space x f: syntax-fold-all
-      Space x x: syntax-toggle-fold
-      Space x u: syntax-unfold-all
-      'Space x [ f': goto-previous-syntax-function
-      'Space x [ c': goto-previous-syntax-class
-      'Space x [ p': goto-previous-syntax-parameter
-      'Space x ] f': goto-next-syntax-function
-      'Space x ] c': goto-next-syntax-class
-      'Space x ] p': goto-next-syntax-parameter
-      Ctrl-w x: pane-swap
-      Ctrl-w H: pane-move-left
-      Ctrl-w J: pane-move-down
-      Ctrl-w K: pane-move-up
-      Ctrl-w L: pane-move-right
-      Ctrl-w v: pane-split-vertical
-      Ctrl-w Ctrl-v: pane-split-vertical
-      Ctrl-w s: pane-split-horizontal
-      Ctrl-w Ctrl-s: pane-split-horizontal
-      Ctrl-w c: pane-close
-      Ctrl-w o: pane-only
-      Ctrl-w Ctrl-o: pane-only
-      Ctrl-w f: toggle-fullscreen
-      Ctrl-w z: toggle-zen
-      Ctrl-w t: terminal-floating-toggle
-      Ctrl-w h: pane-focus-left
-      Ctrl-w Ctrl-h: pane-focus-left
-      Ctrl-w j: pane-focus-down
-      Ctrl-w Ctrl-j: pane-focus-down
-      Ctrl-w k: pane-focus-up
-      Ctrl-w Ctrl-k: pane-focus-up
-      Ctrl-w l: pane-focus-right
-      Ctrl-w Ctrl-l: pane-focus-right
-      Space w w: pane-next
-      Space w x: pane-swap
-      Space w v: pane-split-vertical
-      Space w s: pane-split-horizontal
-      Space w c: pane-close
-      Space w o: pane-only
-      Space w =: pane-equalize
-      Space w f: toggle-fullscreen
-      Space w z: toggle-zen
-      Space w h: pane-focus-left
-      Space w j: pane-focus-down
-      Space w k: pane-focus-up
-      Space w l: pane-focus-right
-      Space w H: pane-move-left
-      Space w J: pane-move-down
-      Space w K: pane-move-up
-      Space w L: pane-move-right
+      'Leader ?': show-help
+      Help: {menu: Help}
+      Help k: describe-key
+      Help m: describe-mode
+      Help a: browse-actions
+      Buffers: {menu: Buffers}
+      Buffers b: open-buffer-picker
+      Buffers c: close
+      Buffers d: diff-disk
+      Buffers n: new-buffer
+      Terminals: {menu: Terminals}
+      Terminals t: terminal-open-list
+      Terminals n: terminal-open
+      Terminals f: terminal-floating-toggle
+      Terminals N: terminal-floating-new
+      Terminals c: terminal-floating-next
+      Terminals q: terminal-leave
+      Terminals r: terminal-rename
+      Terminals y: terminal-copy-output
+      Terminals s: terminal-send
+      Search: {menu: Look past this buffer}
+      Search s: search-workspace
+      Search /: search-workspace-regex
+      Search f: open-file-picker
+      Leader f: open-file-picker
+      Search a: open-all-files-picker
+      Search p: open-path-file-picker
+      Selections e: [selection-split-at-line-ends, {action: mode-enter, arg: normal}]
+      Selections b: [selection-split-at-line-starts, {action: mode-enter, arg: normal}]
+      Selections c: selection-keep-primary
+      Selections a: selections-align
+      Selections k: selections-keep-matching
+      Selections r: selections-remove-matching
+      Leader r: reload
+      Git: {menu: Git}
+      Git b: git-branches
+      Git g: git-status
+      Git w: git-worktrees
+      Git l: git-log
+      Git n: git-network
+      Git f: git-search-commits
+      Git B: git-blame-file
+      Git d: git-diff
+      Git D: git-diff-side-by-side
+      Git r: git-refresh
+      Git t: git-stashes
+      Clipboard: {menu: Clipboard}
+      Clipboard y: clipboard-yank
+      Clipboard p: [clipboard-paste-after, {action: mode-enter, arg: normal}]
+      Clipboard P: [clipboard-paste-before, {action: mode-enter, arg: normal}]
+      Lsp: {menu: Language (LSP)}
+      Lsp h: show-documentation
+      Lsp c: trigger-completion
+      Lsp s: document-symbols
+      Lsp S: workspace-symbols
+      Lsp d: diagnostics
+      Lsp r: rename-symbol
+      Lsp a: code-action
+      Lsp f: format
+      Lsp R: lsp-restart
+      'Lsp ?': lsp-status
+      Config: {menu: Configuration}
+      Config o: open-settings
+      Config t: open-theme-settings
+      Config s: service-health
+      LspGoto: {menu: Language navigation}
+      LspGoto d: goto-definition
+      LspGoto D: goto-declaration
+      LspGoto y: goto-type-definition
+      LspGoto r: goto-references
+      LspGoto i: goto-implementation
+      Syntax: {menu: Syntax (Tree-sitter)}
+      Syntax e: [syntax-extend-selection, {action: mode-enter, arg: select}]
+      Syntax s: syntax-shrink-selection
+      Syntax p: [select-syntax-parent, {action: mode-enter, arg: select}]
+      Syntax c: [select-syntax-child, {action: mode-enter, arg: select}]
+      Syntax h: [select-previous-syntax-sibling, {action: mode-enter, arg: select}]
+      Syntax l: [select-next-syntax-sibling, {action: mode-enter, arg: select}]
+      Syntax o: syntax-document-outline
+      Syntax f: syntax-fold-all
+      Syntax x: syntax-toggle-fold
+      Syntax u: syntax-unfold-all
+      SyntaxPrevious: {menu: Previous syntax object}
+      SyntaxPrevious f: goto-previous-syntax-function
+      SyntaxPrevious c: goto-previous-syntax-class
+      SyntaxPrevious p: goto-previous-syntax-parameter
+      SyntaxNext: {menu: Next syntax object}
+      SyntaxNext f: goto-next-syntax-function
+      SyntaxNext c: goto-next-syntax-class
+      SyntaxNext p: goto-next-syntax-parameter
+      Window x: pane-swap
+      Window H: pane-move-left
+      Window J: pane-move-down
+      Window K: pane-move-up
+      Window L: pane-move-right
+      Window v: pane-split-vertical
+      Window Ctrl-v: pane-split-vertical
+      Window s: pane-split-horizontal
+      Window Ctrl-s: pane-split-horizontal
+      Window c: pane-close
+      Window o: pane-only
+      Window Ctrl-o: pane-only
+      Window f: toggle-fullscreen
+      Window z: toggle-zen
+      Window t: terminal-floating-toggle
+      Window h: pane-focus-left
+      Window Ctrl-h: pane-focus-left
+      Window j: pane-focus-down
+      Window Ctrl-j: pane-focus-down
+      Window k: pane-focus-up
+      Window Ctrl-k: pane-focus-up
+      Window l: pane-focus-right
+      Window Ctrl-l: pane-focus-right
+      Panes: {menu: Windows}
+      Panes w: pane-next
+      Panes x: pane-swap
+      Panes v: pane-split-vertical
+      Panes s: pane-split-horizontal
+      Panes c: pane-close
+      Panes o: pane-only
+      Panes =: pane-equalize
+      Panes f: toggle-fullscreen
+      Panes z: toggle-zen
+      Panes h: pane-focus-left
+      Panes j: pane-focus-down
+      Panes k: pane-focus-up
+      Panes l: pane-focus-right
+      Panes H: pane-move-left
+      Panes J: pane-move-down
+      Panes K: pane-move-up
+      Panes L: pane-move-right
       '"': register-select
-      Space m m:
+      Macros: {menu: Macros}
+      Macros m:
         steps: [{if: recording-macro, then: [macro-stop-recording], else: [macro-record-default]}]
         description: 'Record the default macro, or stop recording'
-      Space m M: macro-record
-      Space m r: macro-replay-default
-      Space m R: macro-replay
-      Space m l: macro-list
-      Space g c: git-conflicts
-      m m: match-bracket
-      m s: [surround-add, {action: mode-enter, arg: normal}]
-      m r: [surround-replace, {action: mode-enter, arg: normal}]
-      m d: [surround-delete, {action: mode-enter, arg: normal}]
-      m i w: [{action: select-inside-word, count: none}, {action: mode-enter, arg: select}]
-      m i W: [{action: select-inside-long-word, count: none}, {action: mode-enter, arg: select}]
-      m i p: [select-inside-paragraph, {action: mode-enter, arg: select, temporary: true}]
-      m i (: [select-inside-parentheses, {action: mode-enter, arg: select}]
-      m i ): [select-inside-parentheses, {action: mode-enter, arg: select}]
-      'm i [': [select-inside-square-brackets, {action: mode-enter, arg: select}]
-      'm i ]': [select-inside-square-brackets, {action: mode-enter, arg: select}]
-      'm i {': [select-inside-braces, {action: mode-enter, arg: select}]
-      'm i }': [select-inside-braces, {action: mode-enter, arg: select}]
-      m i <: [select-inside-angle-brackets, {action: mode-enter, arg: select}]
-      'm i >': [select-inside-angle-brackets, {action: mode-enter, arg: select}]
-      'm i "': [select-inside-double-quotes, {action: mode-enter, arg: select}]
-      'm i ''': [select-inside-single-quotes, {action: mode-enter, arg: select}]
-      'm i `': [select-inside-backticks, {action: mode-enter, arg: select}]
-      m i m: [select-inside-closest-delimiter, {action: mode-enter, arg: select}]
-      m i f: [select-inside-syntax-function, {action: mode-enter, arg: select}]
-      m i t: [select-inside-syntax-class, {action: mode-enter, arg: select}]
-      m i a: [select-inside-syntax-parameter, {action: mode-enter, arg: select}]
-      m a w: [{action: select-around-word, count: none}, {action: mode-enter, arg: select}]
-      m a W: [{action: select-around-long-word, count: none}, {action: mode-enter, arg: select}]
-      m a p: [select-around-paragraph, {action: mode-enter, arg: select, temporary: true}]
-      m a (: [select-around-parentheses, {action: mode-enter, arg: select}]
-      m a ): [select-around-parentheses, {action: mode-enter, arg: select}]
-      'm a [': [select-around-square-brackets, {action: mode-enter, arg: select}]
-      'm a ]': [select-around-square-brackets, {action: mode-enter, arg: select}]
-      'm a {': [select-around-braces, {action: mode-enter, arg: select}]
-      'm a }': [select-around-braces, {action: mode-enter, arg: select}]
-      m a <: [select-around-angle-brackets, {action: mode-enter, arg: select}]
-      'm a >': [select-around-angle-brackets, {action: mode-enter, arg: select}]
-      'm a "': [select-around-double-quotes, {action: mode-enter, arg: select}]
-      'm a ''': [select-around-single-quotes, {action: mode-enter, arg: select}]
-      'm a `': [select-around-backticks, {action: mode-enter, arg: select}]
-      m a m: [select-around-closest-delimiter, {action: mode-enter, arg: select}]
-      m a f: [select-syntax-function, {action: mode-enter, arg: select}]
-      m a t: [select-syntax-class, {action: mode-enter, arg: select}]
-      m a a: [select-syntax-parameter, {action: mode-enter, arg: select}]
-    # Insert, Replace and terminal input.
-    insert-keys:
+      Macros M: macro-record
+      Macros r: macro-replay-default
+      Macros R: macro-replay
+      Macros l: macro-list
+      Git c: git-conflicts
+      Match: {menu: Match}
+      Match m: match-bracket
+      Match s: [surround-add, {action: mode-enter, arg: normal}]
+      Match r: [surround-replace, {action: mode-enter, arg: normal}]
+      Match d: [surround-delete, {action: mode-enter, arg: normal}]
+      MatchInside: {menu: Select inside}
+      MatchInside w: [{action: select-inside-word, count: none}, {action: mode-enter, arg: select}]
+      MatchInside W: [{action: select-inside-long-word, count: none}, {action: mode-enter, arg: select}]
+      MatchInside p: [select-inside-paragraph, {action: mode-enter, arg: select, temporary: true}]
+      MatchInside (: [select-inside-parentheses, {action: mode-enter, arg: select}]
+      MatchInside ): [select-inside-parentheses, {action: mode-enter, arg: select}]
+      'MatchInside [': [select-inside-square-brackets, {action: mode-enter, arg: select}]
+      'MatchInside ]': [select-inside-square-brackets, {action: mode-enter, arg: select}]
+      'MatchInside {': [select-inside-braces, {action: mode-enter, arg: select}]
+      'MatchInside }': [select-inside-braces, {action: mode-enter, arg: select}]
+      MatchInside <: [select-inside-angle-brackets, {action: mode-enter, arg: select}]
+      'MatchInside >': [select-inside-angle-brackets, {action: mode-enter, arg: select}]
+      MatchInside ": [select-inside-double-quotes, {action: mode-enter, arg: select}]
+      MatchInside ': [select-inside-single-quotes, {action: mode-enter, arg: select}]
+      'MatchInside `': [select-inside-backticks, {action: mode-enter, arg: select}]
+      MatchInside m: [select-inside-closest-delimiter, {action: mode-enter, arg: select}]
+      MatchInside f: [select-inside-syntax-function, {action: mode-enter, arg: select}]
+      MatchInside t: [select-inside-syntax-class, {action: mode-enter, arg: select}]
+      MatchInside a: [select-inside-syntax-parameter, {action: mode-enter, arg: select}]
+      MatchAround: {menu: Select around}
+      MatchAround w: [{action: select-around-word, count: none}, {action: mode-enter, arg: select}]
+      MatchAround W: [{action: select-around-long-word, count: none}, {action: mode-enter, arg: select}]
+      MatchAround p: [select-around-paragraph, {action: mode-enter, arg: select, temporary: true}]
+      MatchAround (: [select-around-parentheses, {action: mode-enter, arg: select}]
+      MatchAround ): [select-around-parentheses, {action: mode-enter, arg: select}]
+      'MatchAround [': [select-around-square-brackets, {action: mode-enter, arg: select}]
+      'MatchAround ]': [select-around-square-brackets, {action: mode-enter, arg: select}]
+      'MatchAround {': [select-around-braces, {action: mode-enter, arg: select}]
+      'MatchAround }': [select-around-braces, {action: mode-enter, arg: select}]
+      MatchAround <: [select-around-angle-brackets, {action: mode-enter, arg: select}]
+      'MatchAround >': [select-around-angle-brackets, {action: mode-enter, arg: select}]
+      MatchAround ": [select-around-double-quotes, {action: mode-enter, arg: select}]
+      MatchAround ': [select-around-single-quotes, {action: mode-enter, arg: select}]
+      'MatchAround `': [select-around-backticks, {action: mode-enter, arg: select}]
+      MatchAround m: [select-around-closest-delimiter, {action: mode-enter, arg: select}]
+      MatchAround f: [select-syntax-function, {action: mode-enter, arg: select}]
+      MatchAround t: [select-syntax-class, {action: mode-enter, arg: select}]
+      MatchAround a: [select-syntax-parameter, {action: mode-enter, arg: select}]
+  git-lists: {inherits: modal} # no keys here: for your own in all the Git lists
+  # Insert, Replace and terminal input.
+  # Every typing mode, terminals included. A key bound here is taken
+  # from a terminal's program.
+  typing:
+    inherits: common
+    bind:
+      # Menu title: the key hints show it for this prefix.
       Ctrl-C: clipboard-yank
       Super-c: clipboard-yank # macOS
-      Ctrl-v: clipboard-paste
-      Alt-v: clipboard-paste
-      Ctrl-w n: open-navigator
-      Ctrl-w p: pane-floating-toggle-all
-      Ctrl-w P: pane-floating-new
-      Ctrl-w a: session-previous
-      Shift-Left: session-previous-running
-      Shift-Right: session-next-running
-      Ctrl-w x: pane-swap
-      Ctrl-w H: pane-move-left
-      Ctrl-w J: pane-move-down
-      Ctrl-w K: pane-move-up
-      Ctrl-w L: pane-move-right
-      Ctrl-w h: pane-focus-left
-      Ctrl-w Ctrl-h: pane-focus-left
-      Ctrl-w j: pane-focus-down
-      Ctrl-w Ctrl-j: pane-focus-down
-      Ctrl-w k: pane-focus-up
-      Ctrl-w Ctrl-k: pane-focus-up
-      Ctrl-w l: pane-focus-right
-      Ctrl-w Ctrl-l: pane-focus-right
-      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+      Window: {menu: Move between panes}
+      Window n: open-navigator
+      Window p: pane-floating-toggle-all
+      Window P: pane-floating-new
+      Window a: session-previous
+      Shift-Left: {steps: [session-previous-running], when: persistent-session}
+      Shift-Right: {steps: [session-next-running], when: persistent-session}
+      Window x: pane-swap
+      Window H: pane-move-left
+      Window J: pane-move-down
+      Window K: pane-move-up
+      Window L: pane-move-right
+      Window h: pane-focus-left
+      Window Ctrl-h: pane-focus-left
+      Window j: pane-focus-down
+      Window Ctrl-j: pane-focus-down
+      Window k: pane-focus-up
+      Window Ctrl-k: pane-focus-up
+      Window l: pane-focus-right
+      Window Ctrl-l: pane-focus-right
       'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       Ctrl-4: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  # Typing text into a buffer. Terminals don't inherit these.
+  text-typing:
+    inherits: typing
+    bind:
+      Ctrl-v: clipboard-paste
+      Alt-v: clipboard-paste
+      Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
       Alt-Backspace: delete-word-backward
       Alt-Delete: delete-word-forward
       Ctrl-u: delete-to-line-start
@@ -503,8 +508,16 @@ keys:
       PageUp: view-page-up
       PageDown: view-page-down
       Ctrl-s: save
-    # Images.
-    media:
+  text-normal: {inherits: modal, motions: select, display-name: NOR}
+  text-select: {inherits: text-normal, motions: extend, display-name: SEL}
+  text-insert: {inherits: text-typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
+  text-replace: {inherits: text-typing, motions: move, display-name: REP, unbound-keys: overwrite}
+  # Images.
+  media-normal:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       +: media-zoom-in
       j: media-move-down
       Down: media-move-down
@@ -514,10 +527,10 @@ keys:
       Ctrl-p: view-page-up
       '=': media-zoom-in
       -: media-zoom-out
-      z f: media-fit
-      z 1: media-actual-size
-      z h: media-pan-left
-      z l: media-pan-right
+      View f: media-fit
+      View 1: media-actual-size
+      View h: media-pan-left
+      View l: media-pan-right
       'y': media-copy-selection
       Ctrl-C: media-copy-selection
       Super-c: media-copy-selection # macOS
@@ -529,8 +542,13 @@ keys:
         steps: [{action: mode-enter, arg: normal}, {if: media-at-fit, then: [{if: media-has-selection, then: [media-selection-clear], else: [media-leave]}], else: [media-fit]}]
         description: 'Fit media, clear selection, or leave preview'
       '%': media-select-all
-    # PDF pages. It inherits the rest from media.
-    pdf-pages:
+  media-select: {inherits: media-normal, motions: extend, display-name: SEL}
+  # PDF pages.
+  pdf-pages-normal:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       Esc:
         steps: [{if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}]
         description: Return to Normal mode or open the containing directory
@@ -538,27 +556,37 @@ keys:
         steps: [{if: {mode: select}, then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head], else: [media-leave]}]
         description: Return to Normal mode or open the containing directory
       Enter: media-show-page
-    # Directory listings.
-    directory:
+  pdf-pages-select: {inherits: pdf-pages-normal, motions: extend, display-name: SEL}
+  # Directory listings.
+  directory-normal:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       Enter: directory-open-entry
       Backspace: directory-open-parent
       -: directory-open-parent
       .: directory-toggle-hidden-files
       '?': directory-toggle-details
       p: [directory-paste, {action: mode-enter, arg: normal}]
-    # The directory tree beside the panes.
-    directory-tree:
-      g g: directory-tree-first
-      g e: directory-tree-last
-      g w: goto-word
+  directory-select: {inherits: directory-normal, motions: extend, display-name: SEL}
+  # The directory tree beside the panes.
+  directory-tree-normal:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
+      Goto g: directory-tree-first
+      Goto e: directory-tree-last
+      Goto w: goto-word
       G: directory-tree-last
       Ctrl-b: directory-tree-page-up
       Ctrl-f: directory-tree-page-down
       Ctrl-u: view-page-up-half
       Ctrl-d: view-page-down-half
-      g t: goto-window-top
-      g c: goto-window-center
-      g b: goto-window-bottom
+      Goto t: goto-window-top
+      Goto c: goto-window-center
+      Goto b: goto-window-bottom
       H: goto-window-top
       M: goto-window-center
       L: goto-window-bottom
@@ -611,20 +639,53 @@ keys:
         steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-expand]}], else: [directory-tree-open]}]
         description: Open or expand the selected tree entry
       Esc: directory-tree-close
-      Space r: directory-tree-refresh
-    # The settings page.
-    settings:
+      Leader r: directory-tree-refresh
+  directory-tree-select: {inherits: directory-tree-normal, motions: extend, display-name: SEL}
+  # The settings page.
+  settings-normal:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       Enter: activate-setting
-    # Git lists and pages.
-    git-status:
+  settings-select: {inherits: settings-normal, motions: extend, display-name: SEL}
+  # Git lists and pages.
+  git-status-normal:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-diff
-    git-branches:
+  git-status-select: {inherits: git-status-normal, motions: extend, display-name: SEL}
+  git-branches-normal:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-checkout-branch
-    git-conflicts:
+  git-branches-select: {inherits: git-branches-normal, motions: extend, display-name: SEL}
+  git-conflicts-normal:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-conflict
-    # Reviews of merges and conflicts.
-    git-merge-review:
+  git-conflicts-select: {inherits: git-conflicts-normal, motions: extend, display-name: SEL}
+  git-conflict-file-normal: {inherits: modal, display-name: NOR, motions: select}
+  git-conflict-file-select: {inherits: git-conflict-file-normal, motions: extend, display-name: SEL}
+  git-conflict-markdown-normal: {inherits: markdown-normal, display-name: NOR, motions: select}
+  git-conflict-markdown-select: {inherits: git-conflict-markdown-normal, motions: extend, display-name: SEL}
+  # Reviews of merges and conflicts.
+  git-merge-review-normal:
+    inherits: common
+    display-name: NOR
+    motions: select
+    bind:
       Esc: git-review-cancel
+      # The built-in preset marks this key as a second spelling, so the review's
+      # hints name the letters. A copy of this file can't, and its hints name
+      # the leader as well.
+      Leader: git-review-cancel
       Down: git-review-next
       Up: git-review-previous
       Left: git-review-left
@@ -635,15 +696,26 @@ keys:
       A: git-review-approve
       c: git-review-cancel
       C: git-review-cancel
-    git-merge-detail:
+  git-merge-review-select: {inherits: git-merge-review-normal, motions: extend, display-name: SEL}
+  git-merge-detail-normal:
+    inherits: common
+    display-name: NOR
+    motions: select
+    bind:
       Esc: git-review-back
+      Leader: git-review-back
       Down: git-review-next
       Up: git-review-previous
       Left: git-review-left
       Right: git-review-right
       Enter: git-review-enter
       Ctrl-c: git-review-cancel
-    git-merge-input:
+  git-merge-detail-select: {inherits: git-merge-detail-normal, motions: extend, display-name: SEL}
+  git-merge-input-normal:
+    inherits: common
+    display-name: NOR
+    motions: select
+    bind:
       Esc: git-review-cancel
       Down: git-review-next
       Up: git-review-previous
@@ -651,8 +723,12 @@ keys:
       # Right is fixed: git-review-right
       Enter: git-review-enter
       Ctrl-c: git-review-cancel
-    # Reading a terminal, then typing in one.
-    terminal:
+  git-merge-input-select: {inherits: git-merge-input-normal, motions: extend, display-name: SEL}
+  # Reading a terminal, then typing in one.
+  terminal-normal:
+    inherits: modal
+    display-name: NOR
+    bind:
       i: terminal-enter-input
       a: terminal-enter-input
       I: terminal-enter-input
@@ -669,48 +745,98 @@ keys:
       'N': terminal-search-previous
       ): terminal-search-next
       (: terminal-search-previous
-      Space c p: terminal-clipboard-paste-text
-      Space c P: terminal-clipboard-paste-text
-    terminal-insert:
-      Ctrl-w t: terminal-floating-toggle
-      Ctrl-w v: pane-split-vertical
-      Ctrl-w Ctrl-v: pane-split-vertical
-      Ctrl-w s: pane-split-horizontal
-      Ctrl-w Ctrl-s: pane-split-horizontal
-      Ctrl-w f: toggle-fullscreen
-      Ctrl-w z: toggle-zen
-    terminal-replace:
-      Ctrl-w t: terminal-floating-toggle
-      Ctrl-w v: pane-split-vertical
-      Ctrl-w Ctrl-v: pane-split-vertical
-      Ctrl-w s: pane-split-horizontal
-      Ctrl-w Ctrl-s: pane-split-horizontal
-      Ctrl-w f: toggle-fullscreen
-      Ctrl-w z: toggle-zen
-    git-worktrees:
+      Clipboard p: terminal-clipboard-paste-text
+      Clipboard P: terminal-clipboard-paste-text
+  terminal-select: {inherits: terminal-normal, motions: extend, display-name: SEL}
+  # Typing into a terminal's program. Only what is bound here or in typing
+  # is taken from it.
+  terminal-typing:
+    inherits: typing
+    bind:
+      # The window key twice sends it to the program.
+      Window Window: terminal-send-key
+      Window t: terminal-floating-toggle
+      Window v: pane-split-vertical
+      Window Ctrl-v: pane-split-vertical
+      Window s: pane-split-horizontal
+      Window Ctrl-s: pane-split-horizontal
+      Window f: toggle-fullscreen
+      Window z: toggle-zen
+  terminal-insert: {inherits: terminal-typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
+  terminal-replace: {inherits: terminal-typing, motions: move, display-name: REP, unbound-keys: overwrite}
+  git-worktrees-normal:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-worktree
-    git-comparison:
+  git-worktrees-select: {inherits: git-worktrees-normal, motions: extend, display-name: SEL}
+  git-comparison-normal:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-diff
-    git-log:
+  git-comparison-select: {inherits: git-comparison-normal, motions: extend, display-name: SEL}
+  git-revision-diff-normal: {inherits: modal, display-name: NOR, motions: select}
+  git-revision-diff-select: {inherits: git-revision-diff-normal, motions: extend, display-name: SEL}
+  git-log-normal:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-commit
       Ctrl-n: git-log-next-page
       Ctrl-p: git-log-previous-page
-    git-network:
+  git-log-select: {inherits: git-log-normal, motions: extend, display-name: SEL}
+  git-network-normal:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-commit
       Ctrl-n: git-network-next-page
       Ctrl-p: git-network-previous-page
-    git-blame:
+  git-network-select: {inherits: git-network-normal, motions: extend, display-name: SEL}
+  git-blame-normal:
+    inherits: git-lists
+    display-name: NOR
+    motions: select
+    bind:
       Enter: git-open-commit
-    # Search results, help and Markdown.
-    workspace-search:
+  git-blame-select: {inherits: git-blame-normal, motions: extend, display-name: SEL}
+  git-stash-normal: {inherits: git-lists, display-name: NOR, motions: select}
+  git-stash-select: {inherits: git-stash-normal, motions: extend, display-name: SEL}
+  # Search results, help and Markdown.
+  workspace-search-normal:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       Enter: search-open-workspace-result
-    help:
+  workspace-search-select: {inherits: workspace-search-normal, motions: extend, display-name: SEL}
+  help-normal:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
       q: close
-    markdown:
+  help-select: {inherits: help-normal, motions: extend, display-name: SEL}
+  commit-message-normal: {inherits: modal, display-name: NOR, motions: select}
+  commit-message-select: {inherits: commit-message-normal, motions: extend, display-name: SEL}
+  diff-normal: {inherits: modal, display-name: NOR, motions: select}
+  diff-select: {inherits: diff-normal, motions: extend, display-name: SEL}
+  markdown-normal:
+    inherits: text-normal
+    display-name: NOR
+    motions: select
+    bind:
       '?': toggle-markdown-render
-    # The buffer list and the other result lists. With Shift, Ctrl and other
-    # modifiers, Enter, Tab and Backspace do the same as alone.
-    list:
+  markdown-select: {inherits: markdown-normal, motions: extend, display-name: SEL}
+  # The buffer list and the other result lists. With Shift, Ctrl and other
+  # modifiers, Enter, Tab and Backspace do the same as alone.
+  list:
+    bind:
       Ctrl-n: list-next
       Down: list-next
       Ctrl-p: list-previous
@@ -725,12 +851,19 @@ keys:
       Ctrl-t: list-toggle-preview
       Delete: list-close-target
       Esc: list-close
+      # Closes the list while its filter is empty; after that it is text.
+      # The built-in preset marks it as a second spelling, so the legend names
+      # Esc. A copy of this file can't, and its legend names the leader too.
+      Leader: { steps: [list-close], when: input-empty }
       Ctrl-c: list-close
       Enter: list-accept
       Tab: list-open-actions
       Backspace: list-backspace
-    # The session list. It inherits the rest from list.
-    session-manager:
+  # The session list. It inherits the rest from list.
+  session-manager:
+    inherits: list
+    display-name: LST
+    bind:
       Ctrl-o: session-open-directory
       Ctrl-e: session-open-destinations
       Ctrl-g: git-worktrees

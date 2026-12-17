@@ -13,7 +13,7 @@ fn list(bindings: &str, rows: usize) -> App {
 
 /// An editor with these bindings in its lists.
 fn editor(bindings: &str) -> App {
-    configured(&format!("keys:\n  bind:\n    list:\n{bindings}"))
+    configured(&format!("key-tables:\n  list:\n    bind:\n{bindings}"))
 }
 
 fn configured(yaml: &str) -> App {
@@ -131,13 +131,12 @@ fn conditions_choose_the_steps_of_a_list_binding() {
     assert_eq!(selected(&app), 0);
 }
 
-#[cfg(not(windows))]
 #[test]
 fn a_list_binding_ends_where_another_list_opens() {
     let mut app = editor("      F6: [list-accept, list-next]\n      F7: [list-next, list-next]\n");
     app.update_plugin_manager(vec![
-        super::plugin_manager::entry(0, "alpha", crate::plugin::manager::Phase::Running, Some(1)),
-        super::plugin_manager::entry(1, "beta", crate::plugin::manager::Phase::Running, Some(2)),
+        plugin_manager_entry(0, "alpha", crate::plugin::manager::Phase::Running, Some(1)),
+        plugin_manager_entry(1, "beta", crate::plugin::manager::Phase::Running, Some(2)),
     ]);
     app.execute_command("plugins").unwrap();
     keys(&mut app, "F6");
@@ -231,7 +230,7 @@ fn replayed_input_never_gives_a_language_server_permission() {
 
     // Macros that open the question, alone and inside another.
     let mut app = configured(
-        "keys:\n  bind:\n    normal:\n      F6: {macro-keys: ':lsp-trust<Enter><Down><Enter>'}\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F6: {macro-keys: ':lsp-trust<Enter><Down><Enter>'}\n",
     );
     for outer in [false, true] {
         app.lsp_workspace_allowed = false;
@@ -485,7 +484,7 @@ fn a_binding_can_ask_whether_the_list_is_filtered() {
 #[test]
 fn a_lists_completion_program_follows_its_bindings() {
     let mut app = configured(
-        "modes: {list: {after-each: [list-next]}}\nkeys:\n  bind:\n    list:\n      F6: [list-first, list-next]\n      F7: {if: recording-macro, then: [list-first], else: []}\n      F8: list-accept\n      F9: list-clear-filter\n      F10: [list-clear-filter, list-first]\n",
+        "key-tables:\n  list:\n    after-each: [list-next]\n    bind:\n      F6: [list-first, list-next]\n      F7: {if: recording-macro, then: [list-first], else: []}\n      F8: list-accept\n      F9: list-clear-filter\n      F10: [list-clear-filter, list-first]\n",
     );
     open(&mut app, 9);
     for (keys_, row) in [
@@ -511,7 +510,7 @@ fn a_lists_completion_program_follows_its_bindings() {
     ask_for_lsp(&mut app);
     keys(&mut app, "Down");
     assert_eq!(selected(&app), 0);
-    let mut app = configured("modes: {list: {after-each: [list-accept]}}\n");
+    let mut app = configured("key-tables: {list: {after-each: [list-accept]}}\n");
     ask_for_lsp(&mut app);
     keys(&mut app, "Down");
     assert!(!app.lsp_workspace_allowed);
@@ -522,7 +521,7 @@ fn a_lists_completion_program_follows_its_bindings() {
 #[test]
 fn a_key_whose_completion_program_asks_to_close_cannot_answer() {
     let mut app = configured(
-        "modes: {list: {after-each: [list-close-target]}}\nkeys:\n  bind: {list: {F6: list-first}}\n  ui: {list-close: {accept: [F6, F7], next: [F8], cancel: [Esc]}}\n",
+        "key-tables: {list: {after-each: [list-close-target], bind: {F6: list-first}}, question: {bind: {Any-Enter: null, F6: accept, F7: accept, Any-Tab: null, j: null, Any-Down: null, Any-Ctrl-n: null, F8: next, Any-Esc: null, Any-Ctrl-c: null, Leader: null, Esc: cancel}}}\n",
     );
     app.open_scratch_buffer();
     app.open_buffer_picker();
@@ -550,7 +549,7 @@ fn the_session_manager_inherits_or_replaces_the_lists_completion_program() {
         ),
         ("session-manager: {after-each: [list-last]}", 8),
     ] {
-        let mut app = configured(&format!("modes: {{{modes}}}\n"));
+        let mut app = configured(&format!("key-tables: {{{modes}}}\n"));
         open(&mut app, 9);
         app.list.as_mut().unwrap().title = "Sessions".into();
         keys(&mut app, "Down");
@@ -585,7 +584,7 @@ fn focus(app: &App) -> usize {
 #[test]
 fn merge_review_bindings_run_every_step() {
     let (_fixture, mut app, operations) = review(
-        "keys:\n  bind:\n    git-merge-review:\n      F6 x: [git-review-previous, git-review-previous]\n      F7: {action: git-review-previous, count: 999999}\n      F8: [git-review-enter, git-review-next, git-review-back, git-review-next]\n      F9: {if: recording-macro, then: [], else: [git-review-next]}\n",
+        "key-tables:\n  git-merge-review-normal:\n    bind:\n      F6 x: [git-review-previous, git-review-previous]\n      F7: {action: git-review-previous, count: 999999}\n      F8: [git-review-enter, git-review-next, git-review-back, git-review-next]\n      F9: {if: recording-macro, then: [], else: [git-review-next]}\n",
     );
     keys(&mut app, "F6 x");
     assert_eq!(focus(&app), 1);
@@ -606,7 +605,7 @@ fn merge_review_bindings_run_every_step() {
 
 #[test]
 fn only_a_first_step_approves_a_merge_review() {
-    let bindings = "keys:\n  bind:\n    git-merge-review:\n      F6: [git-review-previous, git-review-enter]\n      F7: [git-review-enter, git-review-next]\n      F8: [{if: recording-macro, then: [], else: [git-review-previous]}, git-review-enter]\n";
+    let bindings = "key-tables:\n  git-merge-review-normal:\n    bind:\n      F6: [git-review-previous, git-review-enter]\n      F7: [git-review-enter, git-review-next]\n      F8: [{if: recording-macro, then: [], else: [git-review-previous]}, git-review-enter]\n";
     let (_fixture, mut app, operations) = review(bindings);
     for key in ["F6", "F7", "F8"] {
         assert!(app.input_requires_presented_approval(&stroke(key)), "{key}");
@@ -639,7 +638,7 @@ fn only_a_first_step_approves_a_merge_review() {
 #[test]
 fn a_reviews_completion_program_follows_bindings_of_the_same_part() {
     let (_fixture, mut app, operations) = review(
-        "modes: {git-merge-review: {after-each: [git-review-previous]}, git-merge-detail: {after-each: [git-review-next]}}\n",
+        "key-tables: {git-merge-review-normal: {after-each: [git-review-previous]}, git-merge-detail-normal: {after-each: [git-review-next]}}\n",
     );
     keys(&mut app, "Up");
     assert_eq!(focus(&app), 1);
@@ -659,9 +658,10 @@ fn a_reviews_completion_program_follows_bindings_of_the_same_part() {
     let review = app.merge_ui.review.as_mut().unwrap();
     review.focus = 2;
     app.keymap = {
-        let config: Config =
-            serde_yaml::from_str("modes: {git-merge-review: {after-each: [git-review-enter]}}\n")
-                .unwrap();
+        let config: Config = serde_yaml::from_str(
+            "key-tables: {git-merge-review-normal: {after-each: [git-review-enter]}}\n",
+        )
+        .unwrap();
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap
     };
@@ -681,7 +681,7 @@ fn review_hints_name_the_one_action_a_key_would_run() {
         ),
     ] {
         let (_fixture, app, _operations) = review(&format!(
-            "keys: {{bind: {{git-merge-review: {{{binding}}}}}}}"
+            "key-tables: {{git-merge-review-normal: {{bind: {{{binding}}}}}}}"
         ));
         let snapshot = app.merge_review_snapshot().unwrap();
         assert_eq!(snapshot.actions[0].key_hint, hint, "{binding}");
@@ -859,7 +859,7 @@ fn a_macro_replays_the_steps_that_continue() {
 #[test]
 fn no_completion_program_follows_steps_that_continue() {
     let mut app = configured(
-        "modes: {list: {after-each: [list-next]}, normal: {after-each: [{action: insert-text, arg: '!'}]}}\nkeys: {bind: {list: {F6: [list-close, {action: insert-text, arg: a}]}}}\n",
+        "key-tables: {list: {after-each: [list-next], bind: {F6: [list-close, {action: insert-text, arg: a}]}}, text-normal: {after-each: [{action: insert-text, arg: '!'}]}}\n",
     );
     open(&mut app, 3);
     keys(&mut app, "F6");
@@ -867,8 +867,9 @@ fn no_completion_program_follows_steps_that_continue() {
     assert!(!app.status_error, "{}", app.status);
 
     // A step of one can close the list too.
-    let mut app =
-        configured("modes: {list: {after-each: [list-close, {action: insert-text, arg: a}]}}\n");
+    let mut app = configured(
+        "key-tables: {list: {after-each: [list-close, {action: insert-text, arg: a}]}}\n",
+    );
     open(&mut app, 3);
     keys(&mut app, "Down");
     assert_idle(&app);
@@ -876,18 +877,26 @@ fn no_completion_program_follows_steps_that_continue() {
 }
 
 #[test]
-fn a_binding_that_gives_permission_goes_on_in_the_editor() {
+fn a_binding_ends_where_it_gives_permission_and_goes_on_where_it_declines() {
     let mut app = editor("      F6: [list-accept, {action: insert-text, arg: a}]\n");
     ask_for_lsp(&mut app);
     keys(&mut app, "Down F6");
     assert!(app.lsp_workspace_allowed);
+    assert_eq!(document(&app), "");
+    assert_idle(&app);
+
+    let mut app = editor("      F6: [list-accept, {action: insert-text, arg: a}]\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "F6");
+    assert!(!app.lsp_workspace_allowed);
+    assert!(app.list.is_none());
     assert_eq!(document(&app), "a");
 }
 
 #[test]
 fn steps_after_a_review_closes_run_in_the_editor() {
     let (_fixture, mut app, operations) = review(
-        "keys:\n  bind:\n    git-merge-review:\n      F6: [git-review-cancel, select-all]\n      F7: [git-review-enter, select-all]\n",
+        "key-tables:\n  git-merge-review-normal:\n    bind:\n      F6: [git-review-cancel, select-all]\n      F7: [git-review-enter, select-all]\n",
     );
     app.merge_ui.review.as_mut().unwrap().focus = 2;
     // Approving ends the binding.
@@ -898,7 +907,7 @@ fn steps_after_a_review_closes_run_in_the_editor() {
     assert!(operations.recv_timeout(Duration::from_secs(1)).is_ok());
 
     let (_fixture, mut app, _operations) = review(
-        "keys: {bind: {git-merge-review: {F6: [git-review-cancel, select-all], F7: [git-review-enter, select-all]}}}",
+        "key-tables: {git-merge-review-normal: {bind: {F6: [git-review-cancel, select-all], F7: [git-review-enter, select-all]}}}",
     );
     let before = app.active().selection.clone();
     keys(&mut app, "F7");
@@ -931,7 +940,7 @@ fn an_exported_keymap_shows_and_approves_with_the_same_list_keys() {
     for fast in [false, true] {
         for source in [
             "{}",
-            "keys: {bind: {list: {Ctrl-Enter: list-accept, Alt-Enter: null, F2: [list-accept, list-next], F3: [list-next, list-accept], F4: {if: recording-macro, then: [], else: [list-accept]}, Down: list-previous, Ctrl-n: {action: list-next}}, session-manager: {F5: [list-next, list-next]}, git-merge-review: {F6: [git-review-previous, git-review-enter]}}}",
+            "key-tables: {list: {bind: {Ctrl-Enter: list-accept, Alt-Enter: null, F2: [list-accept, list-next], F3: [list-next, list-accept], F4: {if: recording-macro, then: [], else: [list-accept]}, Down: list-previous, Ctrl-n: {action: list-next}}}, session-manager: {bind: {F5: [list-next, list-next]}}, git-merge-review-normal: {bind: {F6: [git-review-previous, git-review-enter]}}}",
         ] {
             let mut config: Config = serde_yaml::from_str(source).unwrap();
             config.editor.fast_pane_keys = fast;
@@ -965,4 +974,500 @@ fn an_exported_keymap_shows_and_approves_with_the_same_list_keys() {
             assert!(!seen[1].2[1].0);
         }
     }
+}
+
+// Sequences in the overlay lists (stage 5h).
+
+/// The message line's pending keys, if any.
+fn pending(app: &App) -> Option<String> {
+    app.pending_control_display()
+}
+
+#[test]
+fn a_list_runs_a_sequence_and_shows_its_prefix_with_hints() {
+    let mut app = list(
+        "      F5: {menu: Rows}\n      F5 F6: [list-last]\n      F5 Down: [list-next, list-next]\n      F5 F7: {menu: More rows}\n      F5 F7 Down: [list-first]\n",
+        9,
+    );
+    keys(&mut app, "F5");
+    assert_eq!(selected(&app), 0);
+    // The prefix's own title shows, as a control's does.
+    assert_eq!(
+        pending(&app).as_deref(),
+        Some("F5 … Rows (list; Esc drops the keys)")
+    );
+    let hints = app.list_prefix_hints().unwrap();
+    assert_eq!(hints.title, "Keys: F5 … Rows");
+    assert!(
+        hints.rows.iter().any(|row| row.label == "F5 F6"),
+        "{:?}",
+        hints.rows
+    );
+    // A menu under the prefix shows with its title.
+    assert!(
+        hints
+            .rows
+            .iter()
+            .any(|row| row.label == "F5 F7" && row.detail.starts_with("More rows")),
+        "{:?}",
+        hints.rows
+    );
+    assert!(
+        app.overlay_snapshots()
+            .iter()
+            .any(|overlay| overlay.kind == crate::snapshot::OverlayKind::KeyHints)
+    );
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 8);
+    assert_eq!(pending(&app), None);
+    assert!(app.list_prefix_hints().is_none());
+    keys(&mut app, "F5 Down");
+    assert_eq!(selected(&app), 1);
+}
+
+#[test]
+fn under_a_list_prefix_esc_and_the_leader_drop_only_the_prefix() {
+    let mut app = list("      F5 F6: [list-last]\n", 9);
+    for key in ["Esc", "Space", "Ctrl-c"] {
+        keys(&mut app, "F5");
+        assert!(pending(&app).is_some(), "{key}");
+        keys(&mut app, key);
+        assert!(app.list.is_some(), "{key}");
+        assert_eq!(pending(&app), None, "{key}");
+        assert!(!app.status_error, "{key}: {}", app.status);
+    }
+    // Without a prefix they close the list, as before.
+    keys(&mut app, "Esc");
+    assert!(app.list.is_none());
+}
+
+#[test]
+fn under_a_list_prefix_text_is_typed_and_other_keys_are_reported() {
+    let mut app = list("      F5 F6: [list-last]\n", 9);
+    keys(&mut app, "F5 a");
+    assert_eq!(pending(&app), None);
+    assert_eq!(app.list.as_ref().unwrap().filter, "a");
+    // With text in the filter, Space is text too.
+    keys(&mut app, "F5 Space");
+    assert_eq!(app.list.as_ref().unwrap().filter, "a ");
+    keys(&mut app, "F5 F8");
+    assert_eq!(pending(&app), None);
+    assert!(app.list.is_some());
+    assert!(
+        app.status.contains("F5 F8 is not bound here"),
+        "{}",
+        app.status
+    );
+    // A paste drops the prefix and goes into the filter.
+    keys(&mut app, "F5");
+    app.handle_input(InputEvent::Text("b".into())).unwrap();
+    assert_eq!(pending(&app), None);
+    assert_eq!(app.list.as_ref().unwrap().filter, "a b");
+}
+
+#[test]
+fn a_held_key_starts_no_list_prefix_and_is_read_by_nobody_after_one() {
+    let mut app = list("      F5 F6: [list-last]\n", 9);
+    app.handle_repeated_input(stroke("F5")).unwrap();
+    assert_eq!(pending(&app), None);
+    keys(&mut app, "F5");
+    app.handle_repeated_input(stroke("Down")).unwrap();
+    assert_eq!(selected(&app), 0);
+    assert_eq!(pending(&app), None);
+}
+
+#[test]
+fn rows_replaced_under_a_list_prefix_drop_it() {
+    let mut app = list("      F5 F6: [list-last]\n", 9);
+    keys(&mut app, "F5");
+    assert!(pending(&app).is_some());
+    app.list.as_mut().unwrap().items[3].label = "another row".into();
+    assert_eq!(pending(&app), None);
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 0);
+
+    // Rows that stand for something are compared by what they stand for,
+    // not by their labels.
+    let paths = |names: [&str; 2]| {
+        names
+            .map(|name| ListAction::OpenPath(std::path::PathBuf::from(name)))
+            .to_vec()
+    };
+    open(&mut app, 2);
+    app.list_actions = paths(["a.txt", "b.txt"]);
+    keys(&mut app, "F5");
+    app.list.as_mut().unwrap().items[0].label = "relabelled".into();
+    assert!(pending(&app).is_some());
+    app.list_actions = paths(["a.txt", "c.txt"]);
+    assert_eq!(pending(&app), None);
+}
+
+#[test]
+fn a_typed_step_on_the_selection_is_refused_when_the_rows_changed() {
+    let mut app = list("      F5 F6: [list-next, list-accept]\n", 9);
+    let binding = app
+        .list_sequence_binding(&crate::keymap::KeySequence::parse("F5 F6").unwrap())
+        .cloned()
+        .unwrap();
+    let instance = app.control_instance(super::super::control_input::Surface::List, None);
+    let rows = app.list_rows();
+    app.run_typed_list_program(&binding, instance, rows.wrapping_add(1))
+        .unwrap();
+    assert_eq!(selected(&app), 1);
+    assert!(app.list.is_some());
+    assert!(
+        app.status
+            .contains("the list changed while the keys were typed"),
+        "{}",
+        app.status
+    );
+}
+
+#[test]
+fn a_held_key_completes_no_list_sequence_that_approves() {
+    let mut app = editor("      F5 Enter: [list-accept]\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down F5");
+    app.handle_repeated_input(stroke("Enter")).unwrap();
+    assert!(!app.lsp_workspace_allowed);
+    keys(&mut app, "F5 Enter");
+    assert!(app.lsp_workspace_allowed);
+}
+
+#[test]
+fn meta_hyper_and_super_characters_can_be_bound_in_a_list() {
+    let mut app = list(
+        "      Meta-x: [list-last]\n      Hyper-x: [list-first]\n      Super-x: [list-next]\n",
+        9,
+    );
+    keys(&mut app, "Meta-x");
+    assert_eq!(selected(&app), 8);
+    keys(&mut app, "Hyper-x");
+    assert_eq!(selected(&app), 0);
+    keys(&mut app, "Super-x");
+    assert_eq!(selected(&app), 1);
+    assert_eq!(app.list.as_ref().unwrap().filter, "");
+}
+
+#[test]
+fn a_list_entry_follows_the_text_rule_and_the_limit() {
+    for (entry, error) in [
+        (
+            "x: list-next",
+            "key-tables.list.bind.x: x is filter text in a list; write { steps: [...], when: input-empty } so the entry holds only while the filter is empty, or null to remove the preset's entry",
+        ),
+        (
+            "F5 x: list-next",
+            "key-tables.list.bind.F5 x: x is filter text in a list, so an entry of several keys can't have it",
+        ),
+        (
+            "\"x F5\": {steps: [list-next], when: input-empty}",
+            "key-tables.list.bind.x F5: x is filter text in a list, so an entry of several keys can't have it",
+        ),
+        (
+            "F5 F6 F7 F8 F9: list-next",
+            "key-tables.list.bind.F5 F6 F7 F8 F9: a list entry has at most 4 keys",
+        ),
+        (
+            "F5 Esc: list-next",
+            "key-tables.list.bind.F5 Esc: after the first key, Esc drops an unfinished key sequence here; use another key there",
+        ),
+    ] {
+        let config: Config =
+            serde_yaml::from_str(&format!("key-tables: {{list: {{bind: {{{entry}}}}}}}")).unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            &crate::keymap::keymap_for(false),
+        );
+        assert_eq!(compiled.errors, [error], "{entry}");
+    }
+    // One key that types holds only while the filter is empty.
+    configured("key-tables: {list: {bind: {x: {steps: [list-next], when: input-empty}}}}");
+    configured("key-tables: {list: {bind: {F5 F6 F7 F8: list-next}}}");
+}
+
+/// The session manager over sessions in these project roots, rebuilt as a
+/// status poll rebuilds it.
+#[cfg(any(unix, windows))]
+fn sessions(app: &mut App, roots: &[&std::path::Path]) {
+    app.workspace_rows = roots
+        .iter()
+        .map(|root| crate::workspace::WorkspaceRow {
+            publication_key: None,
+            unread_terminals: None,
+            terminal_bell: None,
+            id: crate::workspace::workspace_id(root),
+            name: None,
+            number: None,
+            last_active_unix_seconds: None,
+            project_root: root.to_path_buf(),
+            running: false,
+            incompatible_protocol: None,
+            unsaved_buffers: None,
+            open_buffers: None,
+            pending_wait_requests: None,
+            plugin_jobs: None,
+            activity_leases: None,
+            activities: Vec::new(),
+            live_terminals: None,
+            terminal_sessions: None,
+            terminal_line_activity_unix_seconds: None,
+            interactive_attached: Some(false),
+            git: None,
+            attachment: None,
+            missing_directory: false,
+        })
+        .collect();
+    if app.list.is_none() {
+        app.list = Some(ListPicker::new("Sessions", Vec::new()));
+    }
+    app.rebuild_workspace_picker();
+}
+
+#[cfg(any(unix, windows))]
+#[test]
+fn a_session_list_rebuilt_with_the_same_sessions_keeps_a_prefix() {
+    let root = crate::test_support::TestRuntimeRoot::new("owner-program-sessions").unwrap();
+    let [first, second, third] = ["first", "second", "third"].map(|name| root.join(name));
+    let mut app =
+        configured("key-tables:\n  session-manager:\n    bind:\n      F5 F6: [list-last]\n");
+    app.enable_persistent_session();
+    sessions(&mut app, &[&first, &second, &third]);
+    assert!(app.list.as_ref().unwrap().title.starts_with("Sessions"));
+    keys(&mut app, "F5");
+    assert!(pending(&app).is_some());
+    sessions(&mut app, &[&first, &second, &third]);
+    assert!(pending(&app).is_some(), "the same sessions keep the prefix");
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 2);
+
+    // Other sessions, or the same ones in another order, drop it.
+    for rows in [vec![&first, &second], vec![&first, &third, &second]] {
+        sessions(&mut app, &[&first, &second, &third]);
+        keys(&mut app, "F5");
+        assert!(pending(&app).is_some(), "{rows:?}");
+        let rows = rows.iter().map(|path| path.as_path()).collect::<Vec<_>>();
+        sessions(&mut app, &rows);
+        assert_eq!(pending(&app), None, "{rows:?}");
+        // Back to the sessions the prefix was typed at: it stays dropped.
+        sessions(&mut app, &[&first, &second, &third]);
+        assert_eq!(pending(&app), None, "{rows:?} and back");
+    }
+}
+
+#[test]
+fn a_plugin_manager_refreshed_with_the_same_plugins_keeps_a_prefix() {
+    use crate::plugin::manager::Phase;
+    let entry = plugin_manager_entry;
+    let mut app = editor("      F5 F6: [list-last]\n");
+    let mut entries = vec![
+        entry(0, "alpha", Phase::Running, Some(1)),
+        entry(1, "beta", Phase::Running, Some(2)),
+    ];
+    app.update_plugin_manager(entries.clone());
+    app.execute_command("plugins").unwrap();
+    keys(&mut app, "F5");
+    // A plugin that stopped is the same row.
+    entries[0].phase = Phase::Failed;
+    assert!(app.update_plugin_manager(entries.clone()));
+    assert!(pending(&app).is_some());
+    keys(&mut app, "F6");
+    assert_eq!(selected(&app), 1);
+    // A plugin gone from the configuration is not.
+    keys(&mut app, "F5");
+    entries.pop();
+    assert!(app.update_plugin_manager(entries));
+    assert_eq!(pending(&app), None);
+}
+
+#[test]
+fn under_a_prefix_the_plugin_managers_return_key_drops_only_the_prefix() {
+    use crate::plugin::manager::Phase;
+    let mut app = editor("      F5 F6: [list-last]\n");
+    app.update_plugin_manager(vec![plugin_manager_entry(
+        0,
+        "alpha",
+        Phase::Running,
+        Some(1),
+    )]);
+    app.execute_command("plugins").unwrap();
+    for back in ["Esc", "Ctrl-c"] {
+        app.open_plugin_manager_actions(0);
+        assert!(app.plugin_manager_actions_open());
+        keys(&mut app, "F5");
+        assert!(pending(&app).is_some(), "{back}");
+        keys(&mut app, back);
+        assert_eq!(pending(&app), None, "{back}");
+        assert!(app.plugin_manager_actions_open(), "{back}");
+        keys(&mut app, back);
+        assert_eq!(app.list.as_ref().unwrap().title, "Plugins", "{back}");
+    }
+}
+
+#[test]
+fn meta_and_hyper_digits_can_be_bound_in_a_list() {
+    let mut app = list(
+        "      Meta-1: [list-last]\n      Hyper-2: [list-first]\n",
+        9,
+    );
+    keys(&mut app, "Meta-1");
+    assert_eq!(selected(&app), 8);
+    keys(&mut app, "Hyper-2");
+    assert_eq!(selected(&app), 0);
+    assert_eq!(app.list.as_ref().unwrap().filter, "");
+    // A digit that types still chooses a session.
+    let config: Config =
+        serde_yaml::from_str("key-tables: {list: {bind: {'1': list-next}}}").unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &config,
+        &crate::keymap::keymap_for(false),
+    );
+    assert_eq!(
+        compiled.errors,
+        ["key-tables.list.bind.1: key is owned by structural input or an unmigrated UI action"]
+    );
+}
+
+/// With Meta or Hyper a digit chooses no session in the session manager, so
+/// that table can bind it too.
+#[test]
+fn the_session_manager_binds_meta_digits() {
+    configured("key-tables: {session-manager: {bind: {Meta-2: list-last, Hyper-3: null}}}");
+}
+
+/// The plugin manager's lifecycle rows are decided by a fresh key: a held key
+/// that would complete a sequence on one does nothing, though the key that
+/// started it was fresh.
+#[test]
+fn a_held_key_completes_no_list_sequence_that_decides_a_plugin() {
+    use crate::plugin::manager::Phase;
+    let mut app = editor("      F5 F6: [list-accept]\n");
+    app.update_plugin_manager(vec![plugin_manager_entry(
+        0,
+        "alpha",
+        Phase::Running,
+        Some(1),
+    )]);
+    app.execute_command("plugins").unwrap();
+    app.open_plugin_manager_actions(0);
+    assert!(matches!(
+        app.selected_list_action(),
+        Some(ListAction::PluginLifecycle(_))
+    ));
+    keys(&mut app, "F5");
+    app.handle_repeated_input(stroke("F6")).unwrap();
+    assert!(app.take_plugin_manager_intents().is_empty());
+    assert!(app.plugin_manager_actions_open());
+    keys(&mut app, "F5 F6");
+    assert_eq!(app.take_plugin_manager_intents().len(), 1);
+}
+
+/// A continuation whose condition doesn't hold is left out of the hints.
+#[test]
+fn list_prefix_hints_leave_out_what_would_not_run() {
+    let mut app = list(
+        "      F5 F6: [list-last]\n      F5 F7: {steps: [list-first], when: input-empty}\n",
+        9,
+    );
+    let rows = |app: &App| {
+        app.list_prefix_hints()
+            .map(|hints| {
+                hints
+                    .rows
+                    .iter()
+                    .map(|row| row.label.clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    keys(&mut app, "F5");
+    assert_eq!(rows(&app), ["F5 F6", "F5 F7"]);
+    keys(&mut app, "Esc");
+    app.list.as_mut().unwrap().filter = "row".into();
+    keys(&mut app, "F5");
+    assert_eq!(rows(&app), ["F5 F6"]);
+}
+
+/// A grant ends the binding even when the step counts as failed: the
+/// language server manager refused the work the grant started, and
+/// `continue-on-failure` would otherwise run the rest after the grant.
+#[test]
+fn a_grant_the_language_server_manager_refuses_still_ends_the_binding() {
+    let config: Config = serde_yaml::from_str(
+        "key-tables:\n  list:\n    bind:\n      F6: [{action: list-accept, continue-on-failure: true}, {action: insert-text, arg: a}]\n",
+    )
+    .unwrap();
+    let (mut app, _path, queue) = super::language::configured_rust_app(config, "");
+    // Nothing reads the manager's queue any more, so it refuses work.
+    drop(queue);
+    ask_for_lsp(&mut app);
+    let unavailable = app.unavailable_revision;
+    keys(&mut app, "Down F6");
+    assert!(app.lsp_workspace_allowed);
+    // The manager's refusal made the step count as failed.
+    assert_ne!(app.unavailable_revision, unavailable);
+    assert_eq!(document(&app), "");
+    assert_idle(&app);
+}
+
+/// A held key that would complete a list sequence giving a language server
+/// permission runs none of it: the accept would refuse the held key, but
+/// `continue-on-failure` would then run the steps after it.
+#[test]
+fn a_held_key_runs_no_step_of_a_list_sequence_that_approves() {
+    let mut app =
+        editor("      F5 F6: [{action: list-accept, continue-on-failure: true}, list-previous]\n");
+    ask_for_lsp(&mut app);
+    keys(&mut app, "Down F5");
+    app.handle_repeated_input(stroke("F6")).unwrap();
+    assert!(!app.lsp_workspace_allowed);
+    assert_eq!(selected(&app), 1);
+    assert_eq!(pending(&app), None);
+    keys(&mut app, "F5 F6");
+    assert!(app.lsp_workspace_allowed);
+}
+
+/// An unbound `Ctrl-4`, as a legacy terminal reports `Ctrl-\`, reaches a
+/// list's `Ctrl-\` entry alone and in a sequence, as in the other tables.
+#[test]
+fn a_list_reads_an_unbound_ctrl_4_as_ctrl_backslash() {
+    let mut app = list(
+        "      'Ctrl-\\': [list-last]\n      'F5 Ctrl-\\': [list-first]\n",
+        9,
+    );
+    keys(&mut app, "Ctrl-4");
+    assert_eq!(selected(&app), 8);
+    keys(&mut app, "F5 Ctrl-4");
+    assert_eq!(selected(&app), 0);
+    assert_eq!(pending(&app), None);
+}
+
+/// Sequences and titles in a list table give no advice about keys the
+/// preset hides, nor do they in a table inheriting it.
+#[test]
+fn list_sequences_give_no_advice() {
+    let config: Config = serde_yaml::from_str(
+        "key-tables:\n  list:\n    bind:\n      F5: {menu: Rows}\n      F5 F6: list-last\n      F5 F7: {steps: [list-first], when: input-empty}\n  session-manager:\n    bind:\n      F8 F9: list-next\n",
+    )
+    .unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &config,
+        &crate::keymap::keymap_for(false),
+    );
+    assert_eq!(compiled.errors, [""; 0]);
+    assert_eq!(compiled.advice, [""; 0]);
+}
+
+/// A list's prefix hints do not scroll, so the keys that scroll the
+/// editing modes' hints are free after the first key of a list sequence.
+#[test]
+fn a_list_sequence_may_continue_with_the_hint_scroll_keys() {
+    let mut app = list(
+        "      Ctrl-g Ctrl-n: [list-next, list-next]\n      Ctrl-g Down: list-last\n",
+        9,
+    );
+    keys(&mut app, "Ctrl-g Ctrl-n");
+    assert_eq!(selected(&app), 2);
+    keys(&mut app, "Ctrl-g Down");
+    assert_eq!(selected(&app), 8);
 }

@@ -2,7 +2,7 @@
 
 //! The Vim-style preset (`keys.preset: vim`, #182), checked against Vim.
 //!
-//! The preset lives in `src/keymap/presets/vim.yaml`. Each case is one of two
+//! The preset lives in `resources/key-tables/presets/vim.yaml`. Each case is one of two
 //! kinds:
 //!
 //! - `vim`: the preset gives Vim's result.
@@ -10865,7 +10865,7 @@ fn probe_insert_and_replace() {
 }
 
 /// #182 gap 5: Runyte keys showing through in Vim modes. Since the operator
-/// submodes stopped inheriting `modal-keys`, `d x` reports no binding.
+/// submodes stopped inheriting `modal`, `d x` reports no binding.
 #[test]
 #[ignore = "exploration probe; run with --ignored --nocapture"]
 fn probe_runyte_keys_in_vim_modes() {
@@ -10895,7 +10895,7 @@ fn probe_compile_time() {
     for (label, config) in [
         (
             "defaults, one bind",
-            serde_yaml::from_str("keys: {bind: {normal: {F5: save}}}").unwrap(),
+            serde_yaml::from_str("key-tables: {text-normal: {bind: {F5: save}}}").unwrap(),
         ),
         ("vim prototype", config()),
     ] {
@@ -10950,7 +10950,7 @@ fn counted_character_edits_keep_graphemes_and_one_undo_unit() {
 fn runyte_selection_edits_still_leave_the_count_for_a_later_motion() {
     let root = OwnedTempDir::new().unwrap();
     let config: Config = serde_yaml::from_str(
-        "editor: {scratch_markdown: false}\nkeys: {bind: {normal: {F6: [cut-selection, move-right]}}}",
+        "editor: {scratch_markdown: false}\nkey-tables: {text-normal: {bind: {F6: [cut-selection, move-right]}}}",
     ).unwrap();
     let mut editor = HeadlessEditor::configured_in(root.path(), config).unwrap();
     assert!(editor.key_configuration_errors().is_empty());

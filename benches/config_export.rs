@@ -38,8 +38,8 @@ impl Drop for Root {
     }
 }
 
-fn section(count: usize, conflicting: bool) -> Value {
-    let mut source = String::from("bind:\n  normal:\n");
+fn tables(count: usize, conflicting: bool) -> Value {
+    let mut source = String::from("normal:\n  bind:\n");
     for n in 0..count {
         let index = if conflicting { n / 2 } else { n };
         let letters = format!("{index:05}")
@@ -72,15 +72,15 @@ fn main() {
         let root = Root::new();
         let path = root.0.join("config.yaml");
         let config = Config {
-            keys: (count > 0).then(|| section(count, false)),
+            tables: (count > 0).then(|| tables(count, false)),
             ..Default::default()
         };
         let compile = median(|| {
-            if let Some(keys) = &config.keys {
+            if config.tables.is_some() {
                 let compiled = defaults
                     .iter()
                     .map(|base| {
-                        let compiled = configured::compile(black_box(keys), base);
+                        let compiled = configured::compile_configuration(black_box(&config), base);
                         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
                         compiled
                     })
@@ -96,10 +96,13 @@ fn main() {
         });
         println!("{count},{load:.3},{compile:.3},{export:.3}");
     }
-    let keys = section(MAX_BINDINGS, true);
+    let config = Config {
+        tables: Some(tables(MAX_BINDINGS, true)),
+        ..Default::default()
+    };
     let reject = median(|| {
         for base in &defaults {
-            let compiled = configured::compile(black_box(&keys), base);
+            let compiled = configured::compile_configuration(black_box(&config), base);
             assert_eq!(compiled.errors.len(), MAX_BINDINGS);
             black_box(compiled);
         }

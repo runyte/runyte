@@ -168,3 +168,38 @@ the retained rejection checks now use the actual 0.5 candidate version.
 This is candidate evidence, not exact-release acceptance or authorization to
 publish. Stage 8b remains on hold for the maintainer's explicit release decision.
 No package version, tag or publication changes are part of 8a3.
+
+## 0.6 keymap boundary
+
+The 0.6 key tables (plan `PLAN_KEY_TABLES.md`, stage 6b) let a configuration
+bind a plugin command by its full name, `plugin.<id>.<command>`, with an
+optional `arg`, in the editor's Normal and Select tables. This is host
+configuration, not a wire change: no message, field, feature, schema or fixture
+changes, `runyte-1` is unchanged, and the registration acknowledgement carries
+the same values with or without such entries.
+
+- The name is resolved when the key is pressed, through the same captured
+  invocation, preflight, argument parsing, quotas and revisions as the
+  palette. A configuration naming a plugin command loads whether or not the
+  plugin runs. While it does not, the key reports the plugin's state and runs
+  none of its steps; it never reaches another binding.
+- A table entry naming a command, in a table some mode reads, counts as an
+  explicit binding, as a `plugins[].bindings` entry does: the command's
+  negotiated `default_binding` and its primary `Enter` are not installed while
+  the entry exists. A plugin cannot observe this. Where an entry gives the
+  same keys to the same command alone, in a table a registered key would be
+  placed in, the registered key yields to it there and stays elsewhere. `plugins[].bindings` keeps its syntax, admission and
+  all-or-nothing registration rules.
+- Aliases are refused in tables, since the plugin chooses them and they can
+  collide or change between versions.
+- Physical-input authority, which decides native handoff on Windows, is
+  carried only by the first step of an editor binding, as it already was in
+  list and merge review programs. A plugin command after another step, or run
+  from a repeated or replayed key, is submitted without it.
+- Commands of plugin views keep their keys in `plugins[].bindings`, which
+  scopes them to the view; per-plugin view tables are deferred.
+
+Coverage: `src/app/tests/plugin_table_commands.rs` (admission, dispatch,
+physical authority, hints, help, copy and export) and
+`src/workspace/host/tests/plugin_table_commands.rs` (real processes through
+start, stop, restart and refusal; default keys turned off and back on reload).

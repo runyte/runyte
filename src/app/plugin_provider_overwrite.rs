@@ -18,6 +18,19 @@ pub(crate) struct ProviderOverwrite {
 }
 
 impl ProviderOverwrite {
+    /// The request this surface decides: its job, document and revision,
+    /// and the context it was captured in. Not the context's foreground
+    /// generation or action, which every key renews.
+    pub(super) fn identity(&self) -> String {
+        format!(
+            "{} {} {} {}",
+            self.job,
+            self.buffer,
+            self.expected_revision,
+            super::control_input::captured_identity(&self.context)
+        )
+    }
+
     pub(super) fn message(&self, accept: &str, cancel: &str) -> String {
         let replacement = if self.atomic_replace {
             "Replacement is atomic, but changes made remotely since the saved version was read can still be overwritten."
@@ -54,27 +67,37 @@ impl App {
 
     pub(super) fn provider_accept_key(&self, key: KeyStroke) -> bool {
         self.provider_ui_owner().is_some_and(|owner| {
-            self.keymap.ui().lookup(owner, key) == Some(crate::keymap::ui::Action::Accept)
+            self.control_action(owner, key) == Some(crate::keymap::ui::Action::Accept)
         })
     }
 
     pub(super) fn provider_repeat_suppressed(&self, key: KeyStroke) -> bool {
-        use crate::{
-            input::{KeyCode, Modifiers},
-            keymap::ui::{Action, Owner},
-        };
+        use crate::keymap::ui::Action;
         self.provider_accept_key(key)
-            || (self.provider_ui_owner() == Some(Owner::ProviderReload)
-                && key == KeyStroke::new(KeyCode::Enter, Modifiers::NONE)
-                && self.keymap.leader() == key
-                && !self
-                    .keymap
-                    .ui()
-                    .explicitly_configured(Owner::ProviderReload, Action::Cancel)
-                && !self
-                    .keymap
-                    .ui()
-                    .explicitly_configured(Owner::ProviderReload, Action::Accept))
+            // Read alone, as a held key after a dropped prefix would be.
+            || self
+                .provider_ui_owner()
+                .is_some_and(|owner| self.control_lookup(owner, key) == Some(Action::Accept))
+    }
+
+    /// Notes that the open provider surface read a key, so that its
+    /// captured context continues: a prefix the router holds is input the
+    /// surface consumed.
+    pub(super) fn continue_provider_context(&mut self) {
+        let generation = self.plugins.foreground_generation;
+        if let Some(surface) = self.plugins.provider_overwrite.as_mut() {
+            surface.context.foreground = generation;
+        }
+        self.continue_provider_reload_context(generation);
+    }
+
+    /// Runs one action of the open provider surface.
+    pub(super) fn provider_step(&mut self, action: Option<crate::keymap::ui::Action>) {
+        if self.plugins.provider_reload.is_some() {
+            self.provider_reload_step(action);
+        } else {
+            self.provider_overwrite_step(action);
+        }
     }
 
     pub(super) fn retain_provider_overwrite_after_repeat(&mut self) {
@@ -117,6 +140,7 @@ impl App {
                 && crate::plugin::provider::safe_text(&label, 160),
             "Invalid remote overwrite label"
         );
+        self.note_control_opened();
         self.plugins.provider_overwrite = Some(ProviderOverwrite {
             job,
             buffer,
@@ -190,15 +214,20 @@ impl App {
 
     /// Only the physical frontend input entry point calls this method.
     pub(super) fn handle_provider_overwrite_input(&mut self, input: InputEvent) {
+        let action = match input {
+            InputEvent::Key(key) => {
+                self.control_lookup(crate::keymap::ui::Owner::ProviderOverwrite, key)
+            }
+            _ => None,
+        };
+        self.provider_overwrite_step(action);
+    }
+
+    /// Runs one action of the overwrite surface; any input it reads, an
+    /// action or not, continues its captured context.
+    pub(super) fn provider_overwrite_step(&mut self, action: Option<crate::keymap::ui::Action>) {
         let Some(mut surface) = self.plugins.provider_overwrite.take() else {
             return;
-        };
-        let action = match input {
-            InputEvent::Key(key) => self
-                .keymap
-                .ui()
-                .lookup(crate::keymap::ui::Owner::ProviderOverwrite, key),
-            _ => None,
         };
         let accepted = action == Some(crate::keymap::ui::Action::Accept);
         let cancelled = action == Some(crate::keymap::ui::Action::Cancel);

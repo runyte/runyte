@@ -970,7 +970,11 @@ impl App {
             matches!(self.prompt_kind, PromptKind::SettingValue(_)) || self.mode == Mode::Command;
         let live_pending_display = self.live_pending_display();
         let message = if let Some(interaction) = self.tree_interaction() {
-            interaction
+            // A prefix typed at the tree's question follows the question.
+            match self.pending_control_display() {
+                Some(pending) => format!("{interaction} · {pending}"),
+                None => interaction,
+            }
         } else if matches!(self.prompt_kind, PromptKind::SettingValue(_)) {
             String::new()
         } else if self.mode == Mode::Command {
@@ -3375,11 +3379,12 @@ mod tests {
 
     #[test]
     fn configured_character_binding_keeps_count_and_operand_progress() {
-        let config: Config =
-            serde_yaml::from_str("keys:\n  bind:\n    normal:\n      'F12': surround-replace\n")
-                .unwrap();
-        let compiled = crate::keymap::configured::compile(
-            config.keys.as_ref().unwrap(),
+        let config: Config = serde_yaml::from_str(
+            "key-tables:\n  text-normal:\n    bind:\n      'F12': surround-replace\n",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
             crate::keymap::default_keymap(),
         );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

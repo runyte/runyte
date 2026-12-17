@@ -2315,7 +2315,7 @@ async fn run(
                     // rather than taking the lifecycle `continue` below.
                     Some(CrosstermEvent::FocusLost) => {
                         key_repeat_detector.observe(None, None, Instant::now());
-                        if !app.cancel_pointer_drag() {
+                        if !app.cancel_frontend_input() {
                             #[cfg(not(windows))]
                             { frame_pending |= terminal_events.input_barrier() != 0; }
                             continue;
@@ -3041,7 +3041,7 @@ async fn run_host_server(
         let hint_timeout = key_hints.time_until_expiry(Instant::now());
         let picker_pacing = host.picker_pacing_delay(Instant::now());
         if active.is_none() {
-            host.cancel_pointer_drag();
+            host.cancel_frontend_input();
             if host.app().native_media {
                 host.app_mut().set_native_media(false);
                 host.defer_frontend_presentation(false);
@@ -3413,7 +3413,7 @@ async fn run_host_server(
                                 }
                             }
                             ClientRequest::CancelPointer => {
-                                changed |= host.cancel_pointer_drag();
+                                changed |= host.cancel_frontend_input();
                             }
                             ClientRequest::Resize { geometry } => {
                                 if let Some(client) = active.as_mut() {
@@ -9942,7 +9942,7 @@ mod tests {
     }
 
     #[test]
-    fn live_jump_labels_own_the_window_prefix_in_insert_mode() {
+    fn live_jump_labels_own_the_window_key_in_insert_mode() {
         let mut app = app_with_live_jump_labels(1);
         app.mode = crate::command::Mode::Insert;
         let mut hints = KeyHintState::default();
@@ -9958,9 +9958,9 @@ mod tests {
     }
 
     #[test]
-    fn frontend_observes_the_configured_window_prefix_in_insert_mode() {
+    fn frontend_observes_a_moved_window_key_in_insert_mode() {
         let config = Config {
-            keys: Some(serde_yaml::from_str("window: Ctrl-Q\n").unwrap()),
+            keys: Some(serde_yaml::from_str("variables: {Window: Ctrl-Q}\n").unwrap()),
             ..Config::default()
         };
         let mut app = App::new(config, None).unwrap();

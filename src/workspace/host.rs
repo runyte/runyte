@@ -2800,11 +2800,9 @@ mod tests {
             row: source.y + 3,
             modifiers: Modifiers::NONE,
         };
-        let section =
-            serde_yaml::from_str("pointer: {scroll-up: [WheelDown], scroll-down: [WheelUp]}")
-                .unwrap();
-        let configured =
-            crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+        let configured = crate::keymap::Keymap::with_pointer_tables(
+            "pointer: {text: {Any-WheelUp: null, Any-WheelDown: null, WheelDown: scroll-up, WheelUp: scroll-down}}",
+        );
         assert!(configured.errors.is_empty());
         host.app_mut().set_keymap(configured.keymap);
         for prepared in [false, true] {
@@ -2845,9 +2843,9 @@ mod tests {
                     .unwrap(),
                 )
                 .unwrap();
-            let section = serde_yaml::from_str("pointer: {pane-move: [RightDrag]}").unwrap();
-            let configured =
-                crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+            let configured = crate::keymap::Keymap::with_pointer_tables(
+                "pointer: {pane: {Alt-LeftDrag: null, RightDrag: pane-move}}",
+            );
             assert!(configured.errors.is_empty());
             host.app_mut().set_keymap(configured.keymap);
             let pane = host.app().active_pane;
@@ -2940,10 +2938,9 @@ mod tests {
                 .unwrap();
                 assert!(host.app().pointer_pane_drag_active());
             }
-            let section =
-                serde_yaml::from_str("pointer: {pane-move: [], pane-extend: []}").unwrap();
-            let configured =
-                crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+            let configured = crate::keymap::Keymap::with_pointer_tables(
+                "pointer: {pane: {Alt-LeftDrag: null, Alt-Shift-LeftDrag: null}}",
+            );
             host.app_mut().set_keymap(configured.keymap);
             let second = host.prepare_frame(geometry());
             if !press_before_reload {
@@ -3221,6 +3218,50 @@ mod tests {
         assert_eq!(overlay.row_offset, 0);
         assert_eq!(overlay.scroll_anchor, Some(0));
         assert!(!overlay.rows.is_empty());
+    }
+
+    /// While typing, a pending prefix shows the hints in the frame, and the
+    /// hint scroll keys scroll them rather than reach the text.
+    #[test]
+    fn a_typing_prefix_shows_its_hints_and_scrolls_them() {
+        let mut host = host();
+        host.app.mode = Mode::Insert;
+        let mut hints = KeyHintState::default();
+        let observe = |host: &WorkspaceHost, hints: &mut KeyHintState, key: KeyStroke| {
+            let mode = host
+                .app
+                .key_hint_mode_for_key(key)
+                .expect("a typing prefix");
+            hints.observe_named(
+                key,
+                mode,
+                host.app.key_binding_scope(),
+                host.app.current_binding_mode(),
+                host.app.keymap(),
+            )
+        };
+        let window = KeyStroke::ctrl('w');
+        assert_eq!(
+            observe(&host, &mut hints, window),
+            crate::key_hints::HintEventResult::Forward
+        );
+        host.app.handle_key(window).unwrap();
+        let frame = host.prepare_frame_with_hints(geometry(), Some(&hints));
+        let overlay = frame
+            .overlays
+            .iter()
+            .find(|overlay| overlay.kind == crate::snapshot::OverlayKind::KeyHints)
+            .expect("the pending prefix shows its hints while typing");
+        assert_eq!(overlay.title, "Keys: Ctrl-w …");
+        assert!(!overlay.rows.is_empty());
+        let text = host.app.active_buffer().text().to_string();
+        assert_eq!(
+            observe(&host, &mut hints, KeyStroke::ctrl('n')),
+            crate::key_hints::HintEventResult::Consumed
+        );
+        assert_eq!(hints.scroll_offset(), 1);
+        assert_eq!(hints.pending().to_string(), "Ctrl-w");
+        assert_eq!(host.app.active_buffer().text().to_string(), text);
     }
 
     #[test]

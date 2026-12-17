@@ -838,8 +838,9 @@ for checking the submitted path's existence, type and application-specific use.
 ### Asynchronous field validation
 
 A field may declare `validate: true` and an optional static `validation_message`
-(up to 160 plain UTF-8 bytes). After physical, unmodified Enter passes all local
-field checks, the host sends `ui.validate {surface, revision, fields, values}`.
+(up to 160 plain UTF-8 bytes). After a physical Enter, with or without
+modifiers, passes all local field checks, the host sends
+`ui.validate {surface, revision, fields, values}`.
 `fields` contains exactly the opted-in IDs. `values` contains every nonsecret
 field for cross-field checks, plus only those secret fields with `validate: true`.
 Typing, moving between fields, copying snapshots and cancellation send no values.
@@ -1116,7 +1117,8 @@ non-atomic replacement can leave partial content: return `outcome_unknown` unles
 Cancellation or a lost acknowledgement cannot establish non-commit.
 
 For a provider without conditional writes, native save commands present a native
-foreground overwrite confirmation. Only a physical Enter accepts it. Generated
+foreground overwrite confirmation. Only a physical Enter, with or without
+modifiers, accepts it. Generated
 input cannot approve the overwrite. The host checks the captured document revision,
 provider binding and foreground context again before admission. No provider call
 is sent before approval, and cancelling leaves text, undo history and save hooks

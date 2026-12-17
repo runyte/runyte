@@ -19,7 +19,7 @@ use crate::command::{CommandCategory, EditorCommand as C};
 pub fn admits(scope: BindingScope, target: BindingTarget) -> bool {
     match target {
         BindingTarget::Editor(command) => admits_command(scope, command),
-        BindingTarget::Colon(_) | BindingTarget::Plugin(_) => true,
+        BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => true,
     }
 }
 

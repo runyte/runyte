@@ -146,9 +146,13 @@ impl HelpDocumentWriter {
         }
         let byte_from = char_to_byte(&self.text, from);
         let tail = &self.text[byte_from..];
+        let needle_characters = needle.chars().count();
+        // Matches come in order, so each is counted on from the one before.
+        let (mut byte, mut start) = (0, from);
         for (relative_byte, _) in tail.match_indices(needle) {
-            let start = from + tail[..relative_byte].chars().count();
-            let end = start + needle.chars().count();
+            start += tail[byte..relative_byte].chars().count();
+            byte = relative_byte;
+            let end = start + needle_characters;
             self.roles[start..end].fill(Some(role));
         }
     }
@@ -177,23 +181,28 @@ impl HelpDocumentWriter {
         if needle.is_empty() || from >= self.roles.len() {
             return;
         }
-        let characters = self.text.chars().collect::<Vec<_>>();
         let needle_characters = needle.chars().count();
         let byte_from = char_to_byte(&self.text, from);
         let tail = &self.text[byte_from..];
         let is_word_character = |character: char| {
             character.is_ascii_alphanumeric() || character == '_' || character == '\''
         };
+        // Matches come in order, so each is counted on from the one before.
+        let (mut byte, mut start) = (0, from);
         for (relative_byte, _) in tail.match_indices(needle) {
-            let start = from + tail[..relative_byte].chars().count();
+            start += tail[byte..relative_byte].chars().count();
+            byte = relative_byte;
             let end = start + needle_characters;
-            let embedded_left = start
-                .checked_sub(1)
-                .and_then(|index| characters.get(index))
-                .is_some_and(|character| is_word_character(*character));
-            let embedded_right = characters
-                .get(end)
-                .is_some_and(|character| is_word_character(*character));
+            // The characters either side of the match, before `from` too.
+            let at = byte_from + relative_byte;
+            let embedded_left = self.text[..at]
+                .chars()
+                .next_back()
+                .is_some_and(is_word_character);
+            let embedded_right = self.text[at + needle.len()..]
+                .chars()
+                .next()
+                .is_some_and(is_word_character);
             if !embedded_left && !embedded_right {
                 self.roles[start..end].fill(Some(role));
             }

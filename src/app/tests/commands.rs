@@ -1011,7 +1011,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
     let macos_bindings = if cfg!(target_os = "macos") { 3 } else { 0 };
     assert_eq!(
         bindings.len(),
-        742 + macos_bindings,
+        739 + macos_bindings,
         "current binding inventory changed"
     );
 
@@ -1037,7 +1037,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
     }
     assert_eq!(
         rows.len(),
-        1260 + 2 * macos_bindings,
+        1267 + 2 * macos_bindings,
         "mode-expanded binding inventory changed"
     );
 
@@ -1045,7 +1045,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
         .iter()
         .filter_map(|spec| match spec.id {
             CommandId::Editor(command) => Some(command),
-            CommandId::Colon(_) | CommandId::Plugin(_) => None,
+            CommandId::Colon(_) | CommandId::Plugin(_) | CommandId::PluginName(_) => None,
         })
         .collect::<HashSet<_>>();
     let mut exposures = Vec::new();
@@ -1252,7 +1252,7 @@ fn terminal_entry_points_report_invalid_contexts_without_starting_a_child() {
     app.open_terminal_file_directory(None);
     assert!(app.status_error && app.status.contains("no file directory"));
     app.open_terminal_directory_root(None);
-    assert!(app.status_error && app.status.contains("not a directory buffer"));
+    assert!(app.status_error && app.status.contains("not showing a directory buffer"));
     app.open_terminal_selected_directory(None);
     assert_eq!(app.status, "buffer is not a directory");
     app.open_terminal_session_directory("missing");
@@ -3810,12 +3810,10 @@ fn double_force_quit_discards_buffers_and_ends_only_its_own_terminals() {
 fn configurable_program_menu_preserves_prompt_ownership_and_persists_selected_action() {
     let directory = temporary("configured-program-actions");
     fs::create_dir_all(&directory).unwrap();
-    let mut config = Config::default();
-    config
-        .merge_keys_source(
-            "ui: {program-actions: {next: [F6], previous: [F7], accept: [F8], cancel: [F9]}}",
-        )
-        .unwrap();
+    let config: Config = serde_yaml::from_str(
+        "key-tables: {program-actions: {bind: {j: null, Any-Down: null, Any-Ctrl-n: null, F6: next, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F7: previous, Any-Enter: null, F8: accept, Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F9: cancel}}}",
+    )
+    .unwrap();
     let mut app = App::new(config, None).unwrap();
     app.programs = ProgramCache::load(Some(directory.join("cache")));
     app.programs.remember("example-viewer").unwrap();

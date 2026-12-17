@@ -5,15 +5,13 @@
 // Application-module dependencies:
 use super::{
     ActionEntry, App, Assoc, BTreeMap, Buffer, BufferAction, BufferKind, Change, ChangeSync,
-    Completion, CompletionSource, CompletionState, ContextAction, ContextActionMenu, DocumentEdit,
-    DocumentState, Encoding, FailureClass, HashMap, HashSet, HoverState, KeyCode, KeyStroke,
-    ListAction, ListPicker, ListPurpose, LspCommand, LspEvent, LspHandle, LspRange, Mode,
-    Modifiers, Offset, PATH_COMPLETION_ITEM_LIMIT_PER_ROOT, Path, PathActionMenu, PathBuf,
-    PathClipboardTarget, PathPopup, PendingRequest, PickerItem, PromptKind, Range, Register,
-    RequestKind, Response, Result, SPECIAL_BUFFER_RETENTION_LIMIT, SearchMode, Selection,
-    SelectionSemantics, ServerId, ServerState, SignatureContext, SignatureState, TerminalAction,
-    TerminalActionMenu, TerminalSession, Text, TextDocumentContentChangeEvent, TrackedRequest,
-    Transaction, WORD_COMPLETION_ITEM_LIMIT, WorkspaceMatch, WorkspaceSearchEvent,
+    Completion, CompletionSource, CompletionState, DocumentEdit, DocumentState, Encoding,
+    FailureClass, HashMap, HashSet, HoverState, KeyStroke, ListAction, ListPicker, ListPurpose,
+    LspCommand, LspEvent, LspHandle, LspRange, Mode, Offset, PATH_COMPLETION_ITEM_LIMIT_PER_ROOT,
+    Path, PathBuf, PendingRequest, PickerItem, PromptKind, Range, RequestKind, Response, Result,
+    SPECIAL_BUFFER_RETENTION_LIMIT, SearchMode, Selection, SelectionSemantics, ServerId,
+    ServerState, SignatureContext, SignatureState, Text, TextDocumentContentChangeEvent,
+    TrackedRequest, Transaction, WORD_COMPLETION_ITEM_LIMIT, WorkspaceMatch, WorkspaceSearchEvent,
     WorkspaceSearchRequest, WorkspaceSearchService, WorkspaceSearchSnapshot, WorkspaceSearchTarget,
     buffer_language, checked_lsp_range, display_path, edit_summary, from_lsp_position,
     from_lsp_range, identifier_bounds, inside_server_ending, is_word_completion_character,
@@ -22,36 +20,29 @@ use super::{
     workspace_edit_path_identity,
 };
 #[cfg(any(unix, windows))]
-use super::{SessionAction, SessionActionMenu};
-#[cfg(any(unix, windows))]
 use crate::command::ColonCommand;
 use crate::command::EditorCommand;
 use crate::keymap::{Binding, BindingScope, BindingTarget};
 
-/// Resolved list ownership, including transparent return handlers. Carry the
-/// actual registry key so authority and execution share leader provenance.
+/// Resolved list ownership, including transparent return handlers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum ListInputAction<'a> {
     ReturnToManager,
-    Binding {
-        binding: &'a Binding,
-        registry_key: KeyStroke,
-    },
-    ConsumedLeader,
+    Binding(&'a Binding),
 }
 
 impl<'a> ListInputAction<'a> {
     fn binding(self) -> Option<&'a Binding> {
         match self {
-            Self::Binding { binding, .. } => Some(binding),
-            _ => None,
+            Self::Binding(binding) => Some(binding),
+            Self::ReturnToManager => None,
         }
     }
 }
 
 /// Whether a list action acts on the selected row, so that a row the selection
 /// fell back to must not receive it.
-fn acts_on_list_selection(target: BindingTarget) -> bool {
+pub(super) fn acts_on_list_selection(target: BindingTarget) -> bool {
     matches!(
         target,
         BindingTarget::Editor(
@@ -2577,7 +2568,7 @@ impl App {
     /// was typed.
     pub(super) fn handle_completion_key(&mut self, key: KeyStroke) -> bool {
         use crate::keymap::ui::{Action, Owner};
-        let action = self.keymap.ui().lookup(Owner::Completion, key);
+        let action = self.control_lookup(Owner::Completion, key);
         let directory_buffer = self.active_buffer().is_directory();
         let Some(state) = self.completion.as_mut() else {
             return false;
@@ -2721,38 +2712,22 @@ impl App {
             self.return_to_plugin_manager();
             return Ok(());
         }
-        // A removed Escape still consumes the generic empty-filter leader.
-        let consumed = resolved == Some(ListInputAction::ConsumedLeader);
+        if let Some(owner) = self.list_menu_ui_owner() {
+            return self.list_menu_step(self.control_lookup(owner, key));
+        }
         let bound = resolved.and_then(ListInputAction::binding).cloned();
-        let activating = if let Some(owner) = self.list_menu_ui_owner() {
-            matches!(
-                self.keymap.ui().lookup(owner, key),
-                Some(crate::keymap::ui::Action::Accept | crate::keymap::ui::Action::Back)
-            )
-        } else {
-            bound.as_ref().is_some_and(|binding| {
-                binding
-                    .program
-                    .iter()
-                    .any(|action| acts_on_list_selection(action.target()))
-            })
-        };
+        let activating = bound.as_ref().is_some_and(|binding| {
+            binding
+                .program
+                .iter()
+                .any(|action| acts_on_list_selection(action.target()))
+        });
         if self.refuse_lost_destination(activating) {
             return Ok(());
-        }
-        if self.terminal_action_menu.is_some() {
-            return self.handle_terminal_action_key(key);
-        }
-        #[cfg(any(unix, windows))]
-        if self.session_action_menu.is_some() {
-            return self.handle_session_action_key(key);
         }
         #[cfg(windows)]
         if self.refuse_lost_session(activating, false) {
             return Ok(());
-        }
-        if self.buffer_action_menu.is_some() {
-            return self.handle_buffer_action_key(key);
         }
         if let Some(binding) = bound {
             let closing = self.list_close.is_some();
@@ -2760,9 +2735,6 @@ impl App {
             if !closing && let Some(close) = self.list_close.as_mut() {
                 close.opened_by = Some(key);
             }
-            return Ok(());
-        }
-        if consumed {
             return Ok(());
         }
         let report = self
@@ -2773,32 +2745,55 @@ impl App {
             return Ok(());
         }
         let mut preview_changed = false;
-        match key.code {
-            KeyCode::Char(character)
-                if !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                #[cfg(any(unix, windows))]
-                if ('1'..='9').contains(&character) && self.session_number_shortcut_is_armed() {
-                    self.attach_numbered_session(character);
-                    return Ok(());
-                }
-                // Session-number admission above must run before filtering.
-                #[cfg_attr(not(any(unix, windows)), allow(clippy::collapsible_match))]
-                if self
-                    .list
-                    .as_ref()
-                    .is_some_and(ListPicker::accepts_filter_input)
-                {
-                    self.list.as_mut().unwrap().push_filter(character);
-                    preview_changed = true;
-                }
+        // A character types as it does in every control that takes text:
+        // with Super, Meta or Hyper it types nothing, and can be bound.
+        if let Some(character) = crate::keymap::ui::typed_character(key) {
+            #[cfg(any(unix, windows))]
+            if ('1'..='9').contains(&character) && self.session_number_shortcut_is_armed() {
+                self.attach_numbered_session(character);
+                return Ok(());
             }
-            _ => {}
+            // Session-number admission above must run before filtering.
+            #[cfg_attr(not(any(unix, windows)), allow(clippy::collapsible_if))]
+            if self
+                .list
+                .as_ref()
+                .is_some_and(ListPicker::accepts_filter_input)
+            {
+                self.list.as_mut().unwrap().push_filter(character);
+                preview_changed = true;
+            }
         }
         if preview_changed {
             self.list_selection_changed();
+        }
+        Ok(())
+    }
+
+    /// Runs one action of the menu open over the list, after the list's
+    /// refusal to act on a destination or session it lost.
+    pub(super) fn list_menu_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        use crate::keymap::ui::Action;
+        let activating = matches!(action, Some(Action::Accept | Action::Back));
+        if self.refuse_lost_destination(activating) {
+            return Ok(());
+        }
+        if self.terminal_action_menu.is_some() {
+            return self.terminal_action_step(action);
+        }
+        #[cfg(any(unix, windows))]
+        if self.session_action_menu.is_some() {
+            return self.session_action_step(action);
+        }
+        #[cfg(windows)]
+        if self.refuse_lost_session(activating, false) {
+            return Ok(());
+        }
+        if self.buffer_action_menu.is_some() {
+            return self.buffer_action_step(action);
         }
         Ok(())
     }
@@ -2916,8 +2911,49 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn list_leader_active(&self, key: KeyStroke) -> bool {
-        key.canonical_for_binding() == self.keymap.leader() && self.space_dismisses_input_overlay()
+    /// Whether the open list's filter is empty, or it takes no filter text:
+    /// the `input-empty` condition of a list entry.
+    pub(super) fn list_input_empty(&self) -> bool {
+        self.list
+            .as_ref()
+            .is_none_or(|list| !list.accepts_filter_input() || list.filter.is_empty())
+    }
+
+    /// Whether `binding`'s `when:` condition holds in the open list.
+    pub(super) fn list_entry_holds(&self, binding: &Binding) -> bool {
+        binding
+            .when
+            .is_none_or(|when| self.entry_condition_holds(when))
+    }
+
+    /// Whether an entry's `when:` condition holds now.
+    pub(super) fn entry_condition_holds(
+        &self,
+        when: crate::keymap::program::EntryCondition,
+    ) -> bool {
+        use crate::keymap::program::EntryCondition;
+        match when {
+            EntryCondition::InputEmpty => self.list_input_empty(),
+            EntryCondition::PersistentSession => self.persistent_session,
+        }
+    }
+
+    /// Whether `key`, pressed with nothing pending, names an entry of the
+    /// current table whose condition does not hold, so that the table has no
+    /// entry for it.
+    pub(super) fn key_entry_does_not_hold(&self, key: KeyStroke) -> bool {
+        let Some(mode) = self.current_binding_mode() else {
+            return false;
+        };
+        match self.keymap.lookup_named(
+            mode,
+            &crate::keymap::KeySequence::from(key.canonical_for_binding()),
+        ) {
+            crate::keymap::Lookup::Exact(binding) => binding
+                .when
+                .is_some_and(|when| !self.entry_condition_holds(when)),
+            _ => false,
+        }
     }
 
     /// The registry scope the open list reads its keys from.
@@ -2936,40 +2972,158 @@ impl App {
             .and_then(ListInputAction::binding)
     }
 
+    /// The binding `key` completes in the open list now: after the prefix
+    /// pending there, if any, otherwise alone. The approval gates classify a
+    /// key by this, so that a sequence meets them as a single key does.
+    pub(super) fn list_key_binding(&self, key: KeyStroke) -> Option<&Binding> {
+        match self.live_list_pending() {
+            Some(keys) => self.list_sequence_binding(&crate::keymap::KeySequence::new(
+                keys.iter().copied().chain([key]),
+            )),
+            None => self.list_binding_for(key),
+        }
+    }
+
+    /// The binding `sequence` runs in the open list, if its condition holds.
+    /// A key alone that returns to the plugin manager runs none.
+    pub(super) fn list_sequence_binding(
+        &self,
+        sequence: &crate::keymap::KeySequence,
+    ) -> Option<&Binding> {
+        use crate::keymap::Lookup;
+        if let [key] = sequence.as_slice()
+            && self.list_input_action(*key) == Some(ListInputAction::ReturnToManager)
+        {
+            return None;
+        }
+        match self.keymap.list_lookup(self.list_binding_scope(), sequence) {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => Some(binding),
+            Lookup::Prefix(_) | Lookup::NoMatch => None,
+        }
+        .filter(|binding| self.list_entry_holds(binding))
+    }
+
+    /// Whether `sequence` begins a binding of the open list whose condition
+    /// holds.
+    pub(super) fn list_sequence_pending(&self, sequence: &crate::keymap::KeySequence) -> bool {
+        use crate::keymap::Lookup;
+        match self.keymap.list_lookup(self.list_binding_scope(), sequence) {
+            Lookup::Prefix(bindings)
+            | Lookup::ExactAndPrefix {
+                continuations: bindings,
+                ..
+            } => bindings
+                .iter()
+                .any(|binding| self.list_entry_holds(binding)),
+            Lookup::Exact(_) | Lookup::NoMatch => false,
+        }
+    }
+
+    /// The open list's identity and its rows in order, each by what it
+    /// stands for where it has that, otherwise by its label and detail; not
+    /// the filter or the selection. Part of the control signature, so that
+    /// rows replaced under a pending prefix drop it, and compared before a
+    /// step of a binding of several keys acts on the selected row.
+    ///
+    /// A list rebuilt in place (`ListPicker::rebuilding`), as the session
+    /// manager is on every status poll and the plugin manager on every
+    /// lifecycle event, keeps a pending prefix while its rows still stand
+    /// for the same things in the same order. A session row stands for its
+    /// session, not its position in `workspace_rows`, so a reordered or
+    /// replaced session list drops it. Computed only while a prefix is
+    /// pending or a control that runs compound bindings reads a key.
+    pub(super) fn list_rows(&self) -> u64 {
+        use std::fmt::Write as _;
+        use std::hash::{Hash, Hasher};
+
+        /// Hashes what is formatted into it, without a string per row.
+        struct Hashing<'a>(&'a mut std::collections::hash_map::DefaultHasher);
+        impl std::fmt::Write for Hashing<'_> {
+            fn write_str(&mut self, text: &str) -> std::fmt::Result {
+                self.0.write(text.as_bytes());
+                Ok(())
+            }
+        }
+
+        let Some(list) = self.list.as_ref() else {
+            return 0;
+        };
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        list.id().hash(&mut hasher);
+        for item in &list.items {
+            match self.list_actions.get(item.index) {
+                #[cfg(any(unix, windows))]
+                Some(ListAction::Workspace(index)) => {
+                    hasher.write_u8(1);
+                    self.workspace_rows
+                        .get(*index)
+                        .map(crate::workspace::WorkspaceRow::selection)
+                        .hash(&mut hasher);
+                }
+                Some(action) => {
+                    hasher.write_u8(2);
+                    let _ = write!(Hashing(&mut hasher), "{action:?}");
+                }
+                None => {
+                    hasher.write_u8(3);
+                    (&item.label, &item.detail).hash(&mut hasher);
+                }
+            }
+            hasher.write_u8(0xff);
+        }
+        hasher.finish()
+    }
+
+    /// Runs a binding of several keys typed at the open list: its
+    /// refusals of a lost selection, then its steps, each only while the list
+    /// it was typed at reads keys (`run_typed_list_program`).
+    pub(super) fn run_list_sequence(
+        &mut self,
+        binding: &Binding,
+        last: KeyStroke,
+        instance: super::control_input::ControlInstance,
+        rows: u64,
+    ) -> Result<()> {
+        let activating = binding
+            .program
+            .iter()
+            .any(|action| acts_on_list_selection(action.target()));
+        if self.refuse_lost_destination(activating) {
+            return Ok(());
+        }
+        #[cfg(windows)]
+        if self.refuse_lost_session(activating, false) {
+            return Ok(());
+        }
+        let closing = self.list_close.is_some();
+        self.run_typed_list_program(binding, instance, rows)?;
+        // The key that completed the binding does not answer the question it
+        // opened, as the key of a single-key binding does not.
+        if !closing && let Some(close) = self.list_close.as_mut() {
+            close.opened_by = Some(last);
+        }
+        Ok(())
+    }
+
     pub(super) fn list_input_action(&self, key: KeyStroke) -> Option<ListInputAction<'_>> {
         use crate::keymap::ui::{Action, Owner};
         let manager = self.plugin_manager_actions_open();
-        let leader_active = self.space_dismisses_input_overlay();
-        if manager
-            && self
-                .keymap
-                .ui()
-                .lookup_with_leader(Owner::PluginManagerActions, key, leader_active)
-                == Some(Action::Cancel)
+        if manager && self.control_lookup(Owner::PluginManagerActions, key) == Some(Action::Cancel)
         {
             return Some(ListInputAction::ReturnToManager);
         }
-        // A transparent return owner controls its own conditional leader. If
-        // removed, fall through using the original key, never resurrect Escape.
-        let alias = !manager && self.list_leader_active(key);
-        let registry_key = if alias {
-            KeyStroke::plain(KeyCode::Escape)
-        } else {
-            key
-        };
+        // An entry whose condition does not hold is no entry: the key is
+        // then text, and no inherited entry takes its place.
         self.keymap
-            .list_binding(self.list_binding_scope(), registry_key)
-            .map(|binding| ListInputAction::Binding {
-                binding,
-                registry_key,
-            })
-            .or_else(|| alias.then_some(ListInputAction::ConsumedLeader))
+            .list_binding(self.list_binding_scope(), key)
+            .filter(|binding| self.list_entry_holds(binding))
+            .map(ListInputAction::Binding)
     }
 
     pub(crate) fn plugin_manager_return_keys(&self) -> Option<String> {
         self.plugin_manager_actions_open()
             .then(|| {
-                self.keymap.ui().label_with_leader(
+                self.keymap.ui().label_with_variables(
                     crate::keymap::ui::Owner::PluginManagerActions,
                     crate::keymap::ui::Action::Cancel,
                     self.space_dismisses_input_overlay(),
@@ -3013,7 +3167,9 @@ impl App {
                 self.open_git_worktrees();
                 Ok(())
             }
-            BindingTarget::Colon(_) | BindingTarget::Plugin(_) => Ok(()),
+            BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => {
+                Ok(())
+            }
         }
     }
 
@@ -3094,544 +3250,12 @@ impl App {
             .is_some_and(|list| list.title.starts_with("Sessions") && list.filter.is_empty())
     }
 
-    #[cfg(any(unix, windows))]
-    pub(super) fn open_session_actions(&mut self) {
-        let Some(ListAction::Workspace(row)) = self.selected_list_action() else {
-            return;
-        };
-        let Some(selection) = self.workspace_rows.get(row).map(|entry| entry.selection()) else {
-            return;
-        };
-        if self.workspace_row_index(&selection) != Ok(Some(row)) {
-            self.action_failed("selected session changed; choose it again");
-            return;
-        }
-        let Some(entry) = self.workspace_rows.get(row) else {
-            return;
-        };
-        // Only what the row's own state can answer: stopping and the digit
-        // belong to a running session, forgetting the history record to a
-        // stopped one. A stopped session holds no digit to change, so offering
-        // to set one would be an answer nothing in the manager could show.
-        let mut actions = if cfg!(windows) {
-            if entry.running && entry.incompatible_protocol.is_some() {
-                vec![SessionAction::ForceClose]
-            } else if entry.running {
-                let mut actions = Vec::new();
-                if self.persistent_session {
-                    actions.push(SessionAction::Open);
-                }
-                actions.extend([
-                    SessionAction::Rename,
-                    SessionAction::Number,
-                    SessionAction::Close,
-                    SessionAction::ForceClose,
-                ]);
-                actions
-            } else {
-                let mut actions = Vec::new();
-                if self.persistent_session {
-                    actions.push(SessionAction::Open);
-                }
-                actions.extend([SessionAction::Rename, SessionAction::Forget]);
-                actions
-            }
-        } else if entry.running {
-            vec![
-                SessionAction::Open,
-                SessionAction::Rename,
-                SessionAction::Number,
-                SessionAction::Close,
-                SessionAction::ForceClose,
-            ]
-        } else {
-            vec![
-                SessionAction::Open,
-                SessionAction::Rename,
-                SessionAction::Forget,
-            ]
-        };
-        // What the manager's chords do, whichever row is selected; only
-        // browsing destinations needs a running session under the cursor.
-        actions.push(SessionAction::OpenDirectory);
-        if entry.running {
-            actions.push(SessionAction::Destinations);
-        }
-        actions.push(SessionAction::Worktrees);
-        self.session_action_menu = Some(SessionActionMenu {
-            selection,
-            actions,
-            selected: 0,
-            force_armed: false,
-            request: None,
-        });
-    }
-
-    #[cfg(any(unix, windows))]
-    fn handle_session_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::SessionActions, key) {
-            Some(Action::Cancel | Action::Back) => {
-                self.session_action_menu = None;
-            }
-            Some(Action::Next) => {
-                let menu = self.session_action_menu.as_mut().unwrap();
-                if !menu.actions.is_empty() {
-                    menu.selected = (menu.selected + 1) % menu.actions.len();
-                    menu.force_armed = false;
-                }
-            }
-            Some(Action::Previous) => {
-                let menu = self.session_action_menu.as_mut().unwrap();
-                if !menu.actions.is_empty() {
-                    menu.selected = (menu.selected + menu.actions.len() - 1) % menu.actions.len();
-                    menu.force_armed = false;
-                }
-            }
-            Some(Action::Accept) => {
-                if let Some(target) = self
-                    .session_action_menu
-                    .as_ref()
-                    .and_then(SessionActionMenu::selected_action)
-                    .and_then(SessionAction::manager_target)
-                {
-                    self.session_action_menu = None;
-                    return self.run_list_binding(target, 1);
-                }
-                let chosen = self.session_action_menu.as_ref().and_then(|menu| {
-                    let action = menu.selected_action()?;
-                    let index = self.workspace_row_index(&menu.selection).ok().flatten()?;
-                    let row = self.workspace_rows.get(index)?;
-                    Some((
-                        menu.selection.clone(),
-                        row.name.clone(),
-                        row.running,
-                        action,
-                    ))
-                });
-                let Some((selection, name, running, action)) = chosen else {
-                    self.session_action_menu = None;
-                    self.action_failed("selected session changed; choose it again");
-                    return Ok(());
-                };
-                if action == SessionAction::ForceClose
-                    && running
-                    && self
-                        .session_action_menu
-                        .as_ref()
-                        .is_some_and(|menu| !menu.force_armed)
-                {
-                    self.session_action_menu.as_mut().unwrap().force_armed = true;
-                    self.status(format!("force close discards protected buffers, waiters, and live terminals; press {} again to confirm", self.keymap.ui().label(Owner::SessionActions, Action::Accept)));
-                    return Ok(());
-                }
-                match (running, action) {
-                    (_, SessionAction::Open) => {
-                        #[cfg(windows)]
-                        {
-                            self.visit_selected_native_session(selection);
-                        }
-                        #[cfg(unix)]
-                        {
-                            if !self.restore_workspace_selection(&selection) {
-                                self.session_action_menu = None;
-                                self.action_failed("selected session changed; choose it again");
-                                return Ok(());
-                            }
-                            self.session_action_menu = None;
-                            self.activate_list_selection()?;
-                        }
-                    }
-                    (_, SessionAction::Rename) => {
-                        self.list = None;
-                        self.session_action_menu = None;
-                        self.session_rename_target = Some(selection);
-                        #[cfg(windows)]
-                        {
-                            self.session_manager_return_target = self.session_rename_target.clone();
-                        }
-                        self.open_prompt(PromptKind::SessionRename);
-                        self.command = name.unwrap_or_default();
-                        self.command_cursor = self.command.chars().count();
-                    }
-                    (true, SessionAction::Number) => {
-                        self.list = None;
-                        self.session_action_menu = None;
-                        self.session_number_target = Some(selection.clone());
-                        self.session_manager_return_target = Some(selection);
-                        self.open_prompt(PromptKind::SessionNumber);
-                    }
-                    (false, SessionAction::Number) => {
-                        self.status("this session is already stopped")
-                    }
-                    (true, SessionAction::Close) => self.request_session_close(selection),
-                    (false, SessionAction::Close) => self.status("this session is already stopped"),
-                    (true, SessionAction::ForceClose) => {
-                        self.stop_selected_session(selection, true)
-                    }
-                    (false, SessionAction::ForceClose) => {
-                        self.status("this session is already stopped")
-                    }
-                    (false, SessionAction::Forget) => {
-                        self.forget_selected_session(selection);
-                    }
-                    (true, SessionAction::Forget) => {
-                        self.status("stop this session before forgetting it")
-                    }
-                    // Answered above, before the row is consulted.
-                    (
-                        _,
-                        SessionAction::OpenDirectory
-                        | SessionAction::Destinations
-                        | SessionAction::Worktrees,
-                    ) => {}
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn open_terminal_actions(&mut self) {
-        let id = match self.selected_list_action() {
-            Some(ListAction::Destination(super::OpenDestination::Terminal(id))) => id,
-            _ => {
-                self.terminal_action_menu = Some(TerminalActionMenu {
-                    id: super::TerminalId::from_raw(0),
-                    actions: vec![TerminalAction::Create, TerminalAction::CloseExited],
-                    selected: 0,
-                    close_armed: false,
-                });
-                return;
-            }
-        };
-        self.open_terminal_actions_for(id);
-    }
-
-    pub(super) fn open_terminal_actions_for(&mut self, id: super::TerminalId) {
-        if self.terminals.get(id).is_none() {
-            self.action_failed("that terminal is gone");
-            return;
-        }
-        self.terminal_action_menu = Some(TerminalActionMenu {
-            id,
-            actions: vec![
-                TerminalAction::Show,
-                TerminalAction::Rename,
-                TerminalAction::Close,
-                TerminalAction::ForceKill,
-                TerminalAction::Create,
-                TerminalAction::CloseExited,
-                TerminalAction::OpenSessionDirectory,
-                TerminalAction::Float,
-            ],
-            selected: 0,
-            close_armed: false,
-        });
-    }
-
-    fn handle_terminal_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::TerminalActions, key) {
-            Some(Action::Cancel | Action::Back) => {
-                self.terminal_action_menu = None;
-            }
-            Some(Action::Next) => {
-                let menu = self.terminal_action_menu.as_mut().unwrap();
-                menu.selected = (menu.selected + 1) % menu.actions.len();
-                menu.close_armed = false;
-            }
-            Some(Action::Previous) => {
-                let menu = self.terminal_action_menu.as_mut().unwrap();
-                menu.selected = (menu.selected + menu.actions.len() - 1) % menu.actions.len();
-                menu.close_armed = false;
-            }
-            Some(Action::Accept) => {
-                let (id, action, armed) = {
-                    let menu = self.terminal_action_menu.as_ref().unwrap();
-                    (menu.id, menu.selected_action(), menu.close_armed)
-                };
-                let Some(action) = action else {
-                    return Ok(());
-                };
-                if action == TerminalAction::ForceKill {
-                    if !self.terminals.get(id).is_some_and(TerminalSession::live) {
-                        self.terminal_action_menu.as_mut().unwrap().close_armed = false;
-                        self.status(
-                            "that terminal is no longer running; use Close to remove its output",
-                        );
-                        return Ok(());
-                    }
-                    if !armed {
-                        self.terminal_action_menu.as_mut().unwrap().close_armed = true;
-                        self.status(format!("force kill ends this terminal and discards its output; press {} again to confirm", self.keymap.ui().label(Owner::TerminalActions, Action::Accept)));
-                        return Ok(());
-                    }
-                }
-                if action == TerminalAction::Close {
-                    self.request_terminal_close(id);
-                    return Ok(());
-                }
-                if action == TerminalAction::CloseExited
-                    && !self.terminals.iter().any(|terminal| !terminal.live())
-                {
-                    self.status("no exited terminals to close");
-                    return Ok(());
-                }
-                self.terminal_action_menu = None;
-                match action {
-                    TerminalAction::CloseExited => self.close_exited_terminals(),
-                    TerminalAction::OpenSessionDirectory => {
-                        self.attach_terminal_reported_directory(id)
-                    }
-                    TerminalAction::Float => {
-                        self.list = None;
-                        self.restore_floating_terminal(id);
-                    }
-                    TerminalAction::Show => {
-                        self.list = None;
-                        self.show_terminal(id);
-                    }
-                    TerminalAction::Rename => {
-                        self.open_listed_terminal_rename_prompt(id);
-                    }
-                    TerminalAction::Close | TerminalAction::ForceKill => {
-                        self.close_terminal_id(id);
-                        self.refresh_navigator();
-                        // Closing the last terminal leaves the terminal list
-                        // nothing to show, unlike clearing out exited ones,
-                        // which keeps it open to start another.
-                        if self.destination_scope() == Some(super::DestinationScope::Terminals)
-                            && self.terminals.is_empty()
-                        {
-                            self.list = None;
-                        }
-                    }
-                    TerminalAction::Create => {
-                        self.list = None;
-                        self.open_terminal(None);
-                    }
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn handle_buffer_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::BufferActions, key) {
-            Some(Action::Cancel | Action::Back) => {
-                self.buffer_action_menu = None;
-            }
-            Some(Action::Next) => {
-                let menu = self.buffer_action_menu.as_mut().unwrap();
-                if !menu.actions.is_empty() {
-                    menu.selected = (menu.selected + 1) % menu.actions.len();
-                }
-            }
-            Some(Action::Previous) => {
-                let menu = self.buffer_action_menu.as_mut().unwrap();
-                if !menu.actions.is_empty() {
-                    menu.selected = (menu.selected + menu.actions.len() - 1) % menu.actions.len();
-                }
-            }
-            Some(Action::Accept) => {
-                let chosen = self
-                    .buffer_action_menu
-                    .as_ref()
-                    .and_then(|menu| menu.selected_action().map(|action| (menu.buffer, action)));
-                if let Some((buffer, action)) = chosen {
-                    self.run_buffer_action(buffer, action)?;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
     pub(super) fn selected_list_action(&self) -> Option<ListAction> {
         self.list
             .as_ref()
             .and_then(ListPicker::selected_item)
             .and_then(|item| self.list_actions.get(item.index))
             .cloned()
-    }
-
-    pub(super) fn open_context_actions(&mut self) -> bool {
-        if self.open_plugin_actions() {
-            return true;
-        }
-        let actions = self
-            .keymap
-            .context_actions(self.key_binding_scope())
-            .filter(|action| self.setting_context_action_available(action.target))
-            .copied()
-            .collect::<Vec<_>>();
-        if actions.is_empty() {
-            return false;
-        }
-        self.context_action_menu = Some(ContextActionMenu {
-            actions,
-            selected: 0,
-        });
-        self.reset_program_input();
-        true
-    }
-
-    pub(super) fn handle_context_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::ContextActions, key) {
-            Some(Action::Cancel) => {
-                self.context_action_menu = None;
-            }
-            Some(Action::Next) => {
-                let menu = self.context_action_menu.as_mut().unwrap();
-                menu.selected = (menu.selected + 1) % menu.actions.len();
-            }
-            Some(Action::Previous) => {
-                let menu = self.context_action_menu.as_mut().unwrap();
-                menu.selected = (menu.selected + menu.actions.len() - 1) % menu.actions.len();
-            }
-            Some(Action::Accept) => {
-                if let Some(action) = self
-                    .context_action_menu
-                    .as_ref()
-                    .and_then(ContextActionMenu::selected_action)
-                {
-                    self.run_context_action(action)?;
-                }
-            }
-            _ => {
-                let pressed = key.canonical_for_binding();
-                if let Some(action) = self.context_action_menu.as_ref().and_then(|menu| {
-                    menu.actions
-                        .iter()
-                        .find(|action| action.mnemonic == pressed)
-                        .copied()
-                }) {
-                    self.run_context_action(action)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn run_context_action(&mut self, action: ContextAction) -> Result<()> {
-        self.context_action_menu = None;
-        let key = format!("Tab {}", action.mnemonic.label());
-        let outcome = self.execute(action.target.invocation()?)?;
-        self.report_completed_action(&key, action.description, outcome);
-        Ok(())
-    }
-
-    pub(crate) fn path_popup_open(&self) -> bool {
-        self.path_popup.is_some()
-    }
-
-    pub(crate) fn path_action_menu_open(&self) -> bool {
-        self.path_action_menu.is_some()
-    }
-
-    /// `:path` — opens a read-only popup showing the active buffer's
-    /// absolute path. File and directory buffers both keep it in `path`,
-    /// the latter kept in step as the explorer navigates.
-    pub(super) fn open_path_popup(&mut self) {
-        match self.active_buffer().path.as_deref() {
-            Some(path) => {
-                self.path_popup = Some(PathPopup {
-                    path: path.display().to_string(),
-                });
-            }
-            None => self.action_failed("buffer has no path"),
-        }
-    }
-
-    pub(super) fn handle_path_popup_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::Path, key) {
-            Some(Action::OpenActions) => {
-                self.path_action_menu = Some(PathActionMenu {
-                    actions: vec![PathClipboardTarget::System, PathClipboardTarget::Register],
-                    selected: 0,
-                });
-            }
-            Some(Action::Cancel) => {
-                self.path_popup = None;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    pub(super) fn handle_path_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::PathActions, key) {
-            Some(Action::Cancel) => {
-                self.path_action_menu = None;
-            }
-            Some(Action::Next) => {
-                let menu = self.path_action_menu.as_mut().unwrap();
-                menu.selected = (menu.selected + 1) % menu.actions.len();
-            }
-            Some(Action::Previous) => {
-                let menu = self.path_action_menu.as_mut().unwrap();
-                menu.selected = (menu.selected + menu.actions.len() - 1) % menu.actions.len();
-            }
-            Some(Action::Accept) => {
-                if let Some(action) = self
-                    .path_action_menu
-                    .as_ref()
-                    .and_then(PathActionMenu::selected_action)
-                {
-                    self.run_path_action(action);
-                }
-            }
-            _ => {
-                if let KeyCode::Char(character) = key.code
-                    && let Some(action) = self.path_action_menu.as_ref().and_then(|menu| {
-                        menu.actions
-                            .iter()
-                            .find(|action| action.mnemonic() == character)
-                            .copied()
-                    })
-                {
-                    self.run_path_action(action);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn run_path_action(&mut self, target: PathClipboardTarget) {
-        let Some(popup) = self.path_popup.take() else {
-            self.path_action_menu = None;
-            return;
-        };
-        self.path_action_menu = None;
-        match target {
-            PathClipboardTarget::System => match self.ports.clipboard().write(&popup.path) {
-                Ok(()) => self.status("copied path to system clipboard"),
-                Err(error) => {
-                    self.error_from("Clipboard", "Clipboard operation failed", error.to_string())
-                }
-            },
-            PathClipboardTarget::Register => {
-                let selected = self.selected_register;
-                self.write_selected_register(Register {
-                    text: popup.path,
-                    linewise: false,
-                    directory: None,
-                    block: None,
-                    literal_returns: false,
-                });
-                if selected == '"' {
-                    self.status("copied path to register");
-                } else {
-                    self.status(format!("copied path to register {selected}"));
-                }
-            }
-        }
     }
 
     pub(super) fn available_buffer_actions(&self, buffer: usize) -> Vec<BufferAction> {
@@ -3717,7 +3341,7 @@ impl App {
             .is_some_and(|source| !self.closed_buffers.contains(&source))
     }
 
-    fn run_buffer_action(&mut self, buffer: usize, action: BufferAction) -> Result<()> {
+    pub(super) fn run_buffer_action(&mut self, buffer: usize, action: BufferAction) -> Result<()> {
         match action {
             BufferAction::Float => {
                 self.list = None;
@@ -3737,7 +3361,7 @@ impl App {
             }
             BufferAction::Discard => {
                 self.buffer_action_menu = None;
-                self.buffer_discard_confirmation = Some(buffer);
+                self.set_buffer_discard_confirmation(buffer);
                 self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
                 self.status_confirmation();
             }
@@ -4204,7 +3828,7 @@ impl App {
         }
     }
 
-    fn activate_list_selection(&mut self) -> Result<()> {
+    pub(super) fn activate_list_selection(&mut self) -> Result<()> {
         let chosen = self.selected_list_action();
         match &chosen {
             Some(ListAction::PluginEntry(index)) => {

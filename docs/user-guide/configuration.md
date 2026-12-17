@@ -51,7 +51,10 @@ theme: mocha
 | `git` | Automatic Git refresh | [Other settings](configuration.md#other-settings) |
 | `notifications` | Notification history | [Other settings](configuration.md#other-settings) |
 | `lsp` | Language servers | [Language servers](language-support.md#language-servers) |
-| `keys` | Prefixes, remapped keys, and action bindings | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `keys` | The key preset, key variables and macros | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `key-tables` | Your keys, modes of your own, and the keys of prompts and menus | [Custom key bindings](custom-key-bindings.md#custom-key-bindings) |
+| `buffer-types` | Which mode each kind of buffer starts in | [Named modes and buffer types](key-binding-advanced.md#named-modes-and-buffer-types) |
+| `pointer` | Mouse gestures | [Mouse gestures](key-binding-reference.md#mouse-gestures) |
 | `focus` | Cursor focus fading | [Focus mode](#focus-mode) |
 | `theme` | The active theme | [Themes](themes.md#themes) |
 | `themes` | Custom theme definitions | [Writing a custom theme](themes.md#writing-a-custom-theme) |
@@ -89,8 +92,9 @@ says so when you save them:
 | `lsp.enable` | Language servers are started or suppressed at startup. |
 | `mode` | The run mode is chosen before the editor starts. The saved value applies to future launches. |
 
-Restart settings are not previewed, and the key preset applies when you save
-it. The page never writes the `keys` section.
+Restart settings are not previewed. The key preset applies when you save it,
+and the page writes it as `keys.preset`. It never writes your keys in `key-tables`,
+or the rest of `keys`.
 
 ### Editing the file and reloading
 
@@ -105,7 +109,7 @@ your editor writes the file in place, a reload can catch it half-written and
 fail as invalid YAML - just reload again.
 
 Almost everything applies immediately, including the theme,
-`notifications.history_limit` and the `keys` section. These keep their
+`notifications.history_limit` and your keys. These keep their
 startup value until you restart: `editor.mouse`, `editor.font_size`,
 `lsp.enable`, `mcp.default_grants`, `mode`, `workspace.state` and
 `workspace.state_anchor`. The status line names them, and the `[config]` page
@@ -114,7 +118,7 @@ shows the value in the file while the editor keeps using the old one.
 #### What a reload does
 
 Key bindings, help and key hints all update, and plugin keys stay. If your
-`keys` section clashes with a running plugin's key, only `keys` is refused and
+keys clash with a running plugin's key, only your keys are refused and
 the rest of the file still applies. A theme that can't be built is reported,
 and the current theme stays on screen.
 
@@ -132,41 +136,35 @@ example in the middle of a job or a prompt, finishes first. `:plugins` shows
 it as pending, and `:plugin-restart <id>` (or `:plugin-stop <id>`) applies the
 change sooner.
 
-A reload also reads `themes.d`, `keybinds.d` and `macros.d`, even if the
+A reload also reads `themes.d`, `macros.d` and `presets.d`, even if the
 configuration file itself doesn't exist. If you create the configuration file
 while Runyte is running, a reload starts using it.
 
-### Themes and key bindings in their own files
+### Themes, presets and macros in their own files
 
-Four directories beside the configuration file add to it:
+Three directories beside the configuration file add to it:
 
 | Directory | Each `.yaml` file holds |
 | --- | --- |
 | `themes.d/` | One theme, named after the file: `themes.d/mine.yaml` defines the theme `mine`. The file is what would go under `themes: mine:`. |
-| `keybinds.d/` | Part of the `keys` section, written as it would be under `keys:`. |
 | `presets.d/` | One keymap preset, named after the file. Only the one that `keys.preset` names is read. See [Presets of your own](key-binding-advanced.md#presets-of-your-own). |
 | `macros.d/` | One named macro per file, with `keys` and optional `description`. See [configured macros](key-binding-basics.md#configured-macros). |
 
-```yaml
-# keybinds.d/normal.yaml
-bind:
-  normal:
-    F5: save
-```
+Themes and macros are read after the configuration file, in file-name order.
+A theme file replaces a theme of the same name, built-in or inline. A preset
+goes under your own keys instead. Inline `themes:` keep working alongside
+these files.
 
-Apart from `presets.d/`, they are read after the configuration file, in file-name
-order, and a later file wins. A preset goes under your own keys instead. A theme file replaces a theme of the same name, built-in or inline.
-Key files merge one binding at a time, so a later file can change one key in
-`bind` or `rebind` without repeating the rest. `leader` and `window` are
-replaced whole. Inline `themes:` and `keys:` keep working alongside these
-files.
+Your own keys go in the `key-tables` section of the configuration file, or in a
+preset of your own in `presets.d/`. A `keybinds.d/` directory is not read, and
+Runyte reports it while it holds YAML files. See
+[Migrating to 0.6](migrating-to-0.6.md#keybindsd-is-no-longer-read).
 
 The directories are found beside whichever file was loaded, including one
 given with `--config`, even when that file doesn't exist. Only `.yaml` files
 are read, hidden files (such as an editor's swap files) are skipped, and at
 most 256 files are read from each directory. A theme file that isn't valid
-YAML stops Runyte from starting, as the configuration file does. A key file in
-the wrong shape is reported like any other `keys` problem and never stops it.
+YAML stops Runyte from starting, as the configuration file does.
 
 ### Indentation overrides
 
@@ -349,8 +347,8 @@ section, only `focus.enabled` and `focus.inactive_theme` are on the page.
 | `editor.mouse` | `true` | boolean | Capture the mouse for selection, scrolling, and pane resizing. `false` keeps the terminal's own text selection. Restart required. |
 | `editor.word_completion` | `true` | boolean | Suggest words already open elsewhere in the workspace. |
 | `editor.word_completion_minimum` | `3` | 1–32 | Prefix length before word suggestions appear. |
-| `editor.fast_pane_keys` | `false` | boolean | `Ctrl-h/j/k/l` move between panes without the `Ctrl-w` prefix. |
-| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `modes.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
+| `editor.fast_pane_keys` | `false` | boolean | `Ctrl-h/j/k/l` move between panes without the `Ctrl-w` prefix. The keys come from the preset, so with `keys.preset: null` it does nothing. |
+| `editor.selecting_motions` | `true` | boolean | Shorthand for preset selecting motion properties: `true` selects crossed word/find spans, `false` moves carets. Explicit `key-tables.<name>.motions` wins. See [Mode properties](key-binding-reference.md#mode-properties). |
 | `editor.auto_close_terminal` | `true` | boolean | Forget terminal sessions and their output when the program exits. `false` retains future exited sessions for review in the Finder and `Space t t`. |
 | `editor.terminal_theme_colors` | `true` | boolean | Use the active theme for terminal ANSI colours 0–15. Applies immediately, including existing output. |
 | `editor.native_cursor` | `false` | boolean | Let the terminal you run Runyte in draw the main cursor, with its own shape, colour, and blinking. See [The cursor](the-screen.md#the-cursor). Applies immediately. The desktop edition ignores it. |
@@ -513,30 +511,20 @@ Unix accepts the setting, so one file can be shared, but ignores it.
 `:write-config [path]` writes your whole effective configuration: every
 setting at its current value, the theme in use, configured plugins, and every
 language server, including the built-in ones. It's a good way to see
-everything you could set. Themes and keys go into [files of their
-own](configuration.md#themes-and-key-bindings-in-their-own-files) beside it:
+everything you could set. Your keys are written in the `keys`, `key-tables`,
+`buffer-types` and `pointer` sections of the file, as you configured them. Themes and your preset go into [files of their
+own](configuration.md#themes-presets-and-macros-in-their-own-files) beside it:
 
 | File | What it holds |
 | --- | --- |
 | `themes.d/<name>.yaml` | Each theme that is not exactly a built-in one. Built-in themes are not written. |
 | `presets.d/<name>.yaml` | The preset that `keys.preset` names, if it is one of your own. Copied as it was loaded, and left alone if it is there already. |
-| `keybinds.d/00-prefixes.yaml` | `preset`, `leader`, `window` and `rebind`, when any are set. |
-| `keybinds.d/normal.yaml`, `select.yaml`, `insert.yaml`, `replace.yaml` | Explicit bindings under `bind`, with built-in defaults as commented examples. With `keys.preset: null`, only the explicit bindings. |
-
-The built-in keys appear as comments, so they keep following Runyte's
-defaults. To change one, uncomment it. In a mode file with no keys of your own
-yet, uncomment the `bind:` and mode lines too:
-
-```yaml
-# bind:
-#   normal:
-#     w: move-word-forward
-```
 
 Your own bindings, `null` removals and lists of actions are written as they
-are. Keys `bind` can't express, such as the count keys, are left out, and so
-are `Ctrl-h`/`j`/`k`/`l`, so that `editor.fast_pane_keys` keeps choosing those.
-A theme whose name isn't a portable file name stays inline under `themes:`.
+are. The built-in keys are not written: `Space ?` shows the keys of what you
+are looking at, and [`docs/keymaps/runyte.yaml`](../keymaps/runyte.yaml) lists
+the whole Runyte preset. A theme whose name isn't a portable file name stays
+inline under `themes:`.
 
 Without a path, `:write-config` writes the per-user configuration file from
 [Where the configuration lives](#where-the-configuration-lives), even when
@@ -545,8 +533,8 @@ the working directory, `~` is your home directory, and missing directories
 are created.
 
 Nothing is written if any of these files already exists - the message names
-it. `:write-config! [path]` replaces them. Other files in `themes.d/`, `presets.d/` and
-`keybinds.d/` are left alone and still read. Runyte checks that the new files
+it. `:write-config! [path]` replaces them. Other files in `themes.d/`,
+`presets.d/` and `macros.d/` are left alone and still read. Runyte checks that the new files
 load, together with the ones it keeps, before writing anything. The files are
 written one by one, with the configuration file last, so a disk error halfway
 can leave some updated.

@@ -240,7 +240,7 @@ impl App {
 
         let mut parts = Vec::new();
         if key_collision.is_some() {
-            parts.push("keys section refused; bindings unchanged".to_owned());
+            parts.push("key configuration refused; bindings unchanged".to_owned());
         }
         if lsp_refused {
             parts.push("language servers not reconfigured".to_owned());
@@ -252,7 +252,7 @@ impl App {
             parts.push(format!("theme unavailable; keeping {}", self.theme_name));
         }
         if rejected_keys != 0 {
-            parts.push(format!("{rejected_keys} key binding entries rejected"));
+            parts.push(crate::keymap::configured::rejected_entries(rejected_keys));
         }
         if !restart_required.is_empty() {
             parts.push(format!(
@@ -301,24 +301,38 @@ impl App {
                 Some(format!("{error:#}"))
             }
         };
-        if !keys.errors.is_empty() {
-            self.push_notification(NotificationDraft::new(
-                NotificationSeverity::Error,
-                "Configuration",
-                "Key bindings",
-                crate::keymap::configured::format_errors(&keys.errors),
-            ));
-        }
+        self.notify_key_errors(&keys.errors, &keys.advice);
         if let Some(error) = &key_collision {
             self.push_notification(NotificationDraft::new(
                 NotificationSeverity::Error,
                 "Configuration",
                 "Key bindings",
                 format!(
-                    "{error} · the keys section was not applied; the bindings in use are unchanged"
+                    "{error} · the key configuration was not applied; the bindings in use are unchanged"
                 ),
             ));
         }
         (keys.rejected, key_collision)
+    }
+}
+
+impl App {
+    /// Reports what is wrong with the keys at the error level, and advice
+    /// that keeps what was written, such as a variable nothing uses or a key
+    /// that hides a menu, at the lowest level.
+    pub(crate) fn notify_key_errors(&mut self, errors: &[String], advice: &[String]) {
+        for (severity, reports) in [
+            (NotificationSeverity::Error, errors),
+            (NotificationSeverity::Info, advice),
+        ] {
+            if !reports.is_empty() {
+                self.push_notification(NotificationDraft::new(
+                    severity,
+                    "Configuration",
+                    "Key bindings",
+                    crate::keymap::configured::format_errors(reports),
+                ));
+            }
+        }
     }
 }

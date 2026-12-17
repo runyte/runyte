@@ -661,7 +661,7 @@ Choose a topic below; existing fragment links remain as migration links.
 [what-the-file-looks-like](user-guide/configuration.md#what-the-file-looks-like)
 
 <a id="themes-and-key-bindings-in-their-own-files"></a>
-[themes-and-key-bindings-in-their-own-files](user-guide/configuration.md#themes-and-key-bindings-in-their-own-files)
+[themes-and-key-bindings-in-their-own-files](user-guide/configuration.md#themes-presets-and-macros-in-their-own-files)
 
 <a id="changing-settings-in-the-editor"></a>
 [changing-settings-in-the-editor](user-guide/configuration.md#changing-settings-in-the-editor)

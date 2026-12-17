@@ -2,7 +2,9 @@
 //! The effective named table shared by execution and discovery.
 use super::{
     Binding, BindingScope, KeySequence,
-    mode_graph::{BufferTypes, Definitions, EditingRole, ModeGraph, ModeId},
+    mode_graph::{
+        BufferTypes, DEFAULT_ROLES, Definitions, EditingRole, ModeGraph, ModeId, RoleNames,
+    },
 };
 use crate::command::{EditorCommand, Mode};
 use std::collections::{HashMap, HashSet};
@@ -39,8 +41,16 @@ pub(super) enum Section {
 impl Section {
     pub fn name(self) -> &'static str {
         match self {
-            Self::Modes => "modes",
+            Self::Modes => "key-tables",
             Self::BufferTypes => "buffer-types",
+        }
+    }
+
+    /// The path of entry `name`, as the document being compiled spells it.
+    pub fn path(self, name: &str) -> String {
+        match self {
+            Self::Modes => super::table_section::table_path(name),
+            Self::BufferTypes => format!("{}.{name}", self.name()),
         }
     }
 }
@@ -142,15 +152,6 @@ pub(super) fn role_target_errors(map: &super::Keymap) -> Vec<String> {
 }
 
 impl Tables {
-    /// Whether a list or merge review runs the bindings of `id`, even one that
-    /// inherits from it.
-    pub fn owned(&self, id: ModeId) -> bool {
-        self.contexts(id).iter().any(|&(mode, scope)| {
-            mode == Mode::List
-                || (scope.is_merge_review() && self.mode_for(mode, scope) == Some(id))
-        })
-    }
-
     /// The mode a failure belongs to: the one whose `after-each` failed, or the
     /// one the key was pressed in.
     pub fn mistaken_mode(&self, failure: &super::flow::Failure) -> ModeId {
@@ -173,6 +174,25 @@ impl Tables {
                 .iter()
                 .any(|property| has(&person.modes, &[name(id), property]))
         };
+        // A key that enters a role the person's buffer type writes `null`
+        // is that buffer type's mistake, not the mistake of the table the
+        // key is in: the table works in every other buffer type, as a table
+        // a merge review reaches keeps the keys that enter its missing roles.
+        if failure
+            .reason
+            .split_once("mode-enter role \"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .is_some_and(|(role, _)| {
+                person
+                    .buffer_types
+                    .as_ref()
+                    .and_then(|types| types.get(failure.kind.as_str()))
+                    .and_then(|roles| roles.get(role))
+                    .is_some_and(serde_yaml::Value::is_null)
+            })
+        {
+            return vec![(Section::BufferTypes, failure.kind.clone())];
+        }
         let mode = self.mistaken_mode(failure);
         if (failure.in_hook() && declares(mode, &["after-each"]))
             || (failure.too_large && has(&person.modes, &[name(mode)]))
@@ -185,10 +205,34 @@ impl Tables {
             .filter(|&id| declares(id, &["inherits", "use-bindings"]))
             .map(|id| (Section::Modes, name(id).to_owned()))
             .collect::<Vec<_>>();
-        if modes.is_empty() && has(&person.buffer_types, &[&failure.kind]) {
-            return vec![(Section::BufferTypes, failure.kind.clone())];
+        if modes.is_empty() {
+            if has(&person.buffer_types, &[&failure.kind]) {
+                return vec![(Section::BufferTypes, failure.kind.clone())];
+            }
+            if self.role_from_persons_default(person, failure) {
+                return vec![(Section::BufferTypes, DEFAULT_ROLES.into())];
+            }
         }
         modes
+    }
+
+    /// Whether the key fails in a role that a buffer type the person did
+    /// not write takes from the person's own `default`.
+    fn role_from_persons_default(&self, person: &Person, failure: &super::flow::Failure) -> bool {
+        let Some(role) = self.graph.editing_role(&failure.kind, failure.start) else {
+            return false;
+        };
+        let written = person
+            .buffer_types
+            .as_ref()
+            .and_then(|types| types.get(DEFAULT_ROLES))
+            .and_then(|default| default.get(role.name()))
+            .is_some_and(|name| !name.is_null());
+        let left_out = match self.buffer_types.get(&failure.kind) {
+            Some(RoleNames::Explicit(roles)) => !roles.contains_key(&role),
+            _ => false,
+        };
+        written && left_out
     }
 
     /// Whether `binding` comes from a preset and fails because of what the
@@ -228,7 +272,7 @@ impl Tables {
     /// identity and input policy. Keep this cache local to one binding revision.
     pub fn all_indices(&self, bindings: &[Binding]) -> Vec<(ModeId, Vec<usize>)> {
         let owners: HashSet<_> = bindings.iter().flat_map(Binding::owners).collect();
-        let mut resolved = HashMap::new();
+        let mut effective = EffectiveIndices::new(self, bindings);
         self.graph
             .modes()
             .map(|(mode, _)| {
@@ -250,16 +294,32 @@ impl Tables {
                             || entry.parent().is_none()
                     })
                     .expect("chain includes a root");
-                let indices = resolved
-                    .entry(owner)
-                    .or_insert_with(|| self.indices(bindings, owner))
-                    .clone();
-                (mode, indices)
+                (mode, effective.get(owner).to_vec())
             })
             .collect()
     }
 
     pub fn indices(&self, bindings: &[Binding], mode: ModeId) -> Vec<usize> {
+        self.effective(bindings, mode, |name| {
+            bindings
+                .iter()
+                .enumerate()
+                .filter(|(_, binding)| binding.owned_by(name))
+                .map(|(index, _)| index)
+                .collect()
+        })
+    }
+
+    /// The indices of the bindings `mode` reads, given those each table
+    /// owns, in their order in `bindings`.
+    fn effective(
+        &self,
+        bindings: &[Binding],
+        mode: ModeId,
+        owned: impl Fn(&str) -> Vec<usize>,
+    ) -> Vec<usize> {
+        #[cfg(test)]
+        WORK.with(|work| work.indices.set(work.indices.get() + 1));
         let mut seen = HashSet::new();
         let mut leaves = HashSet::new();
         let mut result = Vec::new();
@@ -268,13 +328,12 @@ impl Tables {
             if let Some(removed) = self.removed.get(name) {
                 seen.extend(removed.iter());
             }
-            let mut own = bindings
-                .iter()
-                .enumerate()
+            let mut own = owned(name)
+                .into_iter()
+                .map(|index| (index, &bindings[index]))
                 .filter(|(_, binding)| {
-                    binding.owned_by(name)
-                        && (!binding.retained_default
-                            || self.graph.chain(mode).any(|ancestor| ancestor == id))
+                    !binding.retained_default
+                        || self.graph.chain(mode).any(|ancestor| ancestor == id)
                 })
                 .collect::<Vec<_>>();
             own.sort_by_key(|(_, binding)| binding.role);
@@ -291,6 +350,59 @@ impl Tables {
             leaves.extend(added);
         }
         result
+    }
+}
+
+/// The effective table of each mode over one list of bindings, each computed
+/// once. The bindings are grouped by the tables that own them first, so a
+/// mode's table reads the bindings of the tables in its chain rather than
+/// every binding once per table.
+pub(super) struct EffectiveIndices<'a> {
+    tables: &'a Tables,
+    bindings: &'a [Binding],
+    /// The bindings each table owns, in their order in `bindings`.
+    owned: HashMap<&'a str, Vec<usize>>,
+    computed: HashMap<ModeId, Vec<usize>>,
+}
+
+impl<'a> EffectiveIndices<'a> {
+    pub fn new(tables: &'a Tables, bindings: &'a [Binding]) -> Self {
+        let mut owned = HashMap::<&str, Vec<usize>>::new();
+        for (index, binding) in bindings.iter().enumerate() {
+            for owner in binding.owners() {
+                let indices = owned.entry(owner).or_default();
+                // A table named twice owns the binding once.
+                if indices.last() != Some(&index) {
+                    indices.push(index);
+                }
+            }
+        }
+        Self {
+            tables,
+            bindings,
+            owned,
+            computed: HashMap::new(),
+        }
+    }
+
+    pub fn tables(&self) -> &'a Tables {
+        self.tables
+    }
+
+    pub fn bindings(&self) -> &'a [Binding] {
+        self.bindings
+    }
+
+    /// The indices of the bindings `mode` reads, as [`Tables::indices`].
+    pub fn get(&mut self, mode: ModeId) -> &[usize] {
+        if !self.computed.contains_key(&mode) {
+            let owned = &self.owned;
+            let indices = self.tables.effective(self.bindings, mode, |name| {
+                owned.get(name).cloned().unwrap_or_default()
+            });
+            self.computed.insert(mode, indices);
+        }
+        &self.computed[&mode]
     }
 }
 
@@ -322,7 +434,10 @@ const APPROVE_FIRST: &str = "git-review-approve must be the first step";
 
 /// `authored` is the person's own `modes` section. It differs from `modes`
 /// when an embedded preset layers its modes underneath, and only the
-/// person's properties are reported as configuration.
+/// person's properties are reported as configuration. `preset_default` is
+/// whether the embedded preset's `buffer-types.default` applies: not under
+/// `keys.preset: null`, where a buffer type has only the roles written for
+/// it there, as in 0.5.
 pub(super) fn configure_graph(
     base: &super::Keymap,
     modes: Option<&serde_yaml::Value>,
@@ -330,35 +445,86 @@ pub(super) fn configure_graph(
     buffer_types: Option<&serde_yaml::Value>,
     bind: Option<&serde_yaml::Value>,
     sources: Option<&crate::config::KeySources>,
+    preset_default: bool,
 ) -> Result<super::Keymap, String> {
     let Some(tables) = &base.overrides.1 else {
         return Ok(base.clone());
     };
     let mut definitions = tables.definitions.clone();
     let mut starts = tables.buffer_types.clone();
+    // Under `keys.preset: null` the embedded preset's `default` gives roles
+    // only to its own buffer types, below a `default` written there.
+    let embedded_default = if preset_default {
+        None
+    } else {
+        starts.remove(DEFAULT_ROLES)
+    };
+    let mut written = std::collections::BTreeSet::new();
     if let Some(modes) = modes {
-        let mapping = modes.as_mapping().ok_or("modes must be a mapping")?;
+        let mapping = modes.as_mapping().ok_or("key-tables must be a mapping")?;
         if mapping.len() > super::mode_graph::MAX_MODES {
-            return Err("too many mode declarations".into());
+            return Err("too many tables".into());
         }
         for (name, properties) in mapping {
-            let name = name.as_str().ok_or("mode names must be strings")?;
+            let name = name.as_str().ok_or("table names must be strings")?;
             let properties = properties
                 .as_mapping()
-                .ok_or("mode properties must be a mapping")?;
+                .ok_or("table properties must be a mapping")?;
             let mut merged =
                 serde_yaml::to_value(definitions.get(name).cloned().unwrap_or_default())
                     .expect("mode schema");
             merged.as_mapping_mut().unwrap().extend(properties.clone());
-            let properties =
-                serde_yaml::from_value(merged).map_err(|e| format!("modes.{name}: {e}"))?;
+            let properties = serde_yaml::from_value(merged)
+                .map_err(|e| format!("{}: {e}", super::table_section::table_path(name)))?;
             definitions.insert(name.into(), properties);
         }
     }
     if let Some(buffer_types) = buffer_types {
+        if let Some(error) = buffer_types
+            .get(DEFAULT_ROLES)
+            .and_then(super::mode_graph::default_shape_error)
+        {
+            return Err(error);
+        }
         let declared: BufferTypes = serde_yaml::from_value(buffer_types.clone())
             .map_err(|e| format!("buffer-types: {e}"))?;
-        starts.extend(declared);
+        for (kind, names) in declared {
+            // `default` merges role by role over the preset's, and an empty
+            // role keeps the preset's, as in a layered preset. A buffer type
+            // replaces the preset's whole.
+            if kind == DEFAULT_ROLES
+                && let (Some(RoleNames::Explicit(base)), RoleNames::Explicit(own)) =
+                    (starts.get_mut(DEFAULT_ROLES), &names)
+            {
+                for (role, name) in own {
+                    if name.is_some() {
+                        base.insert(*role, name.clone());
+                    }
+                }
+                continue;
+            }
+            written.insert(kind.clone());
+            starts.insert(kind, names);
+        }
+    }
+    if let Some(RoleNames::Explicit(embedded)) = embedded_default {
+        let given = match starts.get(DEFAULT_ROLES) {
+            Some(RoleNames::Explicit(roles)) => roles.clone(),
+            _ => Default::default(),
+        };
+        for (kind, names) in &mut starts {
+            let RoleNames::Explicit(roles) = names else {
+                continue;
+            };
+            if kind == DEFAULT_ROLES || written.contains(kind) {
+                continue;
+            }
+            for (role, name) in &embedded {
+                if !roles.contains_key(role) && !matches!(given.get(role), Some(Some(_))) {
+                    roles.insert(*role, name.clone());
+                }
+            }
+        }
     }
     let mut names = tables
         .graph
@@ -367,7 +533,7 @@ pub(super) fn configure_graph(
         .collect::<Vec<_>>();
     if let Some(bind) = bind.and_then(serde_yaml::Value::as_mapping) {
         for name in bind.keys() {
-            let name = name.as_str().ok_or("bind mode names must be strings")?;
+            let name = name.as_str().ok_or("table names must be strings")?;
             if !names.contains(&name) {
                 names.push(name);
             }
@@ -445,7 +611,10 @@ pub(super) fn configure_graph(
         }) && tables.contexts(id).iter().any(|(mode, scope)| {
             scope.is_merge_review() && tables.mode_for(*mode, *scope) == Some(id)
         }) {
-            return Err(format!("modes.{}.after-each: {APPROVE_FIRST}", mode.name()));
+            return Err(format!(
+                "{}: {APPROVE_FIRST}",
+                super::table_section::property_path(mode.name(), "after-each")
+            ));
         }
     }
     drop_unreachable_aliases(&mut candidate);
@@ -468,6 +637,7 @@ pub(super) fn drop_unreachable_aliases(candidate: &mut super::Keymap) {
         {
             binding.alias = None;
             binding.alias_modes = None;
+            binding.alias_authored = None;
         }
     }
 }
@@ -514,6 +684,7 @@ pub(super) fn apply(
             Err(failure) => *failure,
         };
         let tables = candidate.overrides.1.as_ref().expect("named graph");
+        let mut effective_tables = EffectiveIndices::new(tables, &candidate.bindings);
         let mut rejected = false;
         // Without the person's keys that are rejected here, a preset's key may
         // no longer be in conflict. It is dropped only if none of them is.
@@ -531,7 +702,7 @@ pub(super) fn apply(
                         .named_mode
                         .or_else(|| tables.mode_for(violation.mode, violation.scope))
                         .is_some_and(|id| {
-                            let effective = tables.indices(&candidate.bindings, id);
+                            let effective = effective_tables.get(id);
                             if let Some(binding) = effective
                                 .iter()
                                 .map(|&index| &candidate.bindings[index])
@@ -550,7 +721,11 @@ pub(super) fn apply(
                         })
             });
             if let Some(violation) = violation {
-                let message = format!("bind.{owner}.{source}: {}", violation.message);
+                let message = format!(
+                    "{}: {}",
+                    super::table_section::key_path(&owner, &source),
+                    violation.message
+                );
                 if from_preset {
                     presets.push(((owner, source), message));
                     continue;
@@ -576,7 +751,11 @@ pub(super) fn apply(
         // Every retry removes at least one authored rule; the assignment cap
         // therefore bounds rollback, including conflicts exposed by a removal.
         if !rejected {
-            errors.push(format!("bind rejected: {}", violations[0].message));
+            errors.push(format!(
+                "{} rejected: {}",
+                super::table_section::ALL_KEYS,
+                violations[0].message
+            ));
             return base;
         }
     }
@@ -607,7 +786,10 @@ fn apply_candidate(
         return Ok(base);
     };
     let Some(modes) = section.as_mapping() else {
-        errors.push("bind rejected: expected named-mode mappings".into());
+        errors.push(format!(
+            "{} rejected: expected a mapping of table names",
+            super::table_section::ALL_KEYS
+        ));
         return Ok(base);
     };
     if modes.len() > super::mode_graph::MAX_MODES
@@ -619,7 +801,8 @@ fn apply_candidate(
             > actions::max_bindings()
     {
         errors.push(format!(
-            "bind rejected: at most {} assignments and {} modes",
+            "{} rejected: at most {} keys and {} tables",
+            super::table_section::ALL_KEYS,
             actions::max_bindings(),
             super::mode_graph::MAX_MODES
         ));
@@ -628,21 +811,24 @@ fn apply_candidate(
     let tables = base.overrides.1.as_ref().expect("named graph");
     let mut candidate = base.clone();
     let mut additions = Vec::new();
+    let mut menus = Vec::new();
     for (name, entries) in modes {
         let Some(name) = name.as_str() else {
             continue;
         };
         let Some(id) = tables.graph.id(name) else {
-            errors.push(format!("bind.{name}: unknown mode"));
+            errors.push(format!(
+                "{}: unknown table",
+                super::table_section::keys_path(name)
+            ));
             continue;
         };
         // A layered preset's keys go under those of the person's that are
         // valid, so a mistake leaves the preset's key in place.
         let person = tables.person.as_ref();
-        let preset = person
-            .and_then(|person| person.preset.as_ref()?.bind()?.get(name)?.as_mapping())
-            .into_iter()
-            .flatten();
+        let preset_table =
+            person.and_then(|person| person.preset.as_ref()?.bind()?.get(name)?.as_mapping());
+        let preset = preset_table.into_iter().flatten();
         let authored = person.is_none_or(|person| {
             person.preset.is_none()
                 || person
@@ -653,7 +839,10 @@ fn apply_candidate(
         });
         let entries = entries.as_mapping().filter(|_| authored);
         if authored && entries.is_none() {
-            errors.push(format!("bind.{name}: expected key mappings"));
+            errors.push(format!(
+                "{}: expected key mappings",
+                super::table_section::keys_path(name)
+            ));
         }
         let mut contexts = tables.contexts(id);
         let owners = tables
@@ -691,8 +880,33 @@ fn apply_candidate(
             contexts.push((mode, owner_scope));
         }
         let contexts = contexts.as_slice();
+        // The layered preset's own rows of this table, by key, read only when
+        // the person writes the table: a row of the person's identical to one
+        // of them is the preset's, as an export writes it.
+        let preset_rows = if entries.is_some() {
+            preset_table
+                .into_iter()
+                .flatten()
+                .filter(|(_, value)| !is_menu(value))
+                .filter_map(|(source, value)| {
+                    let rule = actions::parse_rule_in(
+                        contexts[0].0,
+                        source.as_str()?,
+                        value,
+                        &base,
+                        Some(owner_scope),
+                    )
+                    .ok()?;
+                    Some((rule.sequence.clone(), rule))
+                })
+                .collect::<HashMap<_, _>>()
+        } else {
+            HashMap::new()
+        };
         let mut seen = HashSet::new();
         let mut own = Vec::<KeySequence>::new();
+        let mut own_menus = Vec::<KeySequence>::new();
+        let mut own_removed = Vec::<KeySequence>::new();
         for ((source, value), from_preset) in entries
             .into_iter()
             .flatten()
@@ -701,18 +915,54 @@ fn apply_candidate(
         {
             let Some(source) = source.as_str().filter(|s| s.len() <= 512) else {
                 errors.push(format!(
-                    "bind.{name}: key must be a string of at most 512 bytes"
+                    "{}: key must be a string of at most 512 bytes",
+                    super::table_section::keys_path(name)
                 ));
                 continue;
             };
+            if is_menu(value) {
+                let path = super::table_section::key_path(name, source);
+                match menu_entry(value, source, &base) {
+                    Err(reason) => errors.push(format!("{path}: {reason}")),
+                    // A layered preset's title goes under the person's entry
+                    // for the same key.
+                    Ok((sequence, _))
+                        if from_preset
+                            && (own.contains(&sequence)
+                                || own_removed.contains(&sequence)
+                                || own_menus.contains(&sequence)) => {}
+                    Ok((sequence, _)) if own_menus.contains(&sequence) => {
+                        errors.push(format!("{path}: duplicate normalized key"));
+                    }
+                    Ok((sequence, title)) => {
+                        if !from_preset {
+                            own_menus.push(sequence.clone());
+                        }
+                        menus.push(Menu {
+                            table: name.into(),
+                            authored: actions::parse_keys(source, &base)
+                                .ok()
+                                .and_then(|(_, authored)| authored),
+                            sequence,
+                            title,
+                            path,
+                        });
+                    }
+                }
+                continue;
+            }
             // A key the person binds, in any spelling, also takes the place of
             // the preset's keys that it begins or that begin it, as a binding
-            // does over the built-in keys.
+            // does over the built-in keys. A null binds nothing, so it takes
+            // the place of the same key alone, as it does over the built-in
+            // keys: the keys of a menu stay when its prefix is nulled.
             if from_preset
                 && (dropped.contains(&(name.into(), source.into()))
                     || actions::sequence_for(source, &base).is_some_and(|sequence| {
-                        own.iter()
-                            .any(|own| own.starts_with(&sequence) || sequence.starts_with(own))
+                        own_removed.contains(&sequence)
+                            || own
+                                .iter()
+                                .any(|own| own.starts_with(&sequence) || sequence.starts_with(own))
                     }))
             {
                 continue;
@@ -727,7 +977,10 @@ fn apply_candidate(
                         actions::validate_owner_binding(value, mode, scope).err()
                     })
             {
-                errors.push(format!("bind.{name}.{source}: {reason}"));
+                errors.push(format!(
+                    "{}: {reason}",
+                    super::table_section::key_path(name, source)
+                ));
                 continue;
             }
             // Parse without assuming the entry mode remains active. Completed
@@ -744,7 +997,10 @@ fn apply_candidate(
             let rule = match parsed {
                 Ok(rule) => rule,
                 Err(error) => {
-                    errors.push(format!("bind.{name}.{source}: {error}"));
+                    errors.push(format!(
+                        "{}: {error}",
+                        super::table_section::key_path(name, source)
+                    ));
                     continue;
                 }
             };
@@ -754,27 +1010,52 @@ fn apply_candidate(
                     .program
                     .runs_after_another(EditorCommand::MergeReviewApprove)
             {
-                errors.push(format!("bind.{name}.{source}: {APPROVE_FIRST}"));
+                errors.push(format!(
+                    "{}: {APPROVE_FIRST}",
+                    super::table_section::key_path(name, source)
+                ));
+                continue;
+            }
+            // The person's row is the layered preset's own, unchanged: the
+            // preset's row applies, as the preset's.
+            if !from_preset
+                && preset_rows.get(&rule.sequence).is_some_and(|preset| {
+                    preset.description == rule.description
+                        && preset.when == rule.when
+                        && preset.macro_binding == rule.macro_binding
+                        && super::program_yaml(&preset.program)
+                            == super::program_yaml(&rule.program)
+                })
+            {
                 continue;
             }
             if !seen.insert(rule.sequence.clone()) {
-                errors.push(format!("bind.{name}.{source}: duplicate normalized key"));
+                errors.push(format!(
+                    "{}: duplicate normalized key",
+                    super::table_section::key_path(name, source)
+                ));
                 continue;
             }
             if !from_preset {
-                own.push(rule.sequence.clone());
+                if rule.program.is_empty() {
+                    own_removed.push(rule.sequence.clone());
+                } else {
+                    own.push(rule.sequence.clone());
+                }
             }
-            // A list row as the export writes it, unchanged from the preset's,
-            // is the preset's: it names no key the person chose, which hints
-            // would then spell out and which could answer an approval.
+            // A row as the export writes it, unchanged from the preset's, is
+            // the preset's: it names no key the person chose, which hints
+            // would then spell out and which could answer an approval, and it
+            // keeps what the export leaves out, such as the action that names
+            // a program of several.
             if value.get("steps").is_some()
                 && value.get("description").is_some()
-                && tables.owned(id)
                 && candidate.bindings.iter().any(|binding| {
                     !binding.configured_actions
                         && binding.binding_mode.as_deref() == Some(name)
                         && binding.sequence == rule.sequence
                         && binding.description == rule.description
+                        && binding.when == rule.when
                         && binding.macro_binding.is_none()
                         && super::program_yaml(&binding.program)
                             == super::program_yaml(&rule.program)
@@ -800,6 +1081,10 @@ fn apply_candidate(
                     .entry(name.into())
                     .or_default()
                     .insert(rule.sequence.clone());
+                // A null on a prefix also removes the title the table gave it.
+                candidate.namespaces.retain(|namespace| {
+                    namespace.table.as_deref() != Some(name) || namespace.sequence != rule.sequence
+                });
             } else {
                 tables
                     .removed
@@ -821,9 +1106,11 @@ fn apply_candidate(
                     target,
                 );
                 binding.binding_mode = Some(name.into());
+                binding.authored = rule.authored.clone();
                 binding.program = rule.program.clone();
                 binding.macro_binding = rule.macro_binding.clone();
                 binding.description = rule.description.clone().into();
+                binding.when = rule.when;
                 binding.configured_actions = true;
                 binding.source_paths = vec![vec!["bind".into(), name.into(), source.into()]];
                 binding.from_preset = from_preset;
@@ -846,7 +1133,7 @@ fn apply_candidate(
     }
     // Without the defaults, a specialized buffer type keeps the built-in keys
     // it inherited in its own table. What `bind` assigns in that table or one
-    // it inherits, such as `modal-keys`, takes their place as it would with
+    // it inherits, such as `modal`, takes their place as it would with
     // the defaults: the same key, and the keys it begins or ends. A null there
     // removes only that exact key, as it does with the defaults.
     if candidate
@@ -889,8 +1176,39 @@ fn apply_candidate(
     additions
         .sort_by_cached_key(|binding| (binding.binding_mode.clone(), binding.sequence.to_string()));
     candidate.bindings.extend(additions);
-    let namespaces = std::mem::take(&mut candidate.namespaces);
-    candidate.namespaces = namespaces
+    add_menus(&mut candidate, &base, menus, errors);
+    // A table's title stays while a mode that reads the table has keys under
+    // it and the table does not run it, which the person's keys can change.
+    // It applies where its table is read, so its scope is not narrowed.
+    let (titled, namespaces): (Vec<_>, Vec<_>) = std::mem::take(&mut candidate.namespaces)
+        .into_iter()
+        .partition(|namespace| namespace.table.is_some());
+    let index = MenuIndex::new(
+        tables_of(&candidate),
+        &candidate.bindings,
+        titled.iter().filter_map(|namespace| {
+            Some((
+                tables_of(&candidate)
+                    .graph
+                    .id(namespace.table.as_deref()?)?,
+                &namespace.sequence,
+            ))
+        }),
+    );
+    let titled = titled
+        .into_iter()
+        .filter(|namespace| {
+            tables_of(&candidate)
+                .graph
+                .id(namespace.table.as_deref().expect("partitioned"))
+                .is_some_and(|table| {
+                    index.opens(table, &namespace.sequence)
+                        && !index.runs(table, &namespace.sequence)
+                })
+        })
+        .collect::<Vec<_>>();
+    let mut views = super::effective::Views::new(&candidate.bindings, &candidate.overrides);
+    let namespaces = namespaces
         .into_iter()
         .flat_map(|namespace| {
             namespace
@@ -898,8 +1216,9 @@ fn apply_candidate(
                 .iter()
                 .copied()
                 .flat_map(|mode| {
-                    let reachable = |scope| {
-                        candidate.bindings_for_scope(mode, scope).any(|binding| {
+                    let mut reachable = |scope| {
+                        views.indices(mode, scope).into_iter().any(|index| {
+                            let binding = &candidate.bindings[index];
                             binding.sequence.len() > namespace.sequence.len()
                                 && binding.sequence.starts_with(&namespace.sequence)
                         })
@@ -929,7 +1248,9 @@ fn apply_candidate(
                 })
                 .collect::<Vec<_>>()
         })
+        .chain(titled)
         .collect();
+    candidate.namespaces = namespaces;
     let violations = super::validate::with_input_policy(
         &candidate.bindings,
         &candidate.namespaces,
@@ -963,8 +1284,272 @@ fn apply_candidate(
     Ok(candidate)
 }
 
+/// A `{ menu: TITLE }` entry of a table, read but not yet checked against the
+/// keys the table and the tables that inherit it have.
+struct Menu {
+    table: String,
+    sequence: KeySequence,
+    /// The prefix as written, when it uses a variable.
+    authored: Option<super::variables::Authored>,
+    title: String,
+    /// Where it is written, as messages name it.
+    path: String,
+}
+
+/// Whether `value` is a menu entry rather than a binding.
+fn is_menu(value: &serde_yaml::Value) -> bool {
+    value
+        .as_mapping()
+        .is_some_and(|mapping| mapping.contains_key("menu"))
+}
+
+/// The keys and the title of the menu entry `value` on key `source`.
+fn menu_entry(
+    value: &serde_yaml::Value,
+    source: &str,
+    keymap: &super::Keymap,
+) -> Result<(KeySequence, String), String> {
+    let mapping = value.as_mapping().expect("a menu entry is a mapping");
+    if mapping.contains_key("capability") {
+        return Err("capability belongs to the built-in presets".into());
+    }
+    if mapping.len() != 1 {
+        return Err("a menu entry has only menu".into());
+    }
+    let title = mapping
+        .get("menu")
+        .and_then(serde_yaml::Value::as_str)
+        .ok_or("menu must be the menu's title, a text")?;
+    valid_title(title)?;
+    let sequence = super::actions::parse_sequence(source, keymap)?;
+    Ok((sequence, title.to_owned()))
+}
+
+/// Whether `title` can be a menu's title, by the rule a mode's display name
+/// follows.
+pub(crate) fn valid_title(title: &str) -> Result<(), String> {
+    if !super::mode_graph::readable_label(title) {
+        return Err(format!(
+            "a menu title is {}",
+            super::mode_graph::READABLE_LABEL
+        ));
+    }
+    Ok(())
+}
+
+/// How much work the keymap did on this thread, for tests that bound it by
+/// the structure of the work rather than by time, which a loaded machine
+/// stretches.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Work {
+    /// Effective-table computations.
+    pub indices: std::cell::Cell<usize>,
+    /// Prefix lookups made to find the menus open in a context.
+    pub menu_lookups: std::cell::Cell<usize>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static WORK: Work = Work::default();
+}
+
+fn tables_of(keymap: &super::Keymap) -> &Tables {
+    keymap.overrides.1.as_ref().expect("named graph")
+}
+
+/// What the keys of each table make of the prefixes some tables title:
+/// whether the titling table runs the prefix, and whether a mode that reads
+/// the table has a longer key that begins with it. Built once, so that each
+/// title is answered in constant time however many there are.
+pub(super) struct MenuIndex {
+    words: usize,
+    /// For each titled prefix, the modes with a longer key that begins with it.
+    opened: HashMap<KeySequence, Vec<u64>>,
+    /// For each titling table, the modes that read it.
+    reads: HashMap<ModeId, Vec<u64>>,
+    /// For each titling table, the keys that run an action in it.
+    exact: HashMap<ModeId, HashSet<KeySequence>>,
+}
+
+impl MenuIndex {
+    pub(super) fn new<'a>(
+        tables: &Tables,
+        bindings: &[Binding],
+        titles: impl IntoIterator<Item = (ModeId, &'a KeySequence)>,
+    ) -> Self {
+        Self::with(&mut EffectiveIndices::new(tables, bindings), titles)
+    }
+
+    /// [`MenuIndex::new`] over the effective tables of `effective`.
+    pub(super) fn with<'a>(
+        effective: &mut EffectiveIndices<'_>,
+        titles: impl IntoIterator<Item = (ModeId, &'a KeySequence)>,
+    ) -> Self {
+        let tables = effective.tables();
+        let bindings = effective.bindings();
+        let modes = tables.graph.modes().map(|(id, _)| id).collect::<Vec<_>>();
+        let words = modes.len().div_ceil(64).max(1);
+        let mut opened = HashMap::new();
+        let mut reads = HashMap::new();
+        for (table, sequence) in titles {
+            opened
+                .entry(sequence.clone())
+                .or_insert_with(|| vec![0; words]);
+            reads.entry(table).or_insert_with(|| vec![0; words]);
+        }
+        let exact = reads
+            .keys()
+            .map(|&table| {
+                let keys = effective
+                    .get(table)
+                    .iter()
+                    .map(|&index| bindings[index].sequence.clone())
+                    .collect();
+                (table, keys)
+            })
+            .collect();
+        for (bit, &mode) in modes.iter().enumerate() {
+            let mut relevant = false;
+            for ancestor in tables.graph.binding_chain(mode) {
+                if let Some(bits) = reads.get_mut(&ancestor) {
+                    bits[bit / 64] |= 1 << (bit % 64);
+                    relevant = true;
+                }
+            }
+            if !relevant {
+                continue;
+            }
+            for &index in effective.get(mode) {
+                let keys = bindings[index].sequence.as_slice();
+                for length in 1..keys.len() {
+                    if let Some(bits) = opened.get_mut(&keys[..length]) {
+                        bits[bit / 64] |= 1 << (bit % 64);
+                    }
+                }
+            }
+        }
+        Self {
+            words,
+            opened,
+            reads,
+            exact,
+        }
+    }
+
+    /// Whether `sequence` runs an action in `table`.
+    pub(super) fn runs(&self, table: ModeId, sequence: &KeySequence) -> bool {
+        self.exact
+            .get(&table)
+            .is_some_and(|keys| keys.contains(sequence))
+    }
+
+    /// Whether a mode that reads `table` has a key longer than `sequence`
+    /// that begins with it.
+    pub(super) fn opens(&self, table: ModeId, sequence: &KeySequence) -> bool {
+        match (self.opened.get(sequence), self.reads.get(&table)) {
+            (Some(opened), Some(reads)) => {
+                (0..self.words).any(|word| opened[word] & reads[word] != 0)
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Gives each menu entry its title, once the keys of every table are known.
+/// A title goes on a key that begins a key of its table, or of a table that
+/// inherits it, and that runs nothing in its table. One that does not is
+/// left out and reported.
+fn add_menus(
+    candidate: &mut super::Keymap,
+    base: &super::Keymap,
+    menus: Vec<Menu>,
+    errors: &mut Vec<String>,
+) {
+    if menus.is_empty() {
+        return;
+    }
+    let tables = std::sync::Arc::clone(candidate.overrides.1.as_ref().expect("named graph"));
+    let ids = menus
+        .iter()
+        .map(|menu| tables.graph.id(&menu.table).expect("a table of the graph"))
+        .collect::<Vec<_>>();
+    let index = MenuIndex::new(
+        &tables,
+        &candidate.bindings,
+        ids.iter()
+            .copied()
+            .zip(menus.iter().map(|menu| &menu.sequence)),
+    );
+    // The preset's capabilities, by the keys they mark.
+    let mut capabilities =
+        HashMap::<&KeySequence, Vec<(ModeId, crate::command::CommandCapability)>>::new();
+    for namespace in &base.namespaces {
+        if let (Some(table), Some(capability)) = (&namespace.table, namespace.capability)
+            && let Some(table) = tables.graph.id(table)
+        {
+            capabilities
+                .entry(&namespace.sequence)
+                .or_default()
+                .push((table, capability));
+        }
+    }
+    let mut reached = HashMap::new();
+    let mut added = Vec::new();
+    for (menu, id) in menus.into_iter().zip(ids) {
+        let sequence = &menu.sequence;
+        if index.runs(id, sequence) {
+            errors.push(format!(
+                "{}: {sequence} runs an action in table {}; a key that runs an action is no menu",
+                menu.path, menu.table
+            ));
+            continue;
+        }
+        if !index.opens(id, sequence) {
+            errors.push(format!(
+                "{}: no key of table {} or of a table that inherits it begins with {sequence}; the title is left out",
+                menu.path, menu.table
+            ));
+            continue;
+        }
+        let Ok((scope, modes)) = *reached
+            .entry(id)
+            .or_insert_with(|| super::presets::reach(&menu.table, &tables))
+        else {
+            continue;
+        };
+        // A capability is the preset's: the menu keeps the one the preset's
+        // title for these keys has, in the table or one it inherits.
+        let capability = capabilities.get(sequence).and_then(|marked| {
+            tables.graph.binding_chain(id).find_map(|ancestor| {
+                marked
+                    .iter()
+                    .find(|(table, _)| *table == ancestor)
+                    .map(|(_, capability)| *capability)
+            })
+        });
+        added.push(super::BindingNamespace {
+            modes,
+            scope,
+            sequence: menu.sequence,
+            authored: menu.authored,
+            description: menu.title.into(),
+            table: Some(menu.table.as_str().into()),
+            capability,
+        });
+    }
+    let replaced = added
+        .iter()
+        .map(|menu| (menu.table.clone(), menu.sequence.clone()))
+        .collect::<HashSet<_>>();
+    candidate.namespaces.retain(|namespace| {
+        !replaced.contains(&(namespace.table.clone(), namespace.sequence.clone()))
+    });
+    candidate.namespaces.extend(added);
+}
+
 /// Without the defaults, a built-in key that every specialized buffer type
-/// under a shared table keeps can stay in that table, such as `modal-keys`,
+/// under a shared table keeps can stay in that table, such as `modal`,
 /// instead of being copied into each of them. What `bind` assigns or removes
 /// in a table under it, a buffer type's own among them, would have replaced
 /// that buffer type's copy alone, so the key is copied after all to the
@@ -1065,13 +1650,49 @@ fn split_shared_defaults(
     candidate.bindings.extend(copies);
 }
 
+/// The tables some mode reads: those the role modes of every buffer type
+/// reach through inheritance and imports, and those a `mode-enter` anywhere
+/// in `bindings` enters, with what they reach.
+pub(super) fn read_tables(tables: &Tables, bindings: &[Binding]) -> HashSet<String> {
+    use crate::command::{CommandId, InvocationParameters as P};
+    let mut starts = Vec::new();
+    for &scope in BindingScope::ALL {
+        for mode in [
+            Mode::Normal,
+            Mode::Select,
+            Mode::Insert,
+            Mode::Replace,
+            Mode::List,
+        ] {
+            starts.extend(tables.mode_for(mode, scope));
+        }
+    }
+    for binding in bindings {
+        for action in binding.program.iter() {
+            if let super::actions::Action::Invocation(invocation) = action
+                && invocation.id() == CommandId::Editor(EditorCommand::ModeEnter)
+                && let P::OptionalText(Some(name))
+                | P::TemporaryMode(name)
+                | P::OneCommandMode(name) = invocation.parameters()
+            {
+                starts.extend(tables.graph.id(name));
+            }
+        }
+    }
+    starts
+        .into_iter()
+        .flat_map(|start| tables.graph.binding_chain(start).collect::<Vec<_>>())
+        .filter_map(|id| tables.graph.get(id).map(|mode| mode.name().to_owned()))
+        .collect()
+}
+
 /// Runtime plugin views get ordinary named children, never a scope overlay.
 pub(super) fn plugin_bindings(
     map: &mut super::Keymap,
-    bindings: Vec<Binding>,
+    bindings: Vec<(Binding, Option<String>)>,
 ) -> anyhow::Result<Vec<Binding>> {
     let Some(base) = map.overrides.1.as_ref() else {
-        return Ok(bindings);
+        return Ok(bindings.into_iter().map(|(binding, _)| binding).collect());
     };
     let mut tables = (**base).clone();
     let mut definitions = tables.definitions.clone();
@@ -1083,7 +1704,7 @@ pub(super) fn plugin_bindings(
     }
     let previous_plugin_modes = std::mem::take(&mut tables.plugin_modes);
     let mut result = Vec::new();
-    for binding in bindings {
+    for (binding, command) in bindings {
         let mut owners = HashSet::new();
         for &mode in binding.modes {
             if let BindingScope::Plugin(plugin) = binding.scope {
@@ -1132,7 +1753,7 @@ pub(super) fn plugin_bindings(
         for owner in owners {
             let mut copy = binding.clone();
             copy.binding_mode = Some(owner.into());
-            result.push(copy);
+            result.push((copy, command.clone()));
         }
     }
     let configuration_properties = tables.graph.configuration_properties.clone();
@@ -1148,8 +1769,12 @@ pub(super) fn plugin_bindings(
     tables.graph.configuration_properties = configuration_properties;
     tables.graph.motion_shorthand_modes = motion_shorthand_modes;
     tables.definitions = definitions;
-    // Reject collisions before inheritance suppresses duplicates.
-    for binding in &result {
+    // Reject collisions before inheritance suppresses duplicates. A table
+    // entry that binds the same keys to the same command alone, and is read
+    // in this owner, is the person's spelling of the registered key: the
+    // registered copy yields to it here and stays everywhere else.
+    let mut kept = Vec::with_capacity(result.len());
+    for (binding, command) in result {
         let id = tables
             .graph
             .id(binding
@@ -1157,16 +1782,36 @@ pub(super) fn plugin_bindings(
                 .as_deref()
                 .expect("named plugin binding"))
             .expect("declared plugin mode");
-        anyhow::ensure!(
-            !tables.indices(&map.bindings, id).iter().any(|&index| {
-                let other = &map.bindings[index];
+        let colliding = tables
+            .indices(&map.bindings, id)
+            .iter()
+            .map(|&index| &map.bindings[index])
+            .filter(|other| {
                 binding.sequence.starts_with(&other.sequence)
                     || other.sequence.starts_with(&binding.sequence)
-            }),
+            })
+            .collect::<Vec<_>>();
+        if colliding.is_empty() {
+            kept.push(binding);
+            continue;
+        }
+        let same_entry = |other: &&Binding| {
+            other.configured_actions
+                && other.sequence == binding.sequence
+                && other.program.len() == 1
+                && matches!(
+                    other.program.get(0).map(super::actions::Action::target),
+                    Some(super::BindingTarget::PluginName(name))
+                        if command.as_deref() == Some(name.as_str())
+                )
+        };
+        anyhow::ensure!(
+            colliding.iter().all(same_entry),
             "plugin binding collision: {}",
             binding.sequence
         );
     }
+    let result = kept;
     for (index, binding) in result.iter().enumerate() {
         for other in &result[..index] {
             let (global, scoped) = match (binding.scope, other.scope) {
@@ -1248,7 +1893,7 @@ mod tests {
     #[test]
     fn direct_imports_do_not_leak_retained_defaults_from_other_buffer_types() {
         let map = compile(
-            "modes: {source: {inherits: modal-keys}, normal: {inherits: null, use-bindings: [source]}}\nbuffer-types: {text: {normal: normal}, directory: {normal: source, select: directory-select, insert: insert, replace: replace}}\nkeys: {preset: null, bind: {normal: {':': open-command-palette}}}",
+            "key-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, text-normal: {inherits: null, use-bindings: [source], bind: {':': open-command-palette}}, source: {inherits: modal}}\nbuffer-types: {text: {normal: text-normal}, directory: {normal: source, select: directory-select, insert: text-insert, replace: text-replace}}\nkeys: {preset: null}",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1271,21 +1916,20 @@ mod tests {
         use crate::command::EditorCommand as C;
         use crate::keymap::BindingTarget;
         let source = r#"
-modes:
-  extra: {}
-  first: {inherits: extra, use-bindings: [second], motions: extend, after-each: [move-left]}
-  second: {}
-  custom: {inherits: normal, use-bindings: [first, second]}
+key-tables:
+  extra: {bind: {F9: move-down}}
+  first:
+    inherits: extra
+    use-bindings: [second]
+    motions: extend
+    after-each: [move-left]
+    bind: {F6: move-left, F7: move-right, F8: null}
+  second: {bind: {F6: move-right, F10: move-up}}
+  custom: {inherits: text-normal, use-bindings: [first, second], bind: {F7: move-up}}
+  text-normal: {bind: {F8: move-right}}
   child: {inherits: custom}
 buffer-types:
-  text: {normal: child, select: select, insert: insert, replace: replace}
-keys:
-  bind:
-    extra: {F9: move-down}
-    first: {F6: move-left, F7: move-right, F8: null}
-    second: {F6: move-right, F10: move-up}
-    custom: {F7: move-up}
-    normal: {F8: move-right}
+  text: {normal: child, select: text-select, insert: text-insert, replace: text-replace}
 "#;
         let compiled = compile(source);
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -1331,7 +1975,7 @@ keys:
     #[test]
     fn retained_scope_menus_have_one_effective_label() {
         let map = compile(
-            "modes: {custom: {}}\nbuffer-types: {text: {normal: custom, select: select, insert: insert, replace: replace}}\nkeys: {bind: {custom: {':': open-command-palette}}}",
+            "key-tables: {custom: {bind: {':': open-command-palette}}}\nbuffer-types: {text: {normal: custom, select: text-select, insert: text-insert, replace: text-replace}}",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         let prefix = KeySequence::parse("Space b").unwrap();
@@ -1350,7 +1994,7 @@ keys:
         use crate::keymap::BindingTarget;
         for window in ["Ctrl-w", "Ctrl-a"] {
             let source = format!(
-                "modes:\n  typing: {{inherits: insert, unbound-keys: pass-to-buffer}}\nbuffer-types:\n  text: {{normal: normal, select: select, insert: typing, replace: replace}}\nkeys:\n  window: {window}\n  bind:\n    typing: {{Ctrl-w: delete-word-backward}}\n"
+                "key-tables:\n  scribe: {{inherits: text-insert, unbound-keys: pass-to-buffer, bind: {{Ctrl-w: delete-word-backward}}}}\nbuffer-types:\n  text: {{normal: text-normal, select: text-select, insert: scribe, replace: text-replace}}\nkeys:\n  variables: {{Window: {window}}}\n"
             );
             let compiled = compile(&source);
             assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -1381,9 +2025,9 @@ keys:
         }
         // A preset already containing the leaf keeps its physical command
         // when a user's window setting moves only the menu prefixes.
-        let preset = compile("keys: {bind: {insert: {Ctrl-w: delete-word-backward}}}");
+        let preset = compile("key-tables: {text-insert: {bind: {Ctrl-w: delete-word-backward}}}");
         assert!(preset.errors.is_empty(), "{:?}", preset.errors);
-        let remap = serde_yaml::from_str("keys: {window: Ctrl-a}").unwrap();
+        let remap = serde_yaml::from_str("keys: {variables: {Window: Ctrl-a}}").unwrap();
         let remapped = configured::compile_configuration(&remap, &preset.keymap);
         assert!(remapped.errors.is_empty(), "{:?}", remapped.errors);
         assert!(
@@ -1397,7 +2041,7 @@ keys:
             Lookup::Prefix(_)
         ));
         let conflict = compile(
-            "keys: {bind: {insert: {Ctrl-w: delete-word-backward, 'Ctrl-w z': move-left}}}",
+            "key-tables: {text-insert: {bind: {Ctrl-w: delete-word-backward, 'Ctrl-w z': move-left}}}",
         );
         assert!(!conflict.errors.is_empty());
     }
@@ -1428,7 +2072,7 @@ keys:
         }
         bindings.insert("F6".into(), "yank".into());
         let source = format!(
-            "buffer-types:\n  text: {{normal: normal}}\nkeys:\n  bind:\n    normal: {}",
+            "buffer-types:\n  text: {{normal: text-normal, insert: null, replace: null}}\nkey-tables:\n  text-normal: {{bind: {}}}",
             serde_json::to_string(&bindings).unwrap()
         );
         let result = compile(&source);
@@ -1441,14 +2085,14 @@ keys:
         );
         // An unrelated valid key survives rollback of a broken role map.
         let rejected = compile(
-            "buffer-types:\n  text: {normal: normal}\nkeys:\n  bind:\n    normal: {F6: yank}\n",
+            "buffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkey-tables:\n  text-normal: {bind: {F6: yank}}\n",
         );
         assert!(
             rejected
                 .errors
                 .iter()
                 .any(|e| e.contains("buffer type \"text\"")
-                    && e.contains("mode \"normal\"")
+                    && e.contains("mode \"text-normal\"")
                     && e.contains("key")
                     && e.contains("role")),
             "{:?}",
@@ -1476,7 +2120,7 @@ keys:
             program::{Condition, Program},
         };
         let result = compile(
-            "modes:\n  extra: {}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n  bind:\n    normal: {F6: open-command-palette}\n    extra: {F7: yank}\n",
+            "key-tables:\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-normal: {bind: {F6: open-command-palette}}\n  extra: {bind: {F7: yank}}\nbuffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\n",
         );
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         let mut map = (*result.keymap).clone();
@@ -1508,7 +2152,7 @@ keys:
         let normal = map
             .bindings
             .iter()
-            .position(|b| b.binding_mode.as_deref() == Some("normal"))
+            .position(|b| b.binding_mode.as_deref() == Some("text-normal"))
             .unwrap();
         map.bindings[normal].program = enter("extra");
         let errors = role_target_errors(&map);
@@ -1524,18 +2168,13 @@ keys:
     #[test]
     fn cached_empty_children_preserve_tombstones_and_ancestor_prefixes() {
         let map = compile(
-            "modes:
-  ancestor: {inherits: normal}
-  parent: {inherits: ancestor}
-  child: {inherits: parent}
+            "key-tables:
+  ancestor: {inherits: text-normal, bind: {'F6 z': move-left}}
+  parent: {inherits: ancestor, bind: {F6: move-right}}
+  child: {inherits: parent, bind: {F6: null}}
   empty-child: {inherits: child, unbound-keys: pass-to-buffer}
 buffer-types:
-  text: {normal: empty-child, select: select, insert: insert, replace: replace}
-keys:
-  bind:
-    ancestor: {'F6 z': move-left}
-    parent: {F6: move-right}
-    child: {F6: null}
+  text: {normal: empty-child, select: text-select, insert: text-insert, replace: text-replace}
 ",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
@@ -1573,7 +2212,9 @@ keys:
 
     #[test]
     fn normal_is_text_only_and_common_reaches_terminal() {
-        let map = compile("keys:\n  bind:\n    normal: {F6: move-left}\n    common: {F7: save}\n");
+        let map = compile(
+            "key-tables:\n  text-normal: {bind: {F6: move-left}}\n  common: {bind: {F7: save}}\n",
+        );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         let key = KeySequence::parse("F6").unwrap();
         assert!(matches!(
@@ -1596,7 +2237,7 @@ keys:
     #[test]
     fn custom_start_inherits_and_exact_null_does_not_reveal_parent() {
         let map = compile(
-            "modes:\n  custom: {inherits: normal}\nbuffer-types:\n  text: custom\nkeys:\n  bind:\n    custom: {h: null, F6: move-up}\n",
+            "key-tables:\n  custom: {inherits: text-normal, bind: {h: null, F6: move-up}}\nbuffer-types:\n  text: custom\n",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1618,7 +2259,7 @@ keys:
     #[test]
     fn property_overlay_preserves_parent_and_old_scopes_are_reported() {
         let map = compile(
-            "modes:\n  normal: {unbound-keys: pass-to-buffer}\nkeys:\n  scopes: {markdown: {normal: {F6: move-left}}}\n",
+            "key-tables:\n  text-normal: {unbound-keys: pass-to-buffer}\nkeys:\n  scopes: {markdown: {normal: {F6: move-left}}}\n",
         );
         assert_eq!(map.errors.len(), 1, "{:?}", map.errors);
         assert!(map.errors[0].contains("removed in 0.5"));
@@ -1630,7 +2271,7 @@ keys:
         let graph = map.keymap.mode_graph().unwrap();
         assert_eq!(
             graph
-                .get(graph.id("normal").unwrap())
+                .get(graph.id("text-normal").unwrap())
                 .unwrap()
                 .unbound_keys(),
             super::super::mode_graph::UnboundKeys::PassToBuffer
@@ -1639,7 +2280,7 @@ keys:
     #[test]
     fn normal_only_mapping_can_replace_defaults_without_unavailable_role_exits() {
         let map = compile(
-            "buffer-types:\n  text: {normal: normal}\nkeys:\n  preset: null\n  bind:\n    normal: {F6: open-command-palette}\n",
+            "buffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-normal: {bind: {F6: open-command-palette}}\n",
         );
         assert!(map.errors.is_empty(), "{:?}", map.errors);
         assert!(matches!(
@@ -1664,13 +2305,15 @@ keys:
         for source in [
             "buffer-types: {text: {normal: list}}",
             "buffer-types: {text: {normal: session-manager}}",
-            "modes: {custom: {inherits: list}}",
-            "modes: {custom: {inherits: session-manager}}",
+            "key-tables: {custom: {inherits: list}}",
+            "key-tables: {custom: {inherits: session-manager}}",
         ] {
             let map = compile(source);
             assert!(!map.errors.is_empty(), "{source}");
             assert!(
-                map.errors.iter().any(|error| error.contains("UI-owned")),
+                map.errors
+                    .iter()
+                    .any(|error| error.contains("overlay list")),
                 "{:?}",
                 map.errors
             );
@@ -1684,10 +2327,10 @@ keys:
     #[test]
     fn invalid_rule_keeps_independent_rules_in_other_inheritance_chains() {
         let map = compile(
-            "keys:\n  bind:\n    normal: {F6: move-left, 'h z': move-right}\n    directory: {'h z': move-right, h: null}\n",
+            "key-tables:\n  text-normal: {bind: {F6: move-left, 'h z': move-right}}\n  directory-normal: {bind: {'h z': move-right, h: null}}\n",
         );
         assert_eq!(map.errors.len(), 1, "{:?}", map.errors);
-        assert!(map.errors[0].contains("bind.normal.h z"));
+        assert!(map.errors[0].contains("key-tables.text-normal.bind.h z"));
         assert!(
             matches!(map.keymap.lookup(Mode::Normal, &KeySequence::parse("F6").unwrap()), Lookup::Exact(binding) if binding.target == super::super::BindingTarget::Editor(crate::command::EditorCommand::MoveLeft))
         );
@@ -1708,13 +2351,13 @@ keys:
     #[test]
     fn child_conflict_does_not_reject_a_shadowed_ancestor_rule() {
         let map = compile(
-            "keys:\n  bind:\n    normal: {F6: move-left}\n    select: {F6: move-up, 'F6 z': move-right}\n",
+            "key-tables:\n  text-normal: {bind: {F6: move-left}}\n  text-select: {bind: {F6: move-up, 'F6 z': move-right}}\n",
         );
         assert_eq!(map.errors.len(), 2, "{:?}", map.errors);
         assert!(
             map.errors
                 .iter()
-                .all(|error| error.starts_with("bind.select."))
+                .all(|error| error.starts_with("key-tables.text-select.bind."))
         );
         for mode in [Mode::Normal, Mode::Select] {
             assert!(

@@ -2506,7 +2506,7 @@ fn leader_digits_jump_without_opening_the_manager_in_both_modal_modes() {
 #[test]
 fn direct_session_bindings_follow_the_leader_and_require_persistent_mode() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Ctrl-x\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
@@ -4437,7 +4437,7 @@ fn session_actions_end_with_the_manager_chords_whichever_row_is_selected() {
 fn configured_session_menu_arming_navigation_and_stale_identity_follow_actions() {
     let (mut app, root) =
         session_manager_with_running_and_stopped_rows("configured-session-menu", true);
-    let compiled = crate::keymap::configured::compile(&serde_yaml::from_str("ui: {session-actions: {accept: [F8], next: [F6], previous: [F5], back: [F7], cancel: [F10]}}").unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile(&serde_yaml::from_str("control-tables: {list-actions: {Any-Enter: null, F8: accept, j: null, Any-Down: null, Any-Ctrl-n: null, F6: next, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F5: previous, Any-Tab: null, F7: back, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F10: cancel}}").unwrap(), &app.keymap);
     assert!(compiled.errors.is_empty());
     app.keymap = compiled.keymap;
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
@@ -4501,7 +4501,7 @@ fn force_close_draws_its_question_before_a_key_can_answer_it() {
         let (mut app, root) =
             session_manager_with_running_and_stopped_rows("force-close-question", true);
         let cancel = if accept == "F8" {
-            let source = "ui: {session-actions: {accept: [F8], back: [F7], cancel: [F10]}}";
+            let source = "control-tables: {list-actions: {Any-Enter: null, F8: accept, Any-Tab: null, F7: back, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F10: cancel}}";
             let compiled = crate::keymap::configured::compile(
                 &serde_yaml::from_str(source).unwrap(),
                 &app.keymap,
@@ -4665,16 +4665,19 @@ fn force_close_withdraws_its_question() {
 
 #[cfg(unix)]
 fn configure_session_navigation(app: &mut App, owner: &str, cancel: &str) {
+    // The two session lists share the table `session-picker`.
     let browse = if owner == "session-directory" {
-        ", enter-directory: [F9]"
+        ", F9: enter-directory"
     } else {
         ""
     };
     let source = format!(
-        "bind: {{list: {{Enter: null, Down: list-close}}}}\nui: {{{owner}: {{accept: [F8], cancel: [{cancel}], next: [F6], previous: [F5], page-up: [F3], page-down: [F4], first: [F1], last: [F2], backspace: [F7]{browse}}}}}"
+        "key-tables: {{list: {{bind: {{Enter: null, Down: list-close}}}}, session-picker: {{bind: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Any-Down: null, Any-Ctrl-n: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, Any-PageUp: null, Any-Ctrl-u: null, Any-PageDown: null, Any-Ctrl-d: null, Any-Home: null, Any-End: null, Any-Backspace: null, Any-Tab: null, Leader: null, F8: accept, {cancel}: cancel, F6: next, F5: previous, F3: page-up, F4: page-down, F1: first, F2: last, F7: backspace{browse}}}}}}}"
     );
-    let compiled =
-        crate::keymap::configured::compile(&serde_yaml::from_str(&source).unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str(&source).unwrap(),
+        &app.keymap,
+    );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;
 }
@@ -4705,7 +4708,9 @@ fn configured_session_directory_actions_preserve_text_browsing_and_switch_target
     press(&mut app, ' ');
     assert_eq!(app.list.as_ref().unwrap().filter, " ");
     key(&mut app, KeyCode::Function(7), Modifiers::NONE);
-    key(&mut app, KeyCode::Char('e'), Modifiers::SUPER);
+    // A key with Super types nothing (the text rule).
+    key(&mut app, KeyCode::Char('x'), Modifiers::SUPER);
+    key(&mut app, KeyCode::Char('e'), Modifiers::NONE);
     key(&mut app, KeyCode::Backspace, Modifiers::NONE);
     assert_eq!(app.list.as_ref().unwrap().filter, "e");
     key(&mut app, KeyCode::Function(7), Modifiers::NONE);
@@ -4841,8 +4846,9 @@ fn configured_session_inventory_actions_preserve_incarnation_and_dynamic_report_
 fn remapped_session_strip_activation_keeps_the_presented_target() {
     let (mut app, geometry, click) = clickable_session_strip();
     let target = app.workspace_rows[2].selection();
-    let section = serde_yaml::from_str("pointer: {session-activate: [Ctrl-MiddleClick]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {sessions: {Any-LeftClick: null, Ctrl-MiddleClick: session-activate}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     let view = app.prepare_view(geometry);

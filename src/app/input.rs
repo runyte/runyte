@@ -3,31 +3,27 @@
 //! Input ownership, key dispatch, command execution, prompts, and confirmations.
 
 // Application-module dependencies:
-#[cfg(any(unix, windows))]
-use super::parse_session_number;
+use super::control_input::Surface;
 use super::{
     ActiveGrammar, App, AppCapabilitySnapshot, ApplyReport, ArgumentKind, Axis, BTreeMap,
     BufferKind, COMMAND_PATH_HINT_LIMIT, COMMANDS, Capabilities, ColonCommand, CommandArguments,
     CommandAvailability, CommandExecutionContext, CommandId, CommandInvocation, CommandMatch,
     CommandOutcome, CommandOutcomeHint, CommandRefusal, CommandState, CommandUnavailable,
-    CompletionSource, ContentAlignment, DEFAULT_MACRO_REGISTER, DeletionAuthorization,
-    DeletionMode, DelimiterPair, DiffScope, Edge, EditorCommand, EditorIntent, EntryKind,
-    FileObservation, FilePicker, FinderTarget, FsOperation, GeneratedViewIdentity, GrammarContext,
-    GrammarNotice, GrammarOutput, HOVER_PEEK_ROWS, HashSet, HelpInvocation, InputEvent,
-    InputGrammar, Instant, InvocationParameters, KeyCode, KeySequence, KeyStroke, Keymap,
-    LineDirection, ListPicker, LspCommand, MaximizedView, Mode, Modifiers, Motion, Offset, Path,
-    PathBuf, PathHint, PickerTarget, PointerDrag, PointerEvent, PointerEventKind, PointerOutcome,
-    PreparedView, ProgramAction, ProgramActionMenu, ProgramChoice, ProgramOwner, PromptKind, Range,
-    RangeIntent, RequestKind, Result, SearchMode, SearchQuery, Selection, SelectionSemantics,
-    SettingId, SettingType, SettingValue, SignatureContext, StashScope, SyntaxObject,
-    SyntaxObjectPart, SyntaxSelectionTransform, SystemClipboard, TextObjectPart, ViewAlignment,
-    buffer_language, char_to_byte, display_path, enclosing_area, expand_home_path, external_open,
-    hint_is_not_before, hover_content_rows, is_identifier, is_path_separator,
-    is_path_token_boundary, is_word_completion_character, keymap_for, mapped_applied_path,
-    persistent_session_availability, pointer_pane, pointer_resize_pair, prompt_backspace,
-    prompt_delete, prompt_delete_range, prompt_insert, prompt_left, prompt_right,
-    prompt_word_backward, prompt_word_forward, quote_path_hint, rect_contains, resolve_command,
-    resolved_operation_path, row_characters, unclosed_or_complete_quoted_path,
+    CompletionSource, ContentAlignment, DEFAULT_MACRO_REGISTER, DeletionMode, DelimiterPair,
+    DiffScope, Edge, EditorCommand, EditorIntent, EntryKind, FsOperation, GeneratedViewIdentity,
+    GrammarContext, GrammarNotice, GrammarOutput, HOVER_PEEK_ROWS, HashSet, HelpInvocation,
+    InputEvent, InputGrammar, Instant, InvocationParameters, KeyCode, KeySequence, KeyStroke,
+    Keymap, LineDirection, ListPicker, LspCommand, MaximizedView, Mode, Modifiers, Motion, Offset,
+    Path, PathBuf, PathHint, PickerTarget, PointerDrag, PointerEvent, PointerEventKind,
+    PointerOutcome, PreparedView, ProgramChoice, ProgramOwner, PromptKind, Range, RangeIntent,
+    RequestKind, Result, SearchMode, Selection, SelectionSemantics, SettingId, SignatureContext,
+    StashScope, SyntaxObject, SyntaxObjectPart, SyntaxSelectionTransform, SystemClipboard,
+    TextObjectPart, ViewAlignment, buffer_language, char_to_byte, display_path, enclosing_area,
+    expand_home_path, external_open, hint_is_not_before, hover_content_rows, is_identifier,
+    is_path_separator, is_path_token_boundary, is_word_completion_character, keymap_for,
+    mapped_applied_path, persistent_session_availability, pointer_pane, pointer_resize_pair,
+    rect_contains, resolve_command, resolved_operation_path, row_characters,
+    unclosed_or_complete_quoted_path,
 };
 
 /// Why Git commands are refused in a project found outside Git. It names the
@@ -44,9 +40,7 @@ pub(super) const TREE_DOUBLE_CLICK_INTERVAL: std::time::Duration =
 
 impl App {
     pub(super) fn key_text(&self, template: &str) -> String {
-        crate::key_spelling::resolve(template, self.keymap())
-            .expect("actionable-message key markers must resolve")
-            .text
+        crate::key_spelling::resolve_text(template, self.keymap())
     }
 
     /// Returns the registry used by this editor instance.
@@ -147,6 +141,13 @@ impl App {
         }
         match self.grammar.kind() {
             crate::command::GrammarKind::Runyte if self.uses_modal_input() => Some(self.mode),
+            // While typing, the hints show once a prefix is pending, as in
+            // Normal: any prefix of a typing table opens them.
+            crate::command::GrammarKind::Runyte
+                if self.accepts_text_input() && !self.grammar.pending_sequence().is_empty() =>
+            {
+                Some(self.mode)
+            }
             crate::command::GrammarKind::Runyte => None,
         }
     }
@@ -155,7 +156,9 @@ impl App {
     pub fn key_hint_mode_for_key(&self, key: KeyStroke) -> Option<Mode> {
         if self.jump.is_none()
             && self.accepts_text_input()
-            && (key.canonical_for_binding() == self.keymap.window_prefix()
+            && (self
+                .current_binding_mode()
+                .is_some_and(|mode| self.keymap.is_typing_prefix(mode, key))
                 || !self.grammar.pending_sequence().is_empty())
         {
             return Some(self.mode);
@@ -700,7 +703,7 @@ impl App {
         None
     }
 
-    fn command_hint_count(&self) -> usize {
+    pub(super) fn command_hint_count(&self) -> usize {
         if let Some(hints) = self.matching_plugin_hints() {
             return hints.len();
         }
@@ -740,32 +743,9 @@ impl App {
 
     /// Whether the next key, typed or replayed, reaches the list layer.
     pub(super) fn list_layer_reads_keys(&self) -> bool {
-        self.list.is_some()
-            && !self.context_overlay_active()
+        !self.context_overlay_active()
             && self.plugins.input.is_none()
-            && self.plugins.provider_reload.is_none()
-            && self.plugins.provider_overwrite.is_none()
-            && !self.session_inventory_open()
-            && !self.session_directory_chooser_open()
-            && self.merge_ui.review.is_none()
-            && self.directory_tree_delete.is_none()
-            && self.directory_tree_destination.is_none()
-            && self.fs_confirmation.is_none()
-            && self.directory_reload_confirmation.is_none()
-            && self.file_reload_confirmation.is_none()
-            && self.git_discard_confirmation.is_none()
-            && self.git_stash_confirmation.is_none()
-            && self.git_branch_switch.is_none()
-            && self.git_branch_deletion.is_none()
-            && self.git_pull_rebase.is_none()
-            && self.git_worktree_removal.is_none()
-            && self.list_close.is_none()
-            && self.buffer_discard_confirmation.is_none()
-            && self.context_action_menu.is_none()
-            && self.program_action_menu.is_none()
-            && self.path_action_menu.is_none()
-            && self.path_popup.is_none()
-            && self.picker.is_none()
+            && self.key_surface() == Some(Surface::List)
     }
 
     pub(super) fn fresh_physical_approval_key(&self, input: &InputEvent) -> bool {
@@ -774,15 +754,19 @@ impl App {
         };
         let plain_enter = key.code == KeyCode::Enter && key.modifiers.is_empty();
         if self.list_input_active() {
-            return match self.list_input_action(*key) {
-                Some(super::language_workflows::ListInputAction::Binding {
-                    binding,
-                    registry_key,
-                }) if binding.can_start_with(EditorCommand::ListAccept) => {
-                    plain_enter
-                        || self
-                            .keymap
-                            .list_key_is_configured(self.list_binding_scope(), registry_key)
+            // A sequence is classified by the binding its last key completes.
+            if self.list_input_action(*key)
+                == Some(super::language_workflows::ListInputAction::ReturnToManager)
+            {
+                return false;
+            }
+            return match self.list_key_binding(*key) {
+                Some(binding) if binding.can_start_with(EditorCommand::ListAccept) => {
+                    (plain_enter && self.live_list_pending().is_none())
+                        || self.keymap.list_sequence_is_configured(
+                            self.list_binding_scope(),
+                            &binding.sequence,
+                        )
                 }
                 _ => false,
             };
@@ -798,7 +782,7 @@ impl App {
         {
             use crate::keymap::ui::Action;
             let owner = self.prompt_ui_owner();
-            self.keymap.ui().lookup(owner, *key) == Some(Action::Accept)
+            self.control_action(owner, *key) == Some(Action::Accept)
                 && (plain_enter
                     || self
                         .keymap
@@ -840,7 +824,9 @@ impl App {
         let previous = self.plugin_physical_input;
         self.plugin_physical_input = false;
         let previous_fresh = std::mem::replace(&mut self.fresh_key_input, false);
+        let previous_repeated = std::mem::replace(&mut self.repeated_key, true);
         let result = self.handle_frontend_input(input, approval, false);
+        self.repeated_key = previous_repeated;
         self.fresh_key_input = previous_fresh;
         self.plugin_physical_input = previous;
         if result.is_ok() && repeated_provider_accept {
@@ -887,10 +873,16 @@ impl App {
         if !matches!(input, InputEvent::Pointer(_)) {
             self.refused_repeat = false;
         }
+        // Text, a paste or a pointer event ends a pending control sequence.
+        self.drop_pending_control_for(&input);
+        // Pane geometry resolves its own sequences (`control_input`). A key
+        // it reads spends a context review's prefix beneath it.
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            self.drop_context_review_prefix();
             return self.handle_input_inner(input, false);
         }
         if self.context_overlay_active() {
+            self.drop_pending_control();
             self.handle_context_input(input, approval);
             return Ok(());
         }
@@ -906,7 +898,8 @@ impl App {
             self.cancel_pointer_drag_preserving_pane_release();
         }
         if self.macro_replay.is_some() {
-            if matches!(&input, InputEvent::Key(key) if self.keymap.ui().lookup(
+            self.drop_pending_control();
+            if matches!(&input, InputEvent::Key(key) if self.control_lookup(
                 crate::keymap::ui::Owner::MacroReplay, *key,
             ) == Some(crate::keymap::ui::Action::Cancel))
             {
@@ -919,14 +912,18 @@ impl App {
         if reload_owned_input && self.plugins.provider_reload.is_some() {
             self.last_interaction = Instant::now();
             if approval {
-                self.handle_provider_reload_input(input);
+                self.handle_provider_input(input, fresh)?;
+            } else {
+                self.drop_pending_control();
             }
             return Ok(());
         }
         if overwrite_owned_input && self.plugins.provider_overwrite.is_some() {
             self.last_interaction = Instant::now();
             if approval {
-                self.handle_provider_overwrite_input(input);
+                self.handle_provider_input(input, fresh)?;
+            } else {
+                self.drop_pending_control();
             }
             return Ok(());
         }
@@ -934,23 +931,28 @@ impl App {
         // original ownership latched so the same event cannot approve another
         // surface that replaced it (or enter a newly started macro).
         if (reload_owned_input || overwrite_owned_input) && self.plugin_has_input_surface() {
+            self.drop_pending_control();
             self.last_interaction = Instant::now();
             return Ok(());
         }
         if self.plugins.input.is_some() {
             self.last_interaction = Instant::now();
             let previous = self.plugin_physical_input;
-            self.handle_plugin_input(input, fresh);
+            let result = self.handle_plugin_frontend_input(input, fresh);
             self.plugin_physical_input = previous;
-            return Ok(());
+            return result;
         }
         if self.list_close.is_some() && !fresh {
+            self.drop_pending_control();
             return Ok(());
         }
         // Dropped here, a repeat is not recorded either, for a macro to accept.
         if !fresh && matches!(&input, InputEvent::Key(key) if self.key_accepts_decision(*key)) {
             // The tree asks its question on the interaction line.
             self.refused_repeat = self.tree_interaction().is_none();
+            // A held key cannot complete an approval, and the prefix it
+            // would have completed goes with it.
+            self.drop_pending_control();
             return Ok(());
         }
         self.handle_input_inner(input, false)
@@ -958,14 +960,17 @@ impl App {
 
     pub(super) fn handle_replayed_input(&mut self, input: InputEvent) -> Result<()> {
         if self.context_overlay_active() || self.list_close.is_some() {
+            self.drop_pending_control();
             return Ok(());
         }
         self.prompt_input_error = None;
         self.refused_repeat = false;
+        self.drop_pending_control_for(&input);
         if self.plugins.provider_reload.is_some()
             || self.plugins.provider_overwrite.is_some()
             || self.plugins.input.is_some()
         {
+            self.drop_pending_control();
             self.cancel_plugin_validation_intent();
             return Ok(());
         }
@@ -1038,12 +1043,8 @@ impl App {
         let recording_before = self.recording_macro;
         let recordable = !matches!(input, InputEvent::Pointer(_));
         let recorded_input = input.clone();
-        let result = if self.placement_preview.is_some() {
-            self.handle_placement_input(input);
-            Ok(())
-        } else if self.pane_resize.is_some() {
-            self.handle_resize_input(input);
-            Ok(())
+        let result = if self.pane_resize.is_some() || self.placement_preview.is_some() {
+            self.handle_pane_geometry_input(input)
         } else {
             match input {
                 InputEvent::Key(key) => {
@@ -1141,7 +1142,14 @@ impl App {
     ) -> Result<PointerOutcome> {
         self.exclude_change_unit();
         if self.pane_resize.is_some() || self.placement_preview.is_some() {
-            return Ok(PointerOutcome::Unchanged);
+            // The previews ignore the pointer, but a press ends a prefix.
+            let dropped = matches!(event.kind, PointerEventKind::Down(_))
+                && self.pending_control.take().is_some();
+            return Ok(if dropped {
+                PointerOutcome::Changed
+            } else {
+                PointerOutcome::Unchanged
+            });
         }
         use crate::keymap::pointer_actions::{Action as PointerAction, Trigger};
         let bindings = self.keymap.pointer().clone();
@@ -1208,6 +1216,7 @@ impl App {
             return Ok(PointerOutcome::Unchanged);
         }
         self.plugins.foreground_generation += 1;
+        self.drop_pending_control();
         if !self.pointer_drag_matches(event) {
             self.pointer_autoscroll = None;
         }
@@ -2282,7 +2291,11 @@ impl App {
         }
     }
 
-    fn handle_key_stroke(&mut self, mut key: KeyStroke) -> Result<()> {
+    fn handle_key_stroke(&mut self, key: KeyStroke) -> Result<()> {
+        // A key no control reads ends a control's prefix.
+        if self.reading_surface().is_none() {
+            self.drop_pending_control();
+        }
         if self.grammar.awaiting_character().is_some()
             && self
                 .active()
@@ -2299,93 +2312,32 @@ impl App {
             && character.is_control()
             && self.has_single_line_text_input()
         {
+            // Text ends a control's prefix, as typed and pasted text do.
+            self.drop_pending_control();
             return self.handle_text(&character.to_string());
         }
-        if self.plugins.provider_reload.is_some() || self.plugins.provider_overwrite.is_some() {
-            return Ok(());
-        }
-        if self.session_inventory_open() {
-            return self.handle_session_inventory_key(key);
-        }
-        if self.session_directory_chooser_open() {
-            return self.handle_session_directory_key(key);
+        // The second layer of the owner stack (`control_input`): the first
+        // three surfaces read keys before the navigator is refreshed.
+        if let Some(
+            surface @ (Surface::Provider | Surface::SessionInventory | Surface::SessionDirectory),
+        ) = self.key_surface()
+        {
+            // A provider surface reads keys in the first layer only, from
+            // the physical frontend; a key that reaches it here blocks.
+            if surface == Surface::Provider {
+                self.drop_pending_control();
+            } else if self.route_control_key(surface, key)? {
+                return Ok(());
+            }
+            return self.dispatch_surface_key(surface, key);
         }
         self.refresh_navigator();
-        // The effective leader opens most application surfaces, so the same
-        // key closes a modal overlay that already owns input. Route it through Escape
-        // instead of clearing state here: settings previews, confirmations,
-        // and nested action menus each retain their existing cancellation
-        // semantics. Exact-text confirmations are the exception because a
-        // branch or path can legitimately contain a space.
-        let legacy_key = if key.canonical_for_binding() == self.keymap.leader()
-            && self.space_dismisses_input_overlay()
-        {
-            KeyStroke::new(KeyCode::Escape, Modifiers::NONE)
-        } else {
-            key
-        };
-        if self.merge_review_reads_keys() {
-            return self.handle_merge_review_key(key);
+        if let Some(surface) = self.key_surface() {
+            if self.route_control_key(surface, key)? {
+                return Ok(());
+            }
+            return self.dispatch_surface_key(surface, key);
         }
-        if self.directory_tree_delete.is_some() {
-            self.handle_tree_delete_key(key);
-            return Ok(());
-        }
-        if self.directory_tree_destination.is_some() {
-            return self.handle_tree_destination_key(key);
-        }
-        if self.fs_confirmation.is_some() {
-            return self.handle_fs_confirmation(key);
-        }
-        if self.directory_reload_confirmation.is_some() {
-            return self.handle_directory_reload_confirmation(key);
-        }
-        if self.file_reload_confirmation.is_some() {
-            return self.handle_file_reload_confirmation(key);
-        }
-        if self.git_discard_confirmation.is_some() {
-            return self.handle_git_discard_confirmation(key);
-        }
-        if self.git_stash_confirmation.is_some() {
-            return self.handle_git_stash_confirmation(key);
-        }
-        if self.git_branch_switch.is_some() {
-            return self.handle_branch_switch_confirmation(key);
-        }
-        if self.git_branch_deletion.is_some() {
-            return self.handle_branch_deletion_confirmation(key);
-        }
-        if self.git_pull_rebase.is_some() {
-            return self.handle_pull_rebase_confirmation(key);
-        }
-        if self.git_worktree_removal.is_some() {
-            return self.handle_worktree_removal_confirmation(key);
-        }
-        if self.list_close.is_some() {
-            return self.handle_list_close_key(key);
-        }
-        if self.buffer_discard_confirmation.is_some() {
-            return self.handle_buffer_discard_confirmation(key);
-        }
-        if self.context_action_menu.is_some() {
-            return self.handle_context_action_key(key);
-        }
-        if self.program_action_menu.is_some() {
-            return self.handle_program_action_key(key);
-        }
-        if self.path_action_menu.is_some() {
-            return self.handle_path_action_key(key);
-        }
-        if self.path_popup.is_some() {
-            return self.handle_path_popup_key(key);
-        }
-        if self.picker.is_some() {
-            return self.handle_picker(key);
-        }
-        if self.list.is_some() {
-            return self.handle_list_key(key);
-        }
-        key = legacy_key;
         // Live jump labels own the keyboard: every key either names a label or
         // dismisses them.
         if self.jump.is_some() {
@@ -2411,6 +2363,16 @@ impl App {
             return self.handle_editor_input(InputEvent::Key(key));
         }
 
+        // An entry whose condition does not hold is no entry, so its key does
+        // what an unbound key does: a terminal's program gets it below, and
+        // text does nothing with a key that types no character.
+        if self.grammar.pending_sequence().is_empty()
+            && self.active_terminal().is_none()
+            && self.key_entry_does_not_hold(key)
+        {
+            return Ok(());
+        }
+
         // A pending sequence is already owned by the editor grammar.
         if self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer
             && let Some(id) = self.active_terminal()
@@ -2419,16 +2381,12 @@ impl App {
                 self.current_binding_mode(),
                 key,
                 self.persistent_session,
-                self.config.editor.fast_pane_keys,
             ) == crate::keymap::terminal_input::Route::Child
         {
             return self.handle_terminal_key(id, key);
         }
 
-        if self
-            .keymap
-            .ui()
-            .lookup(crate::keymap::ui::Owner::ContextLauncher, key)
+        if self.control_lookup(crate::keymap::ui::Owner::ContextLauncher, key)
             == Some(crate::keymap::ui::Action::OpenActions)
             && !self.directory_tree.focused
             && self.uses_modal_input()
@@ -2444,6 +2402,11 @@ impl App {
             }
         }
 
+        if self.reading_surface() == Some(Surface::Prompt)
+            && self.route_control_key(Surface::Prompt, key)?
+        {
+            return Ok(());
+        }
         match self.mode {
             Mode::Command => self.handle_command(key),
             Mode::Insert | Mode::Replace | Mode::Normal | Mode::Select => {
@@ -2507,7 +2470,7 @@ impl App {
 
     pub(crate) fn hover_accepts_key(&self, key: KeyStroke) -> bool {
         use crate::keymap::ui::{Action, Owner};
-        self.keymap.ui().lookup(Owner::Hover, key) == Some(Action::Accept)
+        self.control_lookup(Owner::Hover, key) == Some(Action::Accept)
             && !self.has_input_overlay()
             && self.jump.is_none()
             && self.mode != Mode::Command
@@ -2530,10 +2493,7 @@ impl App {
         self.keymap
             .ui()
             .reachable_label(Owner::Hover, Action::Accept, None, |key| {
-                self.macro_replay.is_none()
-                    && self.hover_accepts_key(key)
-                    && !(key.canonical_for_binding() == self.keymap.leader()
-                        && self.space_dismisses_input_overlay())
+                self.macro_replay.is_none() && self.hover_accepts_key(key)
             })
     }
 
@@ -2592,7 +2552,7 @@ impl App {
         self.jump.is_none() && self.mode == Mode::Command
     }
 
-    fn reject_prompt_controls(&mut self, text: &str, message: &'static str) -> bool {
+    pub(super) fn reject_prompt_controls(&mut self, text: &str, message: &'static str) -> bool {
         if !text.chars().any(char::is_control) {
             return false;
         }
@@ -2651,15 +2611,8 @@ impl App {
             }
             return Ok(());
         }
-        if self.directory_tree_delete.is_some()
-            || self.directory_tree_destination.is_some()
-            || self.fs_confirmation.is_some()
-            || self.directory_reload_confirmation.is_some()
-            || self.list_close.is_some()
-            || self.buffer_discard_confirmation.is_some()
-            || self.context_action_menu.is_some()
-            || self.program_action_menu.is_some()
-        {
+        // Every other confirmation and action menu swallows text (#332).
+        if self.text_swallowed_by_a_control() {
             return Ok(());
         }
         if let Some(picker) = self.picker.as_mut() {
@@ -2682,8 +2635,8 @@ impl App {
             return Ok(());
         }
         if self.list.is_some() {
-            if self.buffer_action_menu.is_none()
-                && self.terminal_action_menu.is_none()
+            // An action menu over the list swallows text too (#332).
+            if self.list_menu_ui_owner().is_none()
                 && self
                     .list
                     .as_ref()
@@ -2787,6 +2740,29 @@ impl App {
                     }
                 });
             let resuming_program = self.grammar.program_description().is_some();
+            // A key whose binding names a plugin command that is not running
+            // says so and runs none of its steps. It falls through to nothing:
+            // the binding is the key's meaning whether or not the plugin runs.
+            if let InputEvent::Key(key) = &input
+                && !resuming_program
+                && self.grammar.awaiting_character().is_none()
+            {
+                let mut sequence = self.grammar.pending_sequence().clone();
+                sequence.push(*key);
+                let refusal = match self.lookup_active_binding(&sequence) {
+                    crate::keymap::Lookup::Exact(binding) => {
+                        self.binding_plugin_unavailable(binding)
+                    }
+                    _ => None,
+                };
+                if let Some(reason) = refusal {
+                    self.grammar.reset();
+                    self.drop_register_prefix();
+                    self.action_failed(reason);
+                    self.report_input_feedback();
+                    return Ok(());
+                }
+            }
             let context = GrammarContext::new(self.mode, self.key_binding_scope(), &self.keymap)
                 .with_binding_mode(self.current_binding_mode())
                 .with_submode(self.submode_return.is_some())
@@ -2891,9 +2867,20 @@ impl App {
                     self.end_program(true);
                     break;
                 }
+                // A key press approves only what its first action asks, as in
+                // lists and merge reviews: no later step of the binding, nor
+                // the rest of a program the key resumed, runs with the
+                // physical-input authority the key carried.
+                let acts = !matches!(
+                    intent,
+                    EditorIntent::EvaluateCondition(_) | EditorIntent::Notice(_)
+                );
                 command_outcome = self
                     .apply_editor_intent(intent, typed_character)?
                     .or(command_outcome);
+                if acts {
+                    self.plugin_physical_input = false;
+                }
                 self.reconcile_search_selection_presentation();
                 if self.prompt_continuation.is_some()
                     && matches!(command_outcome, Some(CommandOutcome::Prompt(_)))
@@ -3214,7 +3201,7 @@ impl App {
                 if exclusive.is_some()
                     && !crate::keymap::program::supports_exclusive(self.key_binding_scope())
                 {
-                    self.action_failed("exclusive is unavailable in this view");
+                    self.action_failed("exclusive is unavailable in this buffer type");
                     return Ok(None);
                 }
                 if extend.is_some()
@@ -3223,7 +3210,7 @@ impl App {
                         .descriptor()
                         .is_some_and(|d| d.supports_extend_in(self.key_binding_scope()))
                 {
-                    self.action_failed("extend is unavailable in this view");
+                    self.action_failed("extend is unavailable in this buffer type");
                     return Ok(None);
                 }
                 // A register left behind in another pane or buffer goes first, so
@@ -3525,382 +3512,26 @@ impl App {
         })
     }
 
+    /// The confirmation that reads the next key, if one does: a
+    /// confirmation surface of the owner stack (`control_input`).
     pub(super) fn confirmation_ui_owner(&self) -> Option<crate::keymap::ui::Owner> {
-        use crate::keymap::ui::Owner;
-        if self.context_overlay_active()
-            || self.plugins.input.is_some()
-            || self.plugins.provider_reload.is_some()
-            || self.plugins.provider_overwrite.is_some()
-            || self.session_inventory_open()
-            || self.session_directory_chooser_open()
-            || self.merge_ui.review.is_some()
-        {
+        if self.context_overlay_active() || self.plugins.input.is_some() {
             return None;
         }
-        if self.directory_tree_delete.is_some() {
-            return Some(Owner::TreeDelete);
-        }
-        if self.directory_tree_destination.is_some() {
-            return Some(Owner::TreeDestination);
-        }
-        if self.fs_confirmation.is_some() {
-            return Some(Owner::FilesystemConfirmation);
-        }
-        if self.directory_reload_confirmation.is_some()
-            || self.file_reload_confirmation.is_some()
-            || self.git_discard_confirmation.is_some()
-        {
-            return Some(Owner::Confirmation);
-        }
-        if self.git_stash_confirmation.is_some() {
-            return Some(Owner::StashConfirmation);
-        }
-        if self.git_branch_switch.is_some() || self.git_branch_deletion.is_some() {
-            return Some(Owner::TextConfirmation);
-        }
-        if self.git_pull_rebase.is_some() {
-            return Some(Owner::Confirmation);
-        }
-        if self.git_worktree_removal.is_some() {
-            return Some(Owner::TextConfirmation);
-        }
-        if self.list_close.is_some() {
-            return Some(Owner::ListClose);
-        }
-        self.buffer_discard_confirmation
-            .map(|_| Owner::Confirmation)
+        let surface = self
+            .key_surface()
+            .filter(|surface| surface.is_confirmation())?;
+        self.surface_owner(surface)
     }
 
     pub(super) fn confirmation_action(&self, key: KeyStroke) -> Option<crate::keymap::ui::Action> {
-        self.keymap.ui().lookup_with_leader(
-            self.confirmation_ui_owner()?,
-            key,
-            self.space_dismisses_input_overlay(),
-        )
+        let owner = self.confirmation_ui_owner()?;
+        self.control_action(owner, key)
     }
 
     pub(super) fn filesystem_permanent_choice(&self, key: KeyStroke) -> bool {
         self.confirmation_ui_owner() == Some(crate::keymap::ui::Owner::FilesystemConfirmation)
-            && self.confirmation_action(key).is_none()
-            && key.code == KeyCode::Char('P')
-            && key.modifiers.is_empty()
-    }
-
-    fn handle_fs_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::Action;
-        match self.confirmation_action(key) {
-            Some(Action::Cancel) => {
-                self.fs_confirmation = None;
-                self.status("filesystem plan cancelled");
-            }
-            Some(Action::Accept) => self.apply_fs_confirmation(DeletionMode::Trash),
-            Some(
-                action @ (Action::Next
-                | Action::Previous
-                | Action::PageDown
-                | Action::PageUp
-                | Action::First
-                | Action::Last),
-            ) => {
-                let confirmation = self.fs_confirmation.as_mut().unwrap();
-                let last = confirmation.plan.operations().len().saturating_sub(1);
-                confirmation.selected = match action {
-                    Action::Next => confirmation.selected.saturating_add(1).min(last),
-                    Action::Previous => confirmation.selected.saturating_sub(1),
-                    Action::PageDown => confirmation.selected.saturating_add(10).min(last),
-                    Action::PageUp => confirmation.selected.saturating_sub(10),
-                    Action::First => 0,
-                    Action::Last => last,
-                    _ => unreachable!(),
-                };
-            }
-            None if self.filesystem_permanent_choice(key) => {
-                self.apply_fs_confirmation(DeletionMode::Permanent)
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn handle_directory_reload_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
-            Some(crate::keymap::ui::Action::Cancel) => {
-                self.directory_reload_confirmation = None;
-                self.status("directory refresh cancelled");
-            }
-            Some(crate::keymap::ui::Action::Accept) => {
-                let Some(confirmation) = self.directory_reload_confirmation.take() else {
-                    return Ok(());
-                };
-                match confirmation.destination {
-                    // Discarding is what the navigation was waiting on, so it
-                    // resumes through the ordinary path with a clean buffer.
-                    Some(path) => {
-                        self.buffers[confirmation.buffer].mark_saved();
-                        self.open_document(path)?;
-                        if let Some(entry) = confirmation.focus_entry {
-                            self.focus_directory_entry(&entry);
-                        }
-                        self.enter_normal_mode();
-                    }
-                    None => self.reload_directory_buffer(confirmation.buffer)?,
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn handle_git_discard_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
-            Some(crate::keymap::ui::Action::Cancel) => {
-                self.git_discard_confirmation = None;
-                self.status("discard cancelled; nothing was changed");
-            }
-            Some(crate::keymap::ui::Action::Accept) => {
-                let Some(confirmation) = self.git_discard_confirmation.take() else {
-                    return Ok(());
-                };
-                self.apply_git_discard(confirmation.paths)?;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn handle_branch_deletion_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        let action = self.confirmation_action(key);
-        match action {
-            Some(crate::keymap::ui::Action::Cancel) => {
-                self.git_branch_deletion = None;
-                self.status("delete cancelled; the branch is still there");
-            }
-            Some(crate::keymap::ui::Action::Accept) => {
-                let valid = self
-                    .git_branch_deletion
-                    .as_ref()
-                    .is_some_and(|confirmation| {
-                        !confirmation.typed() || confirmation.input == confirmation.plan.branch
-                    });
-                if !valid {
-                    self.action_failed("type the exact branch name before deleting it");
-                    return Ok(());
-                }
-                let Some(confirmation) = self.git_branch_deletion.take() else {
-                    return Ok(());
-                };
-                let authorization = if confirmation.typed() {
-                    DeletionAuthorization::Typed
-                } else {
-                    DeletionAuthorization::Enter
-                };
-                match confirmation.cascade {
-                    Some(cascade) => {
-                        self.apply_branch_cascade(confirmation.plan, cascade, authorization)
-                    }
-                    None => self.apply_branch_deletion(confirmation.plan, authorization),
-                }
-            }
-            _ => {
-                if let Some(confirmation) = self.git_branch_deletion.as_mut()
-                    && confirmation.typed()
-                {
-                    edit_confirmation_text(
-                        &mut confirmation.input,
-                        &mut confirmation.cursor,
-                        action,
-                        key,
-                    );
-                    self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn handle_branch_switch_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        let action = self.confirmation_action(key);
-        match action {
-            Some(crate::keymap::ui::Action::Cancel) => {
-                if let Some(confirmation) = self.git_branch_switch.take() {
-                    self.status(confirmation.action.cancelled_message());
-                }
-            }
-            Some(crate::keymap::ui::Action::Accept) => {
-                let valid = self
-                    .git_branch_switch
-                    .as_ref()
-                    .is_some_and(|confirmation| confirmation.input == confirmation.action.branch());
-                if !valid {
-                    self.action_failed("type the exact branch name before switching branches");
-                    return Ok(());
-                }
-                let Some(confirmation) = self.git_branch_switch.take() else {
-                    return Ok(());
-                };
-                self.apply_branch_switch(confirmation.repository, confirmation.action);
-            }
-            _ => {
-                if let Some(confirmation) = self.git_branch_switch.as_mut() {
-                    edit_confirmation_text(
-                        &mut confirmation.input,
-                        &mut confirmation.cursor,
-                        action,
-                        key,
-                    );
-                    self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn handle_pull_rebase_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        let cancelled = match self.confirmation_action(key) {
-            Some(crate::keymap::ui::Action::Cancel) => true,
-            Some(crate::keymap::ui::Action::Accept) => {
-                if self.git_pull_rebase.take().is_some() {
-                    self.rebase_onto_upstream();
-                }
-                return Ok(());
-            }
-            _ => return Ok(()),
-        };
-        if cancelled && let Some(confirmation) = self.git_pull_rebase.take() {
-            // The fetch behind the refused pull already ran, so the branch list
-            // now shows the drift even though nothing was replayed.
-            self.status(format!(
-                "{} was left as it is, still {} commit(s) behind {}",
-                confirmation.branch, confirmation.behind, confirmation.upstream
-            ));
-        }
-        Ok(())
-    }
-
-    fn handle_worktree_removal_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        let action = self.confirmation_action(key);
-        match action {
-            Some(crate::keymap::ui::Action::Cancel) => {
-                let Some(confirmation) = self.git_worktree_removal.take() else {
-                    return Ok(());
-                };
-                self.status(format!(
-                    "remove cancelled; worktree {} was kept and no branch was deleted",
-                    crate::git::display_path(&confirmation.plan.path)
-                ));
-            }
-            Some(crate::keymap::ui::Action::Accept) => {
-                let valid = self
-                    .git_worktree_removal
-                    .as_ref()
-                    .is_some_and(|confirmation| {
-                        !confirmation.typed() || confirmation.input == confirmation.expected()
-                    });
-                if !valid {
-                    self.action_failed(
-                        "type the exact branch name or worktree path before removing it",
-                    );
-                    return Ok(());
-                }
-                let Some(confirmation) = self.git_worktree_removal.take() else {
-                    return Ok(());
-                };
-                let authorization = if confirmation.typed() {
-                    DeletionAuthorization::Typed
-                } else {
-                    DeletionAuthorization::Enter
-                };
-                #[cfg(windows)]
-                self.apply_worktree_removal(
-                    confirmation.plan,
-                    authorization,
-                    confirmation.reviewed_live,
-                );
-                #[cfg(not(windows))]
-                self.apply_worktree_removal(confirmation.plan, authorization);
-            }
-            _ => {
-                if let Some(confirmation) = self.git_worktree_removal.as_mut()
-                    && confirmation.typed()
-                {
-                    edit_confirmation_text(
-                        &mut confirmation.input,
-                        &mut confirmation.cursor,
-                        action,
-                        key,
-                    );
-                    self.confirmation_revision = self.confirmation_revision.wrapping_add(1);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn handle_buffer_discard_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
-            Some(crate::keymap::ui::Action::Cancel) => {
-                self.buffer_discard_confirmation = None;
-                self.status("discard cancelled");
-            }
-            Some(crate::keymap::ui::Action::Accept) => {
-                let Some(buffer) = self.buffer_discard_confirmation.take() else {
-                    return Ok(());
-                };
-                self.discard_buffer_changes(buffer)?;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn handle_file_reload_confirmation(&mut self, key: KeyStroke) -> Result<()> {
-        match self.confirmation_action(key) {
-            Some(crate::keymap::ui::Action::Cancel) => {
-                self.file_reload_confirmation = None;
-                self.status("reload cancelled");
-            }
-            Some(crate::keymap::ui::Action::Accept) => {
-                let Some(mut confirmation) = self.file_reload_confirmation.take() else {
-                    return Ok(());
-                };
-                if confirmation.buffer >= self.buffers.len()
-                    || self.closed_buffers.contains(&confirmation.buffer)
-                {
-                    self.action_failed("the file buffer was closed; reload cancelled");
-                    return Ok(());
-                }
-                let Some(current) =
-                    self.buffers[confirmation.buffer].observe_now(confirmation.buffer)
-                else {
-                    self.action_failed(
-                        "the buffer is no longer an ordinary file; reload cancelled",
-                    );
-                    return Ok(());
-                };
-                if current.generation != confirmation.generation
-                    || current.path != confirmation.path
-                {
-                    self.action_failed("the file baseline changed; review reload again");
-                    return Ok(());
-                }
-                if current.observation != confirmation.observation {
-                    self.apply_file_observation(current.clone());
-                    if matches!(current.observation, FileObservation::Text { .. })
-                        && self.buffers[confirmation.buffer]
-                            .external_file_status()
-                            .is_stale()
-                    {
-                        confirmation.observation = current.observation;
-                        self.file_reload_confirmation = Some(confirmation);
-                    }
-                    self.action_failed("the file changed again on disk; review reload again");
-                    return Ok(());
-                }
-                self.install_file_reload(confirmation.buffer, &confirmation.observation)?;
-            }
-            _ => {}
-        }
-        Ok(())
+            && self.confirmation_action(key) == Some(crate::keymap::ui::Action::AcceptPermanent)
     }
 
     pub(super) fn apply_fs_confirmation(&mut self, deletion: DeletionMode) {
@@ -4260,541 +3891,6 @@ impl App {
     /// Whether the active buffer has a server that finished its handshake.
     pub(super) fn has_language_server(&self) -> bool {
         self.active_server_capabilities().is_some()
-    }
-
-    pub(crate) fn prompt_ui_owner(&self) -> crate::keymap::ui::Owner {
-        use crate::keymap::ui::Owner;
-        match self.prompt_kind {
-            PromptKind::Command => Owner::CommandPrompt,
-            PromptKind::ExternalProgram => Owner::ProgramPrompt,
-            PromptKind::FinderPath
-            | PromptKind::DirectoryTreeAction(super::TreePromptAction::Move) => Owner::PathPrompt,
-            _ => Owner::TextPrompt,
-        }
-    }
-
-    fn handle_command(&mut self, key: KeyStroke) -> Result<()> {
-        if self.prompt_kind != PromptKind::Command {
-            return self.handle_search_prompt(key);
-        }
-        use crate::keymap::ui::Action;
-        let action = self.keymap.ui().lookup(self.prompt_ui_owner(), key);
-        if let Some(action) = action
-            && self.handle_prompt_action(action)?
-        {
-            return Ok(());
-        }
-        match action {
-            Some(Action::Accept) => {
-                if self
-                    .matching_path_hints()
-                    .is_some_and(|hints| self.palette_enter_accepts_path_hint(&hints))
-                {
-                    self.complete_selected_command();
-                    return Ok(());
-                }
-                // Completion or a prefilled prompt may supply text without a
-                // paste event. Never execute an undisplayed control suffix.
-                if self.reject_prompt_controls(
-                    &self.command.clone(),
-                    "Control characters are not allowed; input was not submitted",
-                ) {
-                    return Ok(());
-                }
-                let command =
-                    if matches!(self.command.split_whitespace().next(), Some("pipe" | "|")) {
-                        self.command.trim_start()
-                    } else {
-                        self.command.trim()
-                    }
-                    .to_owned();
-                if command.is_empty() {
-                    return Ok(());
-                }
-                let name = command.split_whitespace().next().unwrap_or_default();
-                let spec = resolve_command(name);
-                let plugin = self.plugin_command_named(name);
-                let description = if let Some(spec) = spec {
-                    spec.description.to_owned()
-                } else if let Some(plugin) = plugin {
-                    plugin.description.clone()
-                } else {
-                    self.complete_selected_command();
-                    return Ok(());
-                };
-                let availability =
-                    spec.map(|spec| self.command_capabilities().command_availability(spec));
-                if let Some(CommandAvailability::Unavailable(reason)) = availability {
-                    // The palette leaves this command out, so while it is
-                    // open nothing on screen could say why Enter did
-                    // nothing. Close it as an attempted command does and
-                    // echo the refusal in the interaction line instead.
-                    // Nothing runs, so this ends as a cancelled prompt does.
-                    self.command.clear();
-                    self.command_cursor = 0;
-                    self.command_selection = 0;
-                    self.command_selection_anchor = None;
-                    let selection = self.prompt_selection.take();
-                    self.set_editing_role(Mode::Normal);
-                    self.collapse_prompt_selection(selection);
-                    self.mark_unavailable(reason.clone());
-                    self.report_completed_action(
-                        &format!(":{name}"),
-                        &description,
-                        CommandOutcome::Unavailable(reason),
-                    );
-                    if let Some(mode) = self.grammar.preferred_mode() {
-                        self.set_editing_role(mode);
-                    }
-                    return Ok(());
-                }
-                let has_argument = command
-                    .split_once(char::is_whitespace)
-                    .is_some_and(|(_, argument)| !argument.trim().is_empty());
-                if let Some(spec) = spec
-                    && !has_argument
-                    && (spec.arguments.is_required()
-                        || (spec.id
-                            == CommandId::Colon(crate::command::ColonCommand::ChangeDirectory)
-                            && self.contextual_directory().is_none()))
-                {
-                    self.command = format!("{} ", spec.name);
-                    self.command_cursor = self.command.chars().count();
-                    self.command_selection = 0;
-                    return Ok(());
-                }
-                // Schema errors are correctable input, so unlike a successful
-                // command they leave the palette and its text open. This is
-                // also where argumentless commands reject accidental extras.
-                let invocation = match self.parse_command(&command) {
-                    Ok(invocation) => invocation,
-                    Err(error) => {
-                        self.action_failed(error.to_string());
-                        return Ok(());
-                    }
-                };
-                self.command.clear();
-                self.command_cursor = 0;
-                self.command_selection = 0;
-                self.set_editing_role(
-                    if matches!(
-                        invocation.id(),
-                        CommandId::Colon(
-                            ColonCommand::DescribeKey
-                                | ColonCommand::DescribeMode
-                                | ColonCommand::ActionBrowser
-                        )
-                    ) {
-                        self.prompt_origin_mode
-                    } else {
-                        Mode::Normal
-                    },
-                );
-                if matches!(
-                    invocation.id(),
-                    CommandId::Colon(
-                        ColonCommand::DescribeKey
-                            | ColonCommand::DescribeMode
-                            | ColonCommand::ActionBrowser
-                    )
-                ) {
-                    let name = self.prompt_origin_binding_mode.clone();
-                    self.restore_binding_mode(self.prompt_origin_mode, name.as_deref());
-                }
-                let outcome = self.execute(invocation)?;
-                self.report_completed_action(&format!(":{name}"), &description, outcome);
-                if let Some(mode) = self.grammar.preferred_mode()
-                    && (!matches!(self.mode, Mode::Command | Mode::List)
-                        && !self.accepts_text_input())
-                {
-                    self.set_editing_role(mode);
-                }
-            }
-            Some(Action::Previous) => self.select_previous_command(),
-            Some(Action::Next) => self.select_next_command(),
-            Some(Action::First) => {
-                self.command_selection = 0;
-                self.anchor_command_selection();
-            }
-            Some(Action::Last) => {
-                self.command_selection = self.command_hint_count().saturating_sub(1);
-                self.anchor_command_selection();
-            }
-            Some(Action::Complete) => self.complete_selected_command(),
-            None if matches!(key.code, KeyCode::Char(_))
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
-            {
-                let KeyCode::Char(ch) = key.code else {
-                    unreachable!()
-                };
-                prompt_insert(&mut self.command, self.command_cursor, ch);
-                self.command_cursor += 1;
-                self.command_selection = 0;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    pub(crate) fn picker_ui_owner(&self) -> crate::keymap::ui::Owner {
-        if self.finder.is_some() {
-            crate::keymap::ui::Owner::Finder
-        } else {
-            crate::keymap::ui::Owner::FilePicker
-        }
-    }
-
-    fn handle_picker(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::Action;
-        let owner = self.picker_ui_owner();
-        let leader_active = self
-            .picker
-            .as_ref()
-            .is_some_and(|picker| picker.query.is_empty());
-        let action = self
-            .keymap
-            .ui()
-            .lookup_with_leader(owner, key, leader_active);
-        if action == Some(Action::Cancel) {
-            self.close_file_picker();
-            return Ok(());
-        }
-        // Pacing holds a ranked answer back from the reader, never from the
-        // reader's own keys. Every key but a query edit reads the list —
-        // moving the selection, opening a row, switching mode — and reads it
-        // as the ranker last left it, so nothing is accepted from a list that
-        // has already been answered.
-        if !edits_picker_query(key, action) {
-            self.publish_paced_picker_rows();
-        }
-
-        if action == Some(Action::ToggleMode) {
-            self.toggle_finder_mode();
-            return Ok(());
-        }
-        if self.finder.is_some() {
-            return self.handle_resource_picker(key, action);
-        }
-
-        let page = 10;
-        let mut selection_changed = false;
-        let mut query_changed = false;
-        let result: Result<Option<PickerTarget>> = match action {
-            Some(Action::Previous) => {
-                self.picker.as_mut().unwrap().up();
-                selection_changed = true;
-                Ok(None)
-            }
-            Some(Action::Next) => {
-                self.picker.as_mut().unwrap().down();
-                selection_changed = true;
-                Ok(None)
-            }
-            Some(Action::PageUp) => {
-                self.picker.as_mut().unwrap().page_up(page);
-                selection_changed = true;
-                Ok(None)
-            }
-            Some(Action::PageDown) => {
-                self.picker.as_mut().unwrap().page_down(page);
-                selection_changed = true;
-                Ok(None)
-            }
-            Some(Action::SplitHorizontal) => {
-                let target = self.picker.as_ref().and_then(FilePicker::selected_target);
-                if let Some(target) = target {
-                    self.close_file_picker();
-                    let was_showing = self.active().buffer;
-                    self.split(Axis::Vertical, Some(target.path.clone()))?;
-                    self.land_on_picker_target(&target, was_showing);
-                }
-                return Ok(());
-            }
-            Some(Action::SplitVertical) => {
-                let target = self.picker.as_ref().and_then(FilePicker::selected_target);
-                if let Some(target) = target {
-                    self.close_file_picker();
-                    let was_showing = self.active().buffer;
-                    self.split(Axis::Horizontal, Some(target.path.clone()))?;
-                    self.land_on_picker_target(&target, was_showing);
-                }
-                return Ok(());
-            }
-            Some(Action::TogglePreview) => {
-                let picker = self.picker.as_mut().unwrap();
-                picker.show_preview = !picker.show_preview;
-                Ok(None)
-            }
-            Some(Action::First) => {
-                self.picker.as_mut().unwrap().first();
-                selection_changed = true;
-                Ok(None)
-            }
-            Some(Action::Last) => {
-                self.picker.as_mut().unwrap().last();
-                selection_changed = true;
-                Ok(None)
-            }
-            Some(Action::MoveLeft) => {
-                self.picker.as_mut().unwrap().query_left();
-                Ok(None)
-            }
-            Some(Action::MoveRight) => {
-                self.picker.as_mut().unwrap().query_right();
-                Ok(None)
-            }
-            Some(Action::Backspace) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor > 0;
-                if self.file_scanner.is_some() {
-                    picker.backspace_query_unranked();
-                } else {
-                    picker.backspace_query();
-                }
-                selection_changed = query_changed;
-                Ok(None)
-            }
-            Some(Action::DeleteBackward) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor > 0;
-                if self.file_scanner.is_some() {
-                    picker.backspace_query_unranked();
-                } else {
-                    picker.backspace_query();
-                }
-                selection_changed = query_changed;
-                Ok(None)
-            }
-            Some(Action::Delete) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor < picker.query.chars().count();
-                if self.file_scanner.is_some() {
-                    picker.delete_query_unranked();
-                } else {
-                    picker.delete_query();
-                }
-                selection_changed = query_changed;
-                Ok(None)
-            }
-            Some(Action::DeleteWordBackward) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor > 0;
-                if self.file_scanner.is_some() {
-                    picker.delete_query_word_unranked();
-                } else {
-                    picker.delete_query_word();
-                }
-                selection_changed = query_changed;
-                Ok(None)
-            }
-            Some(Action::DeleteToEnd) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor < picker.query.chars().count();
-                if self.file_scanner.is_some() {
-                    picker.delete_query_end_unranked();
-                } else {
-                    picker.delete_query_end();
-                }
-                selection_changed = query_changed;
-                Ok(None)
-            }
-            Some(Action::MoveStart) => {
-                self.picker.as_mut().unwrap().query_cursor = 0;
-                Ok(None)
-            }
-            Some(Action::MoveEnd) => {
-                let picker = self.picker.as_mut().unwrap();
-                picker.query_cursor = picker.query.chars().count();
-                Ok(None)
-            }
-            Some(Action::Accept) => Ok(self.picker.as_ref().and_then(FilePicker::selected_target)),
-            None if matches!(key.code, KeyCode::Char(_))
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                let KeyCode::Char(character) = key.code else {
-                    unreachable!()
-                };
-                if self.file_scanner.is_some() {
-                    self.picker
-                        .as_mut()
-                        .unwrap()
-                        .insert_query_unranked(character);
-                } else {
-                    self.picker.as_mut().unwrap().insert_query(character);
-                }
-                selection_changed = true;
-                query_changed = true;
-                Ok(None)
-            }
-            _ => Ok(None),
-        };
-        self.restart_content_scan_if_needed();
-        if query_changed {
-            self.rank_resource_finder();
-        }
-        if selection_changed {
-            self.refresh_file_picker_preview();
-        }
-        if let Some(target) = result? {
-            self.close_file_picker();
-            let was_showing = self.active().buffer;
-            self.open_file(target.path.clone())?;
-            self.land_on_picker_target(&target, was_showing);
-        }
-        Ok(())
-    }
-
-    fn handle_resource_picker(
-        &mut self,
-        key: KeyStroke,
-        action: Option<crate::keymap::ui::Action>,
-    ) -> Result<()> {
-        use crate::keymap::ui::Action;
-        let page = 10;
-        let mut query_changed = false;
-        match action {
-            Some(Action::Previous) => {
-                self.finder.as_mut().unwrap().up();
-            }
-            Some(Action::Next) => {
-                self.finder.as_mut().unwrap().down();
-            }
-            Some(Action::PageUp) => {
-                self.finder.as_mut().unwrap().page_up(page);
-            }
-            Some(Action::PageDown) => {
-                self.finder.as_mut().unwrap().page_down(page);
-            }
-            Some(Action::First) => self.finder.as_mut().unwrap().first(),
-            Some(Action::Last) => self.finder.as_mut().unwrap().last(),
-            Some(Action::MoveLeft) => {
-                self.picker.as_mut().unwrap().query_left();
-            }
-            Some(Action::MoveRight) => {
-                self.picker.as_mut().unwrap().query_right();
-            }
-            Some(Action::Backspace) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor > 0;
-                if self.file_scanner.is_some() {
-                    picker.backspace_query_unranked();
-                } else {
-                    picker.backspace_query();
-                }
-            }
-            Some(Action::DeleteBackward) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor > 0;
-                if self.file_scanner.is_some() {
-                    picker.backspace_query_unranked();
-                } else {
-                    picker.backspace_query();
-                }
-            }
-            Some(Action::Delete) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor < picker.query.chars().count();
-                if self.file_scanner.is_some() {
-                    picker.delete_query_unranked();
-                } else {
-                    picker.delete_query();
-                }
-            }
-            Some(Action::DeleteWordBackward) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor > 0;
-                if self.file_scanner.is_some() {
-                    picker.delete_query_word_unranked();
-                } else {
-                    picker.delete_query_word();
-                }
-            }
-            Some(Action::DeleteToEnd) => {
-                let picker = self.picker.as_mut().unwrap();
-                query_changed = picker.query_cursor < picker.query.chars().count();
-                if self.file_scanner.is_some() {
-                    picker.delete_query_end_unranked();
-                } else {
-                    picker.delete_query_end();
-                }
-            }
-            Some(Action::MoveStart) => {
-                self.picker.as_mut().unwrap().query_cursor = 0;
-            }
-            Some(Action::MoveEnd) => {
-                let picker = self.picker.as_mut().unwrap();
-                picker.query_cursor = picker.query.chars().count();
-            }
-            Some(Action::SplitHorizontal) => {
-                let target = self
-                    .finder
-                    .as_ref()
-                    .zip(self.picker.as_ref())
-                    .and_then(|(finder, picker)| finder.selected_target(picker));
-                if let Some(FinderTarget::File(target)) = target {
-                    self.close_file_picker();
-                    let was_showing = self.active().buffer;
-                    self.split(Axis::Vertical, Some(target.path.clone()))?;
-                    self.land_on_picker_target(&target, was_showing);
-                }
-                return Ok(());
-            }
-            Some(Action::SplitVertical) => {
-                let target = self
-                    .finder
-                    .as_ref()
-                    .zip(self.picker.as_ref())
-                    .and_then(|(finder, picker)| finder.selected_target(picker));
-                if let Some(FinderTarget::File(target)) = target {
-                    self.close_file_picker();
-                    let was_showing = self.active().buffer;
-                    self.split(Axis::Horizontal, Some(target.path.clone()))?;
-                    self.land_on_picker_target(&target, was_showing);
-                }
-                return Ok(());
-            }
-            Some(Action::TogglePreview) => {
-                let picker = self.picker.as_mut().unwrap();
-                picker.show_preview = !picker.show_preview;
-            }
-            Some(Action::Accept) => {
-                if let (Some(finder), Some(picker)) = (self.finder.as_ref(), self.picker.as_ref())
-                    && let Some(target) = finder.selected_target(picker)
-                {
-                    self.activate_finder_target(target);
-                }
-                return Ok(());
-            }
-            None if matches!(key.code, KeyCode::Char(_))
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                let KeyCode::Char(character) = key.code else {
-                    unreachable!()
-                };
-                if self.file_scanner.is_some() {
-                    self.picker
-                        .as_mut()
-                        .unwrap()
-                        .insert_query_unranked(character);
-                } else {
-                    self.picker.as_mut().unwrap().insert_query(character);
-                }
-                query_changed = true;
-            }
-            _ => {}
-        }
-        self.restart_content_scan_if_needed();
-        if query_changed {
-            self.rank_resource_finder();
-        }
-        self.refresh_finder_preview();
-        Ok(())
     }
 
     /// Lands on what a picker row named: the line of a content match, or,
@@ -5426,6 +4522,7 @@ impl App {
             Command::HardWrap => self.hard_wrap_selections(self.config.editor.hard_wrap_width),
             Command::Reflow => self.reflow_selections(self.config.editor.hard_wrap_width),
             Command::InsertText => self.action_failed("insert-text requires a literal argument"),
+            Command::TerminalSendKey => self.action_failed("terminal-send-key requires a key"),
             Command::JoinSelections => self.open_step_prompt(command, PromptKind::JoinDelimiter),
             Command::JoinLines => self.join_lines(),
             Command::JoinLinesDown => self.join_lines_down(count),
@@ -5767,306 +4864,6 @@ impl App {
         Ok(())
     }
 
-    fn handle_search_prompt(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::Action;
-        let action = self.keymap.ui().lookup(self.prompt_ui_owner(), key);
-        if let Some(action) = action
-            && self.handle_prompt_action(action)?
-        {
-            return Ok(());
-        }
-        match action {
-            Some(Action::Accept) => {
-                let kind = self.prompt_kind;
-                if matches!(kind, PromptKind::CursorSearch { .. }) {
-                    return self.accept_cursor_search();
-                }
-                if kind == PromptKind::FinderPath
-                    && self
-                        .finder_path_hints()
-                        .is_some_and(|hints| self.finder_enter_accepts_path_hint(&hints))
-                {
-                    self.complete_selected_finder_path();
-                    return Ok(());
-                }
-                let value = if kind == PromptKind::ExternalProgram {
-                    self.selected_program_choice()
-                        .map_or_else(|| self.command.clone(), |choice| choice.launch_value())
-                } else {
-                    self.command.clone()
-                };
-                if self.reject_prompt_controls(
-                    &value,
-                    "Control characters are not allowed; input was not submitted",
-                ) {
-                    return Ok(());
-                }
-                if self.prompt_continuation.is_some() {
-                    return self.accept_step_prompt(value);
-                }
-                if let PromptKind::IndentationPattern(setting) = kind {
-                    if let Err(error) = crate::indentation::compile_pattern(&value) {
-                        self.action_failed(error);
-                        return Ok(());
-                    }
-                    self.finish_prompt();
-                    self.open_override_value(setting, crate::indentation::Scope::Files(value));
-                    return Ok(());
-                }
-                if let PromptKind::SettingValue(setting) | PromptKind::IndentationValue(setting) =
-                    kind
-                {
-                    let value = match setting.descriptor().value_type {
-                        SettingType::Integer { minimum, maximum } => {
-                            let Ok(number) = value.trim().parse::<usize>() else {
-                                self.action_failed(format!(
-                                    "{} must be an integer from {minimum} through {maximum}",
-                                    setting.descriptor().title
-                                ));
-                                return Ok(());
-                            };
-                            SettingValue::Integer(number)
-                        }
-                        SettingType::Text => SettingValue::Text(value),
-                        SettingType::KeyPreset
-                        | SettingType::Boolean
-                        | SettingType::Theme
-                        | SettingType::SessionStrip
-                        | SettingType::RunMode
-                        | SettingType::PaneStyle
-                        | SettingType::ExplorerSort
-                        | SettingType::Indent => {
-                            self.action_failed("this setting must be chosen from its list");
-                            return Ok(());
-                        }
-                    };
-                    if let Err(error) = setting.validate(&value, &self.config) {
-                        self.action_failed(error.to_string());
-                        return Ok(());
-                    }
-                    let saved = if matches!(kind, PromptKind::IndentationValue(_)) {
-                        if let Some(scope) = self.indentation_prompt_scope.clone() {
-                            self.persist_indentation_override(setting, scope, Some(value))
-                        } else {
-                            false
-                        }
-                    } else {
-                        self.persist_selected_setting(setting, value)
-                    };
-                    if saved {
-                        self.finish_prompt();
-                    }
-                    return Ok(());
-                }
-                // Taken before `close_prompt`, which drops them so an abandoned
-                // prompt cannot leave a file, or a branch, waiting behind the
-                // next one.
-                let target = self.external_target.take();
-                #[cfg(any(unix, windows))]
-                let session_rename_target = self.session_rename_target.take();
-                #[cfg(any(unix, windows))]
-                let session_number_target = self.session_number_target.take();
-                let terminal_rename_target = self.terminal_rename_target.take();
-                let directory_tree_prompt_target = self.directory_tree_prompt_target.take();
-                let start_point = self.git_branch_start.take();
-                let worktree_start = self.git_worktree_start.take();
-                let worktree_new_branch = self.git_worktree_new_branch.take();
-                let worktree_upstream = self.git_worktree_upstream.take();
-                // Taken so closing does not scroll back to where the prompt
-                // opened: an accepted search keeps the view it previewed.
-                let search_preview = self.take_search_preview();
-                self.finish_prompt();
-                if kind == PromptKind::ExternalProgram {
-                    if let Some(target) = target {
-                        self.open_externally(&target, value);
-                    }
-                } else if kind == PromptKind::Rename {
-                    if value.trim().is_empty() {
-                        self.action_failed("rename needs a new name");
-                    } else {
-                        self.lsp_rename(value);
-                    }
-                } else if kind == PromptKind::SessionRename {
-                    #[cfg(any(unix, windows))]
-                    if let Some(target) = session_rename_target {
-                        self.rename_selected_session(target, value);
-                    }
-                    #[cfg(not(any(unix, windows)))]
-                    self.action_failed("persistent mode is not yet supported on this platform");
-                } else if kind == PromptKind::SessionNumber {
-                    #[cfg(any(unix, windows))]
-                    if let Some(target) = session_number_target {
-                        match parse_session_number(&value) {
-                            Ok(number) => self.number_selected_session(target, number),
-                            Err(error) => self.action_failed(error),
-                        }
-                    }
-                    #[cfg(not(any(unix, windows)))]
-                    self.action_failed("persistent mode is not yet supported on this platform");
-                } else if let PromptKind::SaveClosePath { buffer, revision } = kind {
-                    self.save_close_path(buffer, revision, &value)?;
-                } else if kind == PromptKind::TerminalRename {
-                    if let Some(id) = terminal_rename_target {
-                        if value.trim().is_empty() {
-                            self.action_failed("a terminal name cannot be empty");
-                        } else {
-                            self.rename_terminal_id(id, &value);
-                        }
-                        // Back to where the rename was asked for. The list is
-                        // rebuilt after the rename so it shows the new name,
-                        // and no pane has changed what it is showing. An empty
-                        // list has nothing to return to, and its own "no
-                        // terminals" message would bury the failure that got
-                        // here.
-                        if !self.terminals.is_empty() {
-                            self.open_terminal_list();
-                        }
-                    }
-                } else if kind == PromptKind::NewBranch {
-                    if let Some(start_point) = start_point {
-                        self.create_branch(value, start_point);
-                    }
-                } else if kind == PromptKind::NewWorktreeBranch {
-                    let name = value.trim().to_owned();
-                    if name.is_empty() {
-                        self.action_failed("a new worktree branch needs a name");
-                    } else if let Some(start) = worktree_start {
-                        self.git_worktree_start = Some(start);
-                        self.git_worktree_new_branch = Some(name);
-                        self.git_worktree_upstream = worktree_upstream;
-                        self.open_prompt(PromptKind::WorktreeDestination);
-                    }
-                } else if kind == PromptKind::WorktreeDestination {
-                    if let Some(start) = worktree_start {
-                        self.create_worktree(value, start, worktree_new_branch, worktree_upstream);
-                    }
-                } else if kind == PromptKind::JoinDelimiter {
-                    // Deliberately before the shared empty-value refusal below:
-                    // an empty delimiter is the default answer, not a mistake.
-                    self.join_selections(&value);
-                } else if let PromptKind::GlobalSearch(mode) = kind {
-                    if value.is_empty() {
-                        self.action_failed("global search pattern is empty");
-                    } else {
-                        self.open_global_search(&value, mode);
-                    }
-                } else if let PromptKind::TerminalSearch(mode) = kind {
-                    if value.is_empty() {
-                        self.action_failed("terminal search pattern is empty");
-                    } else {
-                        self.search_terminal_review(&value, mode);
-                    }
-                } else if kind == PromptKind::FinderPath {
-                    if value.is_empty() {
-                        self.action_failed("finder path is empty");
-                    } else if let Err(error) = self
-                        .open_finder_path(Path::new(unclosed_or_complete_quoted_path(value.trim())))
-                    {
-                        self.action_failed(error.to_string());
-                    }
-                } else if kind == PromptKind::DirectoryTreeSearch {
-                    let result = self.directory_tree.search(&value);
-                    self.report_tree_search(result);
-                } else if let PromptKind::DirectoryTreeAction(action) = kind {
-                    if let Some(target) = directory_tree_prompt_target {
-                        self.accept_directory_tree_prompt(action, target, &value);
-                    }
-                } else if let PromptKind::FilterSelections { keep } = kind {
-                    if value.is_empty() {
-                        self.action_failed("filter pattern is empty");
-                    } else {
-                        self.filter_selections(keep, &value);
-                    }
-                } else {
-                    // Reaching here means `kind` is one of the three search
-                    // prompts: everything else was matched above. Wrapped in
-                    // `CommandState`/`report_completed_action` the same way a
-                    // key-bound search (`n`, `N`, `*`, `#`) already is, so a
-                    // failed or empty search echoes on the interaction line
-                    // instead of only reaching the retained notification.
-                    let state = CommandState::capture(self);
-                    if value.is_empty() {
-                        self.finish_search_preview(search_preview, false);
-                        self.action_failed("search pattern is empty");
-                    } else if let PromptKind::Search(mode) = kind {
-                        let region = self.scoping_region();
-                        let found = self.commit_search(SearchQuery {
-                            pattern: value,
-                            mode,
-                            region,
-                            whole_word: None,
-                        });
-                        self.finish_search_preview(search_preview, found);
-                    }
-                    let (spelling, description) = match kind {
-                        PromptKind::Search(SearchMode::Insensitive) => {
-                            ("s", "Search for text, ignoring case")
-                        }
-                        PromptKind::Search(SearchMode::Sensitive) => {
-                            ("S", "Search for text, matching case")
-                        }
-                        PromptKind::Search(SearchMode::Regex) => {
-                            ("/", "Search with a regular expression")
-                        }
-                        _ => unreachable!(
-                            "handle_search_prompt's catch-all only reaches search prompt kinds: {kind:?}"
-                        ),
-                    };
-                    let outcome = state.outcome(self, CommandOutcomeHint::Infer);
-                    self.report_completed_action(spelling, description, outcome);
-                }
-            }
-            Some(Action::Previous) if self.prompt_kind == PromptKind::ExternalProgram => {
-                self.command_selection = self.command_selection.saturating_sub(1);
-            }
-            Some(Action::Next) if self.prompt_kind == PromptKind::ExternalProgram => {
-                let last = self.matching_program_choices().len().saturating_sub(1);
-                self.command_selection = (self.command_selection + 1).min(last);
-            }
-            Some(Action::OpenActions) if self.prompt_kind == PromptKind::ExternalProgram => {
-                self.open_program_actions();
-            }
-            Some(Action::Previous)
-                if self.prompt_kind == PromptKind::FinderPath
-                    || self.prompt_kind
-                        == PromptKind::DirectoryTreeAction(super::TreePromptAction::Move) =>
-            {
-                self.command_selection = self.command_selection.saturating_sub(1);
-            }
-            Some(Action::Next)
-                if self.prompt_kind == PromptKind::FinderPath
-                    || self.prompt_kind
-                        == PromptKind::DirectoryTreeAction(super::TreePromptAction::Move) =>
-            {
-                let last = self
-                    .finder_path_hints()
-                    .map_or(0, |hints| hints.len().saturating_sub(1));
-                self.command_selection = (self.command_selection + 1).min(last);
-            }
-            Some(Action::Complete)
-                if self.prompt_kind == PromptKind::FinderPath
-                    || self.prompt_kind
-                        == PromptKind::DirectoryTreeAction(super::TreePromptAction::Move) =>
-            {
-                self.complete_selected_finder_path();
-            }
-            None if matches!(key.code, KeyCode::Char(_))
-                && !key
-                    .modifiers
-                    .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
-            {
-                let KeyCode::Char(ch) = key.code else {
-                    unreachable!()
-                };
-                prompt_insert(&mut self.command, self.command_cursor, ch);
-                self.command_cursor += 1;
-                self.command_selection = 0;
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
     /// Cached programs still reachable from what has been typed.
     pub fn matching_programs(&self) -> Vec<&str> {
         if self.prompt_kind != PromptKind::ExternalProgram {
@@ -6116,141 +4913,10 @@ impl App {
         choices
     }
 
-    fn selected_program_choice(&self) -> Option<ProgramChoice> {
+    pub(super) fn selected_program_choice(&self) -> Option<ProgramChoice> {
         self.matching_program_choices()
             .get(self.command_selection)
             .cloned()
-    }
-
-    fn open_program_actions(&mut self) {
-        let Some(choice) = self.selected_program_choice() else {
-            return;
-        };
-        let mut actions = Vec::new();
-        if choice.remembered {
-            actions.push(ProgramAction::Delete);
-        }
-        if !choice.is_default {
-            actions.push(ProgramAction::SetDefault);
-        }
-        if actions.is_empty() {
-            self.status("the system opener is already the default");
-            return;
-        }
-        self.program_action_menu = Some(ProgramActionMenu {
-            choice,
-            actions,
-            selected: 0,
-        });
-    }
-
-    fn handle_program_action_key(&mut self, key: KeyStroke) -> Result<()> {
-        use crate::keymap::ui::{Action, Owner};
-        match self.keymap.ui().lookup(Owner::ProgramActions, key) {
-            Some(Action::Cancel) => {
-                self.program_action_menu = None;
-            }
-            Some(Action::Next) => {
-                let menu = self.program_action_menu.as_mut().unwrap();
-                if !menu.actions.is_empty() {
-                    menu.selected = (menu.selected + 1) % menu.actions.len();
-                }
-            }
-            Some(Action::Previous) => {
-                let menu = self.program_action_menu.as_mut().unwrap();
-                if !menu.actions.is_empty() {
-                    menu.selected = (menu.selected + menu.actions.len() - 1) % menu.actions.len();
-                }
-            }
-            Some(Action::Accept) => {
-                let chosen = self.program_action_menu.as_ref().and_then(|menu| {
-                    menu.selected_action()
-                        .map(|action| (menu.choice.clone(), action))
-                });
-                if let Some((choice, action)) = chosen {
-                    self.run_program_action(&choice, action);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn run_program_action(&mut self, choice: &ProgramChoice, action: ProgramAction) {
-        let result = match action {
-            ProgramAction::Delete => self
-                .programs
-                .forget(&choice.program)
-                .map(|_| format!("forgot {}", choice.program)),
-            ProgramAction::SetDefault => {
-                let default = (!choice.system).then_some(choice.program.as_str());
-                self.programs
-                    .set_default(default)
-                    .map(|()| format!("{} is now the default application", choice.program))
-            }
-        };
-        match result {
-            Ok(status) => {
-                self.program_action_menu = None;
-                self.command.clear();
-                self.command_cursor = 0;
-                self.command_selection = 0;
-                self.status(status);
-            }
-            Err(error) => self.error_from("Runyte", "Program choice failed", error.to_string()),
-        }
-    }
-
-    /// Execute editing actions without synthesizing their old key spellings.
-    fn handle_prompt_action(&mut self, action: crate::keymap::ui::Action) -> Result<bool> {
-        use crate::keymap::ui::Action;
-        match action {
-            Action::Cancel => self.close_prompt(),
-            Action::Save => {
-                self.save(None, false)?;
-            }
-            Action::MoveLeft => {
-                self.command_cursor = prompt_left(&self.command, self.command_cursor)
-            }
-            Action::MoveRight => {
-                self.command_cursor = prompt_right(&self.command, self.command_cursor)
-            }
-            Action::MoveStart => self.command_cursor = 0,
-            Action::MoveEnd => self.command_cursor = self.command.chars().count(),
-            Action::WordLeft => {
-                self.command_cursor = prompt_word_backward(&self.command, self.command_cursor)
-            }
-            Action::WordRight => {
-                self.command_cursor = prompt_word_forward(&self.command, self.command_cursor)
-            }
-            Action::DeleteWordBackward => {
-                let start = prompt_word_backward(&self.command, self.command_cursor);
-                prompt_delete_range(&mut self.command, start, self.command_cursor);
-                self.command_cursor = start;
-            }
-            Action::DeleteToStart => {
-                prompt_delete_range(&mut self.command, 0, self.command_cursor);
-                self.command_cursor = 0;
-            }
-            Action::DeleteToEnd => {
-                let end = self.command.chars().count();
-                prompt_delete_range(&mut self.command, self.command_cursor, end);
-            }
-            Action::Backspace | Action::DeleteBackward => {
-                prompt_backspace(&mut self.command, &mut self.command_cursor);
-                if action == Action::Backspace {
-                    self.command_selection = 0;
-                }
-            }
-            Action::Delete | Action::DeleteForward => {
-                prompt_delete(&mut self.command, self.command_cursor);
-                if action == Action::Delete {
-                    self.command_selection = 0;
-                }
-            }
-            _ => return Ok(false),
-        }
-        Ok(true)
     }
 
     pub(super) fn open_prompt(&mut self, kind: PromptKind) {
@@ -6267,6 +4933,7 @@ impl App {
             self.prompt_selection = self.capture_prompt_selection();
         }
         self.set_editing_role(Mode::Command);
+        self.note_control_opened();
         self.prompt_kind = kind;
         self.command.clear();
         self.command_cursor = 0;
@@ -6654,6 +5321,13 @@ impl App {
             };
             return self.invoke_plugin_arguments(id, arguments);
         }
+        if let CommandId::PluginName(name) = id {
+            let arguments = match &parameters {
+                InvocationParameters::OptionalText(Some(text)) => text.as_str(),
+                _ => "",
+            };
+            return self.invoke_named_plugin(name, arguments);
+        }
         if let Some(unavailable) = unavailable {
             let CommandId::Editor(command) = id else {
                 unreachable!("only editor registry bindings carry availability")
@@ -6719,7 +5393,9 @@ impl App {
             _ => CommandOutcomeHint::Infer,
         };
         let execution_result = match id {
-            CommandId::Plugin(_) => unreachable!("handled before interactive dispatch"),
+            CommandId::Plugin(_) | CommandId::PluginName(_) => {
+                unreachable!("handled before interactive dispatch")
+            }
             CommandId::Editor(command) => {
                 self.execute_editor_invocation(command, parameters, execution)
             }
@@ -6826,11 +5502,30 @@ impl App {
             }
             return Ok(());
         }
+        // One key, through the native path typing it takes: no more than
+        // typing that key would do, from a replayed macro too.
+        if command == EditorCommand::TerminalSendKey
+            && let InvocationParameters::OptionalText(Some(value)) = &parameters
+        {
+            match (
+                self.active_terminal(),
+                crate::keymap::KeySequence::parse(value),
+            ) {
+                (Some(id), Ok(keys)) => {
+                    for &key in keys.as_slice() {
+                        self.handle_terminal_key(id, key)?;
+                    }
+                }
+                (None, _) => self.action_failed("terminal-send-key needs a terminal"),
+                (_, Err(error)) => self.action_failed(&error),
+            }
+            return Ok(());
+        }
         if command == EditorCommand::InsertText
             && let InvocationParameters::OptionalText(Some(value)) = &parameters
         {
             if !crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
-                self.action_failed("action is unavailable in this view");
+                self.action_failed("action is unavailable in this buffer type");
             } else if let Some(reason) = self.active_buffer().read_only_reason() {
                 self.action_failed(reason);
             } else {
@@ -7924,268 +6619,6 @@ impl App {
             }
         }
     }
-
-    fn select_next_command(&mut self) {
-        let count = self.command_hint_count();
-        if count > 0 {
-            self.command_selection = match self.current_command_row() {
-                Some(row) => (row + 1) % count,
-                None => 0,
-            };
-            self.anchor_command_selection();
-        }
-    }
-
-    fn select_previous_command(&mut self) {
-        let count = self.command_hint_count();
-        if count > 0 {
-            self.command_selection = match self.current_command_row() {
-                Some(row) => (row + count - 1) % count,
-                None => count - 1,
-            };
-            self.anchor_command_selection();
-        }
-    }
-
-    /// Which palette row is selected among `matches`.
-    ///
-    /// A command chosen by moving through the rows stays selected while the
-    /// rows shift beneath it, as they do when a job finishes or a terminal
-    /// closes with the palette open. Once that command is no longer offered
-    /// nothing is selected, so completing refuses rather than taking
-    /// whichever command moved into its row.
-    ///
-    /// Typing the exact spelling of a command that cannot run here selects
-    /// nothing either, until a row is chosen deliberately: the rows offered
-    /// are other commands, and completing to one of them would turn what was
-    /// typed into a different command.
-    pub fn selected_command_row(&self, matches: &[CommandMatch<'_>]) -> Option<usize> {
-        match &self.command_selection_anchor {
-            Some((text, id)) if *text == self.command => {
-                matches.iter().position(|matched| matched.spec.id == *id)
-            }
-            _ if self.typed_command_refusal().is_some() => None,
-            _ => (!matches.is_empty()).then(|| self.command_selection.min(matches.len() - 1)),
-        }
-    }
-
-    /// Why the command whose complete spelling is typed cannot run here, as
-    /// Enter would report it, or `None` when it can or none is typed.
-    fn typed_command_refusal(&self) -> Option<String> {
-        let typed = self.command.trim();
-        if typed.is_empty() || typed.contains(char::is_whitespace) {
-            return None;
-        }
-        if let Some(spec) = resolve_command(typed) {
-            let reason = self
-                .command_capabilities()
-                .command_availability(spec)
-                .reason()?
-                .to_owned();
-            return Some(format!("{} is unavailable: {reason}", spec.description));
-        }
-        // A plugin spelling, in `:` or `::`, is hidden by its own preflight.
-        let command = self.plugin_command_named(typed)?;
-        let error = self.plugin_command_preflight(command).err()?;
-        Some(format!("{} is unavailable: {error}", command.description))
-    }
-
-    /// The selected row of whichever rows the palette shows.
-    fn current_command_row(&self) -> Option<usize> {
-        if self.matching_plugin_hints().is_some() || self.matching_path_hints().is_some() {
-            return Some(self.command_selection);
-        }
-        self.selected_command_row(&self.matching_commands())
-    }
-
-    /// Remembers the command now selected, when the rows are commands.
-    fn anchor_command_selection(&mut self) {
-        self.command_selection_anchor =
-            if self.matching_plugin_hints().is_some() || self.matching_path_hints().is_some() {
-                None
-            } else {
-                self.matching_commands()
-                    .get(self.command_selection)
-                    .map(|matched| (self.command.clone(), matched.spec.id))
-            };
-    }
-
-    /// Accepts the selected finder-path row. The whole prompt is one path, so
-    /// nothing has to be quoted against a following argument.
-    fn complete_selected_finder_path(&mut self) {
-        let Some(hints) = self.finder_path_hints() else {
-            return;
-        };
-        let Some(hint) = hints.get(self.command_selection) else {
-            return;
-        };
-        self.command = hint.value.clone();
-        self.command_cursor = self.command.chars().count();
-        self.command_selection = 0;
-    }
-
-    pub(super) fn complete_selected_command(&mut self) {
-        if let Some(hints) = self.matching_plugin_hints() {
-            let Some(entry) = hints.get(self.command_selection) else {
-                return;
-            };
-            let name = self.command.split_once(char::is_whitespace).unwrap().0;
-            self.command = format!("{name} {}", entry.configured_id);
-            self.command_cursor = self.command.chars().count();
-            self.command_selection = 0;
-            return;
-        }
-        if let Some(hints) = self.matching_path_hints() {
-            let Some(hint) = hints.get(self.command_selection) else {
-                return;
-            };
-            let Some((name, argument)) = self.command.split_once(char::is_whitespace) else {
-                return;
-            };
-            let preferred_quote = argument
-                .trim_start()
-                .chars()
-                .next()
-                .filter(|character| matches!(character, '\'' | '"'));
-            let (argument, cursor_before_closing_quote) =
-                quote_path_hint(&hint.value, preferred_quote, hint.is_directory);
-            self.command = format!("{name} {argument}");
-            self.command_cursor =
-                self.command.chars().count() - usize::from(cursor_before_closing_quote);
-            self.command_selection = 0;
-            return;
-        }
-        if let Some((name, argument)) = self.command.split_once(char::is_whitespace)
-            && resolve_command(name)
-                .is_some_and(|spec| spec.id == CommandId::Colon(ColonCommand::Grammar))
-        {
-            let argument = argument.trim();
-            if let Some(grammar) = crate::command::GrammarKind::ALL
-                .iter()
-                .find(|grammar| grammar.name().starts_with(argument))
-            {
-                self.command = format!("{name} {grammar}");
-                self.command_cursor = self.command.chars().count();
-                self.command_selection = 0;
-            }
-            return;
-        }
-        if let Some((name, argument)) = self.command.split_once(char::is_whitespace)
-            && resolve_command(name)
-                .is_some_and(|spec| spec.id == CommandId::Editor(EditorCommand::ShowHelp))
-        {
-            let argument = argument.trim();
-            if let Some(topic) = crate::manual::ManualTopic::ALL
-                .iter()
-                .map(|topic| topic.slug())
-                .chain(std::iter::once("macros"))
-                .find(|topic| topic.starts_with(argument))
-            {
-                self.command = format!("{name} {topic}");
-                self.command_cursor = self.command.chars().count();
-                self.command_selection = 0;
-            }
-            return;
-        }
-        let matches = self.matching_commands();
-        let Some(matched) = self
-            .selected_command_row(&matches)
-            .and_then(|row| matches.get(row))
-            .cloned()
-        else {
-            drop(matches);
-            if let Some(refusal) = self.typed_command_refusal() {
-                // A hidden command typed in full is completed by nothing:
-                // the rows on offer are other commands.
-                self.mark_unavailable(refusal);
-            } else if self
-                .command_selection_anchor
-                .as_ref()
-                .is_some_and(|(text, _)| *text == self.command)
-            {
-                // The command chosen has gone since it was selected. Taking
-                // the row's new occupant would complete a command nobody
-                // chose, so the selection starts over instead.
-                self.command_selection = 0;
-                self.command_selection_anchor = None;
-                self.mark_unavailable("the selected command is no longer available here");
-            }
-            return;
-        };
-        let argument = self
-            .command
-            .split_once(char::is_whitespace)
-            .map(|(_, argument)| argument.trim_start().to_owned());
-        // Completing to the spelling the row shows, not the canonical name
-        // behind it, so Tab never rewrites what someone deliberately typed.
-        let name = matched.name.to_owned();
-        let accepts_arguments = matched.spec.arguments.accepts_arguments();
-        self.command = name;
-        if accepts_arguments {
-            self.command.push(' ');
-            if let Some(argument) = argument {
-                self.command.push_str(&argument);
-            }
-        }
-        self.command_cursor = self.command.chars().count();
-        self.command_selection = 0;
-    }
-}
-
-/// Whether a key in a picker only edits its query.
-///
-/// Query editing is the one thing a picker does that does not read the list,
-/// so it is also the only thing that may run against rows the ranker has
-/// already replaced. Caret movement is counted with the rest: publishing a
-/// held answer before it costs nothing and keeps the rule one line long.
-fn edits_picker_query(key: KeyStroke, action: Option<crate::keymap::ui::Action>) -> bool {
-    use crate::keymap::ui::Action;
-    matches!(
-        action,
-        Some(Action::Backspace | Action::Delete | Action::DeleteWordBackward | Action::DeleteToEnd)
-    ) || (action.is_none()
-        && matches!(key.code, KeyCode::Char(_))
-        && !key
-            .modifiers
-            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER))
-}
-
-fn edit_confirmation_text(
-    input: &mut String,
-    cursor: &mut usize,
-    action: Option<crate::keymap::ui::Action>,
-    key: KeyStroke,
-) {
-    use crate::keymap::ui::Action;
-    let mut characters = input.chars().collect::<Vec<_>>();
-    *cursor = (*cursor).min(characters.len());
-    match (action, key.code) {
-        (None, KeyCode::Char(character))
-            if !key
-                .modifiers
-                .intersects(Modifiers::CONTROL | Modifiers::ALT) =>
-        {
-            characters.insert(*cursor, character);
-            *cursor += 1;
-        }
-        (Some(Action::Backspace), _) if *cursor > 0 => {
-            let start = crate::grapheme::str_previous(input, *cursor);
-            characters.drain(start..*cursor);
-            *cursor = start;
-        }
-        (Some(Action::Delete), _) if *cursor < characters.len() => {
-            let end = crate::grapheme::str_next(input, *cursor);
-            characters.drain(*cursor..end);
-        }
-        (Some(Action::MoveLeft), _) => *cursor = crate::grapheme::str_previous(input, *cursor),
-        (Some(Action::MoveRight), _) => {
-            *cursor = crate::grapheme::str_next(input, *cursor).min(characters.len());
-        }
-        (Some(Action::MoveStart), _) => *cursor = 0,
-        (Some(Action::MoveEnd), _) => *cursor = characters.len(),
-        _ => return,
-    }
-    *input = characters.into_iter().collect();
 }
 
 fn insert_confirmation_text(input: &mut String, cursor: &mut usize, text: &str) {

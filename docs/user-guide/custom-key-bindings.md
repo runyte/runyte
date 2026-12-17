@@ -1,33 +1,38 @@
 ## Custom key bindings
 
 You can change almost any key in Runyte: move it, remove it, or make it do something
-else. Your keys live in the `keys` section of the [configuration
-file](configuration.md#where-the-configuration-lives). You write it by hand. The
-settings page can only choose the preset.
+else. Your keys live in the `key-tables` section of the [configuration
+file](configuration.md#where-the-configuration-lives), and what applies to all of
+them, such as the preset and the variables, in the `keys` section. Mouse gestures
+are in `pointer`. You write these by hand. The settings page can only choose the
+preset.
 
-#### bind, rebind or a macro?
+<a id="bind-rebind-or-a-macro"></a>
+#### bind, a variable or a macro?
 
 There are three ways to change what a key does:
 
 | | What it does | Use it to |
 | --- | --- | --- |
 | `bind` | Gives a key something to do | Add, change or remove a key. This is the one you need most of the time. |
-| `rebind` | Moves Runyte's keys to other keys | Move a whole menu, such as Git under `Space g`, without listing its keys |
+| A variable | Gives other keys to a name the preset's keys are written with | Move a whole menu, such as every key that starts with the leader, without listing its keys |
 | A macro | Makes a key press other keys | Repeat something you already type by hand |
 
 Here is one of each:
 
 ```yaml
 keys:
-  bind:
-    normal:
+  variables:
+    Leader: Ctrl-x                 # a variable: Space g g is now Ctrl-x g g
+key-tables:
+  text-normal:
+    bind:
       Alt-j: join-lines            # bind: this key runs this action
       F7: { macro-keys: "xd" }     # a macro: the same as typing x and then d
-  rebind:
-    Space g: Leader G              # rebind: the Git menu moves to Space G
 ```
 
-A macro also goes under `bind`, because you still say which key starts it.
+`bind` is in a **table**, here `text-normal`, which says where the key works. A macro
+also goes under `bind`, because you still say which key starts it.
 
 If both would work, choose an action instead of a macro. An action does the same
 thing whatever your keys are, and a macro changes when you change the keys it
@@ -38,10 +43,11 @@ presses.
 | [Basics](key-binding-basics.md) | Choose a preset, change and move keys, write macros. Enough for most people. |
 | [Syntax](key-binding-syntax.md) | Every word you can write, and why a key does what it does |
 | [Advanced](key-binding-advanced.md) | Keys that run several steps, and modes and presets of your own |
-| [Key binding reference](key-binding-reference.md) | Every setting, mode and buffer type, and both presets in full |
+| [Key binding reference](key-binding-reference.md) | Every setting, mode and buffer type, the control tables of prompts and menus, mouse gestures, and both presets in full |
 | [Action reference](actions-reference.md) | Every action you can bind |
 
-Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
+Upgrading a configuration from 0.5? See [Migrating to 0.6](migrating-to-0.6.md). From
+an earlier version, start with [Migrating to 0.5](migrating-to-0.5.md).
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Configuration](configuration.md) · [Next: Basics](key-binding-basics.md)
@@ -107,8 +113,8 @@ Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
 - <a id="removed-bundled-mode-actions"></a>[Removed bundled mode actions](migrating-to-0.5.md#removed-bundled-mode-actions)
 - <a id="programs-in-lists-and-merge-reviews"></a>[Programs in lists and merge reviews](key-binding-reference.md#programs-in-lists-and-merge-reviews)
 - <a id="prompts-menus-and-other-controls"></a>[Prompts, menus and other controls](key-binding-reference.md#prompts-menus-and-other-controls)
-  - <a id="the-owners"></a>[The owners](key-binding-reference.md#the-owners)
-  - <a id="the-leader-in-menus"></a>[The leader in menus](key-binding-reference.md#the-leader-in-menus)
+  - <a id="the-owners"></a>[The control tables](key-binding-reference.md#the-owners)
+  - <a id="the-leader-in-menus"></a>[The leader in controls](key-binding-reference.md#the-leader-in-menus)
   - <a id="completion"></a>[Completion](key-binding-reference.md#completion)
   - <a id="menus"></a>[Menus](key-binding-reference.md#menus)
   - <a id="confirmations"></a>[Confirmations](key-binding-reference.md#confirmations)
@@ -120,7 +126,9 @@ Upgrading a configuration from 0.4? See [Migrating to 0.5](migrating-to-0.5.md).
   - <a id="the-desktop-window"></a>[The desktop window](key-binding-reference.md#the-desktop-window)
   - <a id="pane-previews"></a>[Pane previews](key-binding-reference.md#pane-previews)
 - <a id="mouse-gestures"></a>[Mouse gestures](key-binding-reference.md#mouse-gestures)
-  - <a id="gesture-groups"></a>[Gesture groups](key-binding-reference.md#gesture-groups)
+  - [Pointer regions](key-binding-reference.md#pointer-regions)
+  - [Writing a gesture](key-binding-reference.md#writing-a-gesture)
+  - <a id="gesture-groups"></a>[Which entry decides](key-binding-reference.md#which-entry-decides)
   - <a id="which-gesture-wins"></a>[Which gesture wins](key-binding-reference.md#which-gesture-wins)
 - <a id="how-bindings-are-resolved"></a>[From the preset to your keys](key-binding-syntax.md#from-the-preset-to-your-keys)
 - <a id="complete-examples"></a>[Complete examples](key-binding-advanced.md#complete-examples)

@@ -12,7 +12,7 @@ run.
 
 - The Runyte preset's `namespaces:` section has 28 entries, each with `scope`,
   `modes`, `key`, `description` and an optional `capability`
-  (`src/keymap/presets/runyte.yaml`, parsed by `presets::compile_for_platform`
+  (`resources/key-tables/presets/runyte.yaml`, parsed by `presets::compile_for_platform`
   in `src/keymap/presets.rs` into `BindingNamespace`, `src/keymap.rs`). **[code]**
 - Every entry has `scope: global`. Modes are `[normal, select]` for 27 entries
   and `[insert, replace]` for the second `Ctrl-w`. **[code]**

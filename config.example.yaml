@@ -2,9 +2,9 @@
 
 # Copy to ~/.config/runyte/config.yaml.
 #
-# Themes and key bindings may also live in their own files beside this one,
-# themes.d/<name>.yaml and keybinds.d/*.yaml; see "Themes and key bindings in
-# their own files" in docs/user-guide/configuration.md.
+# Themes may also live in their own files beside this one, themes.d/<name>.yaml;
+# see "Themes, presets and macros in their own files" in
+# docs/user-guide/configuration.md.
 #
 # Run :config-reload after editing this file to apply it to a running editor.
 # editor.mouse, editor.font_size, lsp.enable, mode, and workspace.state are read at startup and
@@ -73,28 +73,33 @@ workspace:
 notifications:
   history_limit: 50
 
-# Remap built-in prefixes, descendants, and advertised aliases. Left sides
-# always use default spellings; Leader and Window on right sides expand to the
-# configured one-key prefixes. See docs/user-guide/custom-key-bindings.md.
+# Variables are names for keys. The presets write their menus with Leader
+# (Space) and Window (Ctrl-w), so giving one other keys moves every key
+# written with it. A name of your own is a new variable for your own keys.
+# See docs/user-guide/key-binding-basics.md.
 # keys:
-#   leader: Ctrl-x
-#   window: Ctrl-a
-#   rebind:
-#     Space g: Leader G
-#     Space g l: Leader G c
-#     Ctrl-w x: Window e
-#     Space e: Space
-#     ",": F12
-#   bind:
-#     normal:
+#   variables:
+#     Leader: Ctrl-x
+#     Window: Ctrl-a
+#     Tools: Leader F5
+#
+# Your keys, one table for each mode they work in.
+# key-tables:
+#   text-normal:
+#     bind:
+#       F5: { menu: My tools }       # the title of the menu F5 opens
+#       F5 a: select-all
 #       X: extend-line-above
 #       Alt-x: select-line-up
 #       F6: [select-all, yank]       # keeps the selection and mode
 #       F7: { action: pipe, arg: sort }
 #       F8: null
-#     select:
+#       Tools a: select-all          # Ctrl-x F5 a with the variables above
+#   text-select:
+#     bind:
 #       X: extend-line-above
-#     insert:
+#   text-insert:
+#     bind:
 #       Ctrl-s: save
 # Action names, modes and sequence restrictions: :help key-actions
 

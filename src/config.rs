@@ -26,9 +26,9 @@ mod paths;
 mod terminal_palette;
 mod zenbones;
 
-pub use fragments::{KEYBINDS_DIRECTORY, MACROS_DIRECTORY, PREFIXES_FILE, THEMES_DIRECTORY};
+pub(crate) use fragments::merge_keys;
+pub use fragments::{MACROS_DIRECTORY, THEMES_DIRECTORY};
 pub use fragments::{PRESETS_DIRECTORY, PresetFile};
-pub(crate) use fragments::{key_files, merge_keys};
 pub use paths::default_config_root;
 
 /// What [`Config::reload`] read.
@@ -86,12 +86,57 @@ pub struct Config {
         skip_serializing_if = "Option::is_none"
     )]
     pub keys: Option<serde_yaml::Value>,
+    /// `key-tables`: each table's mode properties and its keys under
+    /// `bind`. Raw for the same reason as `keys`.
+    #[serde(
+        default,
+        rename = "key-tables",
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub tables: Option<serde_yaml::Value>,
+    /// The pointer tables: `pointer.REGION.GESTURE: ACTION`. Raw for the
+    /// same reason as `keys`; `keymap::pointer_tables` reads it.
     #[serde(
         default,
         deserialize_with = "deserialize_present_yaml_value",
         skip_serializing_if = "Option::is_none"
     )]
-    pub modes: Option<serde_yaml::Value>,
+    pub pointer: Option<serde_yaml::Value>,
+    /// The properties of each table in `key-tables`, which the keymap compiler
+    /// reads apart from the keys. Only `keymap::table_section::normalised`
+    /// sets it; no file can.
+    #[doc(hidden)]
+    #[serde(skip)]
+    pub table_properties: Option<serde_yaml::Value>,
+    /// A top-level `modes`, removed in 0.6: reported, never read, and written
+    /// back as it was.
+    #[serde(
+        default,
+        rename = "modes",
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub removed_modes: Option<serde_yaml::Value>,
+    /// A top-level `namespaces`, removed in 0.6: reported, never read, and
+    /// written back as it was. Menu titles are `{ menu: TITLE }` entries.
+    #[serde(
+        default,
+        rename = "namespaces",
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub removed_namespaces: Option<serde_yaml::Value>,
+    /// A top-level `tables`, the member's name before 0.6 was released: noted
+    /// once, to say that the member is `key-tables`, never read, and written
+    /// back as it was, so the keys in it are not lost.
+    #[serde(
+        default,
+        rename = "tables",
+        deserialize_with = "deserialize_present_yaml_value",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub unread_tables: Option<serde_yaml::Value>,
     #[serde(
         default,
         rename = "buffer-types",
@@ -113,6 +158,10 @@ pub struct Config {
     pub macro_errors: Vec<String>,
     #[serde(skip)]
     pub macro_conflicts: std::collections::BTreeMap<String, String>,
+    /// What is wrong with the directories beside the configuration file, such
+    /// as a `keybinds.d` that is no longer read. Reported with the key errors.
+    #[serde(skip)]
+    pub fragment_errors: Vec<String>,
     /// The theme to start in, or `None` to use [`DEFAULT_THEME`].
     ///
     /// Theme choices made inside the editor are persisted back to this field,
@@ -1275,7 +1324,12 @@ impl Default for Config {
             mcp: McpConfig::default(),
             plugins: Vec::new(),
             keys: None,
-            modes: None,
+            tables: None,
+            pointer: None,
+            table_properties: None,
+            removed_modes: None,
+            removed_namespaces: None,
+            unread_tables: None,
             buffer_types: None,
             key_sources: KeySources::default(),
             preset_file: None,
@@ -1283,6 +1337,7 @@ impl Default for Config {
             preset_errors: Vec::new(),
             macro_errors: Vec::new(),
             macro_conflicts: Default::default(),
+            fragment_errors: Vec::new(),
             theme: None,
             themes: built_in_themes(),
         }
@@ -1515,7 +1570,7 @@ impl Config {
     /// Re-reads a configuration file that a running editor already loaded.
     ///
     /// [`Reloaded::Fragments`] means there is no file at that path, only
-    /// whatever `themes.d` and `keybinds.d` beside it hold. The caller decides
+    /// whatever `themes.d`, `macros.d` and `presets.d` beside it hold. The caller decides
     /// what that is worth: an editor that started without the file adopts
     /// it, since that is exactly what startup would read, but replacing a
     /// running editor's whole configuration with defaults because a file was
@@ -1547,7 +1602,7 @@ impl Config {
     }
 
     /// The configuration when `path` itself does not exist: the built-ins,
-    /// with the themes and key files that can stand beside it on their own.
+    /// with the themes, macros and preset that can stand beside it on their own.
     fn read_fragments(path: &Path) -> Result<Self> {
         let mut config = Self::default();
         config.merge_fragments(path)?;
@@ -1559,13 +1614,13 @@ impl Config {
     }
 
     /// The one parse, merge, and validation path every load shares: the file,
-    /// then `themes.d` and `keybinds.d` beside it, then the built-ins.
+    /// then `themes.d`, `macros.d` and `presets.d` beside it, then the built-ins.
     fn read(path: &Path) -> Result<Self> {
         let source = Self::read_source(path)
             .with_context(|| format!("failed to read config {}", path.display()))?;
         let mut config: Self = serde_yaml::from_str(&source)
             .with_context(|| format!("invalid YAML in {}", path.display()))?;
-        config.key_sources.merge(&source, path, true);
+        config.key_sources.merge(&source, path);
         config.merge_fragments(path)?;
         config.merge_builtin_defaults();
         config
@@ -2106,7 +2161,8 @@ lsp:
     args: [server]
     initialization_options: {a: 1}
 keys:
-  leader: Ctrl-x
+  variables:
+    Leader: Ctrl-x
 theme: mine
 themes:
   mine:
@@ -2177,7 +2233,7 @@ themes:
     #[test]
     fn keys_is_captured_raw_and_does_not_enter_settings_validation() {
         let config: Config =
-            serde_yaml::from_str("keys:\n  leader: Ctrl-x\n  rebind:\n    Space g: Leader G\n")
+            serde_yaml::from_str("keys:\n  variables:\n    Leader: Ctrl-x\n    Git: Leader G\n")
                 .unwrap();
         assert!(matches!(config.keys, Some(serde_yaml::Value::Mapping(_))));
         assert!(config.validate_settings().is_ok());

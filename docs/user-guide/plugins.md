@@ -32,8 +32,10 @@ The guide's first example adds an `uppercase` command.
        executable: /absolute/path/to/python3
        args: [/absolute/path/to/plugins/uppercase.py]
        capabilities: [text, selections]
-       bindings:
-         uppercase: F12
+   key-tables:
+     text-normal:
+       bind:
+         F12: plugin.case.uppercase
    ```
 
 3. Run `:config-reload`.
@@ -56,8 +58,37 @@ works. A plugin can also offer a short name after `::`, such as `::time` from
 the ru-time plugin. If two plugins claim the same short name, it is turned off
 for both and `:notifications` reports the conflict. The name comes back once
 only one of them is running. Press `Backspace` over the second colon to return
-to the ordinary palette. To bind keys to plugin commands, use
-`plugins[].bindings`.
+to the ordinary palette.
+
+### Binding keys to plugin commands
+
+You bind a plugin command in a key table by its full name without the colon,
+like any other action. Use `arg` for the text you would type after the name in
+the palette:
+
+```yaml
+key-tables:
+  text-normal:
+    bind:
+      F12: plugin.case.uppercase
+      F11: { action: plugin.notes.open, arg: inbox }
+```
+
+Runyte looks the command up when you press the key, so your configuration
+loads whether or not the plugin runs. While the plugin isn't running, the key
+says why on the message line and does nothing else - no other key's action
+runs in its place. The key hints and help mark it as unavailable.
+
+| Rule | Detail |
+| --- | --- |
+| Name | The full name, `plugin.<id>.<command>`. A short name after `::` is refused, because the plugin chooses it and it can change. |
+| Tables | Tables read in Normal and Select. Typing tables, lists and the control tables of prompts and menus refuse plugin commands. |
+| Steps | A plugin command must be the last step, as in `[select-line, plugin.case.uppercase]`. |
+| Default keys | A table entry for a command turns off the key the plugin offers for it, and the `Enter` of its main action. |
+
+The older form, `plugins[].bindings`, still works. It is how a command of a
+plugin's own list gets a key that applies only in that list. The [plugin
+guide](../plugins.md#binding-plugin-commands) has every rule.
 
 The plugin manager (`:plugins`) lists configured, disabled and failed
 plugins. Select one to see what it may do, its running jobs and its errors.

@@ -1373,15 +1373,7 @@ fn explorer_refuses_to_replace_a_selection_with_directory_entries() {
     let source = parent.join("source");
     fs::create_dir_all(&source).unwrap();
     fs::write(source.join("note.txt"), "copied content").unwrap();
-    let config = Config {
-        keys: Some(
-            serde_yaml::from_str(
-                "bind:\n  directory:\n    F5: replace-with-register\n  directory-select:\n    F6: paste-after\n",
-            )
-            .unwrap(),
-        ),
-        ..Config::default()
-    };
+    let config = serde_yaml::from_str::<Config>("key-tables:\n  directory-normal:\n    bind:\n      F5: replace-with-register\n  directory-select:\n    bind:\n      F6: paste-after\n").unwrap();
     let mut app = App::new(config, Some(source)).unwrap();
     press(&mut app, 'y');
     assert!(app.registers[&'"'].directory.is_some());
@@ -1412,12 +1404,10 @@ fn explorer_d_records_a_cut_and_delete_selection_records_nothing() {
     fs::create_dir_all(&source).unwrap();
     fs::write(source.join("note.txt"), "moved content").unwrap();
     fs::write(source.join("other.txt"), "deleted content").unwrap();
-    let config = Config {
-        keys: Some(
-            serde_yaml::from_str("bind:\n  directory:\n    F5: delete-selection\n").unwrap(),
-        ),
-        ..Config::default()
-    };
+    let config = serde_yaml::from_str::<Config>(
+        "key-tables:\n  directory-normal:\n    bind:\n      F5: delete-selection\n",
+    )
+    .unwrap();
     let mut app = App::new(config, Some(source)).unwrap();
 
     // `d` must record a move rather than the copy `y` records, so that a
@@ -3785,7 +3775,7 @@ fn explorer_system_reports_launch_errors_and_refuses_other_buffers() {
     app.open_file(file).unwrap();
     app.ports.directory_opener = Box::new(|_| panic!("must not open a file buffer"));
     app.execute_command("directory-open-system").unwrap();
-    assert!(app.status.contains("not a directory buffer"));
+    assert!(app.status.contains("not showing a directory buffer"));
     fs::remove_dir_all(root).unwrap();
 }
 #[cfg(windows)]

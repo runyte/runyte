@@ -5,7 +5,7 @@ use crate::{
 };
 
 fn configured(source: &str) -> std::sync::Arc<Keymap> {
-    let result = keymap::configured::compile(
+    let result = keymap::configured::compile_configuration(
         &serde_yaml::from_str(source).unwrap(),
         keymap::default_keymap(),
     );
@@ -22,7 +22,8 @@ fn target(map: &Keymap, mode: Mode, scope: S, keys: &str) -> Option<BindingTarge
 
 #[test]
 fn exact_removals_and_overrides_are_local_and_survive_plugin_rebuilds() {
-    let map = configured("bind:\n  markdown:\n    j: move-up\n    k: null\n");
+    let map =
+        configured("key-tables:\n  markdown-normal:\n    bind:\n      j: move-up\n      k: null\n");
     assert_eq!(
         target(&map, Mode::Normal, S::Markdown, "j"),
         Some(EditorCommand::MoveUp.into())
@@ -53,7 +54,7 @@ fn exact_removals_and_overrides_are_local_and_survive_plugin_rebuilds() {
 
 #[test]
 fn tombstone_only_scope_does_not_fall_back_to_global_index() {
-    let map = configured("bind:\n  insert:\n    Backspace: null\n");
+    let map = configured("key-tables:\n  text-insert:\n    bind:\n      Backspace: null\n");
     assert!(
         target(
             keymap::default_keymap(),
@@ -70,7 +71,7 @@ fn tombstone_only_scope_does_not_fall_back_to_global_index() {
 fn child_removal_and_assignment_override_the_single_parent() {
     for decision in ["null", "move-right"] {
         let map = configured(&format!(
-            "bind:\n  markdown: {{F9: move-up}}\n  git-conflict-file: {{F9: null}}\n  git-conflict-markdown: {{F9: {decision}}}"
+            "key-tables:\n  markdown-normal: {{bind: {{F9: move-up}}}}\n  git-conflict-file-normal: {{bind: {{F9: null}}}}\n  git-conflict-markdown-normal: {{bind: {{F9: {decision}}}}}"
         ));
         assert_eq!(
             target(&map, Mode::Normal, S::GitConflictMarkdown, "F9"),
@@ -98,7 +99,7 @@ fn removed_scopes_are_diagnosed_and_other_sections_survive() {
         "{global: {normal: {j: move-up}}}",
         "[]",
     ] {
-        let result = keymap::configured::compile(&serde_yaml::from_str(&format!("scopes: {scopes}\nbind: {{normal: {{F8: move-up}}}}\nui: {{completion: {{accept: [F7]}}}}")).unwrap(), keymap::default_keymap());
+        let result = keymap::configured::compile_configuration(&serde_yaml::from_str(&format!("keys:\n  scopes: {scopes}\nkey-tables: {{completion: {{bind: {{F7: accept, Any-Tab: null}}}}, text-normal: {{bind: {{F8: move-up}}}}}}")).unwrap(), keymap::default_keymap());
         assert_eq!(result.errors.len(), 1, "{scopes}: {:?}", result.errors);
         assert!(result.errors[0].contains("scopes was removed in 0.5"));
         assert_eq!(
@@ -122,7 +123,7 @@ fn removed_scopes_are_diagnosed_and_other_sections_survive() {
 #[test]
 fn list_bindings_can_swap_remove_and_override_inherited_keys() {
     let map = configured(
-        "bind:\n  list:\n    Ctrl-n: list-previous\n    Ctrl-p: list-next\n  session-manager:\n    Ctrl-n: null\n    F9: list-next\n",
+        "key-tables:\n  list:\n    bind:\n      Ctrl-n: list-previous\n      Ctrl-p: list-next\n  session-manager:\n    bind:\n      Ctrl-n: null\n      F9: list-next\n",
     );
     assert_eq!(
         target(&map, Mode::List, S::Global, "Ctrl-n"),
@@ -146,7 +147,9 @@ fn suppressing_an_alias_hides_it_only_in_affected_hints() {
         })
         .unwrap();
     let alias = binding.alias.as_ref().unwrap();
-    let map = configured(&format!("bind:\n  markdown:\n    '{alias}': null\n"));
+    let map = configured(&format!(
+        "key-tables:\n  markdown-normal:\n    bind:\n      '{alias}': null\n"
+    ));
     let prefix = KeySequence::new(
         binding.sequence.as_slice()[..binding.sequence.len() - 1]
             .iter()
@@ -175,18 +178,50 @@ fn suppressing_an_alias_hides_it_only_in_affected_hints() {
 fn structural_and_unmigrated_handlers_cannot_be_shadowed_or_silently_unbound() {
     for (scope, mode, key) in [
         ("global", "list", "1"),
-        ("session-manager", "list", "Meta-2"),
-        ("global", "list", "Space"),
-        ("markdown", "normal", "Tab"),
-        ("git-merge-input", "normal", "Left"),
-        ("git-merge-input", "normal", "a"),
+        ("session-manager", "list", "2"),
+        ("markdown-normal", "normal", "Tab"),
+        ("git-merge-input-normal", "normal", "Left"),
+        ("git-merge-input-normal", "normal", "a"),
     ] {
         let owner = if scope == "global" { mode } else { scope };
-        let section =
-            serde_yaml::from_str(&format!("bind: {{{owner}: {{'{key}': null}}}}")).unwrap();
-        let result = keymap::configured::compile(&section, keymap::default_keymap());
+        let section = serde_yaml::from_str(&format!(
+            "key-tables: {{{owner}: {{bind: {{'{key}': null}}}}}}"
+        ))
+        .unwrap();
+        let result = keymap::configured::compile_configuration(&section, keymap::default_keymap());
         assert_eq!(result.errors.len(), 1, "{scope} {mode} {key}");
     }
+    // Space is a list's filter text: an entry on it holds only while the
+    // filter is empty, and `null` removes the preset's.
+    for (value, errors) in [
+        ("list-next", 1),
+        ("{steps: [list-next], when: input-empty}", 0),
+        ("null", 0),
+    ] {
+        let section = serde_yaml::from_str(&format!(
+            "key-tables: {{list: {{bind: {{Space: {value}}}}}}}"
+        ))
+        .unwrap();
+        let result = keymap::configured::compile_configuration(&section, keymap::default_keymap());
+        assert_eq!(result.errors.len(), errors, "{value}: {:?}", result.errors);
+        // The refusal names the way to write it, for `Leader` too.
+        if errors == 1 {
+            assert!(
+                result.errors[0].contains("when: input-empty"),
+                "{:?}",
+                result.errors
+            );
+        }
+    }
+    let section = serde_yaml::from_str("key-tables: {list: {bind: {Leader: list-next}}}").unwrap();
+    let result = keymap::configured::compile_configuration(&section, keymap::default_keymap());
+    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+    assert!(
+        result.errors[0].starts_with("key-tables.list.bind.Leader")
+            && result.errors[0].contains("Space is filter text in a list"),
+        "{:?}",
+        result.errors
+    );
 }
 
 #[test]
@@ -201,7 +236,9 @@ fn removing_last_namespace_descendants_hides_only_that_scopes_namespace() {
         .filter(|binding| binding.sequence.starts_with(&namespace.sequence))
         .map(|binding| format!("      '{}': null\n", binding.sequence))
         .collect::<String>();
-    let map = configured(&format!("bind:\n  markdown:\n{removals}"));
+    let map = configured(&format!(
+        "key-tables:\n  markdown-normal:\n    bind:\n{removals}"
+    ));
     assert!(
         !map.namespaces_for_scope(Mode::Normal, S::Markdown)
             .any(|n| n.sequence == namespace.sequence)
@@ -214,26 +251,15 @@ fn removing_last_namespace_descendants_hides_only_that_scopes_namespace() {
 
 #[test]
 fn scoped_fragments_export_and_reload_preserve_exact_removals() {
-    let mut config = crate::config::Config::default();
-    config
-        .merge_keys_source(
-            "bind:\n  markdown:\n    j: move-up\n    k: move-down\n  list:\n    F9: list-next\n",
-        )
-        .unwrap();
-    config
-        .merge_keys_source("bind:\n  markdown:\n    k: null\n  markdown-select:\n    F8: move-up\n")
-        .unwrap();
+    let config: crate::config::Config = serde_yaml::from_str(
+        "key-tables:\n  markdown-normal:\n    bind:\n      j: move-up\n      k: null\n  list:\n    bind:\n      F9: list-next\n  markdown-select:\n    bind:\n      F8: move-up\n",
+    )
+    .unwrap();
     let files = config
         .to_files(std::path::Path::new("config.yaml"))
         .unwrap();
-    let mut written = crate::config::Config::default();
-    for (path, text) in files {
-        if path.starts_with(crate::config::KEYBINDS_DIRECTORY) {
-            written.merge_keys_source(&text).unwrap();
-        }
-    }
-    let result =
-        keymap::configured::compile(written.keys.as_ref().unwrap(), keymap::default_keymap());
+    let written: crate::config::Config = serde_yaml::from_str(&files[0].1).unwrap();
+    let result = keymap::configured::compile_configuration(&written, keymap::default_keymap());
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert_eq!(
         target(&result.keymap, Mode::Normal, S::Markdown, "j"),
@@ -253,7 +279,7 @@ fn scoped_fragments_export_and_reload_preserve_exact_removals() {
 #[test]
 fn cross_mode_aliases_and_scope_action_reference_follow_admission() {
     let config: crate::config::Config = serde_yaml::from_str(
-        "modes:\n  markdown-insert:\n    inherits: insert\nbuffer-types:\n  markdown: {normal: markdown, select: markdown-select, insert: markdown-insert, replace: replace}\nkeys:\n  bind:\n    markdown-insert:\n      Ctrl-x: null\n    markdown:\n      F9: extend-line-above\n    directory-tree:\n      Tab: null\n",
+        "key-tables:\n  markdown-insert:\n    inherits: text-insert\n    bind:\n      Ctrl-x: null\n  markdown-normal:\n    bind:\n      F9: extend-line-above\n  directory-tree-normal:\n    bind:\n      Tab: null\nbuffer-types:\n  markdown: {normal: markdown-normal, select: markdown-select, insert: markdown-insert, replace: text-replace}\n",
     ).unwrap();
     let compiled = keymap::configured::compile_configuration(&config, keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -292,15 +318,16 @@ fn cross_mode_aliases_and_scope_action_reference_follow_admission() {
 fn terminal_insert_actions_claim_only_effective_scoped_keys_and_prefixes() {
     use crate::keymap::{Key, terminal_input::Route::*};
     let map = configured(
-        "bind:\n  terminal-insert:\n    F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n    F7 h: pane-focus-left\n    Ctrl-4: null\n    Ctrl-\\: null\n    Ctrl-w: null\n",
+        "key-tables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      F7 h: pane-focus-left\n      Ctrl-4: null\n      Ctrl-\\: null\n      Ctrl-w: null\n",
     );
-    let route = |s| map.terminal_input_route(Key::parse(s).unwrap(), false, false);
+    let route = |s| map.terminal_input_route(Key::parse(s).unwrap(), false);
     assert_eq!(route("F6"), EditorGrammar);
     assert_eq!(route("F7"), EditorGrammar);
     assert_eq!(route("Shift-F6"), Child);
     assert_eq!(route("Ctrl-4"), Child);
     assert_eq!(route("Ctrl-\\"), Child);
-    assert_eq!(route("Alt-Ctrl-4"), EditorGrammar);
+    // Bound means taken: no key is taken for being a spelling of another.
+    assert_eq!(route("Alt-Ctrl-4"), Child);
     // Exact removal does not remove the surviving window namespace.
     assert_eq!(route("Ctrl-w"), EditorGrammar);
     assert_eq!(route("Esc"), Child);
@@ -308,16 +335,14 @@ fn terminal_insert_actions_claim_only_effective_scoped_keys_and_prefixes() {
     assert_eq!(route("a"), Child);
     let rebuilt = map.with_plugin_bindings(vec![]).unwrap();
     assert_eq!(
-        rebuilt.terminal_input_route(Key::parse("F6").unwrap(), false, false),
+        rebuilt.terminal_input_route(Key::parse("F6").unwrap(), false),
         EditorGrammar
     );
+    assert_eq!(rebuilt.terminal_input_route(Key::ctrl('4'), false), Child);
+    let map =
+        configured("key-tables:\n  terminal-insert:\n    bind:\n      F8: session-next-running\n");
     assert_eq!(
-        rebuilt.terminal_input_route(Key::ctrl('4'), false, false),
-        Child
-    );
-    let map = configured("bind:\n  terminal-insert:\n    F8: session-next-running\n");
-    assert_eq!(
-        map.terminal_input_route(Key::parse("F8").unwrap(), false, false),
+        map.terminal_input_route(Key::parse("F8").unwrap(), false),
         EditorGrammar
     );
 }
@@ -325,10 +350,10 @@ fn terminal_insert_actions_claim_only_effective_scoped_keys_and_prefixes() {
 #[test]
 fn terminal_insert_rejects_text_editing_actions() {
     for source in [
-        "bind:\n  terminal-insert:\n    F6: insert-newline\n",
-        "bind:\n  terminal-insert:\n    F6: move-down\n",
+        "key-tables:\n  terminal-insert:\n    bind:\n      F6: insert-newline\n",
+        "key-tables:\n  terminal-insert:\n    bind:\n      F6: move-down\n",
     ] {
-        let result = keymap::configured::compile(
+        let result = keymap::configured::compile_configuration(
             &serde_yaml::from_str(source).unwrap(),
             keymap::default_keymap(),
         );
@@ -337,87 +362,29 @@ fn terminal_insert_rejects_text_editing_actions() {
 }
 
 #[test]
-fn terminal_first_key_routing_preserves_all_default_modifier_policies() {
-    use crate::{
-        input::{KeyCode, KeyStroke, Modifiers},
-        keymap::terminal_input::Route,
-    };
-    for fast in [false, true] {
-        let map = keymap::keymap_for(fast);
-        for persistent in [false, true] {
-            for code in (0x20..=0x7e)
-                .map(|c| KeyCode::Char(char::from_u32(c).unwrap()))
-                .chain([
-                    KeyCode::Escape,
-                    KeyCode::Enter,
-                    KeyCode::Left,
-                    KeyCode::Right,
-                    KeyCode::BackTab,
-                    KeyCode::Tab,
-                ])
-            {
-                for bits in 0..64 {
-                    let key = KeyStroke::new(code, Modifiers::from_bits(bits).unwrap());
-                    let navigation = |binding: &Binding| {
-                        matches!(
-                            binding.target,
-                            BindingTarget::Editor(
-                                EditorCommand::NextRunningSession
-                                    | EditorCommand::PreviousRunningSession
-                                    | EditorCommand::PreviousSession
-                            )
-                        )
-                    };
-                    let navigation =
-                        match map.lookup_in(Mode::Insert, S::Terminal, &KeySequence::from(key)) {
-                            Lookup::Exact(b) => navigation(b),
-                            Lookup::Prefix(bs) => bs.iter().any(|b| navigation(b)),
-                            Lookup::ExactAndPrefix {
-                                exact,
-                                continuations,
-                            } => navigation(exact) || continuations.iter().any(|b| navigation(b)),
-                            Lookup::NoMatch => false,
-                        };
-                    let old = keymap::is_terminal_normal_key(key)
-                        || key.canonical_for_binding() == map.window_prefix()
-                        || (fast && keymap::is_fast_pane_key(key))
-                        || (persistent && navigation)
-                        || map.terminal_clipboard_key(key);
-                    assert_eq!(
-                        map.terminal_input_route(key, persistent, fast) == Route::EditorGrammar,
-                        old,
-                        "{key:?}, fast={fast}, persistent={persistent}"
-                    );
-                }
-            }
-        }
-    }
-}
-
-#[test]
-fn terminal_window_tombstone_suppresses_capture_only_after_last_descendant_removed() {
+fn the_window_key_reaches_the_program_once_nothing_under_it_is_left() {
     use crate::keymap::{Key, terminal_input::Route};
     let removals = keymap::default_keymap()
         .bindings_for_scope(Mode::Insert, S::Terminal)
         .filter(|b| b.sequence.as_slice().first() == Some(&Key::ctrl('w')))
         .map(|b| format!("      '{}': null\n", b.sequence))
         .collect::<String>();
-    let source = format!("bind:\n  terminal-insert:\n{removals}");
+    let source = format!("key-tables:\n  terminal-insert:\n    bind:\n{removals}");
     let map = configured(&source);
     assert_eq!(
-        map.terminal_input_route(Key::ctrl('w'), false, false),
-        Route::EditorGrammar
+        map.terminal_input_route(Key::ctrl('w'), false),
+        Route::Child
     );
     let map = configured(&format!("{source}      Ctrl-w: null\n"));
     assert_eq!(
-        map.terminal_input_route(Key::ctrl('w'), false, false),
+        map.terminal_input_route(Key::ctrl('w'), false),
         Route::Child
     );
     let map = configured(&format!(
         "{source}      Ctrl-w: null\n      'Ctrl-w q': toggle-zen\n"
     ));
     assert_eq!(
-        map.terminal_input_route(Key::ctrl('w'), false, false),
+        map.terminal_input_route(Key::ctrl('w'), false),
         Route::EditorGrammar
     );
 }
@@ -429,7 +396,7 @@ fn terminal_help_and_routing_follow_scoped_remaps_and_removals() {
         help::{self, HelpTopic},
     };
     let map = configured(
-        "window: F10\nbind:\n  terminal-insert:\n    F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n    Ctrl-4: null\n    Ctrl-\\: null\n    F7 z: toggle-zen\n",
+        "keys:\n  variables:\n    Window: F10\nkey-tables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      Ctrl-4: null\n      Ctrl-\\: null\n      F7 z: toggle-zen\n",
     );
     let document = help::render(
         HelpTopic::Terminal,
@@ -458,11 +425,11 @@ fn terminal_help_and_routing_follow_scoped_remaps_and_removals() {
         );
     }
     assert_eq!(
-        map.terminal_input_route(keymap::Key::parse("F10").unwrap(), false, false),
+        map.terminal_input_route(keymap::Key::parse("F10").unwrap(), false),
         keymap::terminal_input::Route::EditorGrammar
     );
     assert_eq!(
-        map.terminal_input_route(keymap::Key::ctrl('w'), false, false),
+        map.terminal_input_route(keymap::Key::ctrl('w'), false),
         keymap::terminal_input::Route::Child
     );
 }
@@ -472,7 +439,7 @@ fn list_raw_action_defaults_cover_all_modifiers_and_exact_overrides() {
     use crate::input::{KeyCode, KeyStroke, Modifiers};
     let defaults = keymap::default_keymap();
     let edited = configured(
-        "bind:\n  list:\n    Enter: null\n    Ctrl-Tab: list-backspace\n    F8: list-accept\n    F9: list-open-actions\n",
+        "key-tables:\n  list:\n    bind:\n      Enter: null\n      Ctrl-Tab: list-backspace\n      F8: list-accept\n      F9: list-open-actions\n",
     );
     for bits in 0..64 {
         let modifiers = Modifiers::from_bits(bits).unwrap();
@@ -515,4 +482,188 @@ fn list_raw_action_defaults_cover_all_modifiers_and_exact_overrides() {
             .target,
         EditorCommand::ListOpenActions.into()
     );
+}
+
+/// Who gets each first key typed into a terminal: the editor or the program,
+/// for every key class and modifier combination, with and without the fast
+/// pane keys and a persistent session, in both presets. Recorded from the
+/// routing before the window key became an ordinary variable (stage 4d); the
+/// routing that replaced it must give the same answers. The presets are
+/// compiled as on Linux on every host; macOS adds only its `Super-c` copy.
+///
+/// Regenerate with `RUNYTE_WRITE_TERMINAL_ROUTING=1` and review the diff.
+#[test]
+fn terminal_typing_routes_every_first_key_as_recorded() {
+    use crate::input::{KeyCode, KeyStroke, MediaKey, Modifiers};
+    use crate::keymap::terminal_input::Route;
+    // The fast pane keys are in the preset's tables now; the route no
+    // longer reads the option.
+    let route = |map: &keymap::Keymap, key, persistent, _fast: bool| {
+        let insert = map.mode_graph().unwrap().id("terminal-insert");
+        map.terminal_input_route_named(insert, key, persistent)
+    };
+    let codes = (0x20..=0x7e)
+        .map(|c| KeyCode::Char(char::from_u32(c).unwrap()))
+        .chain([
+            KeyCode::Char('é'),
+            KeyCode::Escape,
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::BackTab,
+            KeyCode::Backspace,
+            KeyCode::Delete,
+            KeyCode::Insert,
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Up,
+            KeyCode::Down,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::PageUp,
+            KeyCode::PageDown,
+            KeyCode::Null,
+            KeyCode::CapsLock,
+            KeyCode::ScrollLock,
+            KeyCode::NumLock,
+            KeyCode::PrintScreen,
+            KeyCode::Pause,
+            KeyCode::Menu,
+            KeyCode::KeypadBegin,
+        ])
+        .chain((1..=24).map(KeyCode::Function))
+        .chain(
+            [
+                MediaKey::Play,
+                MediaKey::Pause,
+                MediaKey::PlayPause,
+                MediaKey::Reverse,
+                MediaKey::Stop,
+                MediaKey::FastForward,
+                MediaKey::Rewind,
+                MediaKey::TrackNext,
+                MediaKey::TrackPrevious,
+                MediaKey::Record,
+                MediaKey::LowerVolume,
+                MediaKey::RaiseVolume,
+                MediaKey::MuteVolume,
+            ]
+            .map(KeyCode::Media),
+        )
+        .collect::<Vec<_>>();
+    let grid = |macos: bool| {
+        let mut recorded = String::new();
+        for fast in [false, true] {
+            let runyte = crate::keymap::presets::keymap_for_platform(fast, macos);
+            let vim = crate::keymap::configured::compile_configuration(
+                &serde_yaml::from_str("keys: {preset: vim}").unwrap(),
+                &runyte,
+            );
+            assert!(vim.errors.is_empty(), "{:?}", vim.errors);
+            // Without a preset, with only `Ctrl-\\` written for terminals.
+            let none = crate::keymap::configured::compile_configuration(
+                &serde_yaml::from_str(
+                    "keys: {preset: null}\nkey-tables:\n  text-normal: {bind: {':': open-command-palette}}\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n",
+                )
+                .unwrap(),
+                &runyte,
+            );
+            assert!(none.errors.is_empty(), "{:?}", none.errors);
+            for (preset, map) in [
+                ("runyte", &runyte),
+                ("vim", &*vim.keymap),
+                ("none", &*none.keymap),
+            ] {
+                for persistent in [false, true] {
+                    for &code in &codes {
+                        for bits in 0..64 {
+                            let key = KeyStroke::new(code, Modifiers::from_bits(bits).unwrap());
+                            if route(map, key, persistent, fast) == Route::EditorGrammar {
+                                recorded.push_str(&format!(
+                                    "{preset} fast={fast} persistent={persistent} {:?} {:?}\n",
+                                    key.code, key.modifiers
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        recorded
+    };
+    let recorded = grid(false);
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/keymap/terminal-routing.txt"
+    );
+    if std::env::var_os("RUNYTE_WRITE_TERMINAL_ROUTING").is_some() {
+        std::fs::write(path, &recorded).unwrap();
+    }
+    let expected = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let differing = recorded
+        .lines()
+        .filter(|line| !expected.lines().any(|other| other == *line))
+        .map(|line| format!("+ {line}"))
+        .chain(
+            expected
+                .lines()
+                .filter(|line| !recorded.lines().any(|other| other == *line))
+                .map(|line| format!("- {line}")),
+        )
+        .collect::<Vec<_>>();
+    assert!(differing.is_empty(), "{}", differing.join("\n"));
+    // As on macOS: the same, and `Super-c` copies.
+    let macos = grid(true);
+    assert!(
+        recorded
+            .lines()
+            .all(|line| macos.lines().any(|other| other == line)),
+        "macOS lost a key"
+    );
+    for line in macos
+        .lines()
+        .filter(|line| !recorded.lines().any(|other| other == *line))
+    {
+        let bits = line
+            .rsplit_once("Modifiers(")
+            .and_then(|(_, bits)| bits.trim_end_matches(')').parse::<u8>().ok())
+            .unwrap_or_default();
+        assert!(
+            (line.contains(" Char('c') ") || line.contains(" Char('C') ")) && bits & 8 != 0,
+            "{line}"
+        );
+    }
+}
+
+/// `scopes::admit` no longer filters a terminal's Insert actions by the
+/// router: every key the terminal's typing tables hold is one the router
+/// gives the editor (in a persistent session, as the filter asked), so that
+/// filter would remove nothing, and the actions admitted there are those
+/// the old filter left. The routing record shows the router unchanged.
+#[test]
+fn a_terminal_admits_exactly_the_typing_actions_the_router_gives_the_editor() {
+    use crate::keymap::terminal_input::Route;
+    for fast in [false, true] {
+        let map = crate::keymap::keymap_for(fast);
+        let mut admitted = 0;
+        for binding in map.bindings_for_scope(Mode::Insert, S::Terminal) {
+            let first = binding.sequence.as_slice()[0];
+            assert_eq!(
+                map.terminal_input_route(first, true),
+                Route::EditorGrammar,
+                "fast={fast} {}",
+                binding.sequence
+            );
+            if binding.availability == crate::keymap::BindingAvailability::Implemented {
+                assert!(
+                    crate::keymap::scopes::admit(S::Terminal, Mode::Insert, binding.target.name())
+                        .is_some()
+                        || fast,
+                    "{}",
+                    binding.target.name()
+                );
+                admitted += 1;
+            }
+        }
+        assert!(admitted > 0);
+    }
 }

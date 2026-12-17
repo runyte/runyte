@@ -44,7 +44,7 @@ fn vim_preset_loads_with_custom_editing_role_exits() {
 #[test]
 fn headless_configuration_and_input_use_live_bindings_and_repeat() {
     let (_root, mut e) = editor(
-        "editor: {scratch_markdown: false}\nkeys:\n  bind:\n    normal: {F6: cut-selection}\n",
+        "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {bind: {F6: cut-selection}}\n",
         "abc",
     );
     press(&mut e, "F6");
@@ -360,7 +360,7 @@ fn extent_property_inherits_exports_and_keeps_runyte_defaults() {
     press(&mut e, "V j d");
     assert_eq!(e.active_text(), "third\n");
     let graph = runyte::keymap::default_keymap().mode_graph().unwrap();
-    for name in ["normal", "select", "insert", "replace"] {
+    for name in ["text-normal", "text-select", "text-insert", "text-replace"] {
         assert_eq!(
             graph.selection_extent(graph.id(name).unwrap()),
             runyte::keymap::mode_graph::SelectionExtent::Characterwise
@@ -451,7 +451,7 @@ fn runyte_selecting_motion_delete_and_line_selection_repeat_stay_unchanged() {
 #[test]
 fn visual_line_replacement_projects_character_register_and_overlapping_ranges() {
     use runyte::selection::Range;
-    let yaml = VIM.replace("\r\n", "\n").replace("    visual:\n", "    visual:\n      F6: [replace-with-register, {action: mode-enter, arg: vim-normal}, selection-collapse]\n");
+    let yaml = VIM.replace("\r\n", "\n").replace("    display-name: VISUAL\n    bind:\n", "    display-name: VISUAL\n    bind:\n      F6: [replace-with-register, {action: mode-enter, arg: vim-normal}, selection-collapse]\n");
     for ranges in [
         vec![Range::point(9)],
         vec![Range::new(7, 11), Range::new(13, 15)],
@@ -480,7 +480,7 @@ fn linewise_mode_character_register_paste_variants_use_row_boundaries() {
         ("paste-after", "X tail\nabcX \n"),
         ("paste-after-or-replace", "X tail\nX \n"),
     ] {
-        let yaml = VIM.replace("\r\n", "\n").replace("    visual:\n", &format!("    visual:\n      F6: [{action}, {{action: mode-enter, arg: vim-normal}}, selection-collapse]\n"))
+        let yaml = VIM.replace("\r\n", "\n").replace("    display-name: VISUAL\n    bind:\n", &format!("    display-name: VISUAL\n    bind:\n      F6: [{action}, {{action: mode-enter, arg: vim-normal}}, selection-collapse]\n"))
             .replace("visual-line: {inherits: visual,", "visual-line: {inherits: visual, motions: move,");
         let (_root, mut e) = editor(&yaml, "X tail\nabc\n");
         press(&mut e, "y w");

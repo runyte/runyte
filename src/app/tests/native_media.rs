@@ -769,7 +769,7 @@ fn pdf_page_navigation_keeps_counted_file_jumps() {
 #[test]
 fn paragraph_commands_remain_available_to_configured_keys() {
     let config: Config = serde_yaml::from_str(
-        "keys:\n  bind:\n    normal:\n      F7: goto-next-paragraph\n      F8: goto-previous-paragraph\n    select:\n      F7: goto-next-paragraph\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F7: goto-next-paragraph\n      F8: goto-previous-paragraph\n  text-select:\n    bind:\n      F7: goto-next-paragraph\n",
     ).unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "first\n\nsecond");

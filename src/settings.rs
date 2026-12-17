@@ -155,7 +155,8 @@ impl KeyPreset {
     }
 
     fn configured(config: &Config) -> Self {
-        let preset = config.keys.as_ref().and_then(|keys| keys.get("preset"));
+        let preset = crate::keymap::table_section::readable(config.keys.as_ref())
+            .and_then(|keys| keys.get("preset"));
         match preset {
             Some(serde_yaml::Value::Null) => Self::Null,
             Some(serde_yaml::Value::String(name)) => match name.as_str() {
@@ -820,6 +821,10 @@ impl SettingId {
             // section that is absent, empty or a mapping.
             (SettingType::KeyPreset, SettingValue::KeyPreset(_)) => match &config.keys {
                 None | Some(serde_yaml::Value::Null | serde_yaml::Value::Mapping(_)) => Ok(()),
+                Some(serde_yaml::Value::Tagged(_)) => Err(SettingError::InvalidValue {
+                    setting: self,
+                    message: "keys has a YAML tag and is not read; remove the tag first".to_owned(),
+                }),
                 Some(_) => Err(SettingError::InvalidValue {
                     setting: self,
                     message: "keys is not a mapping".to_owned(),
@@ -1249,9 +1254,6 @@ pub fn persist_setting(
     scan_document(&source)?;
     let current = parse_config_at(&source, path)?;
     setting.validate(value, &current)?;
-    if setting == SettingId::KeysPreset {
-        return persist_key_preset(path, &target, &source, setting, value);
-    }
     let patched = patch_scalar(&source, setting, value)?;
     let updated = parse_config_at(&patched, path)?;
     check_persisted(setting, value, &updated)?;
@@ -1272,71 +1274,6 @@ fn check_persisted(
         )));
     }
     Ok(())
-}
-
-/// Sets `keys.preset` in every file that sets it: the main file and each
-/// `keybinds.d` file, so none keeps a value that would come back when a later
-/// file is removed. With no file setting it, the main file gains it. The
-/// configuration is checked as it will load before anything is written, and
-/// files are written in load order, so a failed write leaves the file that
-/// decides the preset unchanged.
-fn persist_key_preset(
-    path: &Path,
-    main_target: &Path,
-    main_source: &str,
-    setting: SettingId,
-    value: &SettingValue,
-) -> Result<Config, SettingError> {
-    let scalar = yaml_scalar(value);
-    let directory = path.parent().unwrap_or(Path::new("."));
-    let sets_preset = |document: Option<&serde_yaml::Value>| {
-        document.and_then(|keys| keys.get("preset")).is_some()
-    };
-    let mut fragments = Vec::new();
-    let files = crate::config::key_files(path)
-        .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))?;
-    for file in files {
-        let target = resolve_write_target(&file)?;
-        let source =
-            Config::read_source(&target).map_err(|error| io_error("read", &target, error))?;
-        let document = serde_yaml::from_str::<serde_yaml::Value>(&source).ok();
-        if !sets_preset(document.as_ref()) {
-            continue;
-        }
-        let lines = scan_document(&source)?;
-        let patched = patch_root_scalar(&source, &lines, "preset", &scalar)?;
-        let relative = file
-            .strip_prefix(directory)
-            .expect("key files are listed beneath the configuration directory")
-            .to_owned();
-        fragments.push((relative, target, patched));
-    }
-    let main_document = serde_yaml::from_str::<serde_yaml::Value>(main_source).ok();
-    let main_sets = sets_preset(
-        main_document
-            .as_ref()
-            .and_then(|document| document.get("keys")),
-    );
-    let patched_main = (main_sets || fragments.is_empty())
-        .then(|| patch_scalar(main_source, setting, value))
-        .transpose()?;
-    let generated = fragments
-        .iter()
-        .map(|(relative, _, patched)| (relative.clone(), patched.clone()))
-        .collect::<Vec<_>>();
-    let updated = parse_config_with(patched_main.as_deref().unwrap_or(main_source), |config| {
-        config
-            .merge_prospective_fragments(path, &generated)
-            .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))
-    })?;
-    check_persisted(setting, value, &updated)?;
-    if let Some(patched) = &patched_main {
-        atomic_write(main_target, patched.as_bytes())?;
-    }
-    for (_, target, patched) in &fragments {
-        atomic_write(target, patched.as_bytes())?;
-    }
-    Ok(updated)
 }
 
 /// Create a new standalone configuration fragment without following an existing
@@ -1362,8 +1299,8 @@ pub(crate) fn write_new_fragment(path: &Path, source: &str) -> Result<(), Settin
         .map_err(|e| io_error("write", path, e))
 }
 
-/// Write `config` to `path` and, beside it, its custom themes in `themes.d`
-/// its `keys` section in `keybinds.d` and the preset it names in `presets.d`,
+/// Write `config` to `path`, with its `keys` section inline, and, beside it,
+/// its custom themes in `themes.d` and the preset it names in `presets.d`,
 /// returning every file written.
 ///
 /// Nothing is written if any of those files, or a link to one, exists,
@@ -1418,16 +1355,30 @@ pub fn write_config(
             .merge_prospective_fragments(path, fragments)
             .map_err(|error| SettingError::InvalidConfig(format!("{error:#}")))
     })?;
-    // Bindings may name modes that only `modes`, `buffer-types` or the
+    // Bindings may name modes that only `key-tables`, `buffer-types` or the
     // Vim-style preset declare, so they are checked as loading them does.
-    if prospective.keys.is_some() {
+    // A `keys` with a YAML tag is not read, and loading says so; the file
+    // keeps it as the person wrote it, and the rest is checked without it.
+    let mut prospective = prospective;
+    let tagged = matches!(prospective.keys, Some(serde_yaml::Value::Tagged(_)));
+    if tagged {
+        prospective.keys = None;
+    }
+    if prospective.keys.is_some() || prospective.tables.is_some() || prospective.pointer.is_some() {
         for fast in [false, true] {
             let compiled = crate::keymap::configured::compile_configuration_bindings(
                 &prospective,
                 &crate::keymap::keymap_for(fast),
             );
-            if let Some(error) = compiled.errors.first() {
-                let remaining = compiled.errors.len() - 1;
+            // A renamed table is reported and left out, as a removed member
+            // is: the file is written back as found rather than refused.
+            let errors = compiled
+                .errors
+                .iter()
+                .filter(|error| !crate::keymap::renamed::is_left_out_report(error))
+                .collect::<Vec<_>>();
+            if let Some(error) = errors.first() {
+                let remaining = errors.len() - 1;
                 let suffix = if remaining == 0 {
                     String::new()
                 } else {
@@ -1454,9 +1405,9 @@ fn parse_config(source: &str) -> Result<Config, SettingError> {
     parse_config_with(source, |_| Ok(()))
 }
 
-/// A configuration document for the file at `path`, with the `themes.d` and
-/// `keybinds.d` beside it, so a setting is checked against, and returns, the
-/// configuration a load of that file produces.
+/// A configuration document for the file at `path`, with the `themes.d`,
+/// `macros.d` and `presets.d` beside it, so a setting is checked against, and
+/// returns, the configuration a load of that file produces.
 fn parse_config_at(source: &str, path: &Path) -> Result<Config, SettingError> {
     parse_config_with(source, |config| {
         config
@@ -2757,18 +2708,16 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_sees_and_keeps_the_themes_and_keys_beside_the_file() {
+    fn a_setting_sees_and_keeps_the_themes_beside_the_file() {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
-        fs::write(&path, "editor:\n  tab_width: 4\n").unwrap();
-        fs::create_dir(directory.path("themes.d")).unwrap();
-        fs::write(directory.path("themes.d/mine.yaml"), "accent: '#000002'\n").unwrap();
-        fs::create_dir(directory.path("keybinds.d")).unwrap();
         fs::write(
-            directory.path("keybinds.d/00-prefixes.yaml"),
-            "leader: Ctrl-x\n",
+            &path,
+            "editor:\n  tab_width: 4\nkeys:\n  variables:\n    Leader: Ctrl-x\n",
         )
         .unwrap();
+        fs::create_dir(directory.path("themes.d")).unwrap();
+        fs::write(directory.path("themes.d/mine.yaml"), "accent: '#000002'\n").unwrap();
 
         let config =
             persist_setting(&path, SettingId::Theme, &SettingValue::Text("mine".into())).unwrap();
@@ -2777,26 +2726,65 @@ mod tests {
         assert_eq!(config.themes["mine"].accent, "#000002");
         assert_eq!(
             serde_yaml::to_string(config.keys.as_ref().unwrap()).unwrap(),
-            "leader: Ctrl-x\n"
+            "variables:\n  Leader: Ctrl-x\n"
         );
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "editor:\n  tab_width: 4\ntheme: 'mine'\n"
+            "editor:\n  tab_width: 4\nkeys:\n  variables:\n    Leader: Ctrl-x\ntheme: 'mine'\n"
         );
+    }
+
+    #[test]
+    fn the_key_preset_is_saved_when_the_configuration_file_is_missing() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+
+        let config = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
+
+        assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "keys:\n  preset: vim\n");
+        let (loaded, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
+    }
+
+    /// A `keys` with a YAML tag is not read: the page shows the default, a
+    /// change to it says why it can't be made and leaves the file alone, and
+    /// writing the configuration keeps the section as written.
+    #[test]
+    fn a_tagged_keys_section_is_not_read_or_changed() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        let source = "keys: !mine\n  preset: vim\n";
+        fs::write(&path, source).unwrap();
+        let (loaded, _) = Config::load(Some(&path)).unwrap();
+        assert_eq!(
+            SettingId::KeysPreset.configured_value(&loaded),
+            SettingValue::KeyPreset(KeyPreset::Runyte)
+        );
+        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+        assert!(matches!(
+            persist_setting(&path, SettingId::KeysPreset, &vim),
+            Err(SettingError::InvalidValue { message, .. }) if message.contains("YAML tag")
+        ));
+        assert_eq!(fs::read_to_string(&path).unwrap(), source);
+        let written = directory.path("written.yaml");
+        write_config(&written, &loaded, true).unwrap();
+        assert!(fs::read_to_string(&written).unwrap().contains("!mine"));
     }
 
     #[test]
     fn the_key_preset_is_saved_under_keys_and_read_back() {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
-        fs::write(&path, "# mine\nkeys:\n  leader: Ctrl-x\n").unwrap();
+        fs::write(&path, "# mine\nkeys:\n  variables:\n    Leader: Ctrl-x\n").unwrap();
         let vim = SettingValue::KeyPreset(KeyPreset::Vim);
 
         let config = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
         assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "# mine\nkeys:\n  leader: Ctrl-x\n  preset: vim\n"
+            "# mine\nkeys:\n  variables:\n    Leader: Ctrl-x\n  preset: vim\n"
         );
 
         let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
@@ -2804,7 +2792,7 @@ mod tests {
         assert_eq!(SettingId::KeysPreset.configured_value(&config), runyte);
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "# mine\nkeys:\n  leader: Ctrl-x\n  preset: runyte\n"
+            "# mine\nkeys:\n  variables:\n    Leader: Ctrl-x\n  preset: runyte\n"
         );
 
         // A file without a keys section gains one.
@@ -2853,129 +2841,48 @@ mod tests {
             ("preset: ", "preset: vim"),
             ("preset: # only mine", "preset: vim # only mine"),
         ] {
-            fs::write(&path, format!("keys:\n  {null}\n  leader: Ctrl-x\n")).unwrap();
+            fs::write(
+                &path,
+                format!("keys:\n  {null}\n  variables:\n    Leader: Ctrl-x\n"),
+            )
+            .unwrap();
             let saved = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
             assert_eq!(SettingId::KeysPreset.configured_value(&saved), vim);
             assert_eq!(
                 fs::read_to_string(&path).unwrap(),
-                format!("keys:\n  {patched}\n  leader: Ctrl-x\n")
+                format!("keys:\n  {patched}\n  variables:\n    Leader: Ctrl-x\n")
             );
         }
     }
 
     #[test]
-    fn the_last_key_file_decides_between_a_null_and_a_named_preset() {
-        let directory = TempDir::new();
-        let path = directory.path("config.yaml");
-        fs::write(&path, "keys:\n  preset: vim\n").unwrap();
-        fs::create_dir(directory.path("keybinds.d")).unwrap();
-        let (first, last) = (
-            directory.path("keybinds.d/10-first.yaml"),
-            directory.path("keybinds.d/20-last.yaml"),
-        );
-        for (one, two, expected) in [
-            ("runyte", "null", KeyPreset::Null),
-            ("null", "vim", KeyPreset::Vim),
-        ] {
-            fs::write(&first, format!("preset: {one}\n")).unwrap();
-            fs::write(&last, format!("preset: {two}\n")).unwrap();
-            let (config, _) = Config::load(Some(&path)).unwrap();
-            assert_eq!(
-                SettingId::KeysPreset.configured_value(&config),
-                SettingValue::KeyPreset(expected)
-            );
-        }
-
-        // Saving changes every file that sets it, the nulls too.
-        let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
-        persist_setting(&path, SettingId::KeysPreset, &runyte).unwrap();
-        for file in [&first, &last] {
-            assert_eq!(fs::read_to_string(file).unwrap(), "preset: runyte\n");
-        }
-    }
-
-    #[test]
-    fn a_key_preset_set_in_a_key_file_is_changed_in_that_file() {
-        // `:write-config` puts `preset` in keybinds.d/00-prefixes.yaml, which
-        // is read after the main file and wins over it.
+    fn a_key_preset_in_a_keybinds_directory_is_left_alone() {
+        // `keybinds.d` is no longer read, so the preset it names decides
+        // nothing and is not changed.
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
         fs::write(&path, "editor:\n  tab_width: 4\n").unwrap();
         fs::create_dir(directory.path("keybinds.d")).unwrap();
         let prefixes = directory.path("keybinds.d/00-prefixes.yaml");
-        fs::write(&prefixes, "# generated\npreset: vim\nleader: Ctrl-x\n").unwrap();
-        fs::write(
-            directory.path("keybinds.d/normal.yaml"),
-            "bind:\n  normal:\n    F5: save\n",
-        )
-        .unwrap();
-
-        let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
-        let config = persist_setting(&path, SettingId::KeysPreset, &runyte).unwrap();
-
-        assert_eq!(SettingId::KeysPreset.configured_value(&config), runyte);
-        assert_eq!(
-            fs::read_to_string(&prefixes).unwrap(),
-            "# generated\npreset: runyte\nleader: Ctrl-x\n"
-        );
-        assert_eq!(
-            fs::read_to_string(&path).unwrap(),
-            "editor:\n  tab_width: 4\n"
-        );
+        fs::write(&prefixes, "# generated\npreset: vim\n").unwrap();
         let (loaded, _) = Config::load(Some(&path)).unwrap();
-        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), runyte);
-    }
-
-    #[test]
-    fn a_key_preset_is_changed_in_every_file_that_sets_it() {
-        let directory = TempDir::new();
-        let path = directory.path("config.yaml");
-        fs::write(&path, "keys:\n  preset: runyte\n").unwrap();
-        fs::create_dir(directory.path("keybinds.d")).unwrap();
-        let first = directory.path("keybinds.d/10-first.yaml");
-        let other = directory.path("keybinds.d/15-other.yaml");
-        let last = directory.path("keybinds.d/20-last.yaml");
-        fs::write(&first, "preset: runyte\n").unwrap();
-        fs::write(&other, "leader: Ctrl-x\n").unwrap();
-        fs::write(&last, "# mine\npreset: runyte\nleader: Ctrl-x\n").unwrap();
+        assert_eq!(
+            SettingId::KeysPreset.configured_value(&loaded),
+            SettingValue::KeyPreset(KeyPreset::Runyte)
+        );
 
         let vim = SettingValue::KeyPreset(KeyPreset::Vim);
         let config = persist_setting(&path, SettingId::KeysPreset, &vim).unwrap();
 
         assert_eq!(SettingId::KeysPreset.configured_value(&config), vim);
-        assert_eq!(fs::read_to_string(&path).unwrap(), "keys:\n  preset: vim\n");
-        assert_eq!(fs::read_to_string(&first).unwrap(), "preset: vim\n");
-        assert_eq!(fs::read_to_string(&other).unwrap(), "leader: Ctrl-x\n");
-        assert_eq!(
-            fs::read_to_string(&last).unwrap(),
-            "# mine\npreset: vim\nleader: Ctrl-x\n"
-        );
-        // Removing the file that decided it leaves the same preset.
-        fs::remove_file(&last).unwrap();
-        let (loaded, _) = Config::load(Some(&path)).unwrap();
-        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
-        fs::remove_file(&first).unwrap();
-        let (loaded, _) = Config::load(Some(&path)).unwrap();
-        assert_eq!(SettingId::KeysPreset.configured_value(&loaded), vim);
-    }
-
-    #[test]
-    fn a_key_file_that_cannot_be_patched_leaves_every_file_unchanged() {
-        let directory = TempDir::new();
-        let path = directory.path("config.yaml");
-        fs::write(&path, "keys:\n  preset: runyte\n").unwrap();
-        fs::create_dir(directory.path("keybinds.d")).unwrap();
-        let flow = directory.path("keybinds.d/20-flow.yaml");
-        fs::write(&flow, "{preset: runyte}\n").unwrap();
-
-        let vim = SettingValue::KeyPreset(KeyPreset::Vim);
-        persist_setting(&path, SettingId::KeysPreset, &vim).unwrap_err();
-
         assert_eq!(
             fs::read_to_string(&path).unwrap(),
-            "keys:\n  preset: runyte\n"
+            "editor:\n  tab_width: 4\nkeys:\n  preset: vim\n"
         );
-        assert_eq!(fs::read_to_string(&flow).unwrap(), "{preset: runyte}\n");
+        assert_eq!(
+            fs::read_to_string(&prefixes).unwrap(),
+            "# generated\npreset: vim\n"
+        );
     }
 
     #[test]
@@ -3039,36 +2946,35 @@ mod tests {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
         let mut config = Config::default().with_builtin_defaults();
-        config.keys = Some(serde_yaml::from_str("bind:\n  normal:\n    F5: save\n").unwrap());
-        fs::create_dir(directory.path("keybinds.d")).unwrap();
-        fs::write(directory.path("keybinds.d/normal.yaml"), "# mine\n").unwrap();
-        fs::write(directory.path("keybinds.d/50-extra.yaml"), "# extra\n").unwrap();
+        config.tables =
+            Some(serde_yaml::from_str("text-normal:\n  bind:\n    F5: save\n").unwrap());
+        config.themes.insert(
+            "mine".into(),
+            serde_yaml::from_str("accent: '#000002'\n").unwrap(),
+        );
+        fs::create_dir(directory.path("themes.d")).unwrap();
+        fs::write(directory.path("themes.d/mine.yaml"), "# mine\n").unwrap();
+        fs::write(directory.path("themes.d/extra.yaml"), "# extra\n").unwrap();
 
         let error = write_config(&path, &config, false).unwrap_err();
         assert!(
-            matches!(error, SettingError::AlreadyExists(ref existing) if *existing == directory.path("keybinds.d/normal.yaml"))
+            matches!(error, SettingError::AlreadyExists(ref existing) if *existing == directory.path("themes.d/mine.yaml"))
         );
         assert!(!path.exists());
 
         let written = write_config(&path, &config, true).unwrap();
         assert_eq!(
             written,
-            [
-                directory.path("keybinds.d/insert.yaml"),
-                directory.path("keybinds.d/normal.yaml"),
-                directory.path("keybinds.d/replace.yaml"),
-                directory.path("keybinds.d/select.yaml"),
-                path.clone(),
-            ]
+            [directory.path("themes.d/mine.yaml"), path.clone()]
         );
         assert!(
-            fs::read_to_string(directory.path("keybinds.d/normal.yaml"))
+            fs::read_to_string(&path)
                 .unwrap()
-                .starts_with("bind:\n  normal:\n    F5: save\n")
+                .contains("\nkey-tables:\n  text-normal:\n    bind:\n      F5: save\n")
         );
         // A file it did not write is left where it was.
         assert_eq!(
-            fs::read_to_string(directory.path("keybinds.d/50-extra.yaml")).unwrap(),
+            fs::read_to_string(directory.path("themes.d/extra.yaml")).unwrap(),
             "# extra\n"
         );
     }
@@ -3078,9 +2984,8 @@ mod tests {
         let directory = TempDir::new();
         let path = directory.path("config.yaml");
         let mut config = Config::default().with_builtin_defaults();
-        config.keys = Some(
-            serde_yaml::from_str("preset: vim\nbind:\n  vim-normal:\n    F5: save\n").unwrap(),
-        );
+        config.keys = Some(serde_yaml::from_str("preset: vim\n").unwrap());
+        config.tables = Some(serde_yaml::from_str("vim-normal:\n  bind:\n    F5: save\n").unwrap());
         let written = write_config(&path, &config, true).unwrap();
         assert!(
             written
@@ -3091,18 +2996,46 @@ mod tests {
         // file, so writing does not refuse it either.
         config.editor.selecting_motions = true;
         config.editor.selecting_motions_authored = true;
-        config.modes = Some(serde_yaml::from_str("directory: {motions: move}\n").unwrap());
-        write_config(&path, &config, true).unwrap();
-        config.modes = None;
-        // Bindings are still validated against the preset's graph.
-        config.keys = Some(
-            serde_yaml::from_str("preset: vim\nbind:\n  vim-normal:\n    F5: no-such-action\n")
-                .unwrap(),
+        config.tables = Some(
+            serde_yaml::from_str(
+                "vim-normal:\n  bind:\n    F5: save\ndirectory-normal: {motions: move}\n",
+            )
+            .unwrap(),
         );
+        write_config(&path, &config, true).unwrap();
+        // Bindings are still validated against the preset's graph.
+        config.tables =
+            Some(serde_yaml::from_str("vim-normal:\n  bind:\n    F5: no-such-action\n").unwrap());
         assert!(matches!(
             write_config(&path, &config, true),
             Err(SettingError::InvalidConfig(message)) if message.contains("no-such-action")
         ));
+    }
+
+    /// Advice keeps what was written, so it refuses no write.
+    #[test]
+    fn write_config_writes_keys_that_only_get_advice() {
+        let directory = TempDir::new();
+        let path = directory.path("config.yaml");
+        for (keys, tables, written) in [
+            (Some("variables: {Unused: F5}\n"), None, "Unused"),
+            (
+                None,
+                Some("text-normal:\n  bind:\n    Space: save\n"),
+                "Space: save",
+            ),
+        ] {
+            let mut config = Config::default().with_builtin_defaults();
+            config.keys = keys.map(|keys| serde_yaml::from_str(keys).unwrap());
+            config.tables = tables.map(|tables| serde_yaml::from_str(tables).unwrap());
+            let files = write_config(&path, &config, true).unwrap();
+            assert!(
+                files
+                    .iter()
+                    .any(|file| fs::read_to_string(file).unwrap().contains(written)),
+                "{written}"
+            );
+        }
     }
 
     #[cfg(unix)]

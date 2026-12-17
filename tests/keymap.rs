@@ -17,6 +17,15 @@ use runyte::{
     },
 };
 
+/// The one repetition across tables: `text-typing` repeats the fast pane
+/// keys of `typing` over its own, which terminals don't inherit.
+fn repeats_a_fast_pane_key(binding: &runyte::keymap::Binding) -> bool {
+    matches!(
+        binding.binding_mode.as_deref(),
+        Some("typing" | "text-typing")
+    ) && matches!(binding.sequence.as_slice(), [key] if is_fast_pane_key(*key))
+}
+
 #[test]
 fn every_mode_sequence_is_unique_and_described() {
     let keymap = default_keymap();
@@ -26,7 +35,8 @@ fn every_mode_sequence_is_unique_and_described() {
         assert!(!binding.description.is_empty());
         for mode in binding.modes {
             assert!(
-                seen.insert((*mode, binding.scope, binding.sequence.clone())),
+                seen.insert((*mode, binding.scope, binding.sequence.clone()))
+                    || repeats_a_fast_pane_key(binding),
                 "duplicate {} {:?} binding for {}",
                 mode.label(),
                 binding.scope,
@@ -1219,7 +1229,8 @@ fn the_pane_moves_replace_the_insert_keys_they_collide_with() {
     for binding in keymap.bindings() {
         for mode in binding.modes {
             assert!(
-                seen.insert((*mode, binding.scope, binding.sequence.clone())),
+                seen.insert((*mode, binding.scope, binding.sequence.clone()))
+                    || repeats_a_fast_pane_key(binding),
                 "duplicate {} {:?} binding for {}",
                 mode.label(),
                 binding.scope,

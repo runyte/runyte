@@ -6,27 +6,26 @@ fn app() -> App {
     let config: Config = serde_yaml::from_str(
         r#"
 editor: {scratch_markdown: false}
-modes:
-  waiting: {inherits: normal}
-  delete-pending:
-    inherits: normal
-    motions: extend
-    after-each: [cut-selection, {action: mode-enter, arg: normal}]
-  change-pending:
-    inherits: normal
-    motions: extend
-    after-each: [cut-selection, {action: mode-enter, arg: insert}]
-keys:
-  bind:
-    normal:
+key-tables:
+  text-normal:
+    bind:
       F7: {action: mode-enter, arg: waiting}
       d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
       c: {action: mode-enter, arg: change-pending, keep-count: true, keep-register: true}
       x: cut-selection
-    delete-pending:
+  delete-pending:
+    inherits: text-normal
+    motions: extend
+    after-each: [cut-selection, {action: mode-enter, arg: normal}]
+    bind:
       d: select-line
-    change-pending:
+  change-pending:
+    inherits: text-normal
+    motions: extend
+    after-each: [cut-selection, {action: mode-enter, arg: insert}]
+    bind:
       c: select-line
+  waiting: {inherits: text-normal}
 "#,
     )
     .unwrap();
@@ -237,14 +236,15 @@ fn insert_unit_can_end_in_another_buffer_type() {
 fn changed_live_binding_is_used_and_recursion_is_bounded() {
     let mut app = app();
     press(&mut app, "x");
-    let config: Config = serde_yaml::from_str("keys: {bind: {normal: {x: toggle-case}}}").unwrap();
+    let config: Config =
+        serde_yaml::from_str("key-tables: {text-normal: {bind: {x: toggle-case}}}").unwrap();
     app.keymap =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap;
     press(&mut app, ".");
     assert!(text(&app).starts_with("Ne"), "{}", text(&app));
     let config: Config =
-        serde_yaml::from_str("keys: {bind: {normal: {x: repeat-last-change}}}").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {bind: {x: repeat-last-change}}}").unwrap();
     app.keymap =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap;
@@ -292,9 +292,10 @@ fn clipboard_or_prompt_after_an_edit_excludes_whole_unit() {
     app.handle_input(InputEvent::ClipboardPaste).unwrap();
     press(&mut app, "Esc");
     assert_eq!(recorded(&app), "x");
-    let config: Config =
-        serde_yaml::from_str("keys: {bind: {normal: {F6: [cut-selection, open-command-palette]}}}")
-            .unwrap();
+    let config: Config = serde_yaml::from_str(
+        "key-tables: {text-normal: {bind: {F6: [cut-selection, open-command-palette]}}}",
+    )
+    .unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -364,14 +365,14 @@ fn explicit_step_register_none_overrides_recorded_register() {
     press(&mut app, "\" a d d");
     let named = app.registers[&'a'].text.clone();
     let config: Config = serde_yaml::from_str(
-        "keys: {bind: {normal: {F6: {action: repeat-last-change, register: none}}}}",
+        "key-tables: {text-normal: {bind: {F6: {action: repeat-last-change, register: none}}}}",
     )
     .unwrap();
     let mut full = app.config.clone();
-    let additions = config.keys.as_ref().unwrap()["bind"]["normal"]
+    let additions = config.tables.as_ref().unwrap()["text-normal"]["bind"]
         .as_mapping()
         .unwrap();
-    full.keys.as_mut().unwrap()["bind"]["normal"]
+    full.tables.as_mut().unwrap()["text-normal"]["bind"]
         .as_mapping_mut()
         .unwrap()
         .extend(additions.clone());
@@ -390,14 +391,14 @@ fn register_first_consumer_and_inherit_apply_to_repeat_step() {
         let mut app = app();
         press(&mut app, "\" a d d");
         let config: Config = serde_yaml::from_str(&format!(
-            "keys: {{bind: {{normal: {{F6: [yank, {{action: repeat-last-change{options}}}]}}}}}} "
+            "key-tables: {{text-normal: {{bind: {{F6: [yank, {{action: repeat-last-change{options}}}]}}}}}}"
         ))
         .unwrap();
         let mut full = app.config.clone();
-        let additions = config.keys.as_ref().unwrap()["bind"]["normal"]
+        let additions = config.tables.as_ref().unwrap()["text-normal"]["bind"]
             .as_mapping()
             .unwrap();
-        full.keys.as_mut().unwrap()["bind"]["normal"]
+        full.tables.as_mut().unwrap()["text-normal"]["bind"]
             .as_mapping_mut()
             .unwrap()
             .extend(additions.clone());
@@ -467,7 +468,7 @@ fn select_recording_over_budget_keeps_previous_change() {
 fn command_repeat_app() -> App {
     let mut app = app();
     let mut config = app.config.clone();
-    let normal = config.keys.as_mut().unwrap()["bind"]["normal"]
+    let normal = config.tables.as_mut().unwrap()["text-normal"]["bind"]
         .as_mapping_mut()
         .unwrap();
     for (key, action) in [("F8", "repeat-last-change-command"), ("F9", "join-lines")] {

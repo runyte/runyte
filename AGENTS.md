@@ -65,6 +65,12 @@ Repository-local skills live in `skills/`; read the relevant skill's `SKILL.md` 
   sequence of keys replayed through the keymap, and a **preset** is a
   complete set of modes and bindings. See
   `context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md`.
+- A **key table** is a named set of bindings under `key-tables`, written input
+  first. A table the editor can be in is a mode; the others are shared tables
+  such as `modal` and `typing`, the list tables, and the 38 built-in **control
+  tables** of prompts, menus and other **controls**, which the code calls UI
+  owners. A **key variable** under `keys.variables` names a key sequence, such
+  as `Leader`. See `context/plans/active/PLAN_KEY_TABLES.md`.
 
 ## Storage boundary
 
@@ -469,7 +475,7 @@ agents runs the second kind in parallel and builds one at a time.
   task, and disk use grows with the worktrees that build: the slots and the
   main checkout.
 - Tasks that change the same files run in sequence. Frequent collisions are
-  `src/keymap/presets/vim.yaml`, `src/app/movement.rs`, the action descriptor
+  `resources/key-tables/presets/vim.yaml`, `src/app/movement.rs`, the action descriptor
   lists, and the action inventory counts in `src/app/tests/commands.rs` and
   `src/key_hints.rs`. Merges into `dev` are fast-forward and one at a time; a
   branch based on an older `dev` rebases and passes its checks again before

@@ -10,11 +10,11 @@ at once. A search selects every match, and the next edit changes all of them.
 Most of editing is choosing the right selection. The edit itself is usually
 one key.
 
-The keys shown here are Runyte's defaults. You can change them in the `keys`
+The keys shown here are Runyte's defaults. You can change them in the `key-tables`
 section of the configuration, see
 [Custom key bindings](custom-key-bindings.md#custom-key-bindings). Help, key
-hints, and messages always show the keys you actually have. Upgrading an older
-configuration? See [Migrating to 0.5](migrating-to-0.5.md). Other chapters
+hints, and messages always show the keys you actually have. Upgrading a
+configuration from 0.5? See [Migrating to 0.6](migrating-to-0.6.md). Other chapters
 cover the keys of their own buffer types, such as
 [Files and buffers](files-and-buffers.md#files-and-buffers),
 [Terminals](terminals.md#terminals), and [Git](git.md#git).
@@ -136,7 +136,7 @@ from `one two`, as in Helix, whether or not `editor.selecting_motions` is on.
 
 If you prefer motions that only move the caret, set
 `editor.selecting_motions: false` and select with `v` first: `v e d` deletes to
-the end of the word. An explicit `modes.normal.motions` setting takes priority,
+the end of the word. An explicit `key-tables.text-normal.motions` setting takes priority,
 see [Mode properties](key-binding-reference.md#mode-properties).
 
 #### Selecting whole lines

@@ -830,9 +830,12 @@ impl App {
         let suffix = if setting.descriptor().preview == PreviewPolicy::RestartRequired {
             " · restart Runyte to apply".to_owned()
         } else if key_collision.is_some() {
-            " · keys section refused; bindings unchanged".to_owned()
+            " · key configuration refused; bindings unchanged".to_owned()
         } else if rejected_keys != 0 {
-            format!(" · {rejected_keys} key binding entries rejected")
+            format!(
+                " · {}",
+                crate::keymap::configured::rejected_entries(rejected_keys)
+            )
         } else {
             String::new()
         };
@@ -1423,6 +1426,9 @@ impl App {
     /// [`Self::displayed_status_message`]'s completed-action text can show
     /// through instead.
     pub(crate) fn live_pending_display(&self) -> Option<String> {
+        if let Some(pending) = self.pending_control_display() {
+            return Some(pending);
+        }
         if let Some(command) = self.grammar.awaiting_character() {
             let Some((sequence, second)) = self.grammar.character_input_progress() else {
                 return Some(format!("{} …", command.metadata().description));

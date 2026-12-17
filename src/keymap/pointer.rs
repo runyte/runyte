@@ -3,7 +3,8 @@
 //! Exact pointer modifier bindings. A pane action is captured on button-down;
 //! subsequent motion belongs to that action even when modifiers change.
 
-use crate::input::{KeyStroke, Modifiers, PointerButton, PointerEvent, PointerEventKind};
+use super::pointer_actions::Trigger;
+use crate::input::{Modifiers, PointerButton, PointerEvent, PointerEventKind};
 
 #[cfg(test)]
 #[path = "../tests/pointer_bindings.rs"]
@@ -78,29 +79,16 @@ impl PaneGestures {
             PaneAction::Move => self.move_pane,
             PaneAction::Extend => self.extend_pane,
         };
-        let labels: Vec<_> = mask
-            .into_iter()
-            .enumerate()
-            .flat_map(|(button, mask)| {
-                (0..64)
-                    .filter(move |bits| mask & (1u64 << bits) != 0)
-                    .map(move |bits| {
-                        let key = KeyStroke::new(
-                            [
-                                crate::input::KeyCode::Left,
-                                crate::input::KeyCode::Home,
-                                crate::input::KeyCode::Right,
-                            ][button],
-                            Modifiers::from_bits(bits).expect("six-bit modifiers"),
-                        );
-                        format!("{}Drag", key.label().replace("Home", "Middle"))
-                    })
-            })
-            .collect();
+        // Written as the other labels are, and as short.
+        let labels = super::pointer_actions::mask_labels(
+            [Trigger::LeftDrag, Trigger::MiddleDrag, Trigger::RightDrag]
+                .into_iter()
+                .zip(mask),
+        );
         if labels.is_empty() {
             "unbound".into()
         } else {
-            labels.join(" / ")
+            super::pointer_actions::capped(labels)
         }
     }
 }

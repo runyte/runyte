@@ -390,8 +390,9 @@ fn remapped_preview_focus_is_independent_of_editor_selection_and_link_bindings()
     let pane = app.active_pane;
     let selection = app.active().selection.clone();
     app.execute(parse_colon_command("vsplit").unwrap()).unwrap();
-    let section = serde_yaml::from_str("pointer: {preview-select: [MiddleDrag], select: [], extend: [], open-link: [MiddleClick], copy: [MiddleClick]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {preview: {Any-LeftDrag: null, MiddleDrag: preview-select}, text: {Any-LeftDrag: null, Any-Shift-LeftDrag: null, MiddleClick: open-link, Any-MiddleClick: copy}}",
+    );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
     let mut host = crate::workspace::WorkspaceHost::new(app);

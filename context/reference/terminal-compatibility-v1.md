@@ -304,12 +304,27 @@ revocation. Started partial writes have an uncertain outcome and are never
 replayed. Context snapshots have independent 8 MiB per-reader and 64 MiB
 per-host retention limits, without charging native terminal history or review.
 
-The window prefix is `Ctrl-w` by default and may be moved by `keys.window`.
-Terminal Insert reserves the effective prefix for Runyte's complete window
-grammar and hands the old `Ctrl-w` back to the child. The trade is exact: a
-configured `Ctrl-a`, for example, is no longer available to tmux or readline
-inside the child. An unmodified character is not accepted as the window prefix
-because doing so would consume ordinary terminal and buffer text input.
+In Terminal Insert one rule decides every key: with nothing pending, a key the
+current table binds, exactly or as the first key of a sequence, and whose entry's
+condition holds, goes to the editor grammar; every other key goes to the child
+(`src/keymap/terminal_input.rs`). No key is named in code. The presets bind in
+`typing` (every typing mode) the `Window` menu, `Ctrl-\`/`Ctrl-4` to Normal,
+copy, and `Shift-Left`/`Shift-Right` under `when: persistent-session`; the
+text editing keys are in `text-typing`, which terminals do not inherit, and
+the terminal-only window keys in `terminal-typing`. The window prefix is
+`Ctrl-w` by default and moves with the `Window` variable under
+`keys.variables`; moving it hands the old `Ctrl-w` back to the child, and
+`Window Window` (`terminal-send-key`) sends the window key itself to the
+child through the same path a typed key takes, one key per step. The
+trade is exact: a configured `Ctrl-a`, for example, is no longer available to
+tmux or readline inside the child. A key that types a character cannot start
+a binding in a typing table, so no prefix consumes ordinary terminal or buffer
+text input. The recorded routing of every key class and modifier, with and
+without the fast pane keys and a persistent session, is
+`tests/fixtures/keymap/terminal-routing.txt`. Under `keys.preset: null` no
+key is kept for being the terminal escape or the window key: a configuration
+must bind its own way to Normal from the terminal's typing modes and keep the
+palette in its Normal mode, or the preset's keys stay underneath.
 
 ## Outer terminal colour depth
 

@@ -1,16 +1,23 @@
 # Runyte
 
 [![CI](https://github.com/runyte/runyte/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/runyte/runyte/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-%E2%89%A589%25-brightgreen)](context/reference/test-coverage.md)
+[![Coverage](https://img.shields.io/badge/coverage-%E2%89%A590%25-brightgreen)](context/reference/test-coverage.md)
 
 https://github.com/user-attachments/assets/4de9f5ff-2273-4902-b18f-5a65845fdc25
 
-Runyte is a Helix-style modal text editor living in your terminal or its own native window.
-It supports multiple panes, and each pane shows a text file, a terminal, or a file manager.
+Runyte is a terminal workspace built around a modal text editor. It lives in
+your terminal or in its own native window. It supports multiple panes, and
+each pane shows a text file, a terminal, or a file manager.
 
-Many keybindings have aliases and will feel familiar to both Helix and Vim users.
+Two key presets are built in: `runyte`, inspired by Helix and its
+selection-first editing, and `vim`. Pick the one your hands already know.
 
-Three *modes* are available:
+Every key can be changed. Key bindings live in plain YAML tables that inherit
+from each other, so you can move one key, move a whole menu with one line, or
+build your own modes. Prompts, pickers, menus and mouse gestures are
+configured the same way. See [key bindings](docs/user-guide/key-bindings.md).
+
+Three *run modes* are available:
 - `editor` - text editor + file manager
 - `ide` - text editor + file manager + LSP + terminals
 - `mux` - text editor + file manager + LSP + terminals + multiple persistent sessions
@@ -37,7 +44,7 @@ access (granted by the user) to read and write into all panes, including
 terminals with other AI agents. It also gives AI agents an `:agent-channel` - a
 chat window where agents can write public or private messages to other agents.
 
-This project is well tested. Test coverage is about 92% of lines, and CI requires at least 89%.
+This project is well tested. Test coverage is about 93% of lines, and CI requires at least 90%.
 
 Runyte supports all major platforms, but it is used by the devs mainly on Linux and macOS.
 The desktop edition runs on Linux and macOS only.
@@ -113,7 +120,7 @@ the output, which you can move around, search with `s` or `/`, and copy with
 
 ## Modes
 
-Runyte runs in one of three modes, chosen by a flag or by the `mode` setting.
+Runyte runs in one of three run modes, chosen by a flag or by the `mode` setting.
 The status line names the one you are in.
 
 | Mode | Start with |
