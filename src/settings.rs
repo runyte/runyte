@@ -1318,6 +1318,20 @@ pub fn write_config(
     let file_name = path.file_name().ok_or_else(|| {
         SettingError::InvalidConfig(format!("{} does not name a file", path.display()))
     })?;
+    // A key written twice was left out with every copy; writing the
+    // configuration as loaded would erase both from the file.
+    if let Some((first, rest)) = config.duplicate_key_errors.split_first() {
+        let suffix = match rest.len() {
+            0 => String::new(),
+            remaining => format!(
+                " ({remaining} more key error{})",
+                if remaining == 1 { "" } else { "s" }
+            ),
+        };
+        return Err(SettingError::InvalidConfig(format!(
+            "{first}{suffix}; remove one copy before writing the configuration"
+        )));
+    }
     let directory = path.parent().unwrap_or(Path::new(""));
     let mut files = config
         .to_files(Path::new(file_name))

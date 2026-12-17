@@ -26,7 +26,8 @@ impl KeySources {
     /// spells them as `key-tables` does again. `bind` under `keys`, removed in
     /// 0.6, is not recorded.
     pub(crate) fn merge(&mut self, source: &str, file: &Path) {
-        let Ok(document) = serde_yaml::from_str::<Value>(source) else {
+        // A key a mapping repeats is left out, so the rest still has lines.
+        let Ok((document, _)) = super::duplicate_keys::document(source) else {
             return;
         };
         let positions = crate::syntax::yaml_mapping_locations(source);

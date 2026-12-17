@@ -17,6 +17,7 @@ mod line_indent;
 mod parse_error;
 pub use line_indent::{LineIndents, MAX_REINDENT_ROWS};
 mod yaml_locations;
+pub(crate) use yaml_locations::mapping_lines as yaml_mapping_lines;
 pub(crate) use yaml_locations::mapping_locations as yaml_mapping_locations;
 
 use parse_error::tree_has_parse_error;
