@@ -1486,9 +1486,13 @@ fn every_declared_hint_names_a_key_that_does_what_it_says() {
 /// The keys the approval property is probed with: the approving keys of
 /// the confirmations, their modified forms, option letters, the leader's
 /// key and keys nothing binds.
-const APPROVAL_PROBES: [&str; 14] = [
+const APPROVAL_PROBES: [&str; 18] = [
     "x",
     "1",
+    "2",
+    "r",
+    "n",
+    "Ctrl-x",
     "Enter",
     "Shift-Enter",
     "Ctrl-Enter",
@@ -1503,17 +1507,19 @@ const APPROVAL_PROBES: [&str; 14] = [
     "Alt-y",
 ];
 
-/// The keys that approve for some owner.
-fn approving(map: &Bindings) -> Vec<(Owner, KeyStroke)> {
+/// The keys that approve for some owner, and the keys that run one of the
+/// permission review's options, which grant or revoke what the review
+/// holds, with the action each runs.
+fn approving(map: &Bindings) -> Vec<(Owner, KeyStroke, Action)> {
     let mut found = Vec::new();
     for owner in Owner::ALL {
         for probe in APPROVAL_PROBES {
             let probe = key(probe);
-            if map
-                .lookup(owner, probe)
-                .is_some_and(|action| owner.approves(action))
-            {
-                found.push((owner, probe));
+            if let Some(action) = map.lookup(owner, probe).filter(|action| {
+                owner.approves(*action)
+                    || (owner == Owner::ContextReview && owner.option_actions().contains(action))
+            }) {
+                found.push((owner, probe, action));
             }
         }
     }
@@ -1522,15 +1528,18 @@ fn approving(map: &Bindings) -> Vec<(Owner, KeyStroke)> {
 
 /// A person's entry that approves nothing, a `null`, an `Any-` entry or a
 /// moved variable never makes a key approve that did not before, in any
-/// control table.
+/// control table, nor makes a key run one of the permission review's
+/// options that did not run it before, unless the entry names that option.
 #[test]
 fn a_person_s_key_cannot_widen_an_approval() {
     let before = approving(&Bindings::default());
     let widened = |map: &Bindings, what: &str| {
-        for (owner, probe) in approving(map) {
+        for (owner, probe, action) in approving(map) {
+            let named = owner == Owner::ContextReview && what.contains(action.name());
             assert!(
-                before.contains(&(owner, probe)),
-                "{what}: {probe:?} approves in {} now",
+                named || before.contains(&(owner, probe, action)),
+                "{what}: {probe:?} runs {} in {} now",
+                action.name(),
                 owner.name()
             );
         }
@@ -1581,6 +1590,29 @@ fn a_person_s_key_cannot_widen_an_approval() {
             );
         }
     }
+    // The permission review's option keys, against entries of the review
+    // that name another action, `null`, `Any-` forms, sequences, a moved
+    // option and a person's variable.
+    let fallback = crate::keymap::variables::Variables::fallback();
+    for probe in ["x", "1", "2", "r", "n", "Ctrl-x", "F5", "Enter"] {
+        for value in ["next", "null", "toggle-read"] {
+            for spelling in [
+                probe.to_owned(),
+                format!("Any-{probe}"),
+                format!("g {probe}"),
+            ] {
+                check(
+                    &format!("context-review: {{'{spelling}': {value}}}"),
+                    &fallback,
+                );
+            }
+        }
+        let picked = fallback.layer(&[("Pick".into(), probe.into())], true).0;
+        check("context-review: {Pick: next}", &picked);
+        check("context-review: {Pick: toggle-write}", &picked);
+    }
+    check("context-review: {x: null, F5: revoke}", &fallback);
+    check("context-review: {'1': null, '2': toggle-read}", &fallback);
     assert!(clean >= 300, "only {clean} entries loaded cleanly");
     for probe in APPROVAL_PROBES {
         if let Some(map) = with_leader(probe) {
