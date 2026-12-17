@@ -1066,3 +1066,47 @@ Stage 6b (plugin commands in key tables), 2026-12-17:
 - For the release: the example in `docs/plugins.md` declares
   `runyte: ">=0.3.0, <0.6.0"` and uses `key-tables`; the range changes with
   the 0.6 release.
+
+Stage 5i (control tables in the configuration, `keys.ui` removed),
+2026-12-17. Earlier entries of this list that name `keys.ui` describe the
+state before this stage.
+
+- A control table is written under `key-tables.NAME` and has only `bind`.
+  `keys.ui` is a removed member. Entries add to the built-in ones and `null`
+  removes a key; a mistake drops only its own entry. Controls that share a
+  table share the configuration's entries, so they cannot give one key two
+  meanings.
+- Precedence: a table's own entries before its parents', then the
+  configuration's entry before a built-in one of the same table, then an
+  exact entry before an `Any-` entry. An entry in a parent table that a
+  child's built-in entry hides is reported as advice.
+- The leader's cancel entries are built-in `Leader` entries. A variable that
+  lands on keys written for another action in its own table or a nearer one
+  is a conflict when the variable entry's action decides something: the
+  override is dropped, reported, and the preset value restored. When the
+  action only passes the key on (`keep-open-and-continue` in the document
+  preview) the table's variable entry is left out with advice and the
+  variable stays. The rule is `Action::decides`.
+- The document preview keeps open on the `Leader` and `Window` variables,
+  matched exactly; `:` stays literal.
+- Choice and input keys of a control cannot be bound, also not through a
+  variable of the configuration; only the built-in variable entries are
+  exempt. In a control that takes text a typing key is allowed only as one
+  key with `when: input-empty`.
+- The single-key controls of D20 report the control and its reason.
+- Limits: 256 entries per control table, 128 bytes per key spelling, and 8
+  settling passes, after which the configuration's control entries are left
+  out and reported. Reports follow source order.
+- Under `keys.preset: null` the controls keep their built-in tables, and the
+  leader and window menus are no longer kept whole by fixed keys.
+  `Keymap::leader()`, `lookup_with_leader` and the 0.5 reading paths are
+  removed.
+- A plugin command in a control table is refused through
+  `PluginCommandName::refused_in`, is not interned, and turns off no default
+  key.
+- A preset file's control entries reach the final compile as authored; which
+  entries a variable leaves out is decided there.
+- The list instance keeps no owner; the plugin manager's return key is read
+  from the `plugin-manager-actions` table.
+- Known and left: startup in a debug build is about 1.3 ms slower than
+  before this stage; a release measurement belongs to stage 8.
