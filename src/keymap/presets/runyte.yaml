@@ -133,32 +133,6 @@ key-tables:
   modal:
     inherits: common
     bind:
-      # Menu titles: the key hints show them for these prefixes.
-      Leader: {menu: Application commands}
-      Goto: {menu: Goto}
-      Match: {menu: Match}
-      MatchInside: {menu: Select inside}
-      MatchAround: {menu: Select around}
-      View: {menu: View alignment}
-      Z: {menu: "View alignment, staying open"}
-      Window: {menu: Pane commands}
-      Buffers: {menu: Buffers}
-      Clipboard: {menu: Clipboard}
-      Tree: {menu: Directory tree}
-      Git: {menu: Git, capability: GitProject}
-      Lsp: {menu: Language (LSP), capability: LspDocument}
-      Help: {menu: Help}
-      Macros: {menu: Macros}
-      Config: {menu: Configuration}
-      Layout: {menu: Text layout and whitespace}
-      LspGoto: {menu: Language navigation, capability: LspDocument}
-      Selections: {menu: Selections}
-      Terminals: {menu: Terminals}
-      Search: {menu: Look past this buffer}
-      Panes: {menu: Windows}
-      Syntax: {menu: Syntax (Tree-sitter), capability: Syntax}
-      SyntaxPrevious: {menu: Previous syntax object, capability: Syntax}
-      SyntaxNext: {menu: Next syntax object, capability: Syntax}
       .: repeat-last-change
       Esc:
         steps:
@@ -232,6 +206,8 @@ key-tables:
           arg: normal
       Alt-u: selection-undo
       Alt-U: selection-redo
+      # Each menu title sits right above its first entry; the key hints show it.
+      Selections: {menu: Selections}
       Selections u:
         steps:
           - selection-undo
@@ -304,6 +280,7 @@ key-tables:
       '&': selections-align
       _: trim-trailing-whitespace
       Alt-_: selections-trim
+      Layout: {menu: Text layout and whitespace}
       Layout w: hard-wrap
       Layout r: reflow
       Layout s: toggle-soft-wrap
@@ -333,6 +310,7 @@ key-tables:
       Alt-i: jump-forward-buffer
       Ctrl-i: jump-forward
       Tab: code-action
+      Goto: {menu: Goto}
       Goto g: move-file-start
       G: move-file-end
       Goto e: move-file-end
@@ -352,6 +330,7 @@ key-tables:
       Goto y: goto-type-definition
       Goto r: goto-references
       Goto i: goto-implementation
+      View: {menu: View alignment}
       View z: view-align-center
       View c: view-align-center
       View t: view-align-top
@@ -367,6 +346,7 @@ key-tables:
       View PageUp: view-page-up
       View Ctrl-u: view-page-up-half
       View Ctrl-d: view-page-down-half
+      Z: {menu: "View alignment, staying open"}
       Z z: view-align-center
       Z c: view-align-center
       Z t: view-align-top
@@ -382,10 +362,12 @@ key-tables:
       Z PageUp: view-page-up
       Z Ctrl-u: view-page-up-half
       Z Ctrl-d: view-page-down-half
+      Leader: {menu: Application commands}
       Leader e:
         steps:
           - directory-open
         role: fast
+      Tree: {menu: Directory tree}
       Tree t: directory-tree-toggle
       Tree d: directory-tree-focus
       Leader E:
@@ -403,6 +385,7 @@ key-tables:
       Leader 8: session-8
       Leader 9: session-9
       Leader n: open-navigator
+      Window: {menu: Pane commands}
       Window n:
         steps:
           - open-navigator
@@ -422,13 +405,16 @@ key-tables:
       Shift-Left: session-previous-running
       Shift-Right: session-next-running
       Leader ?: show-help
+      Help: {menu: Help}
       Help k: describe-key
       Help m: describe-mode
       Help a: browse-actions
+      Buffers: {menu: Buffers}
       Buffers b: open-buffer-picker
       Buffers c: close
       Buffers d: diff-disk
       Buffers n: new-buffer
+      Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
       Terminals f: terminal-floating-toggle
@@ -438,6 +424,7 @@ key-tables:
       Terminals r: terminal-rename
       Terminals y: terminal-copy-output
       Terminals s: terminal-send
+      Search: {menu: Look past this buffer}
       Search s: search-workspace
       Search /: search-workspace-regex
       Search f:
@@ -469,6 +456,7 @@ key-tables:
       Selections k: selections-keep-matching
       Selections r: selections-remove-matching
       Leader r: reload
+      Git: {menu: Git, capability: GitProject}
       Git b: git-branches
       Git g: git-status
       Git w: git-worktrees
@@ -480,9 +468,11 @@ key-tables:
       Git D: git-diff-side-by-side
       Git r: git-refresh
       Git t: git-stashes
+      Clipboard: {menu: Clipboard}
       Clipboard y: clipboard-yank
       Clipboard p: [clipboard-paste-after, {action: mode-enter, arg: normal}]
       Clipboard P: [clipboard-paste-before, {action: mode-enter, arg: normal}]
+      Lsp: {menu: Language (LSP), capability: LspDocument}
       Lsp h: show-documentation
       Lsp c:
         steps:
@@ -499,14 +489,17 @@ key-tables:
       Lsp f: format
       Lsp R: lsp-restart
       Lsp ?: lsp-status
+      Config: {menu: Configuration}
       Config o: open-settings
       Config t: open-theme-settings
       Config s: service-health
+      LspGoto: {menu: Language navigation, capability: LspDocument}
       LspGoto d: goto-definition
       LspGoto D: goto-declaration
       LspGoto y: goto-type-definition
       LspGoto r: goto-references
       LspGoto i: goto-implementation
+      Syntax: {menu: Syntax (Tree-sitter), capability: Syntax}
       Syntax e:
         - syntax-extend-selection
         - action: mode-enter
@@ -532,9 +525,11 @@ key-tables:
       Syntax f: syntax-fold-all
       Syntax x: syntax-toggle-fold
       Syntax u: syntax-unfold-all
+      SyntaxPrevious: {menu: Previous syntax object, capability: Syntax}
       SyntaxPrevious f: goto-previous-syntax-function
       SyntaxPrevious c: goto-previous-syntax-class
       SyntaxPrevious p: goto-previous-syntax-parameter
+      SyntaxNext: {menu: Next syntax object, capability: Syntax}
       SyntaxNext f: goto-next-syntax-function
       SyntaxNext c: goto-next-syntax-class
       SyntaxNext p: goto-next-syntax-parameter
@@ -630,6 +625,7 @@ key-tables:
         steps:
           - pane-focus-right
         role: compatibility
+      Panes: {menu: Windows}
       Panes w: pane-next
       Panes x: pane-swap
       Panes v: pane-split-vertical
@@ -648,6 +644,7 @@ key-tables:
       Panes K: pane-move-up
       Panes L: pane-move-right
       '"': register-select
+      Macros: {menu: Macros}
       Macros m:
         steps:
           - if: recording-macro
@@ -667,6 +664,7 @@ key-tables:
           - shell-pipe
         availability:
           unsupported: use :pipe <shell-command>
+      Match: {menu: Match}
       Match m: match-bracket
       Match s:
         - surround-add
@@ -680,6 +678,7 @@ key-tables:
         - surround-delete
         - action: mode-enter
           arg: normal
+      MatchInside: {menu: Select inside}
       MatchInside w:
         - {action: select-inside-word, count: none}
         - action: mode-enter
@@ -753,6 +752,7 @@ key-tables:
         - select-inside-syntax-parameter
         - action: mode-enter
           arg: select
+      MatchAround: {menu: Select around}
       MatchAround w:
         - {action: select-around-word, count: none}
         - action: mode-enter
@@ -835,12 +835,12 @@ key-tables:
     inherits: common
     bind:
       # Menu title: the key hints show it for this prefix.
-      Window: {menu: Move between panes}
       Ctrl-C: clipboard-yank
       Super-c:
         steps:
           - clipboard-yank
         platforms: [macos]
+      Window: {menu: Move between panes}
       Window n:
         steps:
           - open-navigator
