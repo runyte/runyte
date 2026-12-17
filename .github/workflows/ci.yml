@@ -226,7 +226,7 @@ jobs:
             Write-Host 'No matching Runyte or wait-fixture Application Error event.'
           }
       # Windows coverage is provisional and has no measured baseline yet.
-      # The Linux/macOS jobs continue enforcing the unchanged 89% floor.
+      # The Linux/macOS jobs continue enforcing the 90% floor.
 
   windows-unit:
     # A failed source resolver must fail required checks, not skip them green.

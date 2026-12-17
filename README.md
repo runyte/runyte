@@ -1,7 +1,7 @@
 # Runyte
 
 [![CI](https://github.com/runyte/runyte/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/runyte/runyte/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/badge/coverage-%E2%89%A589%25-brightgreen)](context/reference/test-coverage.md)
+[![Coverage](https://img.shields.io/badge/coverage-%E2%89%A590%25-brightgreen)](context/reference/test-coverage.md)
 
 https://github.com/user-attachments/assets/4de9f5ff-2273-4902-b18f-5a65845fdc25
 
@@ -44,7 +44,7 @@ access (granted by the user) to read and write into all panes, including
 terminals with other AI agents. It also gives AI agents an `:agent-channel` - a
 chat window where agents can write public or private messages to other agents.
 
-This project is well tested. Test coverage is about 93% of lines, and CI requires at least 89%.
+This project is well tested. Test coverage is about 93% of lines, and CI requires at least 90%.
 
 Runyte supports all major platforms, but it is used by the devs mainly on Linux and macOS.
 The desktop edition runs on Linux and macOS only.
