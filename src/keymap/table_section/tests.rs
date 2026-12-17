@@ -308,7 +308,21 @@ fn a_mistake_in_tables_is_named_by_its_path_in_tables() {
         (
             "key-tables: {one: {inherits: two, bind: {F9: save}}, two: {inherits: one}}",
             &[
-                "table properties rejected; Runyte preset restored: inheritance cycle from table \"one\" through \"one\"",
+                "table properties rejected; Runyte preset restored: inheritance cycle from table \"one\" through \"two\"",
+            ],
+        ),
+        // Every mistake in the tables' properties, check by check and in
+        // the order of table names, whatever the order of lines.
+        (
+            "key-tables: {zeta: {inherits: missing}, text-normal: {display-name: ''}, alpha: {use-bindings: [gone]}, beta: {inherits: gamma}, gamma: {inherits: beta}}",
+            &[
+                "table properties rejected; Runyte preset restored: key-tables.text-normal.display-name must be 1 through 64 bytes, with a visible character and no control or invisible format characters; key-tables.zeta.inherits names missing table \"missing\"; key-tables.alpha.use-bindings names missing table \"gone\"; inheritance cycle from table \"beta\" through \"gamma\"",
+            ],
+        ),
+        (
+            "key-tables: {gamma: {inherits: beta}, alpha: {use-bindings: [gone]}, beta: {inherits: gamma}, text-normal: {display-name: ''}, zeta: {inherits: missing}}",
+            &[
+                "table properties rejected; Runyte preset restored: key-tables.text-normal.display-name must be 1 through 64 bytes, with a visible character and no control or invisible format characters; key-tables.zeta.inherits names missing table \"missing\"; key-tables.alpha.use-bindings names missing table \"gone\"; inheritance cycle from table \"beta\" through \"gamma\"",
             ],
         ),
         (
