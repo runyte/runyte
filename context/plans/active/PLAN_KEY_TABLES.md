@@ -1182,3 +1182,20 @@ After the pull request was opened, 2026-12-17:
   then the keys as spelled, then the table name (`stable_order`).
 - The control router record is compared on macOS with `Cmd-` read as
   `Super-`. `control_decisions` is still compiled on Linux only.
+- The enforced line coverage floor is 90% (maintainer, 2026-12-17). The
+  pull request measured 93.69% on Linux and 93.62% on macOS.
+- The `runyte` package's tests compile at `opt-level = 1` (maintainer,
+  2026-12-17). With it the Linux gates job takes 30 minutes; without it the
+  unit tests alone took 37.
+- Configured keymaps compile with less repeated work: each mode's effective
+  table is computed once per binding list, the lookup index is built once,
+  and flow analysis decides command-return ownership once per program. Help
+  reads a buffer type's bindings once per page. Results are identical; the
+  reference dumps did not change. In unit tests each test thread keeps its
+  own compiled keymaps. The memo's key leaves out the verified-keymap store,
+  as the process-wide memo's always did.
+- Tests that read guide pages accept CRLF line endings, for Windows
+  checkouts.
+- `benchmarks/config_reload.rs` fails in its `stock-without-defaults` case:
+  its configuration predates `preset: null` needing a way into Normal. Not
+  fixed here.
