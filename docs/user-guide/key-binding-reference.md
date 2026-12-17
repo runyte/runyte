@@ -687,15 +687,19 @@ takes text. A table can't take other members, such as `inherits`.
 | Sequences and steps | Up to 4 keys and 8 steps, as in `F5 F6: [next, accept]`. The steps are actions of the control. The rest of the steps stop when the control closes. |
 | Conditions | `{ steps: [cancel], when: input-empty }` holds only while nothing is typed |
 | Text | Where a control takes text, a key that types can't be in an entry, except alone with `when: input-empty` |
-| One key, one action | Completion, hover, the key hints and an unfinished key sequence, waiting for a character, a running macro, the `Tab` action menu, the two merge review controls and the desktop window take one key and one action per entry |
+| One key, one action | Some controls take one key and one action per entry. An unfinished key sequence, the key hints and waiting for a character act on the editor's own pending keys. Completion, hover, a running macro and the `Tab` action menu pass the keys they don't bind on to the editor. The two merge review controls work beside the review's own keys. The desktop window and its document previews read their keys themselves. |
 | Approving | An action that approves, such as `accept` in a confirmation, must be the first step |
 | Menu titles | `{ menu: TEXT }` on a prefix titles it on the message line |
 | Variables | Work as in every table, `Leader` included |
 
 A mistake leaves out only its entry, and Runyte names the control and the
 reason. A table's keys also reach the tables that inherit it, so an entry in
-`menu` works in every action menu. A table's own entry for a key comes before
-what it inherits.
+`menu` works in every action menu; write `null` in a table that inherits it to
+keep a key out there. A table's own entry for a key comes before what it
+inherits, built-in ones included: `prompt: {Tab: accept}` doesn't reach the
+pickers, because `picker` has its own `Tab`, and Runyte tells you so. Controls
+that share a table, such as the file picker and the Finder in `picker`, can't
+give one key two meanings.
 
 Remapping a key never weakens the checks behind it. A remapped accept key
 still needs a fresh press where the default did, still checks that the file,
@@ -751,9 +755,11 @@ there, and the search goes on.
 
 The leader cancels with an entry `Leader: cancel` in `menu`, so in every
 action menu and question, in `confirmation` and the confirmations that inherit
-it, and in `tree-delete`. In `picker`, `text-confirmation` and
-`plugin-manager-actions` the entry is `{ steps: [cancel], when: input-empty }`,
-so that the leader types once a filter or a name holds text.
+it, and in `tree-delete`. In `picker` and `plugin-manager-actions` the entry is
+`{ steps: [cancel], when: input-empty }`, so that the leader types once the
+filter holds text. `text-confirmation` has the same entry, but where you type a
+branch or worktree name to confirm, `input-empty` never holds, so the leader is
+always text there.
 `session-picker` and `plugin-picker` write `Leader: null`, and
 `plugin-confirmation` doesn't inherit it. `Leader: null` in one of your tables
 removes it there.

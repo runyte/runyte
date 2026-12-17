@@ -610,9 +610,10 @@ control. Runyte reports a `keys.ui` it finds and doesn't read it.
 [Prompts, menus and other controls](key-binding-reference.md#prompts-menus-and-other-controls)
 has the tables and their actions.
 
-In 0.5 a list replaced the action's keys. In 0.6 your entries go over the
-built-in ones, so write `null` for each built-in key you don't want, and an
-entry for each key you do want.
+In 0.5 a list replaced the action's keys. In 0.6 your entries add to the
+built-in ones, so write an entry for each key you want and `null` for each
+built-in key you don't. Here `next` loses `Down` and `Ctrl-n`, `accept` loses
+`Tab`, and the command palette loses its cancel keys, as the 0.5 lists said.
 
 ```yaml
 # 0.5
@@ -631,6 +632,8 @@ key-tables:
   completion:
     bind:
       Ctrl-j: next
+      Any-Down: null
+      Any-Ctrl-n: null
       Ctrl-y: accept
       Any-Tab: null
   command-prompt:
@@ -646,8 +649,15 @@ Some owners now share a table. `buffer-actions`, `terminal-actions` and
 `confirmation` and `stash-confirmation` are `confirmation`. `list-close` and
 `provider-reload` are `question`. `grammar-prefix` and `key-hints` are
 `prefix`. `macro-replay` is `macro-running`. `pane-resize` and `pane-move`
-are `pane-preview`. A table's keys also reach the tables that inherit it, so
-an entry in `menu` works in every action menu.
+are `pane-preview`. Controls that share a table share your entries too, so one
+key can't mean one thing in the file picker and another in the Finder.
+
+A table's keys also reach the tables that inherit it. An entry in `menu` works
+in every action menu and question. An entry in `confirmation` also reaches the
+review of a directory edit, the tree's destination question and the overwrite
+of a plugin's document. An entry in `prompt` reaches the pickers, the typed
+confirmations and the plugin forms. To keep a key out of one of them, write
+`null` for it in that table.
 
 What else changed:
 
