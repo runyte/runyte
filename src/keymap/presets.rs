@@ -250,7 +250,7 @@ pub(super) fn combined(
     if keys.remove(super::ui::CONTROL_TABLES).is_some() {
         let controls = keymap
             .ui()
-            .export()
+            .authored()
             .into_iter()
             .map(|(table, bind)| (Value::from(table), Value::Mapping(bind)))
             .collect::<Mapping>();

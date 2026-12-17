@@ -942,3 +942,35 @@ fn a_mistake_in_a_preset_s_control_table_is_reported_once() {
         Some(crate::keymap::ui::Action::Accept)
     );
 }
+
+/// A preset's own variables decide nothing about which built-in entries the
+/// person's variables leave out: with the preset's leader of two keys and
+/// the person's `F9`, `F9` cancels the plugin manager's actions and keeps
+/// the document preview open.
+#[test]
+fn the_entries_a_preset_s_leader_leaves_out_come_back_under_the_person_s() {
+    let directory = Directory::new(
+        "keys: {preset: mine, variables: {Leader: F9}}\n",
+        &[(
+            "mine",
+            "keys: {variables: {Leader: F12 F11}}\nkey-tables: {completion: {bind: {F7: accept}}}\n",
+        )],
+    );
+    let (keymap, errors) = directory.compiled();
+    assert!(errors.is_empty(), "{errors:?}");
+    use crate::keymap::ui::{Action, Owner};
+    let f9 = KeyStroke::plain(KeyCode::Function(9));
+    let ui = keymap.ui();
+    assert_eq!(
+        ui.lookup(Owner::PluginManagerActions, f9),
+        Some(Action::Cancel)
+    );
+    assert_eq!(
+        ui.lookup(Owner::NativePreview, f9),
+        Some(Action::KeepOpenAndContinue)
+    );
+    assert_eq!(
+        ui.lookup(Owner::Completion, KeyStroke::plain(KeyCode::Function(7))),
+        Some(Action::Accept)
+    );
+}

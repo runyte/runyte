@@ -1123,6 +1123,14 @@ impl Bindings {
         export::tables(&self.person, &self.left_out)
     }
 
+    /// The person's control tables as written, without the `null` an export
+    /// adds for a variable entry the variables in effect left out: what a
+    /// layer under another passes on, since which entries a variable leaves
+    /// out is decided with the variables of the final compile.
+    pub(super) fn authored(&self) -> Vec<(&'static str, serde_yaml::Mapping)> {
+        export::tables(&self.person, &[])
+    }
+
     /// Whether a person's entry runs this action for this owner, or removes
     /// a key that ran it.
     pub fn explicitly_configured(&self, owner: Owner, action: Action) -> bool {
