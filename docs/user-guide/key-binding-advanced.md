@@ -833,7 +833,7 @@ Runyte checks that you can't lock yourself out:
 A key you bind in `typing` works in text and in terminals, so one entry there can be the
 way out of Insert and Replace in both.
 
-If one is missing, Runyte puts its own keys under yours and says which entries to add, written so that you can paste them.
+If one is missing, Runyte puts its own keys under yours and says which entries to add, each with the table it goes in, as in `key-tables.text-normal.bind: {':': open-command-palette}`.
 
 ### Presets of your own
 

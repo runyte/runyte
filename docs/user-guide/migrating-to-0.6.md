@@ -596,33 +596,70 @@ are now accepted by a physical `Enter` with or without modifiers. What makes
 the press count is unchanged. It has to be physical and fresh, on a frame the
 person has seen, and generated input still can't approve.
 
-`Shift-Tab` and `BackTab` are now one key in `keys.ui`. Either spelling
-matches what your terminal sends when you press Shift-Tab. In 0.5 a
+`Shift-Tab` and `BackTab` are now one key in the control tables. Either
+spelling matches what your terminal sends when you press Shift-Tab. In 0.5 a
 `Shift-Tab` there never matched, because terminals report Shift-Tab as
 `BackTab`.
 
-A key you list under `keys.ui` now takes the place of a built-in key that
-covers it only by ignoring a modifier. `command-prompt: {save: [Ctrl-Enter]}`
-makes `Ctrl-Enter` save, while `Enter` and `Shift-Enter` still accept. A key
-written in the built-in table, such as `Enter` itself, still can't go to
-another action unless you give that action other keys too.
+### `keys.ui` is now control tables
 
-Because of these changes, a few lists load differently:
+In 0.5 the keys of prompts, menus, confirmations and the other controls were
+lists under `keys.ui.<owner>.<action>`. In 0.6 each control has a table under
+`key-tables`, like a mode, and each entry binds keys to an action of that
+control. Runyte reports a `keys.ui` it finds and doesn't read it.
+[Prompts, menus and other controls](key-binding-reference.md#prompts-menus-and-other-controls)
+has the tables and their actions.
 
-- These loaded in 0.5 and are now refused, because `Shift-Tab` already moves
-  up there: `program-actions: {cancel: [Esc, Shift-Tab]}`,
-  `provider-reload: {next: [Shift-Tab]}`, `plugin-form: {next: [Shift-Tab]}`
-  and `file-picker: {next: [Shift-Tab]}`. List the `previous` action with
-  other keys as well, or choose another key.
-- `j` and `k` are now taken in the list menus and the close question, so a
-  list that gives them to another action there is refused.
-- These were refused in 0.5 and now load: `context-actions: {cancel:
-  [Alt-j]}`, `context-actions: {previous: [Shift-Tab]}`, `command-prompt:
-  {save: [Shift-Enter]}` and `completion: {next: [Ctrl-Tab]}`.
-- `Shift-Tab` and `BackTab` in one list are now the same key listed twice,
-  which is refused.
-- A leader spelled `Shift-Tab` or `BackTab` now cancels the menus and
-  confirmations when you press Shift-Tab.
+In 0.5 a list replaced the action's keys. In 0.6 your entries go over the
+built-in ones, so write `null` for each built-in key you don't want, and an
+entry for each key you do want.
+
+```yaml
+# 0.5
+keys:
+  ui:
+    completion:
+      next: [Ctrl-j]
+      accept: [Ctrl-y]
+    command-prompt:
+      cancel: []
+```
+
+```yaml
+# 0.6
+key-tables:
+  completion:
+    bind:
+      Ctrl-j: next
+      Ctrl-y: accept
+      Any-Tab: null
+  command-prompt:
+    bind:
+      Any-Esc: null
+      Any-Ctrl-c: null
+```
+
+Some owners now share a table. `buffer-actions`, `terminal-actions` and
+`session-actions` are `list-actions`. `text-prompt` and `path-prompt` are
+`prompt`, which the other prompts inherit. `file-picker` and `finder` are
+`picker`. `session-directory` and `session-inventory` are `session-picker`.
+`confirmation` and `stash-confirmation` are `confirmation`. `list-close` and
+`provider-reload` are `question`. `grammar-prefix` and `key-hints` are
+`prefix`. `macro-replay` is `macro-running`. `pane-resize` and `pane-move`
+are `pane-preview`. A table's keys also reach the tables that inherit it, so
+an entry in `menu` works in every action menu.
+
+What else changed:
+
+| 0.5 | 0.6 |
+| --- | --- |
+| A key was one keystroke, and an action had a list of up to 32 | An entry can be a sequence of up to 4 keys and run up to 8 steps, in the controls that take them |
+| A key you listed matched only as written | `Any-Esc: back` works whatever other modifiers you hold, and `Esc: back` only as written |
+| The leader cancelled 19 controls, and replacing `cancel` removed it | The leader's cancel is an entry, `Leader: cancel`, in those tables. `Leader: null` in a table removes it there. |
+| A leader on a key another action had took the key | A leader on a key that its table, or a table that inherits it, writes for another action is refused, and the leader stays on `Space`: `Enter`, `j`, `k` or `Tab` for the menus, `y` or `n` for the tree's delete question, `P` for the review of a directory edit. Over the navigation keys and the prompt keys the leader still wins. |
+| A leader on `Enter` still accepted when overwriting a plugin's document | Refused, as above |
+| A mistake left out the owner's whole list | A mistake leaves out only its entry |
+| Keys in `keys.ui` couldn't use variables | Variables work here as in every table |
 
 ### `keys.pointer` is now `pointer`
 
