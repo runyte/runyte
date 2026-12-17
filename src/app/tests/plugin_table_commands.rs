@@ -492,7 +492,7 @@ fn an_unconfigured_plugin_id_is_advice_and_the_entry_stays() {
     );
     let configured = compile_configuration(
         &serde_yaml::from_str(
-            "plugins: [{id: case, api: runyte-1, runyte: '>=0.3.0, <0.6.0', executable: /nonexistent, enabled: false}]\nkey-tables: {text-normal: {bind: {F11: plugin.case.upper}}}",
+            "plugins: [{id: case, api: runyte-1, runyte: '>=0.3.0, <0.7.0', executable: /nonexistent, enabled: false}]\nkey-tables: {text-normal: {bind: {F11: plugin.case.upper}}}",
         )
         .unwrap(),
         &crate::keymap::keymap_for(false),

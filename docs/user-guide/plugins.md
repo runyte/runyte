@@ -28,7 +28,7 @@ The guide's first example adds an `uppercase` command.
      - id: case
        enabled: true
        api: runyte-1
-       runyte: ">=0.3.0, <0.6.0"
+       runyte: ">=0.3.0, <0.7.0"
        executable: /absolute/path/to/python3
        args: [/absolute/path/to/plugins/uppercase.py]
        capabilities: [text, selections]
