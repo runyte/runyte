@@ -11,10 +11,10 @@
 //! filter and row, the selected item of menus and confirmations, the message
 //! line and the text of the buffer.
 //!
-//! Linux only: the record holds key spellings and default bindings that
-//! differ on macOS (`Super-v`, the command modifier's name) and temporary
-//! paths and line endings that differ on Windows; one platform keeps it
-//! exact.
+//! The record is made on Linux. On macOS each line names the command
+//! modifier `Super-`, as Linux does; no key of the grid has a binding only
+//! macOS has (`Super-c`, `Super-v`), so nothing else differs. Not on
+//! Windows: temporary paths and line endings differ there.
 //!
 //! Not recorded: a merge review other than one that inspects conflict sides,
 //! because every other plan needs a live Git repository whose commit
@@ -1084,7 +1084,14 @@ fn observe(app: &mut App, root: &std::path::Path) -> String {
         ));
     }
     // The temporary root differs from run to run.
-    line.replace(&root.display().to_string(), "<root>")
+    let line = line.replace(&root.display().to_string(), "<root>");
+    // macOS names the command modifier Cmd in messages; the record, made on
+    // Linux, calls it Super, as the key column does.
+    if cfg!(target_os = "macos") {
+        line.replace("Cmd-", "Super-")
+    } else {
+        line
+    }
 }
 
 /// What the gates say of `key` before it is pressed.
@@ -1142,6 +1149,10 @@ fn record() -> String {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "the record holds Linux temporary paths and line endings"
+)]
 fn every_control_reads_the_keys_it_read_before_the_router() {
     let actual = record();
     if let Some(directory) = std::env::var_os(VARIABLE) {

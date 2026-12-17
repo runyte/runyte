@@ -198,6 +198,13 @@ fn native_pointer_entries_and_continuous_wheel_remaps() {
     assert_eq!(Bindings::from_masks(*bindings.masks()), Some(bindings));
 }
 
+/// The command modifier as help spells it: `Cmd` on macOS, `Super` elsewhere.
+const COMMAND: &str = if cfg!(target_os = "macos") {
+    "Cmd"
+} else {
+    "Super"
+};
+
 #[test]
 fn media_help_explains_view_gestures_from_the_effective_registry() {
     let render = |keymap: &crate::keymap::Keymap| {
@@ -223,8 +230,9 @@ fn media_help_explains_view_gestures_from_the_effective_registry() {
         );
         assert!(section.contains(&entry), "{entry:?} missing from {section}");
     }
-    // As the configuration writes them.
-    assert!(section.starts_with("  Any-Ctrl-Wheel / Any-Super-Wheel\n"));
+    // As the configuration writes them, with the command modifier named as
+    // every key of the platform is.
+    assert!(section.starts_with(&format!("  Any-Ctrl-Wheel / Any-{COMMAND}-Wheel\n")));
     // The view's own gestures come before the general rows, which describe
     // a wheel that scrolls and a drag that selects text.
     assert!(help.find("Mouse in this buffer type") < help.find("\nMouse\n"));
@@ -255,7 +263,10 @@ fn document_preview_help_lists_its_navigation_and_gestures() {
         "  + / =  Zoom in",
         "  -  Zoom out",
         "  z 1 / z f  Reset zoom",
-        "Mouse in a document preview\n  Any-Ctrl-Wheel / Any-Super-Wheel\n      Zoom in or out",
+        format!(
+            "Mouse in a document preview\n  Any-Ctrl-Wheel / Any-{COMMAND}-Wheel\n      Zoom in or out"
+        )
+        .as_str(),
         "  Any-Wheel\n      Scroll\n",
     ] {
         assert!(help.contains(row), "{row:?} missing from {help}");
