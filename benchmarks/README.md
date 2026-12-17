@@ -902,8 +902,9 @@ This is a regression guard, separate from decision 39's readiness comparison.
 ## Configured keymap reload
 
 `cargo run --features startup-timing --example config_reload` emits JSON lines
-for an empty key configuration, the stock graph without default text keys, and
-the native preview fixture's four pane keys. Each fresh process measures preset
+for an empty key configuration, the stock graph without default text keys
+(`keys.preset: null` with only the way out of each mode it requires), and the
+native preview fixture's four pane keys. Each fresh process measures preset
 initialization, direct configured compilation, first and repeated application
 construction, a real semantic `:config-reload` after adding F6 to a running preview configuration,
 and a second unchanged reload. The repeated application construction measures

@@ -30,9 +30,11 @@ fn main() {
     let preset_ns = preset.elapsed().as_nanos();
     let mut cases = vec![
         ("empty", "mode: ide\nlsp:\n  enable: false\n"),
+        // `preset: null` with the smallest keymap it accepts: a way to the
+        // command palette and a way back to Normal from every mode.
         (
             "stock-without-defaults",
-            "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {':': open-command-palette}}\n",
+            "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {':': open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  terminal-typing: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n",
         ),
         (
             "preview",
