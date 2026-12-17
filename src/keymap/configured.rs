@@ -2253,7 +2253,7 @@ mod tests {
         assert_eq!(
             compiled.errors,
             [
-                "preset: null rejected: no table has open-command-palette in normal, mode-enter normal in select, mode-enter normal in insert, mode-enter normal in replace, mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept; to leave every mode, add key-tables.text-normal.bind: {':': open-command-palette}; key-tables.text-select.bind: {Esc: ESC}; key-tables.text-insert.bind: {Esc: ESC}; key-tables.text-replace.bind: {Esc: ESC}; key-tables.terminal-typing.bind: {'Ctrl-\\': ESC}".replace("ESC", ESCAPE)
+                "preset: null rejected: no table has open-command-palette in normal, mode-enter normal in select, mode-enter normal in insert, mode-enter normal in replace, mode-enter normal in terminal-insert; the built-in bindings were kept; to leave every mode, add key-tables.text-normal.bind: {':': open-command-palette}; key-tables.text-select.bind: {Esc: ESC}; key-tables.text-insert.bind: {Esc: ESC}; key-tables.text-replace.bind: {Esc: ESC}; key-tables.terminal-typing.bind: {'Ctrl-\\': ESC}".replace("ESC", ESCAPE)
             ]
         );
         // The entries it names are a configuration of their own: pasted in,
@@ -2282,7 +2282,7 @@ mod tests {
         assert_eq!(
             compiled.errors,
             [format!(
-                "preset: null rejected: no table has mode-enter normal in terminal-insert, mode-enter normal in terminal-replace; the built-in bindings were kept; to leave every mode, add key-tables.terminal-typing.bind: {{'Ctrl-\\': {ESCAPE}}}"
+                "preset: null rejected: no table has mode-enter normal in terminal-insert; the built-in bindings were kept; to leave every mode, add key-tables.terminal-typing.bind: {{'Ctrl-\\': {ESCAPE}}}"
             )]
         );
         // A conditional entry is no way out either.

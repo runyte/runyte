@@ -88,6 +88,9 @@ buffer-types:
     normal: terminal-normal
     select: terminal-select
     insert: terminal-insert
+    # A terminal never enters Replace: the editor refuses a mode that
+    # overwrites (unbound-keys: overwrite) in a terminal, so this role and
+    # its table below are never reached.
     replace: terminal-replace
   git-worktrees:
     normal: git-worktrees-normal
@@ -1405,6 +1408,7 @@ key-tables:
     display-name: INS
     inherits: terminal-typing
     unbound-keys: pass-to-buffer
+  # Never reached: see the terminal buffer type's replace role above.
   terminal-replace:
     motions: move
     display-name: REP

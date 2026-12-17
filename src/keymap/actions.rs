@@ -948,6 +948,15 @@ fn missing_terminal_way_out(keymap: &Keymap) -> TerminalWayOut {
         let Some(id) = graph.role_mode("terminal", role) else {
             continue;
         };
+        // A terminal never enters a mode that overwrites what it types
+        // (`App::enter_mode_with_properties` refuses it), so such a mode,
+        // as the preset's `terminal-replace`, needs no way out.
+        if graph
+            .get(id)
+            .is_some_and(|mode| mode.unbound_keys() == super::mode_graph::UnboundKeys::Overwrite)
+        {
+            continue;
+        }
         if !keymap
             .bindings_for_named_mode(id)
             .filter(usable)
