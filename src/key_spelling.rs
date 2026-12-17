@@ -674,7 +674,7 @@ mod tests {
     fn ui_markers_resolve_effective_actions_and_escape_external_text() {
         let compiled = crate::keymap::configured::compile(
             &serde_yaml::from_str(
-                "ui: {context-launcher: {open-actions: [F8]}, hover: {accept: []}}",
+                "control-tables: {context-launcher: {Tab: null, F8: open-actions}, hover: {Enter: null}}",
             )
             .unwrap(),
             default_keymap(),

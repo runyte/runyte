@@ -326,7 +326,10 @@ fn configured_leader_is_owned_by_the_app_and_space_becomes_insertable() {
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
-    assert_eq!(app.keymap().leader(), KeyStroke::ctrl('x'));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        KeyStroke::ctrl('x')
+    );
     assert!(matches!(
         app.keymap().lookup(
             Mode::Normal,
@@ -355,7 +358,10 @@ fn malformed_key_configuration_reports_an_error_and_keeps_defaults() {
         ..Config::default()
     };
     let app = App::new(config, None).unwrap();
-    assert_eq!(app.keymap().leader(), KeyStroke::char(' '));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        KeyStroke::char(' ')
+    );
     let entries = app.notifications.entries();
     assert_eq!(
         entries

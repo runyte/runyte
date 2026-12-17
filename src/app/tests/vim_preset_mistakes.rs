@@ -345,7 +345,7 @@ fn a_rejected_section_of_the_keys_is_the_only_one_left_out() {
         assert_eq!(pending.display_name(), "PENDING");
         if keys.contains("Leader") {
             assert_eq!(
-                app.keymap.leader(),
+                app.keymap.variables().single_key("Leader").unwrap(),
                 KeySequence::parse("F12").unwrap().as_slice()[0]
             );
         }
@@ -362,7 +362,7 @@ fn tables_that_are_no_mapping_are_the_only_section_left_out() {
     );
     let app = App::new(config, None).unwrap();
     assert_eq!(
-        app.keymap.leader(),
+        app.keymap.variables().single_key("Leader").unwrap(),
         KeySequence::parse("F12").unwrap().as_slice()[0]
     );
 }

@@ -12,14 +12,16 @@ use super::defaults::{self, Decl, TableId};
 use super::{Action, Owner};
 use crate::input::{KeyCode, KeyStroke, Modifiers};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// The longest key sequence a control entry may have.
 pub(crate) const MAX_SEQUENCE: usize = 4;
 /// The most steps a control entry may run.
 pub(crate) const MAX_STEPS: usize = 8;
 
-/// Where an entry comes from. A person's entries are the configuration's
-/// `keys.ui` lists; built-in entries belong to the editor and exist under
+/// Where an entry comes from. A person's entries are those of the
+/// configuration and of a preset in `presets.d`, under `key-tables`;
+/// built-in entries belong to the editor and exist under
 /// `keys.preset: null` as well.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Origin {
@@ -40,14 +42,20 @@ pub enum Condition {
 }
 
 impl Condition {
-    /// The spelling the configuration will use (stage 5i).
-    #[cfg(test)]
+    /// The spelling `when:` takes.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::InputEmpty => "input-empty",
             Self::PersistentSession => "persistent-session",
         }
     }
+
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        [Self::InputEmpty, Self::PersistentSession]
+            .into_iter()
+            .find(|condition| condition.name() == name)
+    }
+
     const fn bit(self) -> u8 {
         match self {
             Self::InputEmpty => 1,
@@ -82,9 +90,8 @@ impl Conditions {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct When {
     pub(crate) conditions: Conditions,
-    /// Entries spelled with a variable apply. Off only for the 0.5 view in
-    /// which the leader's role is switched off as a whole
-    /// (`lookup_with_leader(.., false)`).
+    /// Entries spelled with a variable apply. Off only for the hint labels
+    /// shown where those entries do not apply.
     pub(crate) variables: bool,
 }
 
@@ -93,7 +100,6 @@ impl When {
         conditions: Conditions::ALL,
         variables: true,
     };
-    #[cfg(test)]
     pub(crate) const WITHOUT_VARIABLES: Self = Self {
         conditions: Conditions::ALL,
         variables: false,
@@ -106,18 +112,9 @@ impl When {
     }
 }
 
-/// A key variable an entry may be spelled with. Its key is supplied when an
-/// owner's candidates are built.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Variable {
-    Leader,
-}
-
-impl Variable {
-    fn parse(spelling: &str) -> Option<Self> {
-        (spelling == "Leader").then_some(Self::Leader)
-    }
-}
+/// The keys of the variables entries are spelled with, as the
+/// configuration has them in effect.
+pub(crate) type VariableKeys = HashMap<Arc<str>, Box<[KeyStroke]>>;
 
 /// One key of an entry: exact (those modifiers and no others) or `Any-` (the
 /// written modifiers are required, any others are ignored). `key` is a
@@ -129,7 +126,7 @@ pub(crate) struct KeyMatch {
 }
 
 impl KeyMatch {
-    fn parse(spelling: &str) -> Result<Self, String> {
+    pub(crate) fn parse(spelling: &str) -> Result<Self, String> {
         let (any, rest) = match spelling.strip_prefix("Any-") {
             Some(rest) => (true, rest),
             None => (false, spelling),
@@ -140,7 +137,7 @@ impl KeyMatch {
         })
     }
 
-    fn exact(key: KeyStroke) -> Self {
+    pub(crate) fn exact(key: KeyStroke) -> Self {
         Self {
             key: control_key(key),
             any: false,
@@ -162,12 +159,6 @@ impl KeyMatch {
         } else {
             0
         }
-    }
-
-    /// Whether `key` is the one this key is written for: an exact key, or an
-    /// `Any-` key with only its required modifiers.
-    pub(crate) fn written(&self, key: KeyStroke) -> bool {
-        self.key == key
     }
 
     /// Whether some key matches both.
@@ -193,96 +184,173 @@ impl KeyMatch {
     }
 }
 
-/// One declared entry: `KEYS -> STEPS`. `key` and `any` are its first key;
-/// `rest` the keys after it.
+/// One literal entry, `KEYS -> STEPS`: every key written as a key. `key` and
+/// `any` are its first key; `rest` the keys after it.
 #[derive(Clone, Debug)]
 pub(crate) struct Entry {
-    /// The authored spelling, `Any-` included.
-    pub(crate) spelling: &'static str,
+    /// The authored spelling, `Any-` and variables included.
+    pub(crate) spelling: Arc<str>,
     pub(crate) key: KeyStroke,
     pub(crate) any: bool,
     pub(crate) rest: Box<[KeyMatch]>,
     /// The first step. `None` is `null`: it matches and stops the search.
     pub(crate) action: Option<Action>,
     /// The steps after the first.
-    pub(crate) then: &'static [Action],
+    pub(crate) then: Box<[Action]>,
     pub(crate) condition: Option<Condition>,
+    /// For a person's entry, its place in the person's entries, which is
+    /// what a report names.
+    pub(crate) source: Option<usize>,
 }
 
-/// An entry spelled with a variable. `action` `None` drops the variable's
-/// entry inherited from a parent; see "Variables" in `keymap::ui`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// An entry spelled with one variable alone, such as `Leader: cancel`. Its
+/// keys are the variable's, supplied when an owner's candidates are built.
+/// The first table in an owner's chain that declares the variable decides
+/// it, a person's declaration before the built-in one of the same table;
+/// `action` `None` drops the variable's entry there, and the key is left to
+/// the literal entries. See "Variables" in `keymap::ui`.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct VariableEntry {
-    pub(crate) variable: Variable,
+    pub(crate) variable: Arc<str>,
     pub(crate) action: Option<Action>,
+    pub(crate) then: Box<[Action]>,
     pub(crate) condition: Option<Condition>,
-    /// Applies only where no entry is written for its key.
-    pub(crate) yields: bool,
+    /// As for `Entry`.
+    pub(crate) source: Option<usize>,
 }
 
-/// The `Leader` entry an owner takes, as tests read it.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct LeaderEntry {
-    pub(crate) action: Action,
-    pub(crate) condition: Option<Condition>,
-    pub(crate) yields: bool,
+impl VariableEntry {
+    fn steps(&self) -> impl Iterator<Item = Action> + '_ {
+        self.action.into_iter().chain(self.then.iter().copied())
+    }
+
+    fn origin(&self) -> Origin {
+        if self.source.is_some() {
+            Origin::Person
+        } else {
+            Origin::BuiltIn
+        }
+    }
 }
 
 /// What a declaration parses to.
-enum Parsed {
+pub(crate) enum Parsed {
     Literal(Entry),
     Variable(VariableEntry),
 }
 
-fn parse(decl: &Decl) -> Result<Parsed, String> {
-    if let Some(variable) = Variable::parse(decl.spelling) {
-        if !decl.then.is_empty() {
-            return Err("an entry spelled with a variable runs one action".into());
+/// Whether `word` names a variable rather than a key: a word that is no key
+/// and is spelled as a variable's name is.
+fn names_variable(word: &str) -> bool {
+    word.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && word.chars().all(|c| c.is_ascii_alphanumeric())
+        && KeyStroke::parse(word).is_err()
+}
+
+/// An entry from its spelling and steps. A spelling that is one variable's
+/// name is a variable entry. Other words are keys, each exact or `Any-`;
+/// `variables` expands a variable among them into its keys, which are
+/// exact. Without `variables` (the built-in tables) a variable may only
+/// stand alone.
+pub(crate) fn entry(
+    spelling: &str,
+    steps: (Option<Action>, &[Action]),
+    condition: Option<Condition>,
+    source: Option<usize>,
+    variables: Option<&super::super::variables::Variables>,
+) -> Result<Parsed, String> {
+    let (action, then) = steps;
+    if action.is_none() && !then.is_empty() {
+        return Err("null runs no steps".into());
+    }
+    if 1 + then.len() > MAX_STEPS {
+        return Err(format!("an entry runs at most {MAX_STEPS} steps"));
+    }
+    let words = spelling.split_whitespace().collect::<Vec<_>>();
+    if let [word] = words.as_slice()
+        && names_variable(word)
+    {
+        if let Some(variables) = variables
+            && variables.get(word).is_none()
+        {
+            return Err(format!("unknown key or variable {word:?}"));
         }
         return Ok(Parsed::Variable(VariableEntry {
-            variable,
-            action: decl.action,
-            condition: decl.when,
-            yields: decl.yields,
+            variable: Arc::from(*word),
+            action,
+            then: then.into(),
+            condition,
+            source,
         }));
     }
-    if decl.yields {
-        return Err("only an entry spelled with a variable yields".into());
+    let mut keys = Vec::new();
+    for word in &words {
+        if let Some(rest) = word.strip_prefix("Any-")
+            && names_variable(rest)
+        {
+            return Err(format!("{rest} is a variable, which takes no Any-"));
+        }
+        if names_variable(word) {
+            let variables = variables.ok_or("a variable stands alone in a built-in entry")?;
+            let variable = variables
+                .get(word)
+                .ok_or_else(|| format!("unknown key or variable {word:?}"))?;
+            keys.extend(
+                variable
+                    .keys
+                    .as_slice()
+                    .iter()
+                    .map(|key| KeyMatch::exact(*key)),
+            );
+        } else {
+            keys.push(KeyMatch::parse(word)?);
+        }
     }
-    let mut keys = decl
-        .spelling
-        .split_whitespace()
-        .map(KeyMatch::parse)
-        .collect::<Result<Vec<_>, _>>()?;
     if keys.is_empty() {
         return Err("an entry needs a key".into());
     }
     if keys.len() > MAX_SEQUENCE {
-        return Err(format!("a sequence has at most {MAX_SEQUENCE} keys"));
-    }
-    if decl.action.is_none() && !decl.then.is_empty() {
-        return Err("null runs no steps".into());
-    }
-    if 1 + decl.then.len() > MAX_STEPS {
-        return Err(format!("an entry runs at most {MAX_STEPS} steps"));
+        return Err(if words.len() > MAX_SEQUENCE {
+            format!("a sequence has at most {MAX_SEQUENCE} keys")
+        } else {
+            format!("a sequence has at most {MAX_SEQUENCE} keys, variables expanded")
+        });
     }
     let first = keys.remove(0);
     Ok(Parsed::Literal(Entry {
-        spelling: decl.spelling,
+        spelling: Arc::from(spelling),
         key: first.key,
         any: first.any,
         rest: keys.into(),
-        action: decl.action,
-        then: decl.then,
-        condition: decl.when,
+        action,
+        then: then.into(),
+        condition,
+        source,
     }))
+}
+
+fn parse(decl: &Decl) -> Result<Parsed, String> {
+    entry(
+        decl.spelling,
+        (decl.action, decl.then),
+        decl.when,
+        None,
+        None,
+    )
 }
 
 impl Entry {
     /// The label of this entry: its spelling without `Any-`. A person reads
-    /// `Esc`, not `Any-Esc`; the modifiers an entry ignores are not shown.
+    /// `Esc`, not `Any-Esc`; the modifiers an entry ignores are not shown. A
+    /// spelling with a variable is labelled with the keys it stands for.
     pub(crate) fn label(&self) -> String {
+        if self.spelling.split_whitespace().any(names_variable) {
+            return self
+                .matches_in_order()
+                .map(|key| key.key.label())
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
         self.spelling
             .split_whitespace()
             .map(|key| key.strip_prefix("Any-").unwrap_or(key))
@@ -297,6 +365,11 @@ impl Entry {
         }
     }
 
+    /// Its keys in order.
+    fn matches_in_order(&self) -> impl Iterator<Item = KeyMatch> + '_ {
+        std::iter::once(self.first()).chain(self.rest.iter().copied())
+    }
+
     /// Whether the entry is one key that matches `key`.
     pub(super) fn matches(&self, key: KeyStroke) -> bool {
         self.rest.is_empty() && self.first().matches(key)
@@ -307,8 +380,16 @@ impl Entry {
         self.first().rank()
     }
 
-    fn steps(&self) -> impl Iterator<Item = Action> + '_ {
+    pub(crate) fn steps(&self) -> impl Iterator<Item = Action> + '_ {
         self.action.into_iter().chain(self.then.iter().copied())
+    }
+
+    fn origin(&self) -> Origin {
+        if self.source.is_some() {
+            Origin::Person
+        } else {
+            Origin::BuiltIn
+        }
     }
 }
 
@@ -348,6 +429,19 @@ pub(crate) struct Tables {
     tables: Vec<Table>,
 }
 
+/// The built-in `Leader` on `Space`, as the built-in tables are checked.
+fn space_leader() -> VariableKeys {
+    leader_keys(KeyStroke::char(' '))
+}
+
+/// `Leader` on one key.
+pub(crate) fn leader_keys(leader: KeyStroke) -> VariableKeys {
+    HashMap::from([(
+        Arc::from(super::super::variables::LEADER),
+        Box::from([leader]) as Box<[KeyStroke]>,
+    )])
+}
+
 impl Tables {
     pub(crate) fn built_in() -> Result<Self, String> {
         for (index, declared) in defaults::TABLES.iter().enumerate() {
@@ -383,6 +477,10 @@ impl Tables {
     /// shared table after the first path only, which nobody would guess from
     /// the declaration.
     pub(super) fn check(&self) -> Result<(), String> {
+        self.check_with(&space_leader())
+    }
+
+    fn check_with(&self, keys: &VariableKeys) -> Result<(), String> {
         fn visit(
             tables: &Tables,
             root: TableId,
@@ -407,16 +505,11 @@ impl Tables {
             let id = defaults::TABLES[index].id;
             visit(self, id, id, &mut Vec::new())?;
         }
+        let person = PersonTables::default();
         for owner in Owner::ALL {
-            Candidates::build(
-                self,
-                owner,
-                Some(KeyStroke::char(' ')),
-                &[],
-                &HashSet::new(),
-            )
-            .check(owner)
-            .map_err(|error| format!("{}: {error}", owner.name()))?;
+            Candidates::build(self, &person, owner, keys, &HashSet::new())
+                .check(owner)
+                .map_err(|failure| format!("{}: {failure}", owner.name()))?;
         }
         Ok(())
     }
@@ -460,10 +553,11 @@ impl Tables {
     /// The owner checks with `leader` as the key of `Leader`.
     #[cfg(test)]
     pub(crate) fn check_with_leader(&self, leader: KeyStroke) -> Result<(), String> {
+        let person = PersonTables::default();
         for owner in Owner::ALL {
-            Candidates::build(self, owner, Some(leader), &[], &HashSet::new())
+            Candidates::build(self, &person, owner, &leader_keys(leader), &HashSet::new())
                 .check(owner)
-                .map_err(|error| format!("{}: {error}", owner.name()))?;
+                .map_err(|failure| format!("{}: {failure}", owner.name()))?;
         }
         Ok(())
     }
@@ -490,38 +584,64 @@ impl Tables {
         chain
     }
 
-    /// The entry an owner takes for a variable: the first table in its chain
-    /// that declares one, or none when that declaration drops it. The depth
-    /// is the declaring table's place in the chain.
-    pub(crate) fn variable(
-        &self,
-        owner: Owner,
-        variable: Variable,
-    ) -> Option<(usize, VariableEntry)> {
+    /// The tables searched from `id`: `id`, then each parent depth first.
+    pub(crate) fn chain_from(&self, id: TableId) -> Vec<TableId> {
+        fn visit(tables: &Tables, id: TableId, chain: &mut Vec<TableId>) {
+            if chain.contains(&id) {
+                return;
+            }
+            chain.push(id);
+            for &parent in tables.table(id).parents {
+                visit(tables, parent, chain);
+            }
+        }
+        let mut chain = Vec::new();
+        visit(self, id, &mut chain);
+        chain
+    }
+
+    /// The names of the variables built-in entries are spelled with alone.
+    pub(crate) fn variable_names(&self) -> impl Iterator<Item = &str> + '_ {
+        let mut names = Vec::new();
+        for table in &self.tables {
+            for entry in &table.variables {
+                if !names.contains(&&*entry.variable) {
+                    names.push(&*entry.variable);
+                }
+            }
+        }
+        names.into_iter()
+    }
+
+    /// The owners whose chain holds `id`: those an entry of that table
+    /// reaches.
+    pub(crate) fn owners_of(&self, id: TableId) -> Vec<Owner> {
+        Owner::ALL
+            .into_iter()
+            .filter(|&owner| self.chain(owner).contains(&id))
+            .collect()
+    }
+
+    /// The `Leader` entry an owner takes from the built-in tables, for
+    /// tests: the first table in its chain that declares one, or none when
+    /// that declaration drops it.
+    #[cfg(test)]
+    pub(crate) fn leader(&self, owner: Owner) -> Option<LeaderEntry> {
         self.chain(owner)
             .into_iter()
-            .enumerate()
-            .find_map(|(depth, id)| {
+            .find_map(|id| {
                 self.table(id)
                     .variables
                     .iter()
-                    .find(|entry| entry.variable == variable)
-                    .map(|entry| entry.action.is_some().then_some((depth, *entry)))
+                    .find(|entry| &*entry.variable == super::super::variables::LEADER)
+                    .map(|entry| {
+                        Some(LeaderEntry {
+                            action: entry.action?,
+                            condition: entry.condition,
+                        })
+                    })
             })
             .flatten()
-    }
-
-    /// The `Leader` entry an owner takes, for tests.
-    #[cfg(test)]
-    pub(crate) fn leader(&self, owner: Owner) -> Option<LeaderEntry> {
-        self.variable(owner, Variable::Leader)
-            .and_then(|(_, entry)| {
-                Some(LeaderEntry {
-                    action: entry.action?,
-                    condition: entry.condition,
-                    yields: entry.yields,
-                })
-            })
     }
 
     /// The spellings hints list for an owner's action, from the first table
@@ -546,6 +666,14 @@ impl Tables {
                 .collect(),
         )
     }
+}
+
+/// The `Leader` entry an owner takes, as tests read it.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LeaderEntry {
+    pub(crate) action: Action,
+    pub(crate) condition: Option<Condition>,
 }
 
 impl Table {
@@ -583,34 +711,43 @@ impl Table {
     /// the other entry for that key; that is refused too, rather than
     /// shadowed. Otherwise the table is refused.
     pub(super) fn validate(&self) -> Result<(), String> {
-        for (index, first) in self.entries.iter().enumerate() {
-            for second in &self.entries[index + 1..] {
-                if (!first.rest.is_empty() || !second.rest.is_empty())
-                    && !first.first().ties(&second.first())
-                    && first.first().overlaps(&second.first())
-                {
-                    return Err(format!(
-                        "{}: {} and {} start with the same key at different ranks",
-                        self.name, first.spelling, second.spelling
-                    ));
-                }
-                if let Some(error) = conflict(
-                    first.first(),
-                    &first.rest,
-                    (first.action, first.then),
-                    second.first(),
-                    &second.rest,
-                    (second.action, second.then),
-                ) {
-                    return Err(format!(
-                        "{}: {} and {} {error}",
-                        self.name, first.spelling, second.spelling
-                    ));
-                }
+        validate_entries(&self.entries).map_err(|error| format!("{}: {error}", self.name))
+    }
+}
+
+/// [`Table::validate`] over some entries of one table and origin, naming
+/// the two that cannot both stand.
+fn validate_entries(entries: &[Entry]) -> Result<(), String> {
+    for (index, first) in entries.iter().enumerate() {
+        for second in &entries[index + 1..] {
+            if let Some(error) = entry_conflict(first, second) {
+                return Err(format!(
+                    "{} and {} {error}",
+                    first.spelling, second.spelling
+                ));
             }
         }
-        Ok(())
     }
+    Ok(())
+}
+
+/// Why two entries of one table and origin cannot both stand, if they
+/// cannot.
+fn entry_conflict(first: &Entry, second: &Entry) -> Option<&'static str> {
+    if (!first.rest.is_empty() || !second.rest.is_empty())
+        && !first.first().ties(&second.first())
+        && first.first().overlaps(&second.first())
+    {
+        return Some("start with the same key at different ranks");
+    }
+    conflict(
+        first.first(),
+        &first.rest,
+        (first.action, &first.then),
+        second.first(),
+        &second.rest,
+        (second.action, &second.then),
+    )
 }
 
 /// Why two entries of one precedence group cannot both stand, if they cannot.
@@ -633,6 +770,88 @@ fn conflict(
         return Some("are a binding and a prefix of another");
     }
     (first_steps != second_steps).then_some("tie for different actions")
+}
+
+/// The entries a person writes in the control tables, per table, with what
+/// each report names an entry by. Parsed for the variables in effect, so
+/// their keys are final; only entries spelled with one variable alone keep
+/// the variable, as the built-in ones do.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PersonTables {
+    tables: HashMap<TableId, PersonTable>,
+    /// Per entry, its table and its keys as written.
+    pub(crate) sources: Vec<(TableId, Arc<str>)>,
+    /// The titles the person gives prefixes, `{ menu: TITLE }`, in the
+    /// order written.
+    pub(crate) titles: Vec<Title>,
+}
+
+/// `{ menu: TITLE }` on a prefix of a control table.
+#[derive(Clone, Debug)]
+pub(crate) struct Title {
+    pub(crate) table: TableId,
+    /// The prefix as control keys.
+    pub(crate) keys: Vec<KeyStroke>,
+    pub(crate) title: Arc<str>,
+    /// As for `Entry`.
+    pub(crate) source: usize,
+}
+
+/// One table's entries from a person.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PersonTable {
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) variables: Vec<VariableEntry>,
+}
+
+impl PersonTables {
+    /// Whether there is no entry at all.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.tables
+            .values()
+            .all(|table| table.entries.is_empty() && table.variables.is_empty())
+    }
+
+    pub(crate) fn table(&self, id: TableId) -> Option<&PersonTable> {
+        self.tables.get(&id)
+    }
+
+    /// Adds an entry the person wrote in table `id` as `spelling`.
+    pub(crate) fn push(&mut self, id: TableId, parsed: Parsed) {
+        let table = self.tables.entry(id).or_default();
+        match parsed {
+            Parsed::Literal(entry) => table.entries.push(entry),
+            Parsed::Variable(entry) => table.variables.push(entry),
+        }
+    }
+
+    /// The next entry's source.
+    pub(crate) fn next_source(&mut self, id: TableId, spelling: &str) -> usize {
+        self.sources.push((id, Arc::from(spelling)));
+        self.sources.len() - 1
+    }
+
+    /// These entries without the one from `source`.
+    pub(crate) fn remove(&mut self, source: usize) {
+        for table in self.tables.values_mut() {
+            table.entries.retain(|entry| entry.source != Some(source));
+            table.variables.retain(|entry| entry.source != Some(source));
+        }
+    }
+
+    /// Every entry, in no particular order, with its table.
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (TableId, &Entry)> + '_ {
+        self.tables
+            .iter()
+            .flat_map(|(&id, table)| table.entries.iter().map(move |entry| (id, entry)))
+    }
+
+    /// Every variable entry, with its table.
+    pub(crate) fn variable_entries(&self) -> impl Iterator<Item = (TableId, &VariableEntry)> + '_ {
+        self.tables
+            .iter()
+            .flat_map(|(&id, table)| table.variables.iter().map(move |entry| (id, entry)))
+    }
 }
 
 /// Resolution of one key for one owner over its built-in literal entries,
@@ -695,6 +914,17 @@ impl<'a> Resolver<'a> {
     }
 }
 
+/// Where a candidate comes from, for reports.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Source {
+    /// A built-in literal entry.
+    BuiltIn,
+    /// A built-in entry spelled with this variable, declared in this table.
+    Variable(Arc<str>, TableId),
+    /// The person's entry with this place in their entries.
+    Person(usize),
+}
+
 /// One entry as an owner resolves it.
 #[derive(Clone, Debug)]
 pub(crate) struct Candidate {
@@ -705,13 +935,14 @@ pub(crate) struct Candidate {
     pub(crate) then: Box<[Action]>,
     pub(crate) origin: Origin,
     pub(crate) condition: Option<Condition>,
-    /// Spelled with a variable.
+    /// Spelled with a variable alone.
     pub(crate) variable: bool,
-    /// Applies only where no entry is written for its key.
-    pub(crate) yields: bool,
-    /// Tier (a person's entries, then variable entries, then built-in
-    /// literal entries), depth in the chain and rank of the first key.
-    /// Candidates of one group were declared together and agree.
+    pub(crate) source: Source,
+    /// The keys as hints spell them: as written, `Any-` left out.
+    label: Arc<str>,
+    /// Depth in the chain, origin (a person's entries first) and rank of
+    /// the first key. Candidates of one group were declared together in one
+    /// table and agree.
     group: (u8, u8, u8),
 }
 
@@ -730,12 +961,57 @@ impl Candidate {
 
     /// The keys of the entry, `Any-` left out, as hints spell them.
     pub(crate) fn label(&self) -> String {
-        std::iter::once(&self.first)
-            .chain(self.rest.iter())
-            .map(|key| key.key.label())
-            .collect::<Vec<_>>()
-            .join(" ")
+        self.label.to_string()
     }
+
+    pub(crate) fn keys(&self) -> impl Iterator<Item = &KeyMatch> + '_ {
+        std::iter::once(&self.first).chain(self.rest.iter())
+    }
+
+    /// Where it is searched: depth, origin, rank.
+    pub(crate) fn group(&self) -> (u8, u8, u8) {
+        self.group
+    }
+
+    /// The depth in the owner's chain of the table that declares it.
+    fn depth(&self) -> u8 {
+        self.group.0
+    }
+
+    /// Whether `self`'s keys as written are `other`'s, or one begins the
+    /// other: the keys a variable entry must not land on.
+    fn written_overlap(&self, other: &Self) -> Option<bool> {
+        let mine = self.keys().map(|key| key.key).collect::<Vec<_>>();
+        let theirs = other.keys().map(|key| key.key).collect::<Vec<_>>();
+        let shared = mine.len().min(theirs.len());
+        (mine[..shared] == theirs[..shared]).then_some(mine.len() == theirs.len())
+    }
+}
+
+/// Whether `literal`, an entry of a nearer table, hides the variable entry
+/// `variable` under the variable's built-in keys too: then the built-in
+/// tables already mean it, as the plugin choice field's `Space` over the
+/// prompt's leader, and a moved variable that is hidden there as well is no
+/// conflict. A preset key in an inheriting table that hides a moved menu is
+/// exempt on the same terms (stage 4a).
+fn hidden_by_default(variable: &Candidate, literal: &Candidate) -> bool {
+    // The built-in control tables spell only `Leader`, whose built-in key
+    // is `Space`.
+    static DEFAULTS: std::sync::OnceLock<VariableKeys> = std::sync::OnceLock::new();
+    let Source::Variable(name, _) = &variable.source else {
+        return false;
+    };
+    let defaults = DEFAULTS.get_or_init(|| leader_keys(KeyStroke::char(' ')));
+    let Some(default) = defaults.get(name) else {
+        return false;
+    };
+    let default = default
+        .iter()
+        .map(|key| control_key(*key))
+        .collect::<Vec<_>>();
+    let theirs = literal.keys().map(|key| key.key).collect::<Vec<_>>();
+    let shared = default.len().min(theirs.len());
+    default[..shared] == theirs[..shared]
 }
 
 /// What a sequence of keys resolves to for one owner.
@@ -750,11 +1026,23 @@ pub(crate) enum Resolution<'a> {
     Bound(&'a Candidate),
 }
 
-/// A person's entry: one exact key for one action.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct PersonKey {
-    pub(crate) key: KeyStroke,
-    pub(crate) action: Action,
+/// Why an owner's candidates cannot stand: the entries to blame and what
+/// they break. A conflict is two entries of one table that disagree, or a
+/// variable entry that lands on the keys another entry of its table is
+/// written for; anything else breaks a rule of the control.
+#[derive(Clone, Debug)]
+pub(crate) struct Failure {
+    pub(crate) sources: Vec<Source>,
+    /// The keys of the first entry blamed, `Any-` left out.
+    pub(crate) label: String,
+    pub(crate) reason: String,
+    pub(crate) conflict: bool,
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.label, self.reason)
+    }
 }
 
 /// An owner's entries, arranged per key code of their first key in the
@@ -767,72 +1055,98 @@ pub(crate) struct Candidates {
 }
 
 impl Candidates {
-    /// The owner's entries: a person's keys, then its variable entries with
-    /// `leader` for `Leader` (none when `leader` is `None`), then its
-    /// built-in literal entries. Built-in entries of a `replaced` action
-    /// stop the search where they would have decided a key, and a variable
-    /// entry of a replaced action is left out.
+    /// The owner's entries, in search order: its own table, then each
+    /// parent, depth first; within a table a person's entries before the
+    /// built-in ones, and exact keys before `Any-` keys. An entry spelled
+    /// with a variable alone takes the variable's keys from `keys`; per
+    /// variable, the first declaration in the chain decides. A built-in
+    /// variable entry named in `left_out` is treated as undeclared there.
     pub(crate) fn build(
         tables: &Tables,
+        person: &PersonTables,
         owner: Owner,
-        leader: Option<KeyStroke>,
-        person: &[PersonKey],
-        replaced: &HashSet<Action>,
+        keys: &VariableKeys,
+        left_out: &HashSet<(Arc<str>, TableId)>,
     ) -> Self {
+        let chain = tables.chain(owner);
         let mut all = Vec::new();
-        for key in person {
-            all.push(Candidate {
-                first: KeyMatch::exact(key.key),
-                rest: Box::default(),
-                action: Some(key.action),
-                then: Box::default(),
-                origin: Origin::Person,
-                condition: None,
-                variable: false,
-                yields: false,
-                group: (0, 0, 0),
-            });
-        }
-        if let Some(leader) = leader
-            && let Some((depth, entry)) = tables.variable(owner, Variable::Leader)
-            && let Some(action) = entry.action
-            && owner.resolves(action)
-            && !replaced.contains(&action)
-        {
-            all.push(Candidate {
-                first: KeyMatch::exact(leader),
-                rest: Box::default(),
-                action: Some(action),
-                then: Box::default(),
-                origin: Origin::BuiltIn,
-                condition: entry.condition,
-                variable: true,
-                yields: entry.yields,
-                group: (1, depth as u8, 0),
-            });
-        }
-        for (depth, id) in tables.chain(owner).into_iter().enumerate() {
-            for entry in &tables.table(id).entries {
+        let mut decided: Vec<Arc<str>> = Vec::new();
+        for (depth, &id) in chain.iter().enumerate() {
+            let own = person
+                .table(id)
+                .into_iter()
+                .flat_map(|table| &table.variables);
+            let built_in = tables
+                .table(id)
+                .variables
+                .iter()
+                .filter(|entry| !left_out.contains(&(entry.variable.clone(), id)));
+            for entry in own.chain(built_in) {
+                if decided.contains(&entry.variable) {
+                    continue;
+                }
+                decided.push(entry.variable.clone());
+                let Some(action) = entry.action else {
+                    continue;
+                };
+                // An entry whose steps the owner does not all have is not a
+                // candidate here, and the variable stays decided.
+                if !entry.steps().all(|step| owner.resolves(step)) {
+                    continue;
+                }
+                let Some(variable_keys) = keys.get(&entry.variable).filter(|keys| !keys.is_empty())
+                else {
+                    continue;
+                };
+                all.push(Candidate {
+                    first: KeyMatch::exact(variable_keys[0]),
+                    rest: variable_keys[1..]
+                        .iter()
+                        .map(|key| KeyMatch::exact(*key))
+                        .collect(),
+                    action: Some(action),
+                    then: entry.then.clone(),
+                    origin: entry.origin(),
+                    condition: entry.condition,
+                    variable: true,
+                    source: match entry.source {
+                        Some(source) => Source::Person(source),
+                        None => Source::Variable(entry.variable.clone(), id),
+                    },
+                    label: variable_keys
+                        .iter()
+                        .map(|key| key.label())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .into(),
+                    group: (depth as u8, u8::from(entry.source.is_none()), 0),
+                });
+            }
+            let own = person
+                .table(id)
+                .into_iter()
+                .flat_map(|table| &table.entries);
+            for entry in own.chain(tables.table(id).entries.iter()) {
                 // An entry with an action the owner does not have is
                 // skipped there: it is not a candidate.
                 if !entry.steps().all(|step| owner.resolves(step)) {
                     continue;
                 }
-                let stopped = entry.steps().any(|step| replaced.contains(&step));
                 all.push(Candidate {
                     first: entry.first(),
                     rest: entry.rest.clone(),
-                    action: entry.action.filter(|_| !stopped),
-                    then: if stopped {
-                        Box::default()
-                    } else {
-                        entry.then.into()
-                    },
-                    origin: Origin::BuiltIn,
+                    action: entry.action,
+                    then: entry.then.clone(),
+                    origin: entry.origin(),
                     condition: entry.condition,
                     variable: false,
-                    yields: false,
-                    group: (2, depth as u8, entry.rank() as u8),
+                    source: entry.source.map_or(Source::BuiltIn, Source::Person),
+                    label: entry.label().into(),
+                    group: (
+                        depth as u8,
+                        u8::from(entry.source.is_none()),
+                        entry.rank() as u8,
+                    ),
                 });
             }
         }
@@ -868,33 +1182,15 @@ impl Candidates {
 
     /// The candidate that decides `key`, a control key, as the first key of
     /// a binding, and its index in its list. A false condition or a switched
-    /// off variable skips an entry; `null` stops the search. A yielding
-    /// entry gives way to the entry the rest of the search finds when that
-    /// entry is written for `key`.
+    /// off variable skips an entry; `null` stops the search.
     fn decide(&self, key: KeyStroke, when: When) -> Option<(&[Candidate], usize)> {
         let candidates = self.by_code.get(&key.code)?;
-        let index = Self::decide_from(candidates, 0, key, when)?;
-        Some((candidates, index))
-    }
-
-    fn decide_from(
-        candidates: &[Candidate],
-        start: usize,
-        key: KeyStroke,
-        when: When,
-    ) -> Option<usize> {
-        for (index, candidate) in candidates.iter().enumerate().skip(start) {
+        for (index, candidate) in candidates.iter().enumerate() {
             if !candidate.first.matches(key) || !candidate.admitted(when) {
                 continue;
             }
             candidate.action?;
-            if candidate.yields
-                && let Some(written) = Self::decide_from(candidates, index + 1, key, when)
-                    .filter(|&found| candidates[found].first.written(key))
-            {
-                return Some(written);
-            }
-            return Some(index);
+            return Some((candidates, index));
         }
         None
     }
@@ -909,7 +1205,7 @@ impl Candidates {
 
     /// What `keys`, control keys typed in order, resolve to. The first key
     /// is decided as a single key is; the entries of the same group (the
-    /// same table, tier and rank) that start with it are the only ones the
+    /// same table, origin and rank) that start with it are the only ones the
     /// later keys are matched against, each key preferring the better rank.
     pub(crate) fn resolve(&self, keys: &[KeyStroke], when: When) -> Resolution<'_> {
         let Some((&first, later)) = keys.split_first() else {
@@ -971,25 +1267,37 @@ impl Candidates {
 
     /// The rules of one control over everything it resolves:
     ///
-    /// - Within a group (a person's entries; or one table's variable or
-    ///   literal entries at one rank), two entries that match a common key
-    ///   sequence agree, and none is complete where another goes on. Across
-    ///   groups the earlier one decides and the later one is shadowed, as a
-    ///   single key is.
+    /// - Within a group (one table's entries of one origin at one rank), two
+    ///   entries that match a common key sequence agree, and none is
+    ///   complete where another goes on; and within one table and origin a
+    ///   sequence does not start with a key another entry matches at a
+    ///   different rank. Across groups the earlier one decides and the
+    ///   later one is shadowed, as a single key is.
+    /// - A built-in entry spelled with a variable does not land on the keys
+    ///   another built-in entry is written for, in its own table or in a
+    ///   nearer one the control reads, or begin or continue them, unless
+    ///   both run the same steps. In a farther table it shadows them.
     /// - A control that reads one key at a time takes neither sequences nor
     ///   several steps.
     /// - Only the owners the input router runs compound bindings for
     ///   (`Owner::runs_compound`) take them; owners read outside the input
     ///   path take no conditions (`Owner::takes_conditions`).
-    /// - In a control that takes text, no literal entry uses a key that
-    ///   types a character there, at any position; the leader's own entry is
-    ///   the one exception. Elsewhere no key of a sequence is a choice key.
+    /// - In a control that takes text, no entry that runs something uses a
+    ///   key that types a character there, at any position, except an entry
+    ///   of one key under `input-empty`. Elsewhere no key of a sequence is a
+    ///   choice key.
     /// - No key after a sequence's first is an option key: one that resolves
     ///   alone to an option action (`Owner::option_actions`).
     /// - No sequence starts with the key of a variable entry, which would
     ///   hide it.
     /// - Only a first step may approve.
-    pub(crate) fn check(&self, owner: Owner) -> Result<(), String> {
+    pub(crate) fn check(&self, owner: Owner) -> Result<(), Failure> {
+        let rule = |candidate: &Candidate, reason: String| Failure {
+            sources: vec![candidate.source.clone()],
+            label: candidate.label(),
+            reason,
+            conflict: false,
+        };
         let variables = self
             .all()
             .filter(|candidate| candidate.variable)
@@ -998,30 +1306,116 @@ impl Candidates {
         for candidates in self.by_code.values() {
             for (index, first) in candidates.iter().enumerate() {
                 let compound = !first.rest.is_empty() || !first.then.is_empty();
+                // Conflicts come first: they decide which entry is to blame.
+                for second in &candidates[index + 1..] {
+                    let one_table =
+                        first.depth() == second.depth() && first.origin == second.origin;
+                    let built_in =
+                        first.origin == Origin::BuiltIn && second.origin == Origin::BuiltIn;
+                    // Across tables only a variable entry that a nearer
+                    // table's entry would hide can conflict; a variable
+                    // entry nearer than a literal one shadows it, as the
+                    // picker's leader shadows the prompt's `Ctrl-a` while
+                    // the filter is empty.
+                    let hidden = built_in && {
+                        let (variable, literal) = if first.variable {
+                            (first, second)
+                        } else {
+                            (second, first)
+                        };
+                        variable.variable
+                            && !literal.variable
+                            && literal.depth() < variable.depth()
+                            && !hidden_by_default(variable, literal)
+                    };
+                    if !one_table && !hidden {
+                        continue;
+                    }
+                    let error = if !one_table {
+                        None
+                    } else if first.group == second.group {
+                        conflict(
+                            first.first,
+                            &first.rest,
+                            (first.action, &first.then),
+                            second.first,
+                            &second.rest,
+                            (second.action, &second.then),
+                        )
+                    } else {
+                        ((!first.rest.is_empty() || !second.rest.is_empty())
+                            && first.first.overlaps(&second.first))
+                        .then_some("start with the same key at different ranks")
+                    };
+                    if let Some(error) = error {
+                        return Err(Failure {
+                            sources: vec![first.source.clone(), second.source.clone()],
+                            label: first.label(),
+                            reason: format!("{} and {} {error}", first.label(), second.label()),
+                            conflict: true,
+                        });
+                    }
+                    // A variable's keys landing on keys written for another
+                    // action in its own table, or in a nearer table that
+                    // would hide it.
+                    if first.variable != second.variable
+                        && built_in
+                        && first.steps().ne(second.steps())
+                        && let Some(same) = first.written_overlap(second)
+                    {
+                        let other = if first.variable { second } else { first };
+                        let steps = if other.action.is_some() {
+                            other
+                                .steps()
+                                .map(Action::name)
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        } else {
+                            "null".into()
+                        };
+                        return Err(Failure {
+                            sources: vec![first.source.clone(), second.source.clone()],
+                            label: first.label(),
+                            reason: if same {
+                                format!("{} is written for {steps} there", other.label())
+                            } else {
+                                format!(
+                                    "{} for {steps} there begins or continues them",
+                                    other.label()
+                                )
+                            },
+                            conflict: true,
+                        });
+                    }
+                }
                 if owner.single_key() && compound {
-                    return Err(format!(
-                        "{} reads one key and runs one action per entry",
-                        first.label()
+                    return Err(rule(
+                        first,
+                        "this control reads one key and runs one action per entry".into(),
                     ));
                 }
                 if first.condition.is_some() && !owner.takes_conditions() {
-                    return Err(format!(
-                        "{}: this control takes no conditions",
-                        first.label()
-                    ));
+                    return Err(rule(first, "this control takes no conditions".into()));
                 }
                 // Typed text stays text: where a key types a character, no
-                // literal entry uses one, at any position; elsewhere no key of
-                // a sequence is a choice key. Only the leader's own entry may
-                // sit on a text key, under its condition.
-                let keys = || std::iter::once(&first.first).chain(first.rest.iter());
-                if !first.variable
-                    && (owner.takes_text() || !first.rest.is_empty())
-                    && keys().any(|key| owner.structural(key.key))
-                {
-                    return Err(format!(
-                        "{}: a key of this entry is text or a choice here",
-                        first.label()
+                // entry that runs something uses one, at any position, but
+                // one key alone under `input-empty`. Elsewhere a choice key
+                // is read raw: no key of a sequence is one, and only the
+                // leader's entry stands on one alone.
+                let structural = first.keys().any(|key| owner.structural(key.key));
+                let refused = if owner.takes_text() {
+                    !(first.rest.is_empty() && first.condition == Some(Condition::InputEmpty))
+                } else {
+                    !first.rest.is_empty() || !first.variable
+                };
+                if first.action.is_some() && structural && refused {
+                    return Err(rule(
+                        first,
+                        if owner.takes_text() {
+                            "a key of this entry types text here; one key alone may, with when: input-empty".into()
+                        } else {
+                            "a key of this entry is a choice or input here".into()
+                        },
                     ));
                 }
                 // An option key is read alone: no key after a sequence's
@@ -1038,9 +1432,9 @@ impl Candidates {
                         )
                     })
                 {
-                    return Err(format!(
-                        "{}: a key of this entry is an option key here",
-                        first.label()
+                    return Err(rule(
+                        first,
+                        "a key of this entry is an option key here".into(),
                     ));
                 }
                 if owner.approves_alone()
@@ -1048,48 +1442,46 @@ impl Candidates {
                         || !first.rest.is_empty()
                             && first.action.is_some_and(|action| owner.approves(action)))
                 {
-                    return Err(format!(
-                        "{}: this control approves with one key and runs one action per entry",
-                        first.label()
+                    return Err(rule(
+                        first,
+                        "this control approves with one key and runs one action per entry".into(),
                     ));
                 }
                 if compound && !owner.runs_compound() {
-                    return Err(format!(
-                        "{}: this control does not take sequences or several steps yet",
-                        first.label()
+                    return Err(rule(
+                        first,
+                        "this control does not take sequences or several steps".into(),
                     ));
                 }
                 if !first.rest.is_empty()
+                    && !first.variable
                     && variables
                         .iter()
                         .any(|variable| first.first.matches(variable.key))
                 {
-                    return Err(format!(
-                        "{}: starts with the key of a variable entry",
-                        first.label()
-                    ));
+                    let blamed = self
+                        .all()
+                        .find(|candidate| {
+                            candidate.variable && first.first.matches(candidate.first.key)
+                        })
+                        .map(|candidate| candidate.source.clone());
+                    return Err(Failure {
+                        sources: std::iter::once(first.source.clone())
+                            .chain(blamed)
+                            .collect(),
+                        label: first.label(),
+                        reason: "starts with the key of a variable entry".into(),
+                        conflict: true,
+                    });
                 }
                 if let Some(step) = first.then.iter().find(|step| owner.approves(**step)) {
-                    return Err(format!(
-                        "{}: {} approves this choice and must be the binding's first step",
-                        first.label(),
-                        step.name()
+                    return Err(rule(
+                        first,
+                        format!(
+                            "{} approves this choice and must be the binding's first step",
+                            step.name()
+                        ),
                     ));
-                }
-                for second in &candidates[index + 1..] {
-                    if first.group != second.group {
-                        continue;
-                    }
-                    if let Some(error) = conflict(
-                        first.first,
-                        &first.rest,
-                        (first.action, &first.then),
-                        second.first,
-                        &second.rest,
-                        (second.action, &second.then),
-                    ) {
-                        return Err(format!("{} and {} {error}", first.label(), second.label()));
-                    }
                 }
             }
         }

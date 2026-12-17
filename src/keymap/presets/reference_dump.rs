@@ -423,7 +423,7 @@ fn ui_rows(map: &Keymap) -> Vec<String> {
         // combinations that reach the action.
         let mut keys = BTreeMap::<(String, String, bool), BTreeSet<u8>>::new();
         for (key, action) in map.ui().keys(owner) {
-            let without = map.ui().lookup_with_leader(owner, key, false) == Some(action);
+            let without = map.ui().lookup_without_variables(owner, key) == Some(action);
             keys.entry((
                 action.name().to_owned(),
                 KeyStroke::new(key.code, Modifiers::NONE).label(),

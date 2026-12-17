@@ -621,34 +621,22 @@ fn a_held_key_does_not_start_a_prefix() {
     assert_eq!(selected(&app), Some(2));
 }
 
+/// A leader that would begin a built-in sequence would hide it, or be
+/// hidden: a conflict, for which a configuration drops the override.
 #[test]
-fn a_configured_leader_that_would_hide_a_sequence_is_reported_and_left_out() {
+fn a_leader_that_would_begin_a_built_in_sequence_is_a_conflict() {
     const PROGRAM: &[Decl] = &[Decl::new("Ctrl-x Ctrl-y", Some(Next))];
     let mut errors = Vec::new();
-    let ui = Bindings::with_test_entries_reported(
+    Bindings::with_test_entries_reported(
         &[(TableId::ProgramActions, PROGRAM)],
         KeyStroke::ctrl('x'),
         &mut errors,
     )
     .unwrap();
-    assert_eq!(
-        errors,
-        [
-            "ui.program-actions: the leader Ctrl-x cannot apply here: Ctrl-x Ctrl-y: starts with the key of a variable entry; the leader does not cancel there"
-        ]
-    );
-    // The sequence stays reachable; the leader still cancels elsewhere.
-    assert!(matches!(
-        ui.resolve(
-            crate::keymap::ui::Owner::ProgramActions,
-            &[KeyStroke::ctrl('x')],
-            crate::keymap::ui::Conditions::ALL
-        ),
-        crate::keymap::ui::Resolution::Pending
-    ));
-    assert_eq!(
-        ui.lookup(crate::keymap::ui::Owner::PathActions, KeyStroke::ctrl('x')),
-        Some(Cancel)
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].ends_with("Ctrl-x Ctrl-y for next there begins or continues them"),
+        "{errors:?}"
     );
 }
 

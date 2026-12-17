@@ -256,37 +256,6 @@ impl Config {
         Ok(())
     }
 
-    /// Merges `source`, a `keys` section, into the configuration's own, as
-    /// tests compose a configuration from parts. An empty section adds
-    /// nothing; a malformed shape is left for the keymap compiler to report.
-    #[cfg(test)]
-    pub(crate) fn merge_keys_source(&mut self, source: &str) -> Result<()> {
-        let origin = "keys fragment";
-        let mut fragment: Value = serde_yaml::from_str(source)?;
-        if let Some(macros) = fragment.as_mapping_mut().and_then(|m| m.remove("macros")) {
-            if let Some(macros) = macros.as_mapping() {
-                for (name, value) in macros {
-                    if let Some(name) = name.as_str() {
-                        self.merge_macro_definition(name.into(), value.clone(), origin);
-                    } else {
-                        self.macro_errors.push("macro name must be a string".into());
-                    }
-                }
-            } else {
-                self.macro_errors
-                    .push("keys.macros must be a mapping".into());
-            }
-        }
-        if fragment.is_null() {
-            return Ok(());
-        }
-        match &mut self.keys {
-            Some(keys) => merge_keys(keys, fragment),
-            None => self.keys = Some(fragment),
-        }
-        Ok(())
-    }
-
     fn merge_macro_definition(&mut self, name: String, value: Value, origin: &str) {
         let previous = self
             .key_sources
@@ -392,7 +361,7 @@ pub(crate) fn merge_keys(into: &mut Value, fragment: Value) {
     for (key, value) in fragment.clone() {
         let levels = match key.as_str() {
             Some("scopes") => 3,
-            Some("bind" | "ui") => 2,
+            Some("bind" | "control-tables") => 2,
             Some("variables" | "pointer" | "macros") => 1,
             _ => 0,
         };

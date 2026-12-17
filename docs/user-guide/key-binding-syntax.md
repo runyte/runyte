@@ -28,9 +28,6 @@ keys:
     VARIABLE: KEYS
   macros:
     MACRO: "the keys to press"
-  ui:
-    CONTROL:
-      CONTROL-ACTION: [KEY]
 
 key-tables:
   TABLE:
@@ -40,6 +37,9 @@ key-tables:
     after-each: [ACTION]
     bind:
       KEYS: BINDING
+  CONTROL:
+    bind:
+      KEYS: CONTROL-ACTION
 
 buffer-types:
   default:
@@ -74,7 +74,6 @@ keyword too. It isn't a buffer type: it gives the roles a buffer type leaves out
 | In capitals | What to write |
 | --- | --- |
 | `PRESET` | `runyte`, `vim`, or [another preset](key-binding-basics.md#presets) |
-| `KEY` | One key, such as `F5`, `x` or `Ctrl-p` |
 | `KEYS` | One key, or several with spaces between them, such as `g d`. A [variable](#variables-in-keys) stands for its keys, as `Leader` stands for the [leader](key-binding-basics.md#leaders). |
 | `VARIABLE` | A name for keys: one the preset has, such as `Leader`, or a name you make up. See [Variables in keys](#variables-in-keys). |
 | `TABLE` | A table that [comes with the preset](key-binding-reference.md#built-in-buffer-types-and-modes), or a name you make up for a new one |
@@ -82,7 +81,7 @@ keyword too. It isn't a buffer type: it gives the roles a buffer type leaves out
 | `BINDING` | What the key does. See [What a key can do](#what-a-key-can-do). |
 | `MACRO` | A name you make up for a [macro](key-binding-basics.md#configured-macros) |
 | `BUFFER-TYPE` | One of [Runyte's buffer types](key-binding-reference.md#built-in-buffer-types-and-modes). You can't add your own. |
-| `CONTROL`, `CONTROL-ACTION` | A prompt, menu or other control, and [what it can do](key-binding-reference.md#the-owners) |
+| `CONTROL`, `CONTROL-ACTION` | The table of a prompt, menu or other control, and [what it can do](key-binding-reference.md#the-owners) |
 | `REGION`, `GESTURE`, `MOUSE-ACTION` | A [region of the screen](key-binding-reference.md#pointer-regions), a gesture such as `Alt-LeftDrag`, and one of the region's [mouse actions](key-binding-reference.md#mouse-gestures) |
 | `TEXT` | Any text |
 
@@ -109,7 +108,7 @@ Variables work in some places and not yet in others:
 | Keys under `bind` in `key-tables`, with menu titles | Work |
 | Keys in a [preset of your own](key-binding-advanced.md#presets-of-your-own) in `presets.d` | Work |
 | The presets' own keys, their `alias` keys and the keys `editor.fast_pane_keys` adds | Written with them |
-| Keys of prompts, menus and other controls under `keys.ui` | Not yet: write the keys |
+| Keys of prompts, menus and other controls in their control tables | Work |
 | The keys a macro presses | Not yet: write the keys to press |
 | Mouse gestures under `pointer` | No: a gesture is no key |
 

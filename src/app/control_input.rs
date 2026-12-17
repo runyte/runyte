@@ -1117,8 +1117,15 @@ impl App {
             }
             None => "list",
         };
+        // A control's prefix with the title the person gave it.
+        let title = pending
+            .instance
+            .owner
+            .and_then(|owner| self.keymap.ui().title(owner, &pending.keys))
+            .map(|title| format!(" {title}"))
+            .unwrap_or_default();
         Some(format!(
-            "{} … ({table}; Esc drops the keys)",
+            "{} …{title} ({table}; Esc drops the keys)",
             spell(&pending.keys),
         ))
     }

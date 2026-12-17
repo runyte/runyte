@@ -312,7 +312,7 @@ mod projection_tests {
             base.ui().native_window().lookup(KeyStroke::ctrl('+')),
             Some(Action::FontSize(1))
         );
-        let compiled = crate::keymap::configured::compile(&serde_yaml::from_str("ui: {native-window: {font-increase: [F8], font-decrease: [], paste-text: [Alt-v]}}").unwrap(), base);
+        let compiled = crate::keymap::configured::compile(&serde_yaml::from_str("control-tables: {native-window: {F8: font-increase, Ctrl-+: null, Ctrl-=: null, Ctrl--: null, Ctrl-V: null, Super-v: null, Alt-v: paste-text}}").unwrap(), base);
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let bindings = compiled.keymap.ui().native_window();
         assert_eq!(
@@ -358,7 +358,7 @@ mod projection_tests {
         assert!(Bindings::default().with_policy(8, 0).is_err());
         assert!(Bindings::default().with_policy(0, 4).is_err());
         let compiled = crate::keymap::configured::compile(
-            &serde_yaml::from_str("ui: {native-window: {font-increase: [x]}}").unwrap(),
+            &serde_yaml::from_str("control-tables: {native-window: {x: font-increase}}").unwrap(),
             crate::keymap::default_keymap(),
         );
         assert_eq!(compiled.errors.len(), 1);

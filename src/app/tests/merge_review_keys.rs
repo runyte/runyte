@@ -765,7 +765,10 @@ fn an_approval_under_a_list_question_waits_to_be_drawn() {
 #[test]
 fn a_list_question_decides_before_a_buffer_confirmation() {
     let (_fixture, mut app, _operations) = merging();
-    configure(&mut app, "keys: {ui: {list-close: {accept: [F2]}}}");
+    configure(
+        &mut app,
+        "key-tables: {question: {bind: {Any-Enter: null, F2: accept}}}",
+    );
     app.request_buffer_close(app.active().buffer);
     app.buffer_discard_confirmation = Some(app.active().buffer);
     let decides = |app: &App, code| {

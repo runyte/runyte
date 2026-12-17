@@ -11,6 +11,52 @@ fn key(spelling: &str) -> KeyStroke {
     KeyStroke::parse(spelling).unwrap()
 }
 
+/// What `key` does for `owner` with the variable entries applying or
+/// switched off.
+fn lookup_active(map: &Bindings, owner: Owner, key: KeyStroke, active: bool) -> Option<Action> {
+    if active {
+        map.lookup(owner, key)
+    } else {
+        map.lookup_without_variables(owner, key)
+    }
+}
+
+/// The built-in tables with the leader on `leader`, or `None` where the
+/// leader lands on keys another entry of a built-in table is written for,
+/// which a configuration refuses.
+fn with_leader(spelling: &str) -> Option<Bindings> {
+    let variables = crate::keymap::variables::Variables::fallback()
+        .layer(&[("Leader".into(), spelling.into())], true)
+        .0;
+    compile(None, &variables)
+        .ok()
+        .map(|compiled| compiled.bindings)
+}
+
+/// The leaders of [`LEADERS`] that land on another entry's keys in the
+/// leader entry's table or a nearer one: `j` and `k` on the menus' own,
+/// `Enter` on the menus' accept, `Tab` on the list menus' back, `Backspace`
+/// on the tree destination's.
+const CONFLICTING_LEADERS: [&str; 5] = ["j", "k", "Enter", "Tab", "Backspace"];
+
+/// The control tables `source` writes as `TABLE: { KEY: STEPS }`, loaded as
+/// `key-tables.TABLE.bind` in a configuration, and what was wrong.
+fn configured(source: &str) -> (Bindings, Vec<String>) {
+    let tables: Value = serde_yaml::from_str(source).unwrap();
+    let mut key_tables = serde_yaml::Mapping::new();
+    for (name, bind) in tables.as_mapping().expect("tables by name") {
+        let mut table = serde_yaml::Mapping::new();
+        table.insert("bind".into(), bind.clone());
+        key_tables.insert(name.clone(), table.into());
+    }
+    let mut document = serde_yaml::Mapping::new();
+    document.insert("key-tables".into(), key_tables.into());
+    let config: crate::config::Config = serde_yaml::from_value(Value::Mapping(document)).unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    (compiled.keymap.ui().clone(), compiled.errors)
+}
+
 fn grid() -> impl Iterator<Item = KeyStroke> {
     (0..64).flat_map(|bits| {
         let modifiers = Modifiers::from_bits(bits).unwrap();
@@ -388,10 +434,6 @@ fn leader_entries_record_the_condition_their_callers_evaluate() {
         let entry = tables.leader(owner);
         assert_eq!(entry.map(|entry| entry.condition), expected, "{owner:?}");
         assert!(entry.is_none_or(|entry| entry.action == Cancel));
-        assert_eq!(
-            entry.is_some_and(|entry| entry.yields),
-            owner == Owner::ProviderOverwrite
-        );
     }
 }
 
@@ -439,7 +481,7 @@ fn built_in_tables_have_no_tie_on_any_key() {
                 id.name(),
                 matching
                     .iter()
-                    .map(|entry| entry.spelling)
+                    .map(|entry| entry.spelling.clone())
                     .collect::<Vec<_>>()
             );
         }
@@ -565,42 +607,57 @@ fn defaults_equal_the_0_5_defaults_apart_from_the_approved_normalisations() {
     let defaults = legacy::Bindings::with_leader(KeyStroke::char(' '));
     for spelling in LEADERS {
         let leader = key(spelling);
+        let Some(new) = with_leader(spelling) else {
+            assert!(CONFLICTING_LEADERS.contains(&spelling), "leader {spelling}");
+            continue;
+        };
+        assert!(
+            !CONFLICTING_LEADERS.contains(&spelling),
+            "leader {spelling}"
+        );
         let old = legacy::Bindings::with_leader(leader);
-        let new = Bindings::with_leader(leader);
-        for owner in Owner::ALL {
-            for key in grid() {
-                for active in [true, false] {
-                    assert_eq!(
-                        new.lookup_with_leader(owner, key, active),
-                        expected(owner, key, &old, &defaults, active),
-                        "{owner:?} {key:?} leader {spelling} active {active}"
-                    );
+        compare_with_0_5(&new, &old, &defaults, leader, spelling);
+    }
+}
+
+/// `new` against the 0.5 defaults under `leader`. The leader is an entry of
+/// the tables that had its role: a table's own entry for its key comes
+/// before the leader's entry it inherits, where 0.5 let the leader win.
+fn compare_with_0_5(
+    new: &Bindings,
+    old: &legacy::Bindings,
+    defaults: &legacy::Bindings,
+    leader: KeyStroke,
+    spelling: &str,
+) {
+    for owner in Owner::ALL {
+        for key in grid() {
+            for active in [true, false] {
+                let found = lookup_active(new, owner, key, active);
+                let expected = expected(owner, key, old, defaults, active);
+                if found != expected
+                    && active
+                    && control_key(key) == control_key(leader)
+                    && found == new.lookup_without_variables(owner, key)
+                {
+                    continue;
                 }
+                assert_eq!(
+                    found, expected,
+                    "{owner:?} {key:?} leader {spelling} active {active}"
+                );
             }
         }
     }
 }
 
-/// A leader spelled `BackTab` or `Shift-Tab` is the key frontends report for
-/// Shift-Tab, which 0.5 matched only when the leader was spelled
-/// `Shift-BackTab`.
 #[test]
 fn a_shift_tab_leader_resolves_as_the_0_5_shift_back_tab_leader() {
     let defaults = legacy::Bindings::with_leader(KeyStroke::char(' '));
     let old = legacy::Bindings::with_leader(key("Shift-BackTab"));
     for spelling in ["BackTab", "Shift-Tab"] {
-        let new = Bindings::with_leader(key(spelling));
-        for owner in Owner::ALL {
-            for key in grid() {
-                for active in [true, false] {
-                    assert_eq!(
-                        new.lookup_with_leader(owner, key, active),
-                        expected(owner, key, &old, &defaults, active),
-                        "{owner:?} {key:?} leader {spelling} active {active}"
-                    );
-                }
-            }
-        }
+        let new = with_leader(spelling).expect("no conflict");
+        compare_with_0_5(&new, &old, &defaults, key(spelling), spelling);
     }
 }
 
@@ -710,17 +767,19 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
     for spelling in LEADERS {
         let leader = key(spelling);
         let old = legacy::Bindings::with_leader(leader);
-        let new = Bindings::with_leader(leader);
+        let Some(new) = with_leader(spelling) else {
+            continue;
+        };
         for owner in Owner::ALL {
             for &action in owner.actions() {
                 if option_key_action(owner, action) || review_scroll_action(owner, action) {
                     // The option keys are in the label now; every key it
                     // names does what it says.
                     for active in [true, false] {
-                        let label = new.label_with_leader(owner, action, active);
+                        let label = new.label_with_variables(owner, action, active);
                         for label in label.split('/').filter(|label| *label != "unbound") {
                             assert_eq!(
-                                new.lookup_with_leader(owner, key(label), active),
+                                lookup_active(&new, owner, key(label), active),
                                 Some(action),
                                 "{owner:?} {action:?} leader {spelling} {label}"
                             );
@@ -730,22 +789,31 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
                 }
                 if shared_parent_label(owner, action).is_some() {
                     // Every key the hint names does what it says.
-                    for label in new.label_with_leader(owner, action, true).split('/') {
+                    for label in new.label_with_variables(owner, action, true).split('/') {
                         assert_eq!(new.lookup(owner, key(label)), Some(action), "{label}");
                     }
                     continue;
                 }
                 for active in [true, false] {
-                    let label = new.label_with_leader(owner, action, active);
-                    if inherits_shared_keys(owner)
-                        && label != old.label_with_leader(owner, action, active)
+                    let label = new.label_with_variables(owner, action, active);
+                    // D25: where the leader hides every listed key, the hint
+                    // falls back to a key that is still bound, and inherited
+                    // Any- keys can now be that key. Where a table's own
+                    // entry comes before the leader it inherits, the leader
+                    // no longer hides it.
+                    let leader_shadowed = (0..64).any(|bits| {
+                        let key = KeyStroke::new(
+                            leader.code,
+                            Modifiers::from_bits(bits).expect("six-bit modifiers"),
+                        );
+                        new.lookup(owner, key) != old.lookup_with_leader(owner, key, true)
+                    });
+                    if (inherits_shared_keys(owner) || leader_shadowed)
+                        && label != old.label_with_variables(owner, action, active)
                     {
-                        // D25: where the leader hides every listed key, the
-                        // hint falls back to a key that is still bound, and
-                        // inherited Any- keys can now be that key.
-                        for label in label.split('/') {
+                        for label in label.split('/').filter(|label| *label != "unbound") {
                             assert_eq!(
-                                new.lookup_with_leader(owner, key(label), active),
+                                lookup_active(&new, owner, key(label), active),
                                 Some(action),
                                 "{owner:?} {action:?} leader {spelling} {label}"
                             );
@@ -754,12 +822,12 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
                     }
                     assert_eq!(
                         label,
-                        old.label_with_leader(owner, action, active),
+                        old.label_with_variables(owner, action, active),
                         "{owner:?} {action:?} leader {spelling} active {active}"
                     );
                     assert_eq!(
-                        new.compact_label_with_leader(owner, action, 2, active),
-                        old.compact_label_with_leader(owner, action, 2, active),
+                        new.compact_label_with_variables(owner, action, 2, active),
+                        old.compact_label_with_variables(owner, action, 2, active),
                     );
                 }
             }
@@ -777,493 +845,6 @@ fn labels_equal_the_0_5_labels_apart_from_inherited_keys() {
                     .unwrap_or(legacy::labels(owner, action)),
                 "{owner:?} {action:?}"
             );
-        }
-    }
-}
-
-/// The full grid is compared for the defaults; a compiled owner is compared
-/// over every key code with a representative set of modifiers.
-fn sample_keys() -> impl Iterator<Item = KeyStroke> {
-    let modifiers = [
-        Modifiers::NONE,
-        Modifiers::SHIFT,
-        Modifiers::CONTROL,
-        Modifiers::ALT,
-        Modifiers::CONTROL | Modifiers::SHIFT,
-        Modifiers::SUPER | Modifiers::ALT,
-        Modifiers::HYPER | Modifiers::META,
-        Modifiers::ALL,
-    ];
-    GRID.into_iter()
-        .flat_map(move |code| modifiers.map(|modifiers| KeyStroke::new(code, modifiers)))
-}
-
-fn compile_both(
-    source: &str,
-    leader: KeyStroke,
-) -> (Bindings, Vec<String>, legacy::Bindings, Vec<String>) {
-    let section: Value = serde_yaml::from_str(source).unwrap();
-    let (mut errors, mut old_errors) = (Vec::new(), Vec::new());
-    let new = compile(Some(&section), leader, &mut errors);
-    let old = legacy::compile(Some(&section), leader, &mut old_errors);
-    (new, errors, old, old_errors)
-}
-
-fn assert_compiled_alike(source: &str, leader: KeyStroke, extra: Option<KeyStroke>) {
-    let defaults = legacy::Bindings::with_leader(KeyStroke::char(' '));
-    let (new, errors, old, old_errors) = compile_both(source, leader);
-    assert_eq!(errors, old_errors, "{source}");
-    assert_eq!(new.export(), old.export(), "{source}");
-    let owners = serde_yaml::from_str::<Value>(source)
-        .ok()
-        .and_then(|value| value.as_mapping().cloned())
-        .into_iter()
-        .flat_map(|mapping| mapping.into_iter().map(|(name, _)| name))
-        .filter_map(|name| {
-            Owner::ALL
-                .into_iter()
-                .find(|owner| Some(owner.name()) == name.as_str())
-        })
-        .collect::<Vec<_>>();
-    for owner in owners {
-        for &action in owner.actions() {
-            assert_eq!(
-                new.explicitly_configured(owner, action),
-                old.explicitly_configured(owner, action),
-                "{source} {action:?}"
-            );
-            // D25 changed the built-in hints of these owners; the labels test
-            // covers them, and a person's list still shows as written.
-            if (inherits_shared_keys(owner)
-                || option_key_action(owner, action)
-                || review_scroll_action(owner, action))
-                && !old.explicitly_configured(owner, action)
-            {
-                continue;
-            }
-            for active in [true, false] {
-                assert_eq!(
-                    new.label_with_leader(owner, action, active),
-                    old.label_with_leader(owner, action, active),
-                    "{source} {action:?} {active}"
-                );
-            }
-        }
-        for key in sample_keys().chain(extra) {
-            for active in [true, false] {
-                assert_eq!(
-                    new.lookup_with_leader(owner, key, active),
-                    expected(owner, key, &old, &defaults, active),
-                    "{source} {key:?} {active}"
-                );
-            }
-        }
-    }
-}
-
-/// Whether a person's `key` for `action` meets a built-in `Any-` entry that
-/// reaches it only through modifiers it ignores, where the person's key now
-/// takes precedence.
-fn takes_precedence(owner: Owner, action: Action, key: KeyStroke) -> bool {
-    Bindings::built_in()
-        .resolved(owner, key)
-        .is_some_and(|built_in| built_in.action != action && !built_in.written)
-}
-
-/// A single-key list for a key the precedence rule or a D5 normalisation
-/// decides: it loads, the key does what the person wrote, and no other key
-/// changes meaning except those of the replaced action.
-fn assert_compiled_by_rule(owner: Owner, action: Action, spelling: &str, leader: KeyStroke) {
-    let source = format!("{}: {{{}: [\"{spelling}\"]}}", owner.name(), action.name());
-    let (new, errors, ..) = compile_both(&source, leader);
-    assert!(errors.is_empty(), "{source}: {errors:?}");
-    assert!(new.explicitly_configured(owner, action), "{source}");
-    let written = key(spelling);
-    assert_eq!(new.lookup(owner, written), Some(action), "{source}");
-    let defaults = Bindings::with_leader(leader);
-    for key in sample_keys() {
-        // The leader key's meaning depends on what is bound under it, which
-        // the leader tests cover.
-        if control_key(key) == control_key(written) || control_key(key) == control_key(leader) {
-            continue;
-        }
-        for active in [true, false] {
-            // A person's cancel list removes the leader entry.
-            let default = defaults.lookup_with_leader(owner, key, active && action != Cancel);
-            let expected = default.filter(|found| *found != action);
-            assert_eq!(
-                new.lookup_with_leader(owner, key, active),
-                expected,
-                "{source} {key:?} {active}"
-            );
-        }
-    }
-}
-
-fn assert_compiled(source: &str, leader: KeyStroke, spelling: &str) {
-    let written = key(spelling);
-    let action = serde_yaml::from_str::<Value>(source).unwrap();
-    let (name, actions) = action.as_mapping().unwrap().iter().next().unwrap();
-    let owner = Owner::ALL
-        .into_iter()
-        .find(|owner| Some(owner.name()) == name.as_str())
-        .unwrap();
-    let action = owner
-        .actions()
-        .iter()
-        .copied()
-        .find(|action| {
-            Some(action.name())
-                == actions
-                    .as_mapping()
-                    .unwrap()
-                    .keys()
-                    .next()
-                    .unwrap()
-                    .as_str()
-        })
-        .unwrap();
-    let built_in = Bindings::built_in().resolved(owner, written);
-    let normalised = approved(owner, written, &legacy::Bindings::with_leader(leader)).is_some();
-    // A list for the leader entry's action removes the leader.
-    let at_leader = Tables::built_in()
-        .unwrap()
-        .leader(owner)
-        .is_some_and(|entry| entry.action != action)
-        && control_key(written) == control_key(leader);
-    if at_leader || !(normalised || takes_precedence(owner, action, written)) {
-        // The leader's overlap and every key no rule touched: as in 0.5.
-        assert_compiled_alike(source, leader, Some(written));
-    } else if built_in.is_some_and(|found| found.written && found.action != action) {
-        // A normalised key whose written form is bound overlaps.
-        let (_, errors, ..) = compile_both(source, leader);
-        assert_eq!(
-            errors,
-            [format!(
-                "ui.{} rejected: overlapping action bindings; defaults retained",
-                owner.name()
-            )],
-            "{source}"
-        );
-    } else {
-        assert_compiled_by_rule(owner, action, spelling, leader);
-    }
-}
-
-/// `keys.ui` compiles as in 0.5, with three stated differences:
-///
-/// - A person's key takes precedence over a built-in `Any-` entry that
-///   reaches it only through modifiers it ignores. 0.5 rejected such a list
-///   as overlapping wherever its default ignored that modifier
-///   (`completion: {next: [Ctrl-Tab]}`, `command-prompt: {save:
-///   [Shift-Enter]}`).
-/// - A key a D5 normalisation freed is free (`context-actions: {cancel:
-///   [Alt-j]}`), and one D5 widened is still taken where its written form is
-///   (`context-actions: {cancel: [Enter]}`).
-/// - `Shift-Tab` and `BackTab` are one key.
-#[test]
-fn configured_lists_compile_as_in_0_5_apart_from_the_stated_differences() {
-    let spellings = [
-        "F8",
-        "Ctrl-F8",
-        "x",
-        "Space",
-        "Enter",
-        "Shift-Enter",
-        "Ctrl-Enter",
-        "Esc",
-        "Alt-Esc",
-        "Ctrl-c",
-        "Ctrl-Alt-c",
-        "Ctrl-n",
-        "Down",
-        "Ctrl-Down",
-        "j",
-        "Alt-j",
-        "Alt-b",
-        "Super-Alt-b",
-        "Tab",
-        "Ctrl-Tab",
-        "Home",
-        "Super-Home",
-        "Ctrl-u",
-        "Backspace",
-        "Ctrl-Backspace",
-    ];
-    let space = KeyStroke::char(' ');
-    for owner in Owner::ALL {
-        for &action in owner.actions() {
-            let empty = format!("{}: {{{}: []}}", owner.name(), action.name());
-            assert_compiled_alike(&empty, space, None);
-            for spelling in spellings {
-                let source = format!("{}: {{{}: [\"{spelling}\"]}}", owner.name(), action.name());
-                assert_compiled(&source, space, spelling);
-            }
-        }
-    }
-    for leader in ["j", "Enter", "F8"] {
-        for owner in Owner::ALL
-            .into_iter()
-            .filter(|owner| legacy::inherits_leader(*owner))
-        {
-            for &action in owner.actions() {
-                for spelling in ["F8", "j", "Enter", "Esc", "Ctrl-Enter"] {
-                    let source =
-                        format!("{}: {{{}: [\"{spelling}\"]}}", owner.name(), action.name());
-                    assert_compiled(&source, key(leader), spelling);
-                }
-            }
-        }
-    }
-    for source in [
-        "completion: {next: [Up], previous: [Down], cancel: []}",
-        "provider-overwrite: {accept: [Enter, Space], cancel: [Esc]}",
-        "provider-reload: {next: [Ctrl-n], previous: [], cancel: [F9]}",
-        "plugin-choice: {toggle-selection: [Ctrl-Space], move-left: [Ctrl-Left]}",
-        "key-hints: {next: [F6], previous: []}\ngrammar-prefix: {cancel: [F8]}",
-        "native-preview: {back: [F7], copy: [], keep-open-and-continue: [Alt-x]}",
-        "native-window: {paste-text: [Ctrl-Alt-v], font-increase: []}",
-        "file-picker: {next: [F6]}\nfinder: {toggle-mode: [F7]}",
-        "session-directory: {enter-directory: [F5]}\nsession-inventory: {next: [F6]}",
-        "pane-move: {back: [Backspace]}\npane-merge: {back: [F2]}",
-        "pane-move: {back: [Tab]}",
-        "context-review: {toggle-selection: [F3], page-down: [PageDown]}",
-        "text-confirmation: {move-start: [Ctrl-a]}",
-        "list-close: {next: [F4], accept: [Ctrl-Enter]}",
-        "buffer-actions: {back: [F9]}\nterminal-actions: {cancel: []}",
-        "unknown: {}",
-        "[]",
-        // Limits and duplicates are reported as in 0.5.
-        "completion: {next: [F8, F8]}",
-        "completion: {next: [Cmd-v, Super-v]}",
-        "completion: {next: [Ctrl-Shift-n]}",
-        "completion: {next: F8}",
-        "completion: {next: [7]}",
-        "completion: {accept: [F1], cancel: [F2], next: [F3], previous: [F4], cancel-or-continue: [F5], dismiss-and-continue: [F6], back: [F7]}",
-        "completion: {nonsense: [F1]}",
-    ] {
-        for leader in ["Space", "Enter", "Ctrl-n"] {
-            assert_compiled_alike(source, key(leader), None);
-        }
-    }
-    let many_keys = (1..=33)
-        .map(|n| format!("F{n}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let long_spelling = "x".repeat(65);
-    let many_owners = (0..65)
-        .map(|n| format!("owner{n}: {{}}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    for source in [
-        format!("completion: {{next: [{many_keys}]}}"),
-        format!("completion: {{next: [\"{long_spelling}\"]}}"),
-        format!("{{{many_owners}}}"),
-    ] {
-        assert_compiled_alike(&source, space, None);
-        let (_, errors, ..) = compile_both(&source, space);
-        assert_eq!(errors.len(), 1, "{source}");
-    }
-}
-
-/// The configurations whose result differs from 0.5, each with what it does
-/// now.
-#[test]
-fn configured_lists_that_differ_from_0_5() {
-    let space = KeyStroke::char(' ');
-    // (source, loads now, loaded in 0.5)
-    for (source, now, before) in [
-        // A person's key takes precedence over an Any- entry.
-        ("text-prompt: {word-left: [Alt-b, Ctrl-Left]}", true, true),
-        ("command-prompt: {save: [Ctrl-Enter]}", true, true),
-        ("context-actions: {cancel: [Esc, Ctrl-Enter]}", true, true),
-        ("command-prompt: {save: [Shift-Enter]}", true, false),
-        ("command-prompt: {save: [Alt-Esc]}", true, true),
-        ("command-prompt: {save: [Ctrl-Tab]}", true, true),
-        ("command-prompt: {save: [Ctrl-Down]}", true, true),
-        ("command-prompt: {save: [Super-Home]}", true, false),
-        ("command-prompt: {save: [Ctrl-Backspace]}", true, true),
-        ("completion: {next: [Ctrl-Tab]}", true, false),
-        ("completion: {next: [Ctrl-Alt-c]}", true, false),
-        ("path-actions: {next: [Ctrl-Tab]}", true, false),
-        // A written form still overlaps.
-        ("command-prompt: {save: [Enter]}", false, false),
-        ("command-prompt: {save: [Esc]}", false, false),
-        ("command-prompt: {save: [Tab]}", false, false),
-        ("command-prompt: {save: [Down]}", false, false),
-        ("command-prompt: {save: [Home]}", false, false),
-        ("command-prompt: {save: [Backspace]}", false, false),
-        ("context-actions: {cancel: [Enter]}", false, false),
-        // D5 freed Alt-j.
-        ("context-actions: {cancel: [Alt-j]}", true, false),
-        // Shift-Tab is BackTab with Shift.
-        ("program-actions: {cancel: [Esc, Shift-Tab]}", false, true),
-        ("provider-reload: {next: [Shift-Tab]}", false, true),
-        ("plugin-form: {next: [Shift-Tab]}", false, true),
-        ("file-picker: {next: [Shift-Tab]}", false, true),
-        ("context-actions: {previous: [Shift-Tab]}", true, false),
-        (
-            "program-actions: {previous: [Shift-Tab, BackTab]}",
-            false,
-            false,
-        ),
-    ] {
-        let (new, errors, _, old_errors) = compile_both(source, space);
-        assert_eq!(errors.is_empty(), now, "{source}: {errors:?}");
-        assert_eq!(old_errors.is_empty(), before, "{source}: {old_errors:?}");
-        if !now {
-            continue;
-        }
-        let section = serde_yaml::from_str::<Value>(source).unwrap();
-        let (name, actions) = section.as_mapping().unwrap().iter().next().unwrap();
-        let owner = Owner::ALL
-            .into_iter()
-            .find(|owner| Some(owner.name()) == name.as_str())
-            .unwrap();
-        for (action, keys) in actions.as_mapping().unwrap() {
-            let action = owner
-                .actions()
-                .iter()
-                .copied()
-                .find(|found| Some(found.name()) == action.as_str())
-                .unwrap();
-            for spelling in keys.as_sequence().unwrap() {
-                let spelling = spelling.as_str().unwrap();
-                assert_eq!(new.lookup(owner, key(spelling)), Some(action), "{source}");
-            }
-        }
-    }
-    // The written forms keep their built-in meaning beside a person's key.
-    let (map, ..) = compile_both("text-prompt: {word-left: [Alt-b, Ctrl-Left]}", space);
-    assert_eq!(map.lookup(Owner::TextPrompt, key("Left")), Some(MoveLeft));
-    assert_eq!(
-        map.lookup(Owner::TextPrompt, key("Alt-Left")),
-        Some(MoveLeft)
-    );
-    let (map, ..) = compile_both("context-actions: {cancel: [Esc, Ctrl-Enter]}", space);
-    assert_eq!(
-        map.lookup(Owner::ContextActions, key("Enter")),
-        Some(Accept)
-    );
-    assert_eq!(
-        map.lookup(Owner::ContextActions, key("Alt-Enter")),
-        Some(Accept)
-    );
-    assert_eq!(map.lookup(Owner::ContextActions, key("Tab")), None);
-    // Two spellings of one key are one key twice.
-    let (_, errors, ..) = compile_both("program-actions: {previous: [Shift-Tab, BackTab]}", space);
-    assert_eq!(
-        errors,
-        ["ui.program-actions rejected: duplicate normalized key; defaults retained"]
-    );
-    // A leader spelled Shift-Tab overlaps a person's BackTab.
-    let (_, errors, _, old_errors) =
-        compile_both("context-actions: {previous: [BackTab]}", key("Shift-Tab"));
-    assert_eq!(
-        errors,
-        ["ui.context-actions rejected: overlapping action bindings; defaults retained"]
-    );
-    assert!(old_errors.is_empty());
-}
-
-/// A person's key never gives an approving action to a key they did not
-/// write: with the leader active or not, under leaders that sit on `Enter`,
-/// and with lists for one or two actions.
-#[test]
-fn a_person_s_key_cannot_widen_an_approval() {
-    const APPROVING: [Action; 2] = [Accept, AcceptOrContinue];
-    for leader in ["Space", "Enter", "Shift-Enter"] {
-        let leader = key(leader);
-        let defaults = Bindings::with_leader(leader);
-        for owner in Owner::ALL
-            .into_iter()
-            .filter(|owner| owner.actions().iter().any(|a| APPROVING.contains(a)))
-        {
-            let others = owner
-                .actions()
-                .iter()
-                .filter(|action| !APPROVING.contains(action))
-                .collect::<Vec<_>>();
-            let mut sources = Vec::new();
-            for &action in owner.actions() {
-                for spelling in [
-                    "Shift-Enter",
-                    "Ctrl-Enter",
-                    "Alt-Esc",
-                    "Ctrl-Tab",
-                    "Super-Down",
-                ] {
-                    sources.push(format!(
-                        "{}: {{{}: [\"{spelling}\"]}}",
-                        owner.name(),
-                        action.name()
-                    ));
-                }
-            }
-            // Two actions at once: the first two that don't approve, or one
-            // of them beside an approving list of its own.
-            let second = others.get(1).map_or(
-                format!(
-                    "{}: [F8]",
-                    APPROVING
-                        .iter()
-                        .find(|a| owner.actions().contains(a))
-                        .unwrap()
-                        .name()
-                ),
-                |action| format!("{}: [Ctrl-Enter]", action.name()),
-            );
-            if let Some(first) = others.first() {
-                sources.push(format!(
-                    "{}: {{{}: [Shift-Enter], {second}}}",
-                    owner.name(),
-                    first.name()
-                ));
-            }
-            for source in sources {
-                let section = serde_yaml::from_str(&source).unwrap();
-                let mut errors = Vec::new();
-                let new = compile(Some(&section), leader, &mut errors);
-                if !errors.is_empty() {
-                    continue;
-                }
-                let written = section
-                    .as_mapping()
-                    .unwrap()
-                    .values()
-                    .flat_map(|actions| actions.as_mapping().unwrap().iter())
-                    .flat_map(|(action, keys)| {
-                        keys.as_sequence().unwrap().iter().map(move |spelling| {
-                            (
-                                action.as_str().unwrap().to_owned(),
-                                control_key(key(spelling.as_str().unwrap())),
-                            )
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                for key in grid() {
-                    for active in [true, false] {
-                        let Some(now) = new
-                            .lookup_with_leader(owner, key, active)
-                            .filter(|action| APPROVING.contains(action))
-                        else {
-                            continue;
-                        };
-                        let named = written.iter().any(|(action, found)| {
-                            action == now.name() && *found == control_key(key)
-                        });
-                        // A list for cancel removes the leader, which gives
-                        // back what the leader covered, as in 0.5: still a
-                        // built-in approving key.
-                        let built_in = defaults.lookup_with_leader(owner, key, active) == Some(now)
-                            || defaults.lookup_with_leader(owner, key, false) == Some(now);
-                        assert!(
-                            named || built_in,
-                            "{source} {key:?} leader {leader:?} active {active}"
-                        );
-                    }
-                }
-            }
         }
     }
 }
@@ -1301,54 +882,16 @@ fn shift_tab_and_back_tab_are_one_key() {
     assert_eq!(map.lookup(Owner::PaneResize, back_tab), Some(Previous));
     assert_eq!(map.label(Owner::PaneResize, Previous), "Shift-Tab");
     // A person's Shift-Tab matches a real Shift-Tab and keeps its spelling.
-    let (map, errors, ..) = compile_both(
-        "program-actions: {previous: [Shift-Tab]}",
-        KeyStroke::char(' '),
-    );
+    let (map, errors) = configured("program-actions: {Shift-Tab: previous}");
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(map.lookup(Owner::ProgramActions, back_tab), Some(Previous));
     assert_eq!(
         map.lookup(Owner::ProgramActions, key("Shift-Tab")),
         Some(Previous)
     );
-    assert_eq!(map.label(Owner::ProgramActions, Previous), "Shift-Tab");
-}
-
-#[test]
-fn the_overwrite_leader_yields_only_to_a_written_accept_key() {
-    // A modified Enter that the leader cancelled with in 0.5 still cancels.
-    let map = Bindings::with_leader(key("Shift-Enter"));
-    assert_eq!(
-        map.lookup(Owner::ProviderOverwrite, key("Shift-Enter")),
-        Some(Cancel)
-    );
-    assert_eq!(
-        map.lookup(Owner::ProviderOverwrite, key("Enter")),
-        Some(Accept)
-    );
-    // Plain Enter is accept's written key, so an Enter leader yields.
-    let map = Bindings::with_leader(key("Enter"));
-    assert_eq!(
-        map.lookup(Owner::ProviderOverwrite, key("Enter")),
-        Some(Accept)
-    );
-    assert_eq!(
-        map.lookup(Owner::ProviderOverwrite, key("Ctrl-Enter")),
-        Some(Accept)
-    );
-    assert_eq!(
-        map.lookup(Owner::ProviderReload, key("Enter")),
-        Some(Cancel)
-    );
-    // A person's accept key is written too.
-    let (map, errors, ..) = compile_both(
-        "provider-overwrite: {accept: [Shift-Enter]}",
-        key("Shift-Enter"),
-    );
-    assert!(errors.is_empty(), "{errors:?}");
-    assert_eq!(
-        map.lookup(Owner::ProviderOverwrite, key("Shift-Enter")),
-        Some(Accept)
+    assert!(
+        map.label(Owner::ProgramActions, Previous)
+            .starts_with("Shift-Tab/")
     );
 }
 
@@ -1356,10 +899,10 @@ fn the_overwrite_leader_yields_only_to_a_written_accept_key() {
 fn a_shift_tab_leader_is_one_key_too() {
     let back_tab = KeyStroke::new(KeyCode::BackTab, Modifiers::SHIFT);
     for spelling in ["Shift-Tab", "BackTab"] {
-        let map = Bindings::with_leader(key(spelling));
+        let map = with_leader(spelling).expect("no conflict");
         assert_eq!(map.lookup(Owner::ContextActions, back_tab), Some(Cancel));
         assert_eq!(
-            map.lookup_with_leader(Owner::FilePicker, back_tab, false),
+            map.lookup_without_variables(Owner::FilePicker, back_tab),
             Some(Previous)
         );
         assert!(
@@ -1381,18 +924,25 @@ fn entries_keep_their_origin() {
         Some((Cancel, Origin::BuiltIn)),
         "the leader is built in"
     );
-    let (map, errors, ..) = compile_both(
-        "key-hints: {next: [Down, Ctrl-n]}\nmacro-replay: {cancel: [Ctrl-c]}",
-        KeyStroke::char(' '),
+    // An entry written as the built-in one of its table is written counts
+    // as built in.
+    let (map, errors) = configured(
+        "prefix: {Down: next, Alt-F11: next}\nmacro-running: {Ctrl-c: cancel, Ctrl-q: cancel}",
     );
-    assert!(errors.is_empty());
+    assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
         map.lookup_entry(Owner::KeyHints, key("Down")),
-        Some((Next, Origin::Person))
+        Some((Next, Origin::BuiltIn))
     );
     assert_eq!(
-        map.lookup_entry(Owner::KeyHints, key("Ctrl-n")),
+        map.lookup_entry(Owner::KeyHints, key("Alt-F11")),
         Some((Next, Origin::Person))
+    );
+    assert!(map.explicitly_configured(Owner::KeyHints, Next));
+    assert!(!map.explicitly_configured(Owner::KeyHints, Previous));
+    assert_eq!(
+        map.lookup_entry(Owner::MacroReplay, key("Ctrl-q")),
+        Some((Cancel, Origin::Person))
     );
     assert_eq!(
         map.lookup_entry(Owner::KeyHints, key("Ctrl-p")),
@@ -1463,7 +1013,7 @@ fn control_tables_survive_a_preset_less_keymap() {
         crate::keymap::configured::compile_configuration(&source, crate::keymap::default_keymap());
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     let ui = result.keymap.ui();
-    let defaults = Bindings::with_leader(result.keymap.leader());
+    let defaults = Bindings::with_leader(result.keymap.variables().single_key("Leader").unwrap());
     for owner in Owner::ALL {
         for key in grid() {
             assert_eq!(
@@ -1692,19 +1242,19 @@ fn control_entries_are_validated_when_tables_are_built() {
         PLUGIN_SEQUENCE,
         "does not take sequences",
     );
-    // Typed text stays text: no literal entry of a control that takes text
-    // uses a key that types a character, at any position, under any
-    // condition; elsewhere no key of a sequence is a choice key.
+    // Typed text stays text: no entry of a control that takes text uses a
+    // key that types a character, at any position, but one key alone under
+    // `input-empty`; elsewhere no key of a sequence is a choice key.
     const TEXT: &[Decl] = &[Decl::new("Ctrl-x a", Some(Accept))];
-    refused(TableId::Prompt, TEXT, "text or a choice");
+    refused(TableId::Prompt, TEXT, "types text here");
     const SINGLE_TEXT: &[Decl] = &[Decl::new("a", Some(Accept))];
-    refused(TableId::Prompt, SINGLE_TEXT, "text or a choice");
+    refused(TableId::Prompt, SINGLE_TEXT, "types text here");
     const PICKER_TEXT: &[Decl] = &[Decl::new("a b", Some(Next))];
-    refused(TableId::Picker, PICKER_TEXT, "text or a choice");
+    refused(TableId::Picker, PICKER_TEXT, "types text here");
     const EMPTY: &[Decl] = &[Decl::new("Ctrl-x a", Some(Accept)).when(Condition::InputEmpty)];
-    refused(TableId::Prompt, EMPTY, "text or a choice");
+    refused(TableId::Prompt, EMPTY, "types text here");
     const EMPTY_SINGLE: &[Decl] = &[Decl::new("a", Some(Accept)).when(Condition::InputEmpty)];
-    refused(TableId::Prompt, EMPTY_SINGLE, "text or a choice");
+    assert!(tables_with(TableId::Prompt, EMPTY_SINGLE).is_ok());
     // An option key is whatever the table binds alone to an option action:
     // no sequence continues with it, and a key no option uses is free.
     const OPTION: &[Decl] = &[
@@ -1722,10 +1272,14 @@ fn control_entries_are_validated_when_tables_are_built() {
         Decl::new("Ctrl-x P", Some(Accept)),
     ];
     tables_with(TableId::FilesystemConfirmation, FREE).unwrap();
-    // The leader's own entry is the one character-key entry a text control
-    // may have.
+    // A text control takes a character key only alone, while nothing is
+    // typed, as the leader's entry does in a picker.
     const LEADER_TEXT: &[Decl] = &[Decl::new("Leader", Some(Cancel)).when(Condition::InputEmpty)];
     assert!(tables_with(TableId::Prompt, LEADER_TEXT).is_ok());
+    const LETTER_WHILE_EMPTY: &[Decl] = &[Decl::new("x", Some(Cancel)).when(Condition::InputEmpty)];
+    assert!(tables_with(TableId::Prompt, LETTER_WHILE_EMPTY).is_ok());
+    const LETTER: &[Decl] = &[Decl::new("x", Some(Cancel))];
+    refused(TableId::Prompt, LETTER, "types text here");
     // Shadowing within one table is refused.
     const RANKS: &[Decl] = &[
         Decl::new("Ctrl-x Ctrl-a", Some(Next)),
@@ -1755,19 +1309,8 @@ fn control_entries_are_validated_when_tables_are_built() {
     refused(TableId::ProgramActions, MANY, "at most 8 steps");
     const NULL_STEPS: &[Decl] = &[Decl::new("F1", None).then(&[Next])];
     refused(TableId::ProgramActions, NULL_STEPS, "null runs no steps");
-    const VARIABLE_STEPS: &[Decl] = &[Decl::new("Leader", Some(Cancel)).then(&[Next])];
-    refused(TableId::ProgramActions, VARIABLE_STEPS, "runs one action");
     const TWICE: &[Decl] = &[Decl::new("Leader", Some(Cancel)), Decl::new("Leader", None)];
     refused(TableId::ProgramActions, TWICE, "declared twice");
-    const YIELD: &[Decl] = &[Decl {
-        yields: true,
-        ..Decl::new("F1", Some(Next))
-    }];
-    refused(
-        TableId::ProgramActions,
-        YIELD,
-        "only an entry spelled with a variable",
-    );
     const EMPTY_SPELLING: &[Decl] = &[Decl::new(" ", Some(Next))];
     refused(TableId::ProgramActions, EMPTY_SPELLING, "needs a key");
 }

@@ -217,6 +217,7 @@ impl Variables {
     }
 
     /// The one key a variable has, if it has one key.
+    #[cfg(test)]
     pub(crate) fn single_key(&self, name: &str) -> Option<KeyStroke> {
         match self.get(name)?.keys.as_slice() {
             [key] => Some(*key),

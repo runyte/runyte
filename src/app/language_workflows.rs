@@ -3123,7 +3123,7 @@ impl App {
     pub(crate) fn plugin_manager_return_keys(&self) -> Option<String> {
         self.plugin_manager_actions_open()
             .then(|| {
-                self.keymap.ui().label_with_leader(
+                self.keymap.ui().label_with_variables(
                     crate::keymap::ui::Owner::PluginManagerActions,
                     crate::keymap::ui::Action::Cancel,
                     self.space_dismisses_input_overlay(),

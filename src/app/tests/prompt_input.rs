@@ -341,9 +341,21 @@ fn multiline_buffer_paste_remains_one_literal_edit() {
     assert_eq!(app.active_buffer().to_string(), "");
 }
 
-fn configured_prompt(source: &str, kind: PromptKind, text: &str) -> App {
-    let mut config = Config::default();
-    config.merge_keys_source(source).unwrap();
+/// A prompt of `kind` holding `text`, under the control tables `tables`
+/// writes: table name to the entries of its `bind`.
+fn configured_prompt(tables: &str, kind: PromptKind, text: &str) -> App {
+    let tables: serde_yaml::Mapping = serde_yaml::from_str(tables).unwrap();
+    let tables = tables
+        .into_iter()
+        .map(|(name, bind)| {
+            let table = serde_yaml::Mapping::from_iter([("bind".into(), bind)]);
+            (name, serde_yaml::Value::Mapping(table))
+        })
+        .collect();
+    let config = Config {
+        tables: Some(serde_yaml::Value::Mapping(tables)),
+        ..Config::default()
+    };
     let mut app = App::new(config, None).unwrap();
     app.open_prompt_with_value(kind, text.into());
     app
@@ -355,7 +367,7 @@ fn prompt_key(app: &mut App, key: &str) {
 #[test]
 fn configured_prompt_accept_and_cancel_execute_once_without_old_key_leakage() {
     let mut app = configured_prompt(
-        "ui: {command-prompt: {accept: [F9], cancel: [F10]}}",
+        "{command-prompt: {Any-Enter: null, F9: accept, Any-Esc: null, Any-Ctrl-c: null, F10: cancel}}",
         PromptKind::Command,
         "buffer-new",
     );
@@ -426,7 +438,7 @@ fn prompt_editing_actions_preserve_reset_and_modifier_differences_when_remapped(
         assert_eq!(state(&modified), state(&plain), "{kind:?}");
     }
     let mut app = configured_prompt(
-        "ui: {text-prompt: {delete-backward: [F6], backspace: [F7], word-left: [F8]}}",
+        "{prompt: {Any-Ctrl-h: null, F6: delete-backward, Any-Backspace: null, F7: backspace, Alt-b: null, F8: word-left}}",
         PromptKind::Rename,
         "one two",
     );
@@ -449,7 +461,7 @@ fn prompt_accept_authority_distinguishes_default_modified_keys_and_explicit_assi
     assert!(app.fresh_physical_approval_key(&input("Enter")));
     assert!(!app.fresh_physical_approval_key(&input("Shift-Enter")));
     app = configured_prompt(
-        "ui: {command-prompt: {accept: [Ctrl-F9]}}",
+        "{command-prompt: {Any-Enter: null, Ctrl-F9: accept}}",
         PromptKind::Command,
         "buffer-new",
     );
@@ -524,7 +536,7 @@ fn prompt_cursor_and_deletion_actions_preserve_text_and_choice_boundaries() {
 #[test]
 fn configured_prompt_hints_and_program_navigation_use_the_active_owner() {
     let mut app = configured_prompt(
-        "ui: {command-prompt: {accept: [F9], cancel: [F10]}, program-prompt: {next: [F6], previous: [F7], open-actions: [F8], accept: [F9]}}",
+        "{command-prompt: {Any-Enter: null, F9: accept, Any-Esc: null, Any-Ctrl-c: null, F10: cancel}, program-prompt: {Any-Down: null, F6: next, Any-Up: null, Any-BackTab: null, F7: previous, Any-Tab: null, F8: open-actions, Any-Enter: null, F9: accept}}",
         PromptKind::Command,
         "buffer-new",
     );
@@ -567,7 +579,7 @@ fn configured_prompt_hints_and_program_navigation_use_the_active_owner() {
 fn covered_prompt_does_not_grant_configured_accept_authority() {
     let input = InputEvent::Key(KeyStroke::parse("F9").unwrap());
     let mut app = configured_prompt(
-        "ui: {command-prompt: {accept: [F9]}}",
+        "{command-prompt: {Any-Enter: null, F9: accept}}",
         PromptKind::Command,
         "buffer-new",
     );

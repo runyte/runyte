@@ -771,7 +771,10 @@ fn configured_prompt_acceptance_preserves_plugin_handoff_authority_for_fresh_inp
             let mut receiver = commands(&mut app, buffer, value, projection);
             if configured {
                 let compiled = crate::keymap::configured::compile(
-                    &serde_yaml::from_str("ui: {command-prompt: {accept: [Ctrl-F9]}}").unwrap(),
+                    &serde_yaml::from_str(
+                        "control-tables: {command-prompt: {Any-Enter: null, Ctrl-F9: accept}}",
+                    )
+                    .unwrap(),
                     &app.keymap,
                 );
                 assert!(compiled.errors.is_empty());

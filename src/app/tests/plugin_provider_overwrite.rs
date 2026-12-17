@@ -132,18 +132,31 @@ fn provider_overwrite_shift_enter_approves_only_through_the_enter_gates() {
 }
 
 #[test]
-fn a_modified_enter_leader_cancels_the_overwrite_and_an_enter_leader_accepts() {
-    for (leader, accepted) in [("Shift-Enter", false), ("Enter", true)] {
+fn a_leader_on_enter_is_refused_so_enter_still_accepts_the_overwrite() {
+    // The overwrite inherits the confirmation's `Leader: cancel`, and the
+    // menus accept with `Any-Enter`: a leader there would take the key of
+    // another entry, so it is refused and stays on `Space`.
+    for leader in ["Shift-Enter", "Enter"] {
+        let config: crate::config::Config =
+            serde_yaml::from_str(&format!("keys: {{variables: {{Leader: {leader}}}}}")).unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
+            crate::keymap::default_keymap(),
+        );
+        assert!(
+            compiled.errors.iter().any(|error| error
+                .starts_with("keys.variables.Leader rejected; the preset's Space was restored")),
+            "{leader}: {:?}",
+            compiled.errors
+        );
         let (mut app, intent) = fixture("write");
-        app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
-        configure_overwrite(&mut app, &format!("variables: {{Leader: {leader}}}"));
+        app.set_keymap(compiled.keymap);
         show(&mut app, &intent, true).unwrap();
         app.handle_input(InputEvent::Key(KeyStroke::parse(leader).unwrap()))
             .unwrap();
-        assert!(app.plugins.provider_overwrite.is_none(), "{leader}");
         let decisions = app.take_provider_overwrite_decisions();
         assert_eq!(decisions.len(), 1, "{leader}");
-        assert_eq!(decisions[0].context.is_some(), accepted, "{leader}");
+        assert!(decisions[0].context.is_some(), "{leader}");
     }
 }
 
@@ -341,7 +354,9 @@ fn configured_provider_overwrite_acceptance_preserves_native_lifecycle_and_hints
         let (mut app, mut intent) = fixture("write");
         configure_overwrite(
             &mut app,
-            &format!("ui: {{provider-overwrite: {{accept: [{spelling}], cancel: [F10]}}}}"),
+            &format!(
+                "control-tables: {{provider-overwrite: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, {spelling}: accept, F10: cancel}}}}"
+            ),
         );
         show(&mut app, &intent, true).unwrap();
         let input = InputEvent::Key(KeyStroke::parse(spelling).unwrap());
@@ -384,7 +399,7 @@ fn configured_provider_overwrite_acceptance_preserves_native_lifecycle_and_hints
 }
 
 #[test]
-fn provider_overwrite_enter_precedes_leader_and_every_control_c_cancels() {
+fn provider_overwrite_every_control_c_cancels() {
     for bits in 0..64 {
         let (mut app, intent) = fixture("write");
         show(&mut app, &intent, true).unwrap();
@@ -401,22 +416,6 @@ fn provider_overwrite_enter_precedes_leader_and_every_control_c_cancels() {
                 .all(|d| d.context.is_none())
         );
     }
-    let (mut app, intent) = fixture("write");
-    app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
-    configure_overwrite(&mut app, "variables: {Leader: Enter}");
-    show(&mut app, &intent, true).unwrap();
-    let input = InputEvent::Key(KeyStroke::plain(KeyCode::Enter));
-    assert!(app.input_requires_presented_approval(&input));
-    app.handle_repeated_input(input.clone()).unwrap();
-    assert!(app.plugins.provider_overwrite.is_some());
-    app.handle_input(input).unwrap();
-    assert!(
-        app.take_provider_overwrite_decisions()
-            .pop()
-            .unwrap()
-            .context
-            .is_some()
-    );
 }
 
 #[test]
@@ -426,7 +425,10 @@ fn stale_provider_remapped_acceptance_cannot_authorize_an_unrelated_plugin_comma
     let (mut app, view_buffer, projection) = plugin_rich_views::fixture(model.clone());
     let mut receiver = plugin_rich_views::commands(&mut app, view_buffer, model, projection);
     app.note_plugin_frontend(true);
-    configure_overwrite(&mut app, "ui: {provider-overwrite: {accept: [F8]}}");
+    configure_overwrite(
+        &mut app,
+        "control-tables: {provider-overwrite: {Any-Enter: null, F8: accept}}",
+    );
     app.set_keymap(Arc::new(
         app.keymap
             .with_plugin_bindings(vec![crate::keymap::Binding::implemented_in(

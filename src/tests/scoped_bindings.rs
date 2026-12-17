@@ -99,7 +99,7 @@ fn removed_scopes_are_diagnosed_and_other_sections_survive() {
         "{global: {normal: {j: move-up}}}",
         "[]",
     ] {
-        let result = keymap::configured::compile_configuration(&serde_yaml::from_str(&format!("keys:\n  scopes: {scopes}\n  ui: {{completion: {{accept: [F7]}}}}\nkey-tables: {{text-normal: {{bind: {{F8: move-up}}}}}}")).unwrap(), keymap::default_keymap());
+        let result = keymap::configured::compile_configuration(&serde_yaml::from_str(&format!("keys:\n  scopes: {scopes}\nkey-tables: {{completion: {{bind: {{F7: accept, Any-Tab: null}}}}, text-normal: {{bind: {{F8: move-up}}}}}}")).unwrap(), keymap::default_keymap());
         assert_eq!(result.errors.len(), 1, "{scopes}: {:?}", result.errors);
         assert!(result.errors[0].contains("scopes was removed in 0.5"));
         assert_eq!(

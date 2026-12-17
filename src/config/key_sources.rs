@@ -152,12 +152,14 @@ impl KeySources {
                 if let Some(k) = k.as_str() {
                     // Removed in 0.6; `key-tables` and `variables` take their
                     // place.
-                    if matches!(k, "bind" | "leader" | "window" | "rebind" | "pointer") {
+                    if matches!(
+                        k,
+                        "bind" | "leader" | "window" | "rebind" | "pointer" | "ui"
+                    ) {
                         continue;
                     }
                     let levels = match k {
                         "scopes" => 3,
-                        "ui" => 2,
                         "variables" | "macros" => 1,
                         _ => 0,
                     };

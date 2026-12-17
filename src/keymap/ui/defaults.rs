@@ -40,9 +40,6 @@ pub(crate) struct Decl {
     /// The steps after the first.
     pub(crate) then: &'static [Action],
     pub(crate) when: Option<Condition>,
-    /// For an entry spelled with a variable: it applies only where no entry
-    /// is written for its key.
-    pub(crate) yields: bool,
 }
 
 impl Decl {
@@ -53,7 +50,6 @@ impl Decl {
             action,
             then: &[],
             when: None,
-            yields: false,
         }
     }
 
@@ -84,15 +80,6 @@ const LEADER_WHEN_INPUT_EMPTY: Decl = LEADER.when(Condition::InputEmpty);
 /// `Leader: null`: the table drops the `Leader` entry its parents declare.
 const NO_LEADER: Decl = Decl::new("Leader", None);
 
-/// `provider-overwrite`'s `Leader: cancel`, which yields to an entry written
-/// for its key: an `Enter` leader still accepts there, a modified `Enter`
-/// leader cancels.
-const YIELDING_LEADER: Decl = {
-    let mut decl = LEADER;
-    decl.yields = true;
-    decl
-};
-
 pub(crate) struct TableDecl {
     pub(crate) id: TableId,
     pub(crate) parents: &'static [TableId],
@@ -108,10 +95,13 @@ macro_rules! tables {
         #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
         pub(crate) enum TableId { $($id),* }
         impl TableId {
-            #[cfg(test)]
             pub(crate) const ALL: &'static [TableId] = &[$(TableId::$id),*];
             pub(crate) fn name(self) -> &'static str {
                 match self { $(TableId::$id => $name),* }
+            }
+            /// The built-in control table named `name`.
+            pub(crate) fn from_name(name: &str) -> Option<Self> {
+                Self::ALL.iter().copied().find(|id| id.name() == name)
             }
         }
     };
@@ -422,10 +412,13 @@ pub(crate) const TABLES: &[TableDecl] = &[
         entries: &[bind("Any-Backspace", Backspace)],
         hints: &[],
     },
+    // The leader cancels here as in every confirmation. 0.5 let a leader on
+    // `Enter` accept here; such a leader now lands on `confirmation`'s
+    // `Enter` and is refused.
     TableDecl {
         id: TableId::ProviderOverwrite,
         parents: &[TableId::Confirmation],
-        entries: &[YIELDING_LEADER],
+        entries: &[],
         hints: &[],
     },
     // Its keys are written out rather than inherited from `confirmation`:

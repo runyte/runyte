@@ -320,70 +320,42 @@ fn shift_p_meets_the_approval_gates() {
     assert_eq!(app.status, "applied 1 filesystem operation");
 }
 
-/// The control tables under a leader of `leader`. A letter leader is
-/// refused by the editing tables, so only the controls take it here.
-fn control_leader(app: &mut App, leader: char) {
-    let ui =
-        crate::keymap::ui::Bindings::with_test_entries(&[], &[], KeyStroke::char(leader)).unwrap();
+/// The control tables under a leader of `leader`.
+fn control_leader(app: &mut App, leader: KeyStroke) {
+    let ui = crate::keymap::ui::Bindings::with_leader(leader);
     app.keymap = Arc::new((*app.keymap).clone().with_ui(ui));
 }
 
-/// D27 in the hints: where the leader cancels whatever is typed, the hints
-/// read the table with the leader, so a leader of `P` is not offered as the
-/// permanent deletion it no longer is.
+/// D27: the leader cancels a confirmation whatever is typed beneath it.
 #[test]
-fn the_hints_follow_the_leader_wherever_it_cancels() {
+fn the_leader_cancels_a_confirmation_over_a_picker_with_a_query() {
     let (mut app, root) = project("confirmation-option-leader-hint");
-    control_leader(&mut app, 'P');
+    control_leader(&mut app, KeyStroke::plain(KeyCode::Function(12)));
     // Over a picker with a query, where 0.5 let the leader through.
     app.open_project_picker().unwrap();
     app.handle_input(InputEvent::Key(KeyStroke::char('a')))
         .unwrap();
     super::control_router::filesystem(&mut app, &root);
-    let actions = app.filesystem_confirmation_actions();
-    assert!(
-        !actions
-            .iter()
-            .any(|action| action.label.contains("permanent")
-                && action.key_hint.split('/').any(|key| key == "P")),
-        "{actions:?}"
-    );
-    app.handle_input(InputEvent::Key(KeyStroke::char('P')))
+    app.handle_input(InputEvent::Key(KeyStroke::plain(KeyCode::Function(12))))
         .unwrap();
     assert!(app.fs_confirmation.is_none());
     assert_eq!(app.status, "filesystem plan cancelled");
     assert_eq!(app.picker.as_ref().unwrap().query, "a", "nothing typed");
 }
 
-/// The leader over the tree's option keys: a leader of `y` cancels, `Y`
-/// still deletes, and the prompt says so.
+/// A leader on an option key would either stop cancelling there or hide the
+/// option, so it is refused, as any variable that meets another entry.
 #[test]
-fn a_leader_over_an_option_key_of_the_tree_delete() {
-    let (mut app, root) = project("confirmation-option-leader-tree");
-    control_leader(&mut app, 'y');
-    let file = root.join("file.txt");
-    fs::write(&file, "kept").unwrap();
-    app.set_trash_backend(Box::new(super::control_router::Trash));
-    app.open_file(file.clone()).unwrap();
-    for key in ["Space", "d", "d", "d"] {
-        app.handle_input(InputEvent::Key(KeyStroke::parse(key).unwrap()))
-            .unwrap();
+fn a_leader_on_an_option_key_is_refused() {
+    for leader in ["y", "P"] {
+        let variables = crate::keymap::variables::Variables::fallback()
+            .layer(&[("Leader".into(), leader.into())], true)
+            .0;
+        assert!(
+            crate::keymap::ui::compile(None, &variables).is_err(),
+            "{leader}"
+        );
     }
-    assert!(app.directory_tree_delete.is_some());
-    let prompt = app.tree_interaction().unwrap();
-    assert!(prompt.contains("[Y/N]"), "{prompt}");
-    app.handle_input(InputEvent::Key(KeyStroke::char('y')))
-        .unwrap();
-    assert!(app.directory_tree_delete.is_none() && file.exists());
-    assert_eq!(app.status, "deletion cancelled");
-    for key in ["Space", "d", "d", "d"] {
-        app.handle_input(InputEvent::Key(KeyStroke::parse(key).unwrap()))
-            .unwrap();
-    }
-    app.handle_input(InputEvent::Key(KeyStroke::char('Y')))
-        .unwrap();
-    assert!(app.directory_tree_delete.is_none());
-    assert!(app.status.starts_with("applied 1 filesystem operation"));
 }
 
 /// The prompt names a yes bound only to a key that is not a letter.

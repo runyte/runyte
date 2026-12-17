@@ -5535,12 +5535,16 @@ fn configured_file_picker_navigation_open_split_and_nested_text_keep_their_targe
     for name in ["alpha.rs", "beta.rs"] {
         fs::write(root.join(name), name).unwrap();
     }
-    for accept in ["accept", "split-horizontal", "split-vertical"] {
+    for (accept, null) in [
+        ("accept", "Any-Enter"),
+        ("split-horizontal", "Any-Ctrl-s"),
+        ("split-vertical", "Any-Ctrl-v"),
+    ] {
         let mut app = App::new(Config::default(), None).unwrap();
         configure_picker_actions(
             &mut app,
             &format!(
-                "keys: {{ui: {{file-picker: {{next: [F6], previous: [F7], {accept}: [F8], cancel: [F9], toggle-preview: [F10]}}}}}}"
+                "key-tables: {{picker: {{bind: {{Any-Tab: null, Any-Down: null, Any-Ctrl-n: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, {null}: null, Leader: null, Any-Esc: null, Any-Ctrl-c: null, Any-Ctrl-t: null, F6: next, F7: previous, F8: {accept}, F9: cancel, F10: toggle-preview}}}}}}"
             ),
         );
         let mut picker = FilePicker::new(
@@ -5606,7 +5610,7 @@ fn configured_picker_pacing_classifies_resolved_actions_before_query_changes() {
         let mut app = App::new_in_isolated_project(&root, ports).unwrap();
         configure_picker_actions(
             &mut app,
-            &format!("keys: {{ui: {{file-picker: {{{action}: [F6]}}}}}}"),
+            &format!("key-tables: {{picker: {{bind: {{F6: {action}}}}}}}"),
         );
         let (scanner, _events) = crate::file_picker::scanner();
         app.attach_file_scanner(scanner);
@@ -5656,7 +5660,7 @@ fn configured_finder_mode_and_cancel_keep_filter_text_owned() {
     let mut app = App::new_in_isolated_project(&root, ports).unwrap();
     configure_picker_actions(
         &mut app,
-        "keys: {ui: {finder: {next: [F6], toggle-mode: [F9], cancel: [F10]}}}",
+        "key-tables: {picker: {bind: {Any-Tab: null, Any-Down: null, Any-Ctrl-n: null, F6: next, Tab: null, F9: toggle-mode, Leader: null, Any-Esc: null, Any-Ctrl-c: null, F10: cancel}}}",
     );
     app.open_project_picker().unwrap();
     let mode = app.finder.as_ref().unwrap().mode;

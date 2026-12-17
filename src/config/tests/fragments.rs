@@ -8,15 +8,15 @@ use crate::config::DEFAULT_THEME;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[test]
-fn pointer_and_ui_actions_are_written_inline_and_load_back() {
+fn pointer_and_control_tables_are_written_inline_and_load_back() {
     let root = Root::new();
     root.write(
         "config.yaml",
-        "keys:\n  ui: {completion: {accept: [F8], next: [], previous: [F7]}}\npointer:\n  pane: {Alt-LeftDrag: null, Ctrl-Alt-LeftDrag: pane-extend}\n",
+        "key-tables:\n  completion: {bind: {F8: accept, Any-Tab: null, F7: previous}}\npointer:\n  pane: {Alt-LeftDrag: null, Ctrl-Alt-LeftDrag: pane-extend}\n",
     );
     let config = root.load().unwrap();
     let expected = (
-        config.keys.clone().unwrap(),
+        config.tables.clone().unwrap(),
         config.pointer.clone().unwrap(),
     );
     let files = config.to_files(Path::new("config.yaml")).unwrap();
@@ -26,15 +26,10 @@ fn pointer_and_ui_actions_are_written_inline_and_load_back() {
         exported.write(path.to_str().unwrap(), &contents);
     }
     let loaded = exported.load().unwrap();
-    let loaded = (loaded.keys.unwrap(), loaded.pointer.unwrap());
+    let loaded = (loaded.tables.unwrap(), loaded.pointer.unwrap());
     assert_eq!(loaded, expected);
     assert!(loaded.1["pane"]["Alt-LeftDrag"].is_null());
-    assert!(
-        loaded.0["ui"]["completion"]["next"]
-            .as_sequence()
-            .unwrap()
-            .is_empty()
-    );
+    assert!(loaded.0["completion"]["bind"]["Any-Tab"].is_null());
 }
 
 /// A fresh directory holding `config.yaml` and the directories beside it.

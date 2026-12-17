@@ -928,7 +928,6 @@ pub struct Keymap {
     fast_pane_keys: bool,
     namespaces: Vec<BindingNamespace>,
     context_actions: Vec<ContextAction>,
-    leader: KeyStroke,
     /// The variables in effect, which a configuration's keys can use.
     variables: Arc<variables::Variables>,
     default_spellings: HashMap<KeySequence, KeySequence>,
@@ -1234,7 +1233,6 @@ impl Keymap {
             fast_pane_keys: false,
             namespaces: Vec::new(),
             context_actions: Vec::new(),
-            leader: Key::char(' '),
             variables: fallback_variables(),
             default_spellings: HashMap::new(),
             analysed: None,
@@ -1372,12 +1370,8 @@ impl Keymap {
         self
     }
 
-    /// Puts `variables` in effect: the leader and the window key are what
-    /// `Leader` and `Window` are there.
+    /// Puts `variables` in effect.
     pub(crate) fn set_variables(&mut self, variables: Arc<variables::Variables>) {
-        self.leader = variables
-            .single_key(variables::LEADER)
-            .unwrap_or(Key::char(' '));
         self.variables = variables;
     }
 
@@ -1402,10 +1396,6 @@ impl Keymap {
                 .entry(sequence.clone())
                 .or_insert_with(|| sequence.clone());
         }
-    }
-
-    pub const fn leader(&self) -> KeyStroke {
-        self.leader
     }
 
     pub fn spelling_for_default(&self, sequence: &KeySequence) -> Option<&KeySequence> {

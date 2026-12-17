@@ -3,14 +3,13 @@
 //!
 //! This is the implementation the declared tables replaced: defaults computed
 //! by `action` over every modifier combination, advertised spellings from a
-//! separate `labels` list, the leader overlay and the `keys.ui` compiler. The
+//! separate `labels` list and the leader overlay. The
 //! equivalence tests compare the tables against it, so they compare against
 //! what 0.5 did rather than against a copy of the new data. Nothing outside
 //! tests may use it.
 
 use super::{Action, Owner};
 use crate::input::{KeyCode, KeyStroke, Modifiers};
-use serde_yaml::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
@@ -178,23 +177,6 @@ impl Bindings {
         }
         defaults
     }
-
-    pub(crate) fn export(&self) -> Value {
-        let mut owners = std::collections::BTreeMap::new();
-        for (&owner, bindings) in &self.owners {
-            let mut actions = std::collections::BTreeMap::new();
-            for action in &bindings.configured {
-                let mut labels = bindings.labels.get(action).cloned().unwrap_or_default();
-                labels.sort();
-                actions.insert(action.name(), labels);
-            }
-            if !actions.is_empty() {
-                owners.insert(owner.name(), actions);
-            }
-        }
-        serde_yaml::to_value(owners).expect("string mappings")
-    }
-
     pub(crate) fn explicitly_configured(&self, owner: Owner, action: Action) -> bool {
         self.owners[&owner].configured.contains(&action)
     }
@@ -219,7 +201,7 @@ impl Bindings {
         Some(action)
     }
 
-    pub(crate) fn compact_label_with_leader(
+    pub(crate) fn compact_label_with_variables(
         &self,
         owner: Owner,
         action: Action,
@@ -236,7 +218,7 @@ impl Bindings {
             )
     }
 
-    pub(crate) fn label_with_leader(
+    pub(crate) fn label_with_variables(
         &self,
         owner: Owner,
         action: Action,
@@ -307,113 +289,6 @@ impl OwnerBindings {
             cancel.push(leader.label());
         }
     }
-}
-
-pub(crate) fn compile(
-    section: Option<&Value>,
-    leader: KeyStroke,
-    errors: &mut Vec<String>,
-) -> Bindings {
-    let mut result = Bindings::with_leader(leader);
-    let Some(section) = section else {
-        return result;
-    };
-    let Some(owners) = section.as_mapping() else {
-        errors.push("ui rejected: expected owner mappings".into());
-        return result;
-    };
-    if owners.len() > 64 {
-        errors.push("ui rejected: too many owners".into());
-        return result;
-    }
-    for (name, mapping) in owners {
-        let Some(owner) = Owner::ALL
-            .into_iter()
-            .find(|owner| Some(owner.name()) == name.as_str())
-        else {
-            errors.push("ui rejected: unknown owner".into());
-            continue;
-        };
-        let parsed = (|| -> Result<OwnerBindings, String> {
-            let mapping = mapping.as_mapping().ok_or("expected action mappings")?;
-            if mapping.len() > owner.actions().len() {
-                return Err("too many actions".into());
-            }
-            let mut assignments = HashMap::new();
-            for (name, value) in mapping {
-                let action = owner
-                    .actions()
-                    .iter()
-                    .copied()
-                    .find(|a| Some(a.name()) == name.as_str())
-                    .ok_or("unknown action")?;
-                let keys = value
-                    .as_sequence()
-                    .ok_or("expected a list of keys; use [] to unbind")?;
-                if keys.len() > 32 {
-                    return Err("at most 32 keys per action".into());
-                }
-                let mut parsed = Vec::new();
-                for key in keys {
-                    let source = key.as_str().ok_or("keys must be strings")?;
-                    if source.len() > 64 {
-                        return Err("key spelling exceeds 64 bytes".into());
-                    }
-                    let key = KeyStroke::parse(source)?.canonical_for_binding();
-                    if owner.structural(key) || option_key_0_5(owner, key) {
-                        return Err("key belongs to structural text or a menu choice".into());
-                    }
-                    if parsed.contains(&key) {
-                        return Err("duplicate normalized key".into());
-                    }
-                    parsed.push(key);
-                }
-                assignments.insert(action, parsed);
-            }
-            let mut candidate = Bindings::legacy().owners[&owner].clone();
-            Arc::make_mut(&mut candidate.keys)
-                .retain(|_, action| !assignments.contains_key(action));
-            let inherited_leader =
-                inherits_leader(owner) && !assignments.contains_key(&Action::Cancel);
-            if inherited_leader
-                && assignments.iter().any(|(action, keys)| {
-                    !(owner == Owner::ProviderOverwrite && *action == Action::Accept)
-                        && keys
-                            .iter()
-                            .any(|key| *key == leader.canonical_for_binding())
-                })
-            {
-                return Err("overlapping action bindings".into());
-            }
-            candidate.configured = assignments.keys().copied().collect();
-            for (action, keys) in assignments {
-                Arc::make_mut(&mut candidate.labels)
-                    .insert(action, keys.iter().map(|key| key.label()).collect());
-                for key in keys {
-                    if Arc::make_mut(&mut candidate.keys)
-                        .insert(key, action)
-                        .is_some()
-                    {
-                        return Err("overlapping action bindings".into());
-                    }
-                }
-            }
-            if inherited_leader {
-                candidate.add_owner_leader(owner, leader);
-            }
-            Ok(candidate)
-        })();
-        match parsed {
-            Ok(candidate) => {
-                result.owners.insert(owner, candidate);
-            }
-            Err(error) => errors.push(format!(
-                "ui.{} rejected: {error}; defaults retained",
-                owner.name()
-            )),
-        }
-    }
-    result
 }
 
 /// The 0.5 default action of one key, evaluated on the raw stroke.
@@ -1164,15 +1039,4 @@ fn picker_labels(owner: Owner, action: Action) -> &'static [&'static str] {
         ToggleMode => &["Tab"],
         _ => &[],
     }
-}
-
-/// The option keys 0.5 matched in the executors, which its `keys.ui`
-/// refused as structural.
-fn option_key_0_5(owner: Owner, key: KeyStroke) -> bool {
-    key.modifiers.is_empty()
-        && match owner {
-            Owner::TreeDelete => matches!(key.code, KeyCode::Char('y' | 'Y' | 'n' | 'N')),
-            Owner::FilesystemConfirmation => key.code == KeyCode::Char('P'),
-            _ => false,
-        }
 }

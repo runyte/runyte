@@ -72,26 +72,12 @@ impl App {
     }
 
     pub(super) fn provider_repeat_suppressed(&self, key: KeyStroke) -> bool {
-        use crate::{
-            input::{KeyCode, Modifiers},
-            keymap::ui::{Action, Owner},
-        };
+        use crate::keymap::ui::Action;
         self.provider_accept_key(key)
             // Read alone, as a held key after a dropped prefix would be.
             || self
                 .provider_ui_owner()
                 .is_some_and(|owner| self.control_lookup(owner, key) == Some(Action::Accept))
-            || (self.provider_ui_owner() == Some(Owner::ProviderReload)
-                && key == KeyStroke::new(KeyCode::Enter, Modifiers::NONE)
-                && self.keymap.leader() == key
-                && !self
-                    .keymap
-                    .ui()
-                    .explicitly_configured(Owner::ProviderReload, Action::Cancel)
-                && !self
-                    .keymap
-                    .ui()
-                    .explicitly_configured(Owner::ProviderReload, Action::Accept))
     }
 
     /// Notes that the open provider surface read a key, so that its

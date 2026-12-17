@@ -1458,8 +1458,8 @@ mod tests {
     fn character_input_cancellation_uses_effective_actions_and_keeps_operands_structural() {
         for source in [
             "{}",
-            "ui: {character-input: {cancel: [F8]}}",
-            "ui: {character-input: {cancel: []}}",
+            "control-tables: {character-input: {Any-Esc: null, F8: cancel}}",
+            "control-tables: {character-input: {Any-Esc: null}}",
         ] {
             let compiled = crate::keymap::configured::compile(
                 &serde_yaml::from_str(source).unwrap(),
@@ -1498,7 +1498,7 @@ mod tests {
                                 );
                             } else {
                                 let cancelled = source == "{}" && code == KeyCode::Escape
-                                    || source.contains("[F8]")
+                                    || source.contains("F8: cancel")
                                         && key == KeyStroke::plain(KeyCode::Function(8));
                                 assert_eq!(
                                     intent,
@@ -1520,7 +1520,7 @@ mod tests {
             }
         }
         for alias in ["x", "Ctrl-c", "Alt-x", "Meta-x"] {
-            let source = format!("ui: {{character-input: {{cancel: [{alias}]}}}}");
+            let source = format!("control-tables: {{character-input: {{{alias}: cancel}}}}");
             let compiled = crate::keymap::configured::compile(
                 &serde_yaml::from_str(&source).unwrap(),
                 crate::keymap::default_keymap(),

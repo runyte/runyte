@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
 use super::*;
 
+/// Moves `owner`'s accept to `accept` and its cancel to `F10`, removing the
+/// built-in keys of both from its control table.
 pub(super) fn configure(app: &mut App, owner: &str, accept: &str) {
-    let source = format!("ui: {{{owner}: {{accept: [{accept}], cancel: [F10]}}}}");
+    let table = match owner {
+        "stash-confirmation" => "confirmation",
+        "buffer-actions" | "terminal-actions" | "session-actions" => "list-actions",
+        table => table,
+    };
+    let source = format!(
+        "control-tables: {{{table}: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, {accept}: accept, F10: cancel}}}}"
+    );
     let compiled =
         crate::keymap::configured::compile(&serde_yaml::from_str(&source).unwrap(), &app.keymap);
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -216,7 +225,7 @@ fn removed_confirmation_actions_leave_old_aliases_inert_and_hints_unbound() {
     let mut app = App::new(Config::default(), None).unwrap();
     app.insert_text("retained");
     let buffer = app.active().buffer;
-    let source = serde_yaml::from_str("ui: {confirmation: {accept: [], cancel: []}}").unwrap();
+    let source = serde_yaml::from_str("control-tables: {confirmation: {Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty());
     app.keymap = compiled.keymap;
@@ -245,7 +254,8 @@ fn configured_confirmation_snapshot_uses_dispatch_owner_when_decisions_overlap()
     let mut app = App::new(Config::default(), None).unwrap();
     app.insert_text("retained");
     let buffer = app.active().buffer;
-    let source = serde_yaml::from_str("ui: {confirmation: {accept: [F8], cancel: [F10]}, stash-confirmation: {accept: [F9], cancel: [F10]}}").unwrap();
+    // The stash confirmation shares the table `confirmation`.
+    let source = serde_yaml::from_str("control-tables: {confirmation: {Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F10: cancel, F9: accept}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty());
     app.keymap = compiled.keymap;
@@ -280,7 +290,7 @@ fn configured_confirmation_snapshot_uses_dispatch_owner_when_decisions_overlap()
         .find(|s| s.kind == crate::snapshot::OverlayKind::Confirmation)
         .unwrap();
     assert_eq!(snapshot.title, "Discard buffer changes");
-    assert_eq!(snapshot.actions[0].key_hint, "F8");
+    assert_eq!(snapshot.actions[0].key_hint, "F9");
     assert_eq!(app.buffers[buffer].to_string(), "retained");
 }
 
@@ -338,7 +348,7 @@ fn configured_confirmation_covers_armed_terminal_in_rendering_and_dispatch() {
 }
 
 pub(super) fn configure_text(app: &mut App) {
-    let source = serde_yaml::from_str("ui: {text-confirmation: {accept: [F8], cancel: [F10], move-start: [F1], move-end: [F2], move-left: [F3], move-right: [F4], delete: [F6], backspace: [F7]}}").unwrap();
+    let source = serde_yaml::from_str("control-tables: {text-confirmation: {Any-Enter: null, F8: accept, Leader: null, Any-Esc: null, Any-Ctrl-c: null, F10: cancel, Any-Home: null, Any-Ctrl-a: null, F1: move-start, Any-End: null, Any-Ctrl-e: null, F2: move-end, Any-Left: null, Any-Ctrl-b: null, F3: move-left, Any-Right: null, Any-Ctrl-f: null, F4: move-right, Any-Delete: null, F6: delete, Any-Backspace: null, F7: backspace}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;
@@ -571,7 +581,7 @@ fn configured_filesystem_confirmation_reviews_and_applies_captured_operations() 
         .collect();
     let plan = FsPlan::build(root.clone(), snapshot, desired).unwrap();
     let mut app = App::new(Config::default(), None).unwrap();
-    let source = serde_yaml::from_str("ui: {filesystem-confirmation: {accept: [F8], cancel: [F10], next: [F6], previous: [F5], page-down: [F4], page-up: [F3], first: [F1], last: [F2]}}").unwrap();
+    let source = serde_yaml::from_str("control-tables: {filesystem-confirmation: {Any-Enter: null, F8: accept, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F10: cancel, Any-Down: null, Any-Ctrl-n: null, F6: next, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F5: previous, Any-PageDown: null, Any-Ctrl-d: null, F4: page-down, Any-PageUp: null, Any-Ctrl-u: null, F3: page-up, Any-Home: null, F1: first, Any-End: null, F2: last}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty());
     app.keymap = compiled.keymap;
@@ -627,7 +637,7 @@ fn configured_filesystem_confirmation_reviews_and_applies_captured_operations() 
 }
 
 #[test]
-fn filesystem_permanent_choice_preserves_raw_modifiers_and_leader_precedence() {
+fn filesystem_permanent_choice_preserves_raw_modifiers_and_refuses_a_leader_on_it() {
     let root = temporary("configured-fs-permanent");
     fs::create_dir_all(&root).unwrap();
     let path = root.join("delete-me");
@@ -660,39 +670,16 @@ fn filesystem_permanent_choice_preserves_raw_modifiers_and_leader_precedence() {
         app.handle_input(input).unwrap();
         assert!(path.exists() && app.fs_confirmation.is_some());
     }
-    // The factory editor owns P; a minimal editor map leaves it available
-    // as a leader so the UI precedence can be exercised independently.
+    // A leader on P, which a minimal editor map would leave free, meets the
+    // review's own P and is refused: P keeps deleting permanently.
     app.keymap = Arc::new(crate::keymap::Keymap::new(vec![]).unwrap());
     let compiled = crate::keymap::configured::compile(
         &serde_yaml::from_str("variables: {Leader: P}").unwrap(),
         &app.keymap,
     );
-    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+    assert!(compiled.errors[0].starts_with("keys.variables.Leader rejected"));
     app.keymap = compiled.keymap;
-    assert!(
-        !app.filesystem_confirmation_actions()
-            .iter()
-            .any(|a| a.key_hint == "P" && a.label.contains("permanent"))
-    );
-    assert!(!app.input_requires_presented_approval(&InputEvent::Key(KeyStroke::char('P'))));
-    press(&mut app, 'P');
-    assert!(path.exists() && app.fs_confirmation.is_none());
-    let compiled = crate::keymap::configured::compile(
-        &serde_yaml::from_str(
-            "variables: {Leader: P}\nui: {filesystem-confirmation: {cancel: []}}",
-        )
-        .unwrap(),
-        &app.keymap,
-    );
-    assert!(compiled.errors.is_empty());
-    app.keymap = compiled.keymap;
-    app.fs_confirmation = Some(FsConfirmation {
-        origin: super::FsConfirmationOrigin::Explorer {
-            buffer: app.active().buffer,
-        },
-        plan: make_plan(),
-        selected: 0,
-    });
     assert!(
         app.filesystem_confirmation_actions()
             .iter()

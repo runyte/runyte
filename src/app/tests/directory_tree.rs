@@ -1572,7 +1572,7 @@ fn configured_tree_destination_edits_and_accepts_the_captured_pane() {
     app.split(Axis::Horizontal, None).unwrap();
     let second = app.active_pane;
     let source = serde_yaml::from_str(
-        "ui: {tree-destination: {accept: [F8], cancel: [Ctrl-F10], backspace: [F7]}}",
+        "control-tables: {tree-destination: {Any-Enter: null, F8: accept, Any-Esc: null, Any-Ctrl-c: null, Leader: null, Ctrl-F10: cancel, Any-Backspace: null, F7: backspace}}",
     )
     .unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
@@ -1643,7 +1643,7 @@ fn configured_tree_delete_cancel_keeps_structural_choices_and_default_modifier_r
     app.set_trash_backend(Box::new(TreeTestTrash(root.join("trashed.txt"))));
     app.open_file(file.clone()).unwrap();
     chord(&mut app, 'd');
-    let source = serde_yaml::from_str("ui: {tree-delete: {cancel: [Ctrl-F10]}}").unwrap();
+    let source = serde_yaml::from_str("control-tables: {tree-delete: {Any-Enter: null, Any-Esc: null, Leader: null, Ctrl-F10: cancel}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty());
     app.keymap = compiled.keymap;
@@ -1673,7 +1673,7 @@ fn configured_tree_delete_cancel_keeps_structural_choices_and_default_modifier_r
 }
 
 #[test]
-fn tree_delete_structural_masks_and_inherited_leader_match_the_presented_hint() {
+fn tree_delete_structural_masks_match_the_presented_hint_and_refuse_a_leader_on_them() {
     let (mut app, root) = isolated("tree-delete-masks");
     let file = root.join("file.txt");
     fs::write(&file, "original").unwrap();
@@ -1694,17 +1694,18 @@ fn tree_delete_structural_masks_and_inherited_leader_match_the_presented_hint() 
             );
         }
     }
+    // A leader on `y` meets the question's own `y` and is refused, so `y`
+    // still answers yes and the question still offers it.
+    let prompt = app.tree_interaction().unwrap();
     app.keymap = Arc::new(crate::keymap::Keymap::new(vec![]).unwrap());
     let source = serde_yaml::from_str("variables: {Leader: y}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
-    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+    assert!(compiled.errors[0].starts_with("keys.variables.Leader rejected"));
     app.keymap = compiled.keymap;
-    assert_eq!(app.tree_delete_choice(KeyStroke::char('y')), Some(false));
-    assert!(!app.input_requires_presented_approval(&InputEvent::Key(KeyStroke::char('y'))));
-    assert!(app.tree_interaction().unwrap().contains("[Y/N]"));
-    press(&mut app, 'y');
-    assert!(app.directory_tree_delete.is_none());
-    assert!(root.join("file.txt").exists());
+    assert_eq!(app.tree_delete_choice(KeyStroke::char('y')), Some(true));
+    assert!(app.input_requires_presented_approval(&InputEvent::Key(KeyStroke::char('y'))));
+    assert_eq!(app.tree_interaction().unwrap(), prompt);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1744,7 +1745,7 @@ fn tree_delete_option_keys_with_other_modifiers_neither_approve_nor_answer() {
         assert!(app.key_accepts_decision(stroke));
     }
     // The freed keys can be configured.
-    let source = serde_yaml::from_str("ui: {tree-delete: {cancel: [Hyper-y, Esc]}}").unwrap();
+    let source = serde_yaml::from_str("control-tables: {tree-delete: {Any-Enter: null, Any-Esc: null, Leader: null, Hyper-y: cancel, Esc: cancel}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;

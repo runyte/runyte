@@ -3810,12 +3810,10 @@ fn double_force_quit_discards_buffers_and_ends_only_its_own_terminals() {
 fn configurable_program_menu_preserves_prompt_ownership_and_persists_selected_action() {
     let directory = temporary("configured-program-actions");
     fs::create_dir_all(&directory).unwrap();
-    let mut config = Config::default();
-    config
-        .merge_keys_source(
-            "ui: {program-actions: {next: [F6], previous: [F7], accept: [F8], cancel: [F9]}}",
-        )
-        .unwrap();
+    let config: Config = serde_yaml::from_str(
+        "key-tables: {program-actions: {bind: {j: null, Any-Down: null, Any-Ctrl-n: null, F6: next, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F7: previous, Any-Enter: null, F8: accept, Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F9: cancel}}}",
+    )
+    .unwrap();
     let mut app = App::new(config, None).unwrap();
     app.programs = ProgramCache::load(Some(directory.join("cache")));
     app.programs.remember("example-viewer").unwrap();

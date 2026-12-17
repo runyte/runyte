@@ -9,8 +9,13 @@
 //! is an implementation detail. No file writes it, and the paths below name
 //! every place as `key-tables` writes it.
 //!
+//! A table named after a built-in control table, such as `menu` or
+//! `completion`, holds that control table's entries; the split puts its
+//! `bind` under `keys` as `control-tables` (`ui::CONTROL_TABLES`), which no
+//! file writes either.
+//!
 //! A file's own `modes` and `namespaces`, and `bind`, `leader`, `window`,
-//! `rebind` and `pointer` under its `keys`, were removed in 0.6.
+//! `rebind`, `pointer` and `ui` under its `keys`, were removed in 0.6.
 //! The split leaves them out, and [`removed_members`] reports each once. Their
 //! content is never read.
 use crate::config::Config;
@@ -58,14 +63,21 @@ pub(crate) const REMOVED_POINTER: &str = "keys.pointer was removed in 0.6 and is
      write each gesture in its region's table under the top-level pointer \
      (see \"Migrating to 0.6\" in the user guide)";
 
+/// The report of `ui` under `keys`.
+pub(crate) const REMOVED_UI: &str = "keys.ui was removed in 0.6 and is not read; \
+     write each control's keys under bind in its control table under key-tables, \
+     such as key-tables.completion.bind \
+     (see \"Migrating to 0.6\" in the user guide)";
+
 /// The members of `keys` removed in 0.6, with their reports, in the order
 /// they are reported.
-pub(crate) const REMOVED_KEYS: [(&str, &str); 5] = [
+pub(crate) const REMOVED_KEYS: [(&str, &str); 6] = [
     ("bind", REMOVED_BIND),
     ("leader", REMOVED_LEADER),
     ("window", REMOVED_WINDOW),
     ("rebind", REMOVED_REBIND),
     ("pointer", REMOVED_POINTER),
+    ("ui", REMOVED_UI),
 ];
 
 /// The note for a top-level `tables`, which is not a member: the member is
@@ -158,24 +170,46 @@ pub(crate) fn removed_members(config: &Config) -> Vec<String> {
     )
 }
 
+/// What `key-tables` stands for: the mode properties, the keys of the
+/// editing tables, and the entries of the control tables.
+struct Split {
+    modes: Option<Value>,
+    bind: Option<Value>,
+    controls: Option<Value>,
+}
+
 /// Splits `key-tables` into the mode properties and the keys it stands for. A
 /// table with keys gives a `bind` table; one with other members, or with
-/// nothing, gives a mode with those properties.
-fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Value>) {
+/// nothing, gives a mode with those properties. A control table gives its
+/// `bind` to the control tables, and takes no other member.
+fn split(tables: &Value, errors: &mut Vec<String>) -> Split {
+    let none = Split {
+        modes: None,
+        bind: None,
+        controls: None,
+    };
     let tables = match tables {
-        Value::Null => return (None, None),
+        Value::Null => return none,
         Value::Mapping(tables) => tables,
         _ => {
             errors.push("key-tables rejected: expected a mapping of table names".into());
-            return (None, None);
+            return none;
         }
     };
-    if tables.len() > MAX_TABLES {
+    let editing = tables
+        .keys()
+        .filter(|name| {
+            name.as_str()
+                .is_none_or(|name| super::ui::TableId::from_name(name).is_none())
+        })
+        .count();
+    if editing > MAX_TABLES || tables.len() > MAX_TABLES + super::ui::TableId::ALL.len() {
         errors.push(format!("key-tables rejected: at most {MAX_TABLES} tables"));
-        return (None, None);
+        return none;
     }
     let mut modes = Mapping::new();
     let mut bind = Mapping::new();
+    let mut controls = Mapping::new();
     for (name, table) in tables {
         let Some(text) = name.as_str() else {
             let name = match name {
@@ -192,6 +226,26 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
         };
         if let Err(reason) = super::mode_graph::valid_name(text) {
             errors.push(format!("key-tables.{text}: {reason}"));
+            continue;
+        }
+        if super::ui::TableId::from_name(text).is_some() {
+            match table {
+                Value::Null => {}
+                Value::Mapping(members) => {
+                    for (member, keys) in members {
+                        match member.as_str() {
+                            Some("bind") => {
+                                controls.insert(name.clone(), keys.clone());
+                            }
+                            member => errors.push(format!(
+                                "key-tables.{text}.{}: a control table has only bind",
+                                member.unwrap_or("?")
+                            )),
+                        }
+                    }
+                }
+                _ => errors.push(format!("key-tables.{text}: expected a mapping with bind")),
+            }
             continue;
         }
         match table {
@@ -216,7 +270,11 @@ fn split(tables: &Value, errors: &mut Vec<String>) -> (Option<Value>, Option<Val
         }
     }
     let some = |mapping: Mapping| (!mapping.is_empty()).then(|| mapping.into());
-    (some(modes), some(bind))
+    Split {
+        modes: some(modes),
+        bind: some(bind),
+        controls: some(controls),
+    }
 }
 
 /// The report of a `keys` section with a YAML tag.
@@ -245,12 +303,23 @@ fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, V
         for (member, _) in REMOVED_KEYS {
             members.remove(member);
         }
+        // Only the split writes it.
+        if members.remove(super::ui::CONTROL_TABLES).is_some() {
+            errors.push(UNKNOWN_CONTROL_TABLES.into());
+        }
     }
     let Some(tables) = tables else {
         return (None, errors);
     };
-    let (modes, bind) = split(tables, &mut errors);
-    if let Some(bind) = bind {
+    let Split {
+        modes,
+        bind,
+        controls,
+    } = split(tables, &mut errors);
+    for (member, value) in [("bind", bind), (super::ui::CONTROL_TABLES, controls)] {
+        let Some(value) = value else {
+            continue;
+        };
         // The keys of the tables stay when `keys` cannot be used. An empty
         // `keys:` has nothing to lose; any other value that is no mapping is
         // reported, as the compiler would report it, and replaced.
@@ -263,11 +332,16 @@ fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, V
             }
         }
         if let Some(Value::Mapping(keys)) = keys {
-            keys.insert("bind".into(), bind);
+            keys.insert(member.into(), value);
         }
     }
     (modes, errors)
 }
+
+/// The report of a `control-tables` written under `keys`, which is not a
+/// member.
+const UNKNOWN_CONTROL_TABLES: &str =
+    "keys.control-tables is not read; write each control table under key-tables";
 
 /// `config` with its `key-tables` split into [`Config::table_properties`] and `keys.bind`,
 /// and what was wrong with `key-tables`. Borrowed when it has neither `key-tables`
@@ -275,7 +349,10 @@ fn absorb(tables: Option<&Value>, keys: &mut Option<Value>) -> (Option<Value>, V
 pub(crate) fn normalised(config: &Config) -> (Cow<'_, Config>, Vec<String>) {
     let removed = removed_keys(config.keys.as_ref()).next().is_some();
     let tagged = matches!(config.keys, Some(Value::Tagged(_)));
-    if config.tables.is_none() && !removed && !tagged {
+    let internal = readable(config.keys.as_ref())
+        .and_then(|keys| keys.get(super::ui::CONTROL_TABLES))
+        .is_some();
+    if config.tables.is_none() && !removed && !tagged && !internal {
         return (Cow::Borrowed(config), Vec::new());
     }
     let mut normalised = config.clone();

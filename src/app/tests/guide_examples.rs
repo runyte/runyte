@@ -359,6 +359,7 @@ fn the_syntax_outline_loads_with_its_capitals_replaced() {
             .replace("VARIABLE", "Leader")
             .replace("KEYS", "F6");
         let right = right
+            .replace("CONTROL-ACTION", "next")
             .replace("PRESET", "runyte")
             .replace(
                 "KEYS",
@@ -515,7 +516,7 @@ fn the_special_prefixes_have_the_limits_the_text_names() {
     // A misspelled leader is reported and the leader stays.
     let app = app_with("keys: {variables: {Leadr: Ctrl-x}}", "");
     assert_eq!(
-        app.keymap.leader(),
+        app.keymap.variables().single_key("Leader").unwrap(),
         KeySequence::parse("Space").unwrap().as_slice()[0]
     );
 

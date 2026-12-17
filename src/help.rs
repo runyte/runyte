@@ -1277,8 +1277,8 @@ mod tests {
 
     #[test]
     fn context_launcher_help_uses_effective_keys_in_prose_and_tables() {
-        for aliases in ["[F8]", "[]"] {
-            let source = format!("ui: {{context-launcher: {{open-actions: {aliases}}}}}");
+        for aliases in [", F8: open-actions", ""] {
+            let source = format!("control-tables: {{context-launcher: {{Tab: null{aliases}}}}}");
             let result = crate::keymap::configured::compile(
                 &serde_yaml::from_str(&source).unwrap(),
                 default_keymap(),
@@ -1291,7 +1291,7 @@ mod tests {
                 &result.keymap,
                 true,
             );
-            let label = if aliases == "[]" { "unbound" } else { "F8" };
+            let label = if aliases.is_empty() { "unbound" } else { "F8" };
             assert!(
                 document
                     .text()

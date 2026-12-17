@@ -3689,7 +3689,7 @@ fn configurable_path_menu(keys: &str) -> App {
 #[test]
 fn configurable_path_actions_preserve_nested_ownership_and_structural_choices() {
     let mut app = configurable_path_menu(
-        "ui: {path: {open-actions: [F9], cancel: [F7]}, path-actions: {next: [F8], previous: [F6], accept: [F5], cancel: [F7]}}",
+        "control-tables: {path: {Any-Tab: null, F9: open-actions, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F7: cancel}, path-actions: {j: null, Any-Down: null, Any-Ctrl-n: null, F8: next, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F6: previous, Any-Enter: null, F5: accept, Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F7: cancel}}",
     );
     for code in [KeyCode::Tab, KeyCode::Escape, KeyCode::Char(' ')] {
         key(&mut app, code, Modifiers::NONE);
@@ -3766,7 +3766,7 @@ fn simple_context_menu() -> ContextActionMenu {
 #[test]
 fn configurable_context_actions_keep_choices_and_do_not_leak_removed_keys() {
     let mut app = configurable_path_menu(
-        "ui: {context-actions: {next: [F9], previous: [F8], accept: [F7], cancel: []}}",
+        "control-tables: {context-actions: {j: null, Any-Down: null, Any-Ctrl-n: null, F9: next, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F8: previous, Any-Enter: null, F7: accept, Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null}}",
     );
     app.config.editor.soft_wrap = false;
     app.path_popup = None;
@@ -3803,8 +3803,9 @@ fn configurable_context_actions_keep_choices_and_do_not_leak_removed_keys() {
 
 #[test]
 fn configured_leader_is_an_inherited_menu_cancel_without_rewriting_other_owners() {
-    let mut app =
-        configurable_path_menu("variables: {Leader: F12}\nui: {path-actions: {cancel: []}}");
+    let mut app = configurable_path_menu(
+        "variables: {Leader: F12}\ncontrol-tables: {path-actions: {Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null}}",
+    );
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
     key(&mut app, KeyCode::Function(12), Modifiers::NONE);
     assert!(
@@ -3845,10 +3846,11 @@ fn macro_replay_cancel_preserves_modifiers_and_ignores_other_input() {
 
 #[test]
 fn macro_replay_cancel_remaps_removes_and_reports_effective_aliases() {
-    for aliases in ["[F8]", "[]"] {
+    for aliases in [", F8: cancel", ""] {
         let mut app = App::new(Config::default(), None).unwrap();
-        let source =
-            format!("variables: {{Leader: F8}}\nui: {{macro-replay: {{cancel: {aliases}}}}}");
+        let source = format!(
+            "variables: {{Leader: F8}}\ncontrol-tables: {{macro-running: {{Any-Esc: null, Ctrl-c: null{aliases}}}}}"
+        );
         let result = crate::keymap::configured::compile(
             &serde_yaml::from_str(&source).unwrap(),
             crate::keymap::default_keymap(),
@@ -3858,7 +3860,7 @@ fn macro_replay_cancel_remaps_removes_and_reports_effective_aliases() {
         app.macros
             .insert('a', vec![InputEvent::Key(KeyStroke::char('l'))]);
         app.replay_macro('a', 999_999).unwrap();
-        let label = if aliases == "[]" { "unbound" } else { "F8" };
+        let label = if aliases.is_empty() { "unbound" } else { "F8" };
         assert!(
             app.status.ends_with(&format!("{label} cancels")),
             "{}",
@@ -3876,7 +3878,7 @@ fn macro_replay_cancel_remaps_removes_and_reports_effective_aliases() {
         assert!(app.macro_replay_pending());
         app.handle_key(KeyStroke::plain(KeyCode::Function(8)))
             .unwrap();
-        assert_eq!(app.macro_replay_pending(), aliases == "[]");
+        assert_eq!(app.macro_replay_pending(), aliases.is_empty());
     }
 }
 
@@ -3898,12 +3900,12 @@ fn configured_hover(source: &str, rows: usize) -> App {
 
 #[test]
 fn hover_acceptance_remaps_and_unbound_input_dismisses_then_continues() {
-    for binding in ["[F8]", "[]"] {
-        let source = format!("ui: {{hover: {{accept: {binding}}}}}");
+    for binding in [", F8: accept", ""] {
+        let source = format!("control-tables: {{hover: {{Enter: null{binding}}}}}");
         let mut app = configured_hover(&source, 20);
         assert_eq!(
             app.hover_accept_label(),
-            if binding == "[]" { "unbound" } else { "F8" }
+            if binding.is_empty() { "unbound" } else { "F8" }
         );
         app.handle_key(KeyStroke::plain(KeyCode::Enter)).unwrap();
         assert!(app.hover.is_none());
@@ -3913,16 +3915,16 @@ fn hover_acceptance_remaps_and_unbound_input_dismisses_then_continues() {
             .unwrap();
         assert_eq!(
             app.active_buffer().display_name() == "[documentation]",
-            binding != "[]"
+            !binding.is_empty()
         );
     }
-    let mut app = configured_hover("ui: {hover: {accept: [F8]}}", 2);
+    let mut app = configured_hover("control-tables: {hover: {Enter: null, F8: accept}}", 2);
     assert_eq!(app.hover_accept_label(), "unbound");
     app.handle_key(KeyStroke::plain(KeyCode::Function(8)))
         .unwrap();
     assert_ne!(app.active_buffer().display_name(), "[documentation]");
 
-    let mut app = configured_hover("ui: {hover: {accept: [F8]}}", 20);
+    let mut app = configured_hover("control-tables: {hover: {Enter: null, F8: accept}}", 20);
     app.mode = Mode::Insert;
     app.handle_key(KeyStroke::char('x')).unwrap();
     assert_eq!(text(&app), "x");
@@ -3932,8 +3934,8 @@ fn hover_acceptance_remaps_and_unbound_input_dismisses_then_continues() {
 #[test]
 fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
     for source in [
-        "ui: {hover: {accept: [F8]}}",
-        "variables: {Leader: F8}\nui: {hover: {accept: [F8]}}",
+        "control-tables: {hover: {Enter: null, F8: accept}}",
+        "variables: {Leader: F8}\ncontrol-tables: {hover: {Enter: null, F8: accept}}",
     ] {
         let mut app = configured_hover(source, 20);
         press(&mut app, 'g');
@@ -3945,7 +3947,10 @@ fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
             .unwrap();
         assert_ne!(app.active_buffer().display_name(), "[documentation]");
     }
-    let mut app = configured_hover("ui: {hover: {accept: [x, Ctrl-x]}}", 20);
+    let mut app = configured_hover(
+        "control-tables: {hover: {Enter: null, x: accept, Ctrl-x: accept}}",
+        20,
+    );
     seed(&mut app, "abcx");
     press(&mut app, 'f');
     assert!(app.grammar.awaiting_character().is_some());
@@ -3957,7 +3962,10 @@ fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
     assert_ne!(app.active_buffer().display_name(), "[documentation]");
     assert_eq!(app.active().selection.primary().head, 3);
 
-    let mut app = configured_hover("variables: {Leader: F8}\nui: {hover: {accept: [F8]}}", 20);
+    let mut app = configured_hover(
+        "variables: {Leader: F8}\ncontrol-tables: {hover: {Enter: null, F8: accept}}",
+        20,
+    );
     assert_eq!(app.hover_accept_label(), "F8");
     app.handle_key(KeyStroke::plain(KeyCode::Function(8)))
         .unwrap();
@@ -3967,7 +3975,7 @@ fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
 #[test]
 fn hover_acceptance_reserves_counts_and_preserves_default_modifiers() {
     let result = crate::keymap::configured::compile(
-        &serde_yaml::from_str("ui: {hover: {accept: ['2']}}").unwrap(),
+        &serde_yaml::from_str("control-tables: {hover: {Enter: null, '2': accept}}").unwrap(),
         crate::keymap::default_keymap(),
     );
     assert_eq!(result.errors.len(), 1);
@@ -3988,7 +3996,10 @@ fn hover_acceptance_reserves_counts_and_preserves_default_modifiers() {
 fn hover_char_aliases_do_not_take_literal_input_and_covered_hints_are_inert() {
     for mode in [Mode::Insert, Mode::Replace] {
         for alias in ["x", "Meta-x", "Hyper-x"] {
-            let mut app = configured_hover(&format!("ui: {{hover: {{accept: [{alias}]}}}}"), 20);
+            let mut app = configured_hover(
+                &format!("control-tables: {{hover: {{Enter: null, {alias}: accept}}}}"),
+                20,
+            );
             app.mode = mode;
             assert_eq!(app.hover_accept_label(), "unbound");
             app.handle_key(KeyStroke::parse(alias).unwrap()).unwrap();
@@ -3996,7 +4007,7 @@ fn hover_char_aliases_do_not_take_literal_input_and_covered_hints_are_inert() {
             assert_ne!(app.active_buffer().display_name(), "[documentation]");
         }
     }
-    let mut app = configured_hover("ui: {hover: {accept: [F8]}}", 20);
+    let mut app = configured_hover("control-tables: {hover: {Enter: null, F8: accept}}", 20);
     app.path_popup = Some(PathPopup {
         path: "example.txt".into(),
     });
@@ -4022,7 +4033,7 @@ fn replayed_hover_acceptance_preserves_legacy_opening_without_advertising_physic
     for (source, key) in [
         ("{}", KeyStroke::plain(KeyCode::Enter)),
         (
-            "ui: {hover: {accept: [F8]}}",
+            "control-tables: {hover: {Enter: null, F8: accept}}",
             KeyStroke::plain(KeyCode::Function(8)),
         ),
     ] {
@@ -4053,7 +4064,7 @@ fn context_launcher_remaps_releases_tab_and_keeps_native_choices() {
     let mut app = App::new(Config::default(), None).unwrap();
     seed(&mut app, "abc");
     let map = launcher_map(
-        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\nkey-tables: {text-normal: {bind: {Tab: move-right}}}",
+        "key-tables: {context-launcher: {bind: {Tab: null, F8: open-actions}}, text-normal: {bind: {Tab: move-right}}}",
     );
     let map = (*map)
         .clone()
@@ -4079,7 +4090,7 @@ fn context_launcher_preserves_actual_key_fallback_and_count_with_a_server() {
     let (mut app, _, _queue) = super::language::rust_app("abcde");
     super::language::ready_language(&mut app, "rust", crate::lsp::Encoding::Utf16);
     app.set_keymap(launcher_map(
-        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\nkey-tables: {text-normal: {bind: {F8: move-right}}}",
+        "key-tables: {context-launcher: {bind: {Tab: null, F8: open-actions}}, text-normal: {bind: {F8: move-right}}}",
     ));
     assert!(app.has_language_server());
     press(&mut app, '2');
@@ -4093,7 +4104,7 @@ fn context_launcher_preserves_actual_key_fallback_and_count_with_a_server() {
 fn context_launcher_removal_and_operand_ownership_do_not_invent_fallback_keys() {
     let mut app = App::new(Config::default(), None).unwrap();
     app.set_keymap(launcher_map(
-        "keys:\n  ui: {context-launcher: {open-actions: [F8]}}\nkey-tables: {text-normal: {bind: {F8: move-right}}}",
+        "key-tables: {context-launcher: {bind: {Tab: null, F8: open-actions}}, text-normal: {bind: {F8: move-right}}}",
     ));
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(8), Modifiers::NONE);
@@ -4104,7 +4115,7 @@ fn context_launcher_removal_and_operand_ownership_do_not_invent_fallback_keys() 
     assert_eq!(app.status, "expected a character");
     assert!(app.awaiting_character_command().is_none());
     app.set_keymap(launcher_map(
-        "keys:\n  ui: {context-launcher: {open-actions: []}}\nkey-tables: {text-normal: {bind: {Tab: move-right}}}",
+        "key-tables: {context-launcher: {bind: {Tab: null}}, text-normal: {bind: {Tab: move-right}}}",
     ));
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
     assert_eq!(app.active().selection.primary().head, 1);
@@ -4122,7 +4133,7 @@ fn context_launcher_defaults_keep_exact_tab_modifiers_and_counts_structural() {
         );
     }
     let result = crate::keymap::configured::compile(
-        &serde_yaml::from_str("ui: {context-launcher: {open-actions: ['2']}}").unwrap(),
+        &serde_yaml::from_str("control-tables: {context-launcher: {'2': open-actions}}").unwrap(),
         crate::keymap::default_keymap(),
     );
     assert_eq!(result.errors.len(), 1);
@@ -4140,7 +4151,7 @@ fn authored_window_chords_yield_to_structural_operands_but_factory_aliases_remai
     use crate::keymap::native_window::Action;
     let mut app = App::new(Config::default(), None).unwrap();
     app.set_keymap(launcher_map(
-        "keys: {ui: {native-window: {font-increase: [Ctrl-x]}}}",
+        "key-tables: {native-window: {bind: {Ctrl-+: null, 'Ctrl-=': null, Ctrl-x: font-increase}}}",
     ));
     let key = KeyStroke::ctrl('x');
     assert_eq!(
@@ -4173,7 +4184,7 @@ fn authored_window_chords_yield_to_structural_operands_but_factory_aliases_remai
 fn authored_window_chords_yield_to_menu_mnemonics_and_prompt_text() {
     let mut app = App::new(Config::default(), None).unwrap();
     app.set_keymap(launcher_map(
-        "keys: {ui: {native-window: {font-increase: [Ctrl-r], font-decrease: [Super-x]}}}",
+        "key-tables: {native-window: {bind: {Ctrl-+: null, 'Ctrl-=': null, Ctrl-r: font-increase, Ctrl--: null, Super-x: font-decrease}}}",
     ));
     app.path_popup = Some(PathPopup {
         path: "example.txt".into(),

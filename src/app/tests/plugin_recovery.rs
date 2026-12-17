@@ -544,7 +544,7 @@ fn configured_provider_reload_acceptance_retains_selection_and_fresh_context() {
             configure_reload(
                 &mut app,
                 &format!(
-                    "ui: {{provider-reload: {{accept: [{spelling}], cancel: [F10], next: [F6], previous: [F5]}}}}"
+                    "control-tables: {{question: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, Any-Tab: null, j: null, Any-Down: null, Any-Ctrl-n: null, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, {spelling}: accept, F10: cancel, F6: next, F5: previous}}}}"
                 ),
             );
             let intent = queue(&mut app);
@@ -638,33 +638,16 @@ fn provider_reload_raw_modifier_policies_and_navigation_survive_registry_routing
 }
 
 #[test]
-fn provider_reload_enter_leader_keeps_inherited_repeat_guard_and_explicit_cancel_can_repeat() {
-    let (mut app, _) = fixture(true);
-    app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
-    configure_reload(&mut app, "variables: {Leader: Enter}");
-    let intent = queue(&mut app);
-    show(&mut app, intent);
-    let input = InputEvent::Key(KeyStroke::plain(KeyCode::Enter));
-    assert!(!app.input_requires_presented_approval(&input));
-    app.handle_repeated_input(input.clone()).unwrap();
-    assert!(app.plugins.provider_reload.is_some());
-    app.handle_input(input.clone()).unwrap();
-    assert!(
-        app.take_provider_reload_decisions()
-            .pop()
-            .unwrap()
-            .choice
-            .is_none()
-    );
-
+fn provider_reload_explicit_cancel_can_repeat() {
     let (mut app, _) = fixture(true);
     configure_reload(
         &mut app,
-        "ui: {provider-reload: {accept: [], cancel: [Enter]}}",
+        "control-tables: {question: {Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, Enter: cancel}}",
     );
     let intent = queue(&mut app);
     show(&mut app, intent);
-    app.handle_repeated_input(input).unwrap();
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+        .unwrap();
     assert!(app.plugins.provider_reload.is_none());
     assert!(
         app.take_provider_reload_decisions()
@@ -680,7 +663,7 @@ fn stale_provider_reload_remapped_acceptance_does_not_approve_a_covering_confirm
     let (mut app, buffer) = fixture(true);
     configure_reload(
         &mut app,
-        "ui: {provider-reload: {accept: [F8]}, confirmation: {accept: [F8]}}",
+        "control-tables: {question: {Any-Enter: null, F8: accept}, confirmation: {Any-Enter: null, F8: accept}}",
     );
     let intent = queue(&mut app);
     show(&mut app, intent);

@@ -522,7 +522,7 @@ fn a_lists_completion_program_follows_its_bindings() {
 #[test]
 fn a_key_whose_completion_program_asks_to_close_cannot_answer() {
     let mut app = configured(
-        "key-tables: {list: {after-each: [list-close-target], bind: {F6: list-first}}}\nkeys:\n  ui: {list-close: {accept: [F6, F7], next: [F8], cancel: [Esc]}}\n",
+        "key-tables: {list: {after-each: [list-close-target], bind: {F6: list-first}}, question: {bind: {Any-Enter: null, F6: accept, F7: accept, Any-Tab: null, j: null, Any-Down: null, Any-Ctrl-n: null, F8: next, Any-Esc: null, Any-Ctrl-c: null, Leader: null, Esc: cancel}}}\n",
     );
     app.open_scratch_buffer();
     app.open_buffer_picker();

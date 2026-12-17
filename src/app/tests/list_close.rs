@@ -108,7 +108,7 @@ fn list_close_confirmation_requires_fresh_input_and_teaches_remapping() {
     let mut app = App::new(Config::default(), None).unwrap();
     let id = app.active().buffer;
     let source =
-        serde_yaml::from_str("ui: {list-close: {accept: [F8], next: [F6], cancel: [F10]}}")
+        serde_yaml::from_str("control-tables: {question: {Any-Enter: null, F8: accept, Any-Tab: null, j: null, Any-Down: null, Any-Ctrl-n: null, F6: next, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F10: cancel}}")
             .unwrap();
     let result = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(result.errors.is_empty(), "{:?}", result.errors);

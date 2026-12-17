@@ -115,7 +115,7 @@ pub(crate) fn admit(scope: BindingScope, mode: Mode, name: &str) -> Option<Bindi
 pub(super) fn reference() -> String {
     use std::{collections::BTreeMap, fmt::Write};
     let mut out = String::from(
-        "\n## Scoped actions\n\nUse an action name or null in `key-tables.<mode>.bind`. Named modes also support\nthe applicable shared actions above. These additional actions belong to the\nindicated buffer owner; raw UI input remains under `keys.ui`.\n\n",
+        "\n## Scoped actions\n\nUse an action name or null in `key-tables.<mode>.bind`. Named modes also support\nthe applicable shared actions above. These additional actions belong to the\nindicated buffer owner; the keys of prompts, menus and other controls are\nin their control tables.\n\n",
     );
     let defaults = super::default_keymap();
     for &scope in BindingScope::ALL {

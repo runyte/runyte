@@ -888,7 +888,7 @@ fn cancelled_input_leaves_a_submode_with_the_failure_policy() {
     assert_eq!(app.binding_mode_name().as_deref(), Some("delete-pending"));
     // A key configured to cancel counts, and one that is not a character.
     let config: Config = serde_yaml::from_str(
-        "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {bind: {F6: {action: mode-enter, arg: pending}}}\n  pending: {leave-on-failure: true, bind: {f: find-next-char, g g: move-file-start}}\nkeys:\n  ui: {character-input: {cancel: [F8]}, grammar-prefix: {cancel: [F8]}}\n",
+        "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {bind: {F6: {action: mode-enter, arg: pending}}}\n  pending: {leave-on-failure: true, bind: {f: find-next-char, g g: move-file-start}}\n  character-input: {bind: {Any-Esc: null, F8: cancel}}\n  prefix: {bind: {Any-Esc: null, F8: cancel}}\n",
     )
     .unwrap();
     for keys in ["F6 f F8", "F6 g F8", "F6 3 F8", "F6 f Left"] {

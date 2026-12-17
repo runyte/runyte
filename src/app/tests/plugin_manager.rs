@@ -300,9 +300,9 @@ fn configured_plugin_manager_return_masks_scoped_actions_and_restores_saved_posi
     app.execute_command("plugins").unwrap();
     app.list.as_mut().unwrap().filter = "al".into();
     app.list.as_mut().unwrap().show_preview = false;
-    let configure = |app: &mut App, ui: &str| {
+    let configure = |app: &mut App, tables: &str| {
         let source = format!(
-            "keys: {{{ui}}}\nkey-tables: {{list: {{bind: {{Esc: list-accept, F9: list-accept}}}}}}"
+            "key-tables: {{list: {{bind: {{Esc: list-accept, F9: list-accept}}}}{tables}}}"
         );
         let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(&source).unwrap(),
@@ -328,7 +328,10 @@ fn configured_plugin_manager_return_masks_scoped_actions_and_restores_saved_posi
     assert!(!app.list.as_ref().unwrap().show_preview);
     assert!(app.take_plugin_manager_intents().is_empty());
 
-    configure(&mut app, "ui: {plugin-manager-actions: {cancel: [F9]}}");
+    configure(
+        &mut app,
+        ", plugin-manager-actions: {bind: {Any-Esc: null, Any-Ctrl-c: null, Leader: null, F9: cancel}}",
+    );
     app.open_plugin_manager_actions(0);
     assert_eq!(app.list_binding_for(KeyStroke::parse("F9").unwrap()), None);
     assert!(!app.fresh_physical_approval_key(&InputEvent::Key(KeyStroke::parse("F9").unwrap())));
@@ -367,7 +370,7 @@ fn configured_plugin_manager_return_removal_reveals_the_lists_own_keys() {
         app.execute_command("plugins").unwrap();
         app.open_plugin_manager_actions(0);
         let compiled = crate::keymap::configured::compile(
-            &serde_yaml::from_str("ui: {plugin-manager-actions: {cancel: []}}").unwrap(),
+            &serde_yaml::from_str("control-tables: {plugin-manager-actions: {Any-Esc: null, Any-Ctrl-c: null, Leader: null}}").unwrap(),
             &app.keymap,
         );
         assert!(compiled.errors.is_empty());

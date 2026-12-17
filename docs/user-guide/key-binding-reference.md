@@ -12,7 +12,7 @@ reference](actions-reference.md#action-reference).
 | `keys.preset` | `runyte`, `vim`, `null`, or the name of a file in `presets.d/` | `runyte` | The keys you [start from](key-binding-basics.md#presets). |
 | `keys.variables` | Name: keys | `Leader: Space`, `Window: Ctrl-w` | [Variables](#key-variables): names for keys, which move every key written with them. |
 | `keys.macros` | Name: keys | empty | [Named macros](key-binding-basics.md#configured-macros). |
-| `keys.ui` | Control: action: keys | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
+| `key-tables.CONTROL` | Keys: action | see [the list](#the-owners) | Keys in [prompts, menus and other controls](#prompts-menus-and-other-controls). |
 | `key-tables` | Table: [properties](#mode-properties), and `bind` with key: action | the preset's | [Your keys](key-binding-basics.md#bind), and tables of your own or changes to the preset's. |
 | `buffer-types` | Buffer type: a mode, or one mode per role. `default`: one mode per role. | [the preset's](#built-in-buffer-types-and-modes) | Which modes a buffer type uses. A role it leaves out comes from [`default`](#roles-a-buffer-type-leaves-out). A single mode is its Normal mode, and the other roles get the modes of text: `text-select`, `text-insert` and `text-replace`. |
 | `pointer` | Region: gesture: action | [the built-in tables](#pointer-regions) | [Mouse gestures](#mouse-gestures). |
@@ -576,7 +576,7 @@ modes you can be in, and a list has actions of its own:
 
 A key here can be a sequence, and modifiers have to match exactly. The numbers that choose
 a session, and the menus inside a list, have keys of their own. The question before
-something is closed is under [`keys.ui.list-close`](#the-owners).
+something is closed is in the table [`question`](#the-owners).
 
 <a id="keys-in-lists"></a>
 #### Keys in lists
@@ -662,102 +662,108 @@ an answer belong together, so a program can go from one to another. Each step ha
 
 ### Prompts, menus and other controls
 
-Prompts, menus, popups, confirmations and the desktop window aren't modes.
-Their keys live under `keys.ui.<owner>.<action>`, and each action takes a list
-of keys:
+Prompts, menus, popups, confirmations and the desktop window aren't modes. Each
+has a control table under `key-tables`, and an entry binds keys to an action of
+that control:
 
 ```yaml
-keys:
-  ui:
-    completion:
-      next: [Ctrl-j]
-      previous: [Ctrl-k]
-      accept: [Ctrl-y]
+key-tables:
+  completion:
+    bind:
+      Ctrl-j: next
+      Ctrl-k: previous
+      Ctrl-y: accept
+      Any-Tab: null
 ```
 
-A list replaces all the default keys for that action, and `[]` removes them.
-Actions you don't mention keep their defaults, even with
-`keys.preset: null`. If an
-action's keys clash with another action, that owner goes back to its defaults
-and Runyte tells you. Each key is a single keystroke, up to 32 per action.
-Modifiers you write must match exactly.
+Your entries go over the built-in ones, which belong to the editor and stay
+even with `keys.preset: null`. Your entry comes first for the keys it names,
+and `null` removes a key: it does nothing there, or types where the control
+takes text. A table can't take other members, such as `inherits`.
 
-The default keys follow one rule: a key either works whatever other modifiers
-you hold, or it works only as written. `Shift` never counts on a character
-key, such as a letter or `Space`, and `Shift-Tab` and `BackTab` are one key.
-
-| Default keys | How they match |
+| Rule | What it means |
 | --- | --- |
-| Most keys of menus, prompts, pickers, confirmations, completion and plugin input: `Enter`, `Esc`, `Tab`, `Shift-Tab`, `Backspace`, `Delete`, the arrows, `Home`, `End`, `PageUp`, `PageDown`, and `Ctrl` with a letter | With any modifiers held. `Ctrl-Enter` accepts where `Enter` does, and `Ctrl-Alt-c` cancels where `Ctrl-c` does. |
-| `j` and `k` in menus, `Alt-b` and `Alt-f` in prompts, `Tab` as the Finder's `toggle-mode`, `Space` in a plugin choice field, and the `Ctrl-c` that stops a macro | Only as written. `Alt-j` doesn't move, and `Super-Alt-b` doesn't move by word. |
-| Every key of the pane previews, the permission review, plugin path completion, key hints, `hover`, `context-launcher`, the desktop window, and the preview's `forward-pane` | Only as written, apart from `Shift-Tab` in the permission review. |
+| How a key matches | `Esc` matches only as written. `Any-Esc` matches whatever other modifiers you hold. An exact entry comes before an `Any-` entry for the same key. `Shift` never counts on a character key, and `Shift-Tab` and `BackTab` are one key. |
+| Sequences and steps | Up to 4 keys and 8 steps, as in `F5 F6: [next, accept]`. The steps are actions of the control. The rest of the steps stop when the control closes. |
+| Conditions | `{ steps: [cancel], when: input-empty }` holds only while nothing is typed |
+| Text | Where a control takes text, a key that types can't be in an entry, except alone with `when: input-empty` |
+| One key, one action | Completion, hover, the key hints and an unfinished key sequence, waiting for a character, a running macro, the `Tab` action menu, the two merge review controls and the desktop window take one key and one action per entry |
+| Approving | An action that approves, such as `accept` in a confirmation, must be the first step |
+| Menu titles | `{ menu: TEXT }` on a prefix titles it on the message line |
+| Variables | Work as in every table, `Leader` included |
 
-A key you list takes the place of a default that reaches it only because
-extra modifiers are ignored. `command-prompt: {save: [Ctrl-Enter]}` makes
-`Ctrl-Enter` save, while `Enter` still accepts. A key can't take a default's
-own key, such as `Enter`, while another action keeps it.
+A mistake leaves out only its entry, and Runyte names the control and the
+reason. A table's keys also reach the tables that inherit it, so an entry in
+`menu` works in every action menu. A table's own entry for a key comes before
+what it inherits.
 
 Remapping a key never weakens the checks behind it. A remapped accept key
 still needs a fresh press where the default did, still checks that the file,
 branch or other target hasn't changed, and still can't skip typing an exact
 name where one is asked for. Help and key hints show the keys you set.
 
-#### The owners
+<a id="the-owners"></a>
+#### The control tables
 
-| Owner | Controls | Actions |
-| --- | --- | --- |
-| `completion` | The completion popup | `next`, `previous`, `accept`, `cancel`, `cancel-or-continue`, `dismiss-and-continue` |
-| `context-actions`, `path-actions` | Context and path action menus | `next`, `previous`, `accept`, `cancel` |
-| `program-actions` | The "open with" action menu | `next`, `previous`, `accept`, `cancel` |
-| `path` | The path popup | `open-actions`, `cancel` |
-| `buffer-actions`, `terminal-actions`, `session-actions` | Action menus inside the buffer, terminal and session lists | `next`, `previous`, `accept`, `back`, `cancel` |
-| `plugin-manager-actions` | The plugin action list | `cancel` |
-| `list-close` | The close confirmation in lists | `next`, `previous`, `accept`, `cancel` |
-| `confirmation` | Reload, discard, and pull/rebase confirmations | `accept`, `cancel` |
-| `stash-confirmation` | Stash confirmations | `accept`, `cancel` |
-| `text-confirmation` | Switching or deleting a branch, removing a worktree | `accept`, `cancel`, `backspace`, `delete`, `move-left`, `move-right`, `move-start`, `move-end` |
-| `filesystem-confirmation` | The review of a directory edit before it is applied | `accept`, `cancel`, `next`, `previous`, `page-up`, `page-down`, `first`, `last` |
-| `tree-destination` | The directory-tree destination question | `accept`, `cancel`, `backspace` |
-| `tree-delete` | The directory-tree delete question | `cancel` |
-| `command-prompt`, `text-prompt`, `path-prompt`, `program-prompt` | The command palette, text entry (search, rename, settings and others), Finder path and tree Move, and "open with" | See [Prompts](#prompts) |
-| `file-picker`, `finder` | The file picker and the Finder | See [Pickers](#pickers) |
-| `session-directory`, `session-inventory` | Session navigation | `next`, `previous`, `page-up`, `page-down`, `first`, `last`, `accept`, `cancel`, `backspace`, and `enter-directory` in the directory list |
-| `context-review` | The permission review | `next`, `previous`, `toggle-selection`, `accept`, `cancel`, `first`, `last`, `page-up`, `page-down`, `half-page-up`, `half-page-down` |
-| `provider-reload` | Reloading a plugin's remote document | `next`, `previous`, `accept`, `cancel` |
-| `provider-overwrite` | Overwriting a plugin's remote document | `accept`, `cancel` |
-| `plugin-confirmation` | Plugin confirmations | `accept`, `cancel` |
-| `plugin-picker` | Plugin pickers | `accept`, `cancel`, `next`, `previous`, `backspace` |
-| `plugin-form` | Plugin forms | `accept`, `cancel`, `next`, `previous`, `backspace`, `delete`, `move-left`, `move-right`, `move-start`, `move-end` |
-| `plugin-choice` | Choice fields in plugin forms | `accept`, `cancel`, `next`, `previous`, `move-left`, `move-right`, `toggle-selection` |
-| `plugin-path-completion` | Path completion in plugin forms | `accept`, `accept-or-continue`, `next`, `previous` |
-| `merge-acknowledgment` | The acknowledgment field of a merge review | `backspace`, `delete`, `move-left`, `move-right` |
-| `merge-prefix` | An unfinished key sequence in a merge review | `reset-and-continue` |
-| `macro-replay` | A running macro | `cancel` |
-| `hover` | A long hover popup | `accept` |
-| `character-input` | Waiting for a character, as after `f` | `cancel` |
-| `grammar-prefix` | An unfinished key sequence in Normal or Select | `cancel`, `back` |
-| `key-hints` | Scrolling the key hints | `next`, `previous` |
-| `context-launcher` | The `Tab` action menu in Normal and Select | `open-actions` |
-| `native-window` | The desktop window | `font-increase`, `font-decrease`, `paste-text` |
-| `native-preview` | Document previews in the desktop window | `back`, `copy`, `keep-open-and-continue`, `forward-pane` |
-| `pane-resize`, `pane-move`, `pane-merge` | The `:resize`, `:move` and `:merge` previews | See [Pane previews](#pane-previews) |
+| Table | Controls | Inherits | Actions |
+| --- | --- | --- | --- |
+| `navigation` | No control of its own: the moving keys of menus, pickers and the review of a directory edit | | `next`, `previous`, `page-up`, `page-down`, `first`, `last` |
+| `menu` | No control of its own: the action menus | `navigation` | `next`, `previous`, `accept`, `cancel` |
+| `context-actions`, `path-actions` | Context and path action menus | `menu` | `next`, `previous`, `accept`, `cancel` |
+| `program-actions` | The "open with" action menu | `menu` | `next`, `previous`, `accept`, `cancel` |
+| `list-actions` | Action menus inside the buffer, terminal and session lists | `menu` | `next`, `previous`, `accept`, `back`, `cancel` |
+| `question` | The close confirmation in lists, and reloading a plugin's remote document | `menu` | `next`, `previous`, `accept`, `cancel` |
+| `path` | The path popup | `menu` | `open-actions`, `cancel` |
+| `plugin-manager-actions` | The plugin action list | | `cancel` |
+| `prompt` | Text entry (search, rename, settings and others), the Finder path and the tree's Move | | See [Prompts](#prompts) |
+| `command-prompt` | The command palette | `prompt` | See [Prompts](#prompts) |
+| `program-prompt` | "Open with" | `prompt` | See [Prompts](#prompts) |
+| `text-confirmation` | Switching or deleting a branch, removing a worktree | `prompt` | `accept`, `cancel`, `backspace`, `delete`, `move-left`, `move-right`, `move-start`, `move-end` |
+| `plugin-form`, `plugin-choice` | Plugin forms, and their choice fields | `prompt`, `plugin-form` | See [Plugin input](#plugin-input) |
+| `picker` | The file picker and the Finder | `navigation`, `prompt` | See [Pickers](#pickers) |
+| `session-picker` | Session navigation | `picker` | `next`, `previous`, `page-up`, `page-down`, `first`, `last`, `accept`, `cancel`, `backspace`, and `enter-directory` in the directory list |
+| `plugin-picker` | Plugin pickers | `picker` | `accept`, `cancel`, `next`, `previous`, `backspace` |
+| `confirmation` | Reload, discard, stash and pull/rebase confirmations | | `accept`, `cancel` |
+| `filesystem-confirmation` | The review of a directory edit before it is applied | `confirmation`, `navigation` | `accept`, `accept-permanent`, `cancel`, `next`, `previous`, `page-up`, `page-down`, `first`, `last` |
+| `tree-destination` | The directory-tree destination question | `confirmation` | `accept`, `cancel`, `backspace` |
+| `provider-overwrite` | Overwriting a plugin's remote document | `confirmation` | `accept`, `cancel` |
+| `plugin-confirmation` | Plugin confirmations | | `accept`, `cancel` |
+| `tree-delete` | The directory-tree delete question | | `yes`, `no`, `cancel` |
+| `pane-preview`, `pane-merge` | The `:resize` and `:move` previews, and `:merge` | `pane-preview` for `pane-merge` | See [Pane previews](#pane-previews) |
+| `completion` | The completion popup | | `next`, `previous`, `accept`, `cancel`, `cancel-or-continue`, `dismiss-and-continue` |
+| `plugin-path-completion` | Path completion in plugin forms | | `accept`, `accept-or-continue`, `next`, `previous` |
+| `context-review` | The permission review | | `next`, `previous`, `toggle-selection`, `accept`, `cancel`, `first`, `last`, `page-up`, `page-down`, `half-page-up`, `half-page-down` |
+| `prefix` | An unfinished key sequence in Normal or Select, and scrolling the key hints | | `cancel`, `back` for the sequence, `next`, `previous` for the hints |
+| `character-input` | Waiting for a character, as after `f` | | `cancel` |
+| `macro-running` | A running macro | | `cancel` |
+| `hover` | A long hover popup | | `accept` |
+| `context-launcher` | The `Tab` action menu in Normal and Select | | `open-actions` |
+| `merge-acknowledgment` | The acknowledgment field of a merge review | | `backspace`, `delete`, `move-left`, `move-right` |
+| `merge-prefix` | An unfinished key sequence in a merge review | | `reset-and-continue` |
+| `native-window` | The desktop window | | `font-increase`, `font-decrease`, `paste-text` |
+| `native-preview` | Document previews in the desktop window | | `back`, `copy`, `keep-open-and-continue`, `forward-pane` |
 
-#### The leader in menus
+An entry for an action that one control of a table doesn't have is skipped
+there, and the search goes on.
 
-Some owners also cancel with the leader key:
+<a id="the-leader-in-menus"></a>
+#### The leader in controls
 
-- the action menus `context-actions`, `path`, `path-actions`,
-  `program-actions`, `buffer-actions`, `terminal-actions`, `session-actions`
-  and `plugin-manager-actions`,
-- `list-close`,
-- the confirmations `confirmation`, `stash-confirmation`,
-  `text-confirmation`, `filesystem-confirmation`, `tree-destination`,
-  `tree-delete`, `provider-reload` and `provider-overwrite`,
-- `file-picker` and `finder`, while the filter is empty.
+The leader cancels with an entry `Leader: cancel` in `menu`, so in every
+action menu and question, in `confirmation` and the confirmations that inherit
+it, and in `tree-delete`. In `picker`, `text-confirmation` and
+`plugin-manager-actions` the entry is `{ steps: [cancel], when: input-empty }`,
+so that the leader types once a filter or a name holds text.
+`session-picker` and `plugin-picker` write `Leader: null`, and
+`plugin-confirmation` doesn't inherit it. `Leader: null` in one of your tables
+removes it there.
 
-A confirmation takes the leader only where it already did, for example not
-while a filter under it holds text. Replacing or removing `cancel` removes the
-leader too. The other owners don't take the leader.
+A leader on a key that the same table, or a table that inherits it, writes
+for another action is refused, and the leader stays on `Space`: `Enter` or `j`
+for `menu`, or `P` for the review of a directory edit. Over the keys of a table
+it inherits, the leader wins, so a leader on `Down` cancels the menus. Where the
+leader can't apply in a control, such as a leader of two keys in a control that
+takes one, that table's entry is left out and Runyte tells you.
 
 #### Completion
 
@@ -787,46 +793,44 @@ there closes it. The path popup has `open-actions` (`Tab`) and `cancel`
 
 Buffer, terminal and session actions go back with `Tab` and cancel with
 `Esc`/`Ctrl-c`. Back and cancel both close the menu. Back, like accept,
-refuses a row that is out of date, while cancel always closes. Change both to
-change every closing key. Where a terminal or session action asks twice, the
+refuses a row that is out of date, while cancel always closes. Where a terminal or session action asks twice, the
 accept key both arms and confirms it, and moving disarms it.
 
 The plugin action list has one action, `cancel`, which returns to the plugin
 manager with its filter and selection. It defaults to `Esc`, `Ctrl-c` and the
 leader while the filter is empty. Other keys go to the table `list`. If you
-remove this `cancel`, `Esc` runs `list-close` from `list` instead, and so does
-the leader while the filter is empty.
+write `null` for these keys, `Esc` runs `list-close` from `list` instead, and so
+does the leader while the filter is empty.
 
-A menu's letter choices can't be remapped. A leader that matches a menu choice
-or navigation key still cancels.
+A menu's letter choices can't be remapped, and no entry can use them.
 
 ```yaml
-keys:
-  ui:
-    context-actions:
-      next: [Ctrl-n]
-      previous: [Ctrl-p]
-    path:
-      open-actions: [F9]
-    program-actions:
-      accept: [F8]
-      cancel: [F9]
-    path-actions:
-      cancel: [F7]
+key-tables:
+  menu:
+    bind:
+      Ctrl-j: next
+      Ctrl-k: previous
+  path:
+    bind:
+      F9: open-actions
+  program-actions:
+    bind:
+      F8: accept
+      F9: cancel
 ```
 
 #### Confirmations
 
-| Owner | Default keys |
+| Table | Default keys |
 | --- | --- |
-| `confirmation`, `stash-confirmation` | `Enter` accepts. `Esc` and `Ctrl-c` cancel. |
+| `confirmation`, also for the stash | `Enter` accepts. `Esc` and `Ctrl-c` cancel. |
 | `text-confirmation` | `Enter` accepts. `Esc` and `Ctrl-c` cancel. Editing uses `Backspace`, `Delete`, `Left`/`Ctrl-b`, `Right`/`Ctrl-f`, `Home`/`Ctrl-a` and `End`/`Ctrl-e`. The other prompt keys, such as `Ctrl-h`, don't apply. |
 | `filesystem-confirmation` | `Enter` applies the change, moving deleted files to the trash. `Esc` and `Ctrl-c` cancel. Moving uses `Down`/`Ctrl-n`, `Up`/`Ctrl-p`/`Shift-Tab`, `PageDown`/`Ctrl-d`, `PageUp`/`Ctrl-u`, `Home` and `End`. Plain `P` still chooses permanent deletion, and `Shift-P` doesn't confirm it. |
 | `tree-destination` | `Enter` accepts, and `Esc` and `Ctrl-c` cancel. Pane digits still pick a pane at once. |
 | `tree-delete` | `Enter` or `Esc` cancels. `y`/`Y` answers yes and `n`/`N` answers no, only with no other modifier held. No `Ctrl-c`. |
-| `list-close`, `provider-reload` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. `Down`/`Tab`/`Ctrl-n`/`j` and `Up`/`Ctrl-p`/`k`/`Shift-Tab` move between the answers. When `Enter` is the leader, it cancels. |
-| `provider-overwrite` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. When `Enter` is the leader, it still accepts. |
-| `context-review` | `Down`, `Up`, `Tab`/`Shift-Tab`/`BackTab` to toggle, `Enter` and `Esc`. It scrolls with its own keys: `PageUp`/`Ctrl-b`, `PageDown`/`Ctrl-f`, `Ctrl-u`, `Ctrl-d`, `g g`, `G`, `g e`, `Home`, `End`, and the page keys after `z` or `Z`. Setting a scrolling action replaces its keys, and `[]` turns them off. The choices `1`/`2`, `r`, `x` and `n` can't be remapped. |
+| `question`, the close question in lists and reloading a plugin's document | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. `Down`/`Tab`/`Ctrl-n`/`j` and `Up`/`Ctrl-p`/`k`/`Shift-Tab` move between the answers. |
+| `provider-overwrite` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. |
+| `context-review` | `Down`, `Up`, `Tab`/`Shift-Tab`/`BackTab` to toggle, `Enter` and `Esc`. It scrolls with its own keys: `PageUp`/`Ctrl-b`, `PageDown`/`Ctrl-f`, `Ctrl-u`, `Ctrl-d`, `g g`, `G`, `g e`, `Home`, `End`, and the page keys after `z` or `Z`. Your entries go over these keys, and `null` removes one. The choices `1`/`2`, `r`, `x` and `n` can't be remapped. |
 
 A held key never accepts these confirmations, whatever key accepts them. It
 takes a new press. The same goes for approving a merge and for stopping or
@@ -836,7 +840,7 @@ held key can still cancel, move and type. In some terminals the first repeat
 
 #### Prompts
 
-The four prompt owners never take the leader, so spaces and every other
+The prompt tables never take the leader, so spaces and every other
 character stay text. They all have these actions:
 
 | Action | Default key |
@@ -863,43 +867,43 @@ program prompt has `open-actions` (`Tab`). In other prompts `Home` and `End`
 move the cursor. Plain characters can't be prompt keys.
 
 ```yaml
-keys:
-  ui:
-    command-prompt:
-      accept: [F9]
-      complete: [Ctrl-Space]
-    text-prompt:
-      cancel: [F10]
+key-tables:
+  command-prompt:
+    bind:
+      F9: accept
+      Ctrl-Space: complete
+  prompt:
+    bind:
+      F10: cancel
 ```
 
 #### Pickers
 
-`file-picker` and `finder` have `accept`, `cancel`, `next`, `previous`,
+`picker`, for the file picker and the Finder, has `accept`, `cancel`, `next`, `previous`,
 `page-up`, `page-down`, `first`, `last`, `move-left`, `move-right`,
 `move-start`, `move-end`, `backspace`, `delete-backward`, `delete`,
 `delete-word-backward`, `delete-to-end`, `split-horizontal`, `split-vertical`
-and `toggle-preview`. `finder` also has `toggle-mode` (`Tab`). In the file
+and `toggle-preview`. The Finder also has `toggle-mode` (`Tab`). In the file
 picker, `Tab` is another `next`. In the Finder, `Tab` with a modifier, such as
 `Ctrl-Tab`, is `next`. `Ctrl-s` and `Ctrl-v` open a file in a
 horizontal or vertical split, but not a buffer or terminal row. The leader
 cancels only while the filter is empty, and is ordinary input after that.
 
 ```yaml
-keys:
-  ui:
-    finder:
-      accept: [F8]
-      toggle-mode: [F9]
-      toggle-preview: [F10]
-    file-picker:
-      split-horizontal: [Ctrl-F8]
-      split-vertical: [Alt-F8]
+key-tables:
+  picker:
+    bind:
+      F8: accept
+      F9: toggle-mode
+      F10: toggle-preview
+      Ctrl-F8: split-horizontal
+      Alt-F8: split-vertical
 ```
 
 #### Session navigation
 
-`session-directory` and `session-inventory` work separately from
-the table `list`. In the directory list, `enter-directory` (`Tab`) browses
+`session-picker`, for the directory list and the session inventory, works
+separately from the table `list`. In the directory list, `enter-directory` (`Tab`) browses
 into a directory, while `Enter` opens it as a workspace. In the inventory, `Tab`
 moves to the next session. Cancel in the inventory returns to the session list with its
 selection kept. Cancel in the directory list returns to the editor.
@@ -920,16 +924,16 @@ repeated key can't submit a form.
 
 #### Small controls
 
-| Owner and action | What it does |
+| Table and action | What it does |
 | --- | --- |
-| `macro-replay.cancel` | Stops a running macro. Defaults to `Esc` and `Ctrl-c`. `[]` turns keyboard cancelling off. Other keys are ignored while a macro runs. |
-| `hover.accept` | `Enter` opens a long hover in a full buffer. `[]` turns that off. |
-| `character-input.cancel` | `Esc` cancels the wait for a character, such as after `f` or `m r`. Character keys can't be assigned to it. |
-| `grammar-prefix` `cancel` and `back` | While a key sequence is pending in Normal or Select, `Esc` cancels it and drops the count, and `Backspace` steps back and keeps the count. |
-| `key-hints` `next` and `previous` | Scroll the key hints. Defaults to `Ctrl-n`/`Ctrl-p` and `Down`/`Up`. A key can't both scroll hints and control a key sequence. If they clash, both owners go back to their defaults. |
-| `context-launcher.open-actions` | `Tab` opens the action menu in Normal and Select. Remapping it frees `Tab` for your tables. If there are no actions and a language server is ready, the key goes on to your keymap, so bind what you want there to the same key. |
+| `macro-running`, `cancel` | Stops a running macro. Defaults to `Any-Esc` and `Ctrl-c`. With `null` for both, nothing stops it from the keyboard. Other keys are ignored while a macro runs. |
+| `hover`, `accept` | `Enter` opens a long hover in a full buffer. `Enter: null` turns that off. |
+| `character-input`, `cancel` | `Esc` cancels the wait for a character, such as after `f` or `m r`. Character keys can't be bound here. |
+| `prefix`, `cancel` and `back` | While a key sequence is pending in Normal or Select, `Esc` cancels it and drops the count, and `Backspace` steps back and keeps the count. |
+| `prefix`, `next` and `previous` | Scroll the key hints. Defaults to `Ctrl-n`/`Ctrl-p` and `Down`/`Up`. A key can't both scroll hints and control a key sequence. If they clash, your entries in `prefix` are left out. |
+| `context-launcher`, `open-actions` | `Tab` opens the action menu in Normal and Select. `Tab: null` frees `Tab` for your tables. If there are no actions and a language server is ready, the key goes on to your keymap, so bind what you want there to the same key. |
 | `merge-acknowledgment` | Edits the acknowledgment text in a merge review. |
-| `merge-prefix.reset-and-continue` | `Esc` clears an unfinished review key sequence, then runs `Esc` as usual. Remove it to use `Esc` inside review key sequences. |
+| `merge-prefix`, `reset-and-continue` | `Esc` clears an unfinished review key sequence, then runs `Esc` as usual. `Any-Esc: null` lets you use `Esc` inside review key sequences. |
 
 #### The desktop window
 
@@ -938,12 +942,12 @@ defaults are `Ctrl-+`/`Ctrl-=`, `Ctrl--` and `Ctrl-Shift-v` (also `Super-v` on
 macOS). Plain characters can't be window shortcuts.
 
 ```yaml
-keys:
-  ui:
-    native-window:
-      font-increase: [F8]
-      font-decrease: [F7]
-      paste-text: [Alt-v]
+key-tables:
+  native-window:
+    bind:
+      F8: font-increase
+      F7: font-decrease
+      Alt-v: paste-text
 ```
 
 Document previews in the desktop window use some of your keys in the table
@@ -961,15 +965,17 @@ preview, or the program `Esc` runs by default in `media-normal` or
 | `keep-open-and-continue` | `Space`, `:` and `Ctrl-w`, which reach the source while the preview stays open |
 | `forward-pane` | `Ctrl` with an arrow, and the fast pane keys |
 
-Replacing `back` or `copy` also drops the keys they take over from `media-normal`,
-except ones you bound in `media-normal` yourself. If a source command
+An entry of yours for `back` or `copy`, or a `null` on one of their keys, also
+drops the keys they take over from `media-normal`, except ones you bound in
+`media-normal` yourself. If a source command
 starts with a key the preview uses, that key returns to the source, so the
 whole command reaches the editor.
 
 #### Pane previews
 
-`pane-resize` controls the keyboard resize preview, for docked and floating
-panes alike. The `resize` command opens it.
+The table `pane-preview` holds the keys of the keyboard resize preview, for
+docked and floating panes alike, and of the move preview. The `resize` and
+`move` commands open them.
 
 | Action | Default keys |
 | --- | --- |
@@ -980,10 +986,10 @@ panes alike. The `resize` command opens it.
 | `accept` | `Enter` |
 | `cancel` | `Esc` |
 
-`pane-move` controls `:move` with the same moves and keys, set separately.
-`pane-merge` controls `:merge`. Its `extend-*` actions use `h`, `l`, `k`, `j`,
-the arrows and their shifted forms, and `back` is `u` or `Backspace`. None of
-these previews take the leader.
+`:move` uses the moves of the same table. `pane-merge` holds the keys of
+`:merge` and inherits `pane-preview`. Its `extend-*` actions use `h`, `l`,
+`k`, `j`, the arrows and their shifted forms, and `back` is `u` or
+`Backspace`. None of these previews take the leader.
 
 The floating-pane actions are `pane-floating-toggle-all`,
 `pane-floating-open`, `pane-floating-toggle`, `pane-floating-new`,
@@ -1243,7 +1249,8 @@ These are all the keys of `keys.preset: runyte`, the default, written as you
 would write them yourself:
 [`docs/keymaps/runyte.yaml`](../keymaps/runyte.yaml). It is long because it
 names every buffer type and every list. The Finder, prompts and menus have their
-keys under [`keys.ui`](#prompts-menus-and-other-controls) instead.
+keys in [control tables](#prompts-menus-and-other-controls), which belong to
+the editor and aren't in it.
 
 To find a key you use in text, look in these tables:
 

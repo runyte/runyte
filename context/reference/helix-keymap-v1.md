@@ -869,7 +869,7 @@ share the registry. Native mouse mappings are documented in the user guide.
 Native window font controls use `keymap::native_window`: Ctrl-plus/Ctrl-equals
 increase and Ctrl-minus decreases the window-local font size. Ctrl-Shift-v
 pastes system clipboard text as literal frontend input. These window controls
-are shared configurable UI actions under `keys.ui.native-window`, and their help
+are shared configurable UI actions in the control table `native-window`, and their help
 and execution read the same effective registry. Factory controls retain their
 precedence while overlays or terminals own input; authored character chords yield
 to structural operands and text owners. Painted input captures its binding map,
@@ -884,7 +884,7 @@ available. These Command aliases do not change other Command keys.
 Native document previews project the supported single semantic navigation actions
 from effective Media Normal bindings. Source mode/scope owns forwarded commands;
 chains and unsupported Media-only commands never execute partially in the preview.
-`keys.ui.native-preview` configures native Back, Copy, keep-open forwarding and
+The control table `native-preview` configures native Back, Copy, keep-open forwarding and
 compatibility pane bypasses. Current source/pane/generation eligibility is separate
 from captured bindings. Back and intentional dismissal preserve queued same-source
 typing; unrelated replacement targets do not inherit it. Prefix state belongs to
@@ -948,7 +948,7 @@ rebound Normal motion does not move it. A key that does not continue a pending
 prefix only spends it, and no sequence reaches the accept key or the choice
 keys `x r n 1 2`. Pointer input neither scrolls nor approves. Enter applies the
 selected choice only through the existing native presentation checks; Escape
-closes without applying. `keys.ui.context-review` can replace these review
+closes without applying. The control table `context-review` can rebind these review
 actions; its footer and dispatch use the effective bindings of that table.
 
 ## Focus fading
@@ -970,7 +970,7 @@ explicit discard before close. Terminal Close and Delete share the same policy:
 exited or established idle terminals close immediately, running or unknown jobs
 ask. Linux idle detection requires cooperative OSC 133 B plus bounded process
 checks; other platforms ask. See the terminal guide for limitations.
-`keys.ui.list-close` owns next/previous/accept/cancel and supplies the choice
+The control table `question` owns next/previous/accept/cancel and supplies the choice
 legend. Repeated opening keys and repeated approval cannot accept a confirmation.
 
 Once any input has been submitted to a terminal, live close requires confirmation

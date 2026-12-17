@@ -790,7 +790,9 @@ fn configured_plugin_submission_requires_fresh_input_and_retains_validation_auth
             let mut app = fixture(vec![field("name", Kind::Text, validate)]);
             configure_plugin_input(
                 &mut app,
-                &format!("ui: {{plugin-form: {{accept: [{spelling}], cancel: [F10]}}}}"),
+                &format!(
+                    "control-tables: {{plugin-form: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, {spelling}: accept, F10: cancel}}}}"
+                ),
             );
             type_text(&mut app, "name");
             let input = InputEvent::Key(KeyStroke::parse(spelling).unwrap());
@@ -831,7 +833,7 @@ fn configured_plugin_form_editing_and_choice_navigation_keep_field_semantics() {
     let mut app = fixture(vec![field("text", Kind::Text, false), choice]);
     configure_plugin_input(
         &mut app,
-        "ui: {plugin-form: {next: [F6], backspace: [F2], move-start: [F3], delete: [F4]}, plugin-choice: {move-left: [Ctrl-F2], move-right: [F2], previous: [F5]}}",
+        "control-tables: {plugin-form: {Any-Tab: null, Any-Down: null, F6: next, Any-Backspace: null, F2: backspace, Any-Home: null, Any-Ctrl-a: null, F3: move-start, Any-Delete: null, F4: delete}, plugin-choice: {Any-Left: null, Any-Ctrl-b: null, Ctrl-F2: move-left, Any-Right: null, Any-Ctrl-f: null, F2: move-right, Any-Up: null, Any-BackTab: null, F5: previous}}",
     );
     type_text(&mut app, "a\u{301}b");
     key(&mut app, KeyCode::Function(2), Modifiers::NONE);
@@ -882,7 +884,7 @@ fn configured_plugin_completion_keeps_repeat_policy_and_never_submits_through_a_
     app.project_root = root.path().to_owned();
     configure_plugin_input(
         &mut app,
-        "ui: {plugin-form: {accept: [Tab], next: [F6]}, plugin-path-completion: {accept-or-continue: [F8], next: [F4], previous: [F3]}}",
+        "control-tables: {plugin-form: {Any-Enter: null, Tab: accept, Any-Tab: null, Any-Down: null, F6: next}, plugin-path-completion: {Enter: null, F8: accept-or-continue, Down: null, F4: next, Up: null, F3: previous}}",
     );
     type_text(&mut app, "al");
     assert!(
@@ -946,7 +948,9 @@ fn configured_plugin_confirmation_and_picker_preserve_repeat_and_literal_input()
         };
         configure_plugin_input(
             &mut app,
-            &format!("ui: {{{owner}: {{accept: [F8], cancel: [F10]}}}}"),
+            &format!(
+                "control-tables: {{{owner}: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, F8: accept, F10: cancel}}}}"
+            ),
         );
         if !confirmation {
             type_text(&mut app, "be\u{301}");
@@ -992,7 +996,10 @@ fn stale_plugin_submission_key_falls_back_without_handoff_authority() {
     let (mut app, buffer, projection) = plugin_rich_views::fixture(model.clone());
     let mut receiver = plugin_rich_views::commands(&mut app, buffer, model, projection);
     app.note_plugin_frontend(true);
-    configure_plugin_input(&mut app, "ui: {plugin-form: {accept: [F8]}}");
+    configure_plugin_input(
+        &mut app,
+        "control-tables: {plugin-form: {Any-Enter: null, F8: accept}}",
+    );
     app.set_keymap(Arc::new(
         app.keymap
             .with_plugin_bindings(vec![crate::keymap::Binding::implemented_in(
@@ -1038,7 +1045,7 @@ fn plugin_picker_remapped_navigation_removal_and_repeat_cancel_are_owner_local()
     ));
     configure_plugin_input(
         &mut app,
-        "ui: {plugin-picker: {next: [F6], previous: [F5], backspace: [F2], accept: [], cancel: [Enter]}}",
+        "control-tables: {plugin-picker: {Any-Tab: null, Any-Down: null, Any-Ctrl-n: null, F6: next, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F5: previous, Any-Backspace: null, F2: backspace, Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Enter: cancel}}",
     );
     key(&mut app, KeyCode::Down, Modifiers::NONE);
     assert_eq!(
@@ -1111,14 +1118,14 @@ fn plugin_picker_remapped_navigation_removal_and_repeat_cancel_are_owner_local()
 
 #[test]
 fn plugin_choice_toggle_can_be_remapped_or_removed_without_affecting_text_space() {
-    for binding in ["[F2]", "[]"] {
+    for binding in [", F2: toggle-selection", ""] {
         let mut app = fixture(vec![
             field("enabled", Kind::Boolean, false),
             field("text", Kind::Text, false),
         ]);
         configure_plugin_input(
             &mut app,
-            &format!("ui: {{plugin-choice: {{toggle-selection: {binding}}}}}"),
+            &format!("control-tables: {{plugin-choice: {{Space: null{binding}}}}}"),
         );
         key(&mut app, KeyCode::Char(' '), Modifiers::NONE);
         assert_eq!(
@@ -1128,7 +1135,7 @@ fn plugin_choice_toggle_can_be_remapped_or_removed_without_affecting_text_space(
         key(&mut app, KeyCode::Function(2), Modifiers::NONE);
         assert_eq!(
             app.plugins.input.as_ref().unwrap().values[0],
-            Value::Boolean(binding == "[F2]")
+            Value::Boolean(!binding.is_empty())
         );
         let hint = form_snapshot(&app)
             .actions

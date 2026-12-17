@@ -796,7 +796,7 @@ mod tests {
         }
 
         // Replacing Back still removes the keys the preset gives it.
-        let map = configured("keys: {ui: {native-preview: {back: [F8]}}}");
+        let map = configured("key-tables: {native-preview: {bind: {F8: back, Any-Esc: null}}}");
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(preview.lookup(&sequence("q")), Lookup::None);
         assert_eq!(preview.lookup(&sequence("Esc")), Lookup::None);
@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn preview_ui_replacement_suppresses_inherited_aliases_and_keeps_authored_media() {
         let map = configured(
-            "keys:\n  ui:\n    native-preview:\n      back:\n        - F8\n      copy: []\n      forward-pane: []\nkey-tables:\n  media-normal:\n    bind:\n      F7: media-back\n",
+            "key-tables:\n  native-preview:\n    bind:\n      F8: back\n      Any-Esc: null\n      Any-Ctrl-c: null\n      Any-Super-c: null\n      Ctrl-Left: null\n      Ctrl-Right: null\n      Ctrl-Up: null\n      Ctrl-Down: null\n      Ctrl-h: null\n      Ctrl-j: null\n      Ctrl-k: null\n      Ctrl-l: null\n  media-normal:\n    bind:\n      F7: media-back\n",
         );
         let preview = map.native_preview(Mode::Normal, BindingScope::Global);
         assert_eq!(
@@ -852,13 +852,13 @@ mod tests {
                 .label(Action::Back),
             "Esc"
         );
-        let map = configured("keys: {ui: {native-preview: {back: [F8]}}}");
+        let map = configured("key-tables: {native-preview: {bind: {F8: back, Any-Esc: null}}}");
         assert_eq!(
             map.native_preview(Mode::Normal, BindingScope::Global)
                 .label(Action::Back),
             "F8"
         );
-        let map = configured("keys: {ui: {native-preview: {back: []}}}");
+        let map = configured("key-tables: {native-preview: {bind: {Any-Esc: null}}}");
         assert_eq!(
             map.native_preview(Mode::Normal, BindingScope::Global)
                 .label(Action::Back),

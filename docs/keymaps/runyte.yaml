@@ -4,7 +4,7 @@
 # you change. Guide: docs/user-guide/key-binding-advanced.md, "Complete examples".
 #
 # A few keys are fixed, and a configuration cannot bind them. They are comments.
-# The keys of the Finder, prompts and menus are under keys.ui, not here.
+# The keys of the Finder, prompts and menus are in control tables, not here.
 #
 # A test compares this file with the built-in preset,
 # src/keymap/presets/runyte.yaml. Change both together.

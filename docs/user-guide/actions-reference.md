@@ -586,7 +586,8 @@ step of a program, even when you give it `arg`.
 
 Use an action name or null in `key-tables.<mode>.bind`. Named modes also support
 the applicable shared actions above. These additional actions belong to the
-indicated buffer owner; raw UI input remains under `keys.ui`.
+indicated buffer owner; the keys of prompts, menus and other controls are
+in their control tables.
 
 #### global
 

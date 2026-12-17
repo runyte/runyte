@@ -233,8 +233,8 @@ The Git lists don't use the keys of `list`. That table is for the **overlay list
 such as the buffer list and the lists of symbols and diagnostics, which open in an
 overlay above the pane. An overlay list has no Normal or Select mode, and the letters
 you type there filter it. A Git list is a buffer like a file, so it takes its keys from
-tables, and `git-lists` is one of them. The Finder has keys of its own, under
-[`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls).
+tables, and `git-lists` is one of them. The Finder has keys of its own, in its
+[control table](key-binding-reference.md#prompts-menus-and-other-controls).
 
 A key that a Git list has itself wins. `Enter` checks out a branch in the branch list
 and opens a commit in the log. If you bind `Enter` in `git-lists`, both stay as

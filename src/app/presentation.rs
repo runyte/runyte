@@ -1970,7 +1970,7 @@ impl App {
             return vec![];
         }
         let label = |action| {
-            self.keymap.ui().compact_label_with_leader(
+            self.keymap.ui().compact_label_with_variables(
                 Owner::FilesystemConfirmation,
                 action,
                 1,
@@ -2010,7 +2010,7 @@ impl App {
         use crate::keymap::ui::{Action, Owner};
         let owner = self.confirmation_ui_owner().unwrap_or(Owner::Confirmation);
         let label = |action| {
-            self.keymap.ui().compact_label_with_leader(
+            self.keymap.ui().compact_label_with_variables(
                 owner,
                 action,
                 1,
@@ -2611,7 +2611,7 @@ impl App {
             let label = |action| {
                 self.keymap
                     .ui()
-                    .label_with_leader(owner, action, picker.query.is_empty())
+                    .label_with_variables(owner, action, picker.query.is_empty())
             };
             if let Some(finder) = &self.finder {
                 // The header carries paced counts instead of saying whether a
@@ -3269,7 +3269,7 @@ impl App {
             if let Some(owner) = self.confirmation_ui_owner() {
                 use crate::keymap::ui::Action;
                 let label = |action| {
-                    self.keymap.ui().compact_label_with_leader(
+                    self.keymap.ui().compact_label_with_variables(
                         owner,
                         action,
                         1,

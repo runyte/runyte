@@ -91,7 +91,6 @@ filesystem-confirmation | P | accept-permanent
 tree-destination | inherits | confirmation
 tree-destination | Any-Backspace | backspace
 provider-overwrite | inherits | confirmation
-provider-overwrite | Leader | cancel | yields to an entry written for its key
 plugin-confirmation | inherits | nothing
 plugin-confirmation | Any-Enter | accept
 plugin-confirmation | Any-Esc | cancel

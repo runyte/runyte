@@ -453,7 +453,10 @@ fn the_removed_leader_window_and_rebind_are_reported_and_not_read() {
             format!("presets.d/mine.yaml: {REMOVED_LEADER}"),
         ]
     );
-    assert_eq!(app.keymap.leader(), crate::keymap::Key::char(' '));
+    assert_eq!(
+        app.keymap.variables().single_key("Leader").unwrap(),
+        crate::keymap::Key::char(' ')
+    );
     assert_eq!(
         app.keymap.variables().single_key("Window").unwrap(),
         crate::keymap::Key::ctrl('w')

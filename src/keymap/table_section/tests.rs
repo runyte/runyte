@@ -411,7 +411,10 @@ fn each_removed_member_is_reported_once_and_not_read() {
     assert!(runs(source, "text-normal", "F7").is_some());
     assert_eq!(runs(source, "text-normal", "F8"), None);
     let keymap = compiled(source, false).keymap;
-    assert_eq!(keymap.leader().to_string(), "Ctrl-x");
+    assert_eq!(
+        keymap.variables().single_key("Leader").unwrap().to_string(),
+        "Ctrl-x"
+    );
     let graph = keymap.mode_graph().unwrap();
     assert_eq!(
         graph

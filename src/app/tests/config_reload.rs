@@ -242,12 +242,18 @@ fn a_setting_read_at_startup_stays_effective_and_is_reported_as_saved() {
 #[test]
 fn a_changed_keys_section_reaches_dispatch_help_and_hints_together() {
     let (mut app, path) = editor("keys.yaml", "editor:\n  tab_width: 4\n");
-    assert_eq!(app.keymap().leader(), Key::char(' '));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        Key::char(' ')
+    );
 
     fs::write(&path, "keys:\n  variables:\n    Leader: Ctrl-x\n").unwrap();
     app.execute_command("config-reload").unwrap();
 
-    assert_eq!(app.keymap().leader(), Key::ctrl('x'));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        Key::ctrl('x')
+    );
     // Help and key hints read the same keymap dispatch does, so an actionable
     // message spells the reloaded binding rather than the built-in one.
     assert!(
@@ -260,7 +266,10 @@ fn a_changed_keys_section_reaches_dispatch_help_and_hints_together() {
     // Removing the section returns dispatch to the built-in registry.
     fs::write(&path, "editor:\n  tab_width: 4\n").unwrap();
     app.execute_command("config-reload").unwrap();
-    assert_eq!(app.keymap().leader(), Key::char(' '));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        Key::char(' ')
+    );
     fs::remove_file(path).unwrap();
 }
 

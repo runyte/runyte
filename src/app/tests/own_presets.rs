@@ -225,9 +225,9 @@ fn a_preset_over_nothing_starts_without_the_built_in_keys() {
 fn a_preset_can_set_everything_under_keys() {
     let preset = "keys:\n  \
 variables: {Leader: Ctrl-x, Window: F2}\n  \
-macros: {hello: 'ihello<Esc>', bye: 'ibye<Esc>'}\n  \
-ui: {completion: {next: [F3], previous: [F4]}}\n\
+macros: {hello: 'ihello<Esc>', bye: 'ibye<Esc>'}\n\
 key-tables:\n  \
+completion: {bind: {Any-Down: null, Any-Ctrl-n: null, F3: next, Any-Up: null, Any-Ctrl-p: null, F4: previous}}\n  \
 text-normal: {bind: {F6: {macro: hello}, F7: {macro: bye}}}\n  \
 mine: {inherits: text-normal, display-name: MINE}\n\
 buffer-types:\n  \
@@ -244,15 +244,18 @@ text: {normal: mine, select: text-select, insert: text-insert, replace: text-rep
     // The person changes one of each and keeps the rest.
     directory.write(
         "config.yaml",
-        "keys:\n  preset: mine\n  variables:\n    Leader: Ctrl-a\n  macros: {bye: 'iciao<Esc>'}\n  ui: {completion: {next: [F8]}}\nkey-tables: {mine: {display-name: OURS}, modal: {bind: {Leader f: null, Leader F: open-file-picker}}}\n",
+        "keys:\n  preset: mine\n  variables:\n    Leader: Ctrl-a\n  macros: {bye: 'iciao<Esc>'}\nkey-tables: {completion: {bind: {F3: null, F8: next}}, mine: {display-name: OURS}, modal: {bind: {Leader f: null, Leader F: open-file-picker}}}\n",
     );
     let keymap = directory.clean();
     assert!(runs(&keymap, "text-normal", "Ctrl-a g g").is_some());
     assert!(runs(&keymap, "text-normal", "Ctrl-a F").is_some());
     assert_eq!(runs(&keymap, "text-normal", "Ctrl-a f"), None);
-    let ui = crate::keymap::export::yaml(&keymap).unwrap();
-    assert!(ui.contains("F8") && ui.contains("F4"), "{ui}");
-    assert!(!ui.contains("F3"), "{ui}");
+    let ui = keymap.ui();
+    let key = |code| KeyStroke::plain(KeyCode::Function(code));
+    use crate::keymap::ui::{Action, Owner};
+    assert_eq!(ui.lookup(Owner::Completion, key(8)), Some(Action::Next));
+    assert_eq!(ui.lookup(Owner::Completion, key(4)), Some(Action::Previous));
+    assert_eq!(ui.lookup(Owner::Completion, key(3)), None);
     let graph = keymap.mode_graph().unwrap();
     let mode = graph.get(graph.id("mine").unwrap()).unwrap();
     assert_eq!(mode.display_name(), "OURS");
@@ -614,7 +617,7 @@ fn each_mistake_outside_bind_is_reported_once_with_the_file() {
         "keys:\n  preset: mine\nkey-tables: {text-normal: {bind: {F7: undo}}}\n",
         &[(
             "mine",
-            "keys:\n  variables: {Leader: g l}\n  rebind: {g d: F5}\n  macros: {bad: '<NoSuchKey>'}\n  ui: {no-such-owner: {next: [F3]}}\n  pointer: {no-such-action: [LeftDrag]}\n",
+            "keys:\n  variables: {Leader: g l}\n  rebind: {g d: F5}\n  macros: {bad: '<NoSuchKey>'}\n  ui: {completion: {next: [F3]}}\n  pointer: {no-such-action: [LeftDrag]}\n",
         )],
     );
     let (keymap, errors) = directory.compiled();

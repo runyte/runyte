@@ -49,7 +49,16 @@ fn action_binding_conflicts_roll_back_without_losing_valid_remaps() {
     );
     assert!(compiled.errors.len() >= 7, "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);
-    assert_eq!(compiled.keymap.leader().label(), "Ctrl-x");
+    assert_eq!(
+        compiled
+            .keymap
+            .variables()
+            .get("Leader")
+            .unwrap()
+            .keys
+            .to_string(),
+        "Ctrl-x"
+    );
     assert!(matches!(
         compiled
             .keymap

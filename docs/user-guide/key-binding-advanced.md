@@ -807,7 +807,7 @@ new features when you upgrade. If you want only a few keys gone, remove them wit
 | Directories, Git pages, help and other buffer types | All their keys, also the ones for moving and the menus |
 | Overlay lists, such as the buffer list | All their keys |
 | Typing in a terminal | None. Every key goes to the program, apart from the ones you bind in `typing`, `terminal-typing` or `terminal-insert`. |
-| Prompts, menus and the mouse | All of them. They are under [`keys.ui`](key-binding-reference.md#prompts-menus-and-other-controls) and [`pointer`](key-binding-reference.md#mouse-gestures). |
+| Prompts, menus and the mouse | All of them. They are in the [control tables](key-binding-reference.md#prompts-menus-and-other-controls) and [`pointer`](key-binding-reference.md#mouse-gestures), which belong to the editor. |
 
 To change the keys that stay in directories and the other buffer types, bind them in
 `modal`, or in the buffer type's own mode, such as `directory-normal`. `null` removes them.
@@ -911,7 +911,7 @@ so and uses its own keys. It also puts its own keys under a preset that builds o
 
 `:keymap-export` writes all the keys you have now to `keymap.yaml`, beside your
 configuration file: the preset's keys and your own in `key-tables`, beside the properties of
-each mode, your macros and `keys.ui`, and the mouse gestures under `pointer`. Use it to look something up,
+each mode, your macros and the entries you wrote in control tables, and the mouse gestures under `pointer`. Use it to look something up,
 or as the start of a [preset of your own](#turn-your-keys-into-a-preset). If you export
 from the Vim preset, write `preset: vim` under `keys` at the top, because the file
 doesn't say what it was made from.

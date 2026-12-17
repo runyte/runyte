@@ -221,7 +221,7 @@ fn resize_preview_cancels_on_geometry_layout_semantic_command_and_attachment_cha
 fn resize_preview_binding_remaps_drive_dispatch_and_legend() {
     let mut app = split_app();
     let config = serde_yaml::from_str(
-        "ui: {pane-resize: {move-right: [r], accept: [a], extend-right: [e]}}",
+        "control-tables: {pane-preview: {l: null, Right: null, r: move-right, Enter: null, a: accept, L: null, Shift-Right: null, e: extend-right}}",
     )
     .unwrap();
     let compiled = crate::keymap::configured::compile(&config, crate::keymap::default_keymap());
@@ -417,7 +417,7 @@ fn merge_refuses_a_single_pane_a_float_and_a_maximized_layout() {
 fn merge_preview_keys_are_remappable_and_drive_the_legend() {
     let mut app = split_app();
     let config =
-        serde_yaml::from_str("ui: {pane-merge: {extend-right: [e], accept: [a]}}").unwrap();
+        serde_yaml::from_str("control-tables: {pane-merge: {l: null, Right: null, L: null, Shift-Right: null, e: extend-right, Enter: null, a: accept}}").unwrap();
     let compiled = crate::keymap::configured::compile(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);

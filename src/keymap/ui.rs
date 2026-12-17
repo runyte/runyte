@@ -64,49 +64,48 @@
 //!   not adopted). The editor looks keys up with the conditions that hold
 //!   (`App::control_lookup`); `lookup_unconditional` serves the owners that
 //!   take no conditions.
-//! - **Variables.** An entry may be spelled with a key variable. `Leader` is
-//!   the only one; its key is supplied when an owner's candidates are built
-//!   (`keymap.leader()`). The tables that had the 0.5 leader role declare
-//!   `Leader: cancel`, unconditional in the menus, the list menus, the two
-//!   questions and `provider-overwrite`, and with `input-empty` in the
-//!   pickers, the confirmations and the plugin manager's return; the
-//!   executors supply `input-empty` from the picker's query and from
-//!   `App::space_dismisses_input_overlay`, as 0.5 did. A table drops an
-//!   inherited variable entry with `Leader: null` (`session-picker`,
-//!   `plugin-picker`, `plugin-confirmation`, decision D25); unlike a literal
-//!   `null` this removes the inherited entry and leaves the key to the
-//!   literal entries.
-//! - **Precedence.** The search runs three tiers in order, each own before
-//!   inherited and exact before `Any-`: a person's entries; then entries
-//!   spelled with a variable; then built-in literal entries. So an entry
-//!   spelled with a variable, or a person's entry, wins over every built-in
-//!   literal entry for its key, whatever table that entry is in; this is the
-//!   0.5 leader precedence, now a rule of the search rather than a pass over
-//!   its result. A variable entry may be declared *yielding*: it then applies
-//!   only where the rest of the search finds no entry written for its key.
-//!   `provider-overwrite`'s `Leader` yields, so an `Enter` leader still
-//!   accepts there (plain `Enter` is the written key of `confirmation`'s
-//!   `Any-Enter: accept`) while a `Shift-Enter` leader cancels. The plan's
-//!   design for stage 5i refuses a variable that lands on another action's
-//!   key as a conflict instead; until then this rule keeps 0.5's results.
+//! - **Variables.** An entry may be spelled with key variables
+//!   (`keys.variables`). An entry spelled with one variable alone, such as
+//!   the built-in `Leader: cancel`, takes the variable's keys when an
+//!   owner's candidates are built; per variable, the first table in the
+//!   owner's chain that declares it decides, a person's declaration before
+//!   the built-in one of the same table, and `null` there drops it and
+//!   leaves the key to the literal entries. Any other spelling expands its
+//!   variables into their keys when the entry is read. The tables that had
+//!   the 0.5 leader role declare `Leader: cancel`, unconditional in the
+//!   menus, the list menus, the questions and the confirmations (decision
+//!   D27), and with `input-empty` in the pickers, the typed confirmation
+//!   and the plugin manager's return; the executors supply `input-empty`
+//!   from the picker's query and from `App::space_dismisses_input_overlay`,
+//!   as 0.5 did. `session-picker`, `plugin-picker` and
+//!   `plugin-confirmation` keep it out (decision D25). Nothing else in the
+//!   editor knows which key the leader is. Where a moved variable breaks a
+//!   rule of a control (the text rule, one key per entry, sequences), the
+//!   built-in entry is left out of that table and the person is advised;
+//!   where it lands on keys another built-in entry is written for, in its
+//!   own table or in a nearer table the control reads, the override is
+//!   dropped, as for any conflict a variable makes: a leader on `P` would
+//!   otherwise silently stop cancelling the filesystem review, whose own
+//!   `P` deletes permanently. Over a farther table's entry the variable's
+//!   entry wins, as the menus' leader over the navigation keys.
+//! - **Precedence.** Depth comes first, as in editing tables: a table's own
+//!   entries before its parents'. Within a table a person's entries come
+//!   before the built-in ones, and exact keys before `Any-` keys. So a
+//!   person's entry wins over a built-in entry of its table for the keys it
+//!   names, including one that reaches them only through modifiers it
+//!   ignores (D26), and a child's entry shadows whatever a parent says
+//!   about its keys, a person's included.
 //! - **Origin.** Every entry is built in or a person's. Built-in entries are
 //!   declared in `defaults.rs`, belong to the editor and exist under
 //!   `keys.preset: null`; entries spelled with a variable are built in. A
-//!   person's entries come from `keys.ui` and are compiled into the owner's
-//!   candidates with origin `Person`: a listed action replaces that action's
-//!   built-in entries for that owner (`[]` removes them). A replaced
-//!   literal entry stops the search where it would have decided a key, so
-//!   the keys it resolved stay unbound rather than uncovering what they
-//!   shadowed; a replaced variable entry is left out, which gives back what
-//!   the leader covered. A person's key is exact. It takes precedence over a
-//!   built-in `Any-` entry that reaches the key only through modifiers it
-//!   ignores (`Ctrl-Enter` against `Any-Enter`, D26), and overlaps,
-//!   rejecting that owner's lists, where it equals a built-in exact entry,
-//!   the written form of an `Any-` entry (`Enter`), a non-yielding variable
-//!   entry's key or another of the person's keys. A person's key never
-//!   changes what any other key does, so a list cannot widen an approval
-//!   beyond the keys it names. `explicitly_configured` says whether a person
-//!   replaced an action; the resolved entry carries its origin.
+//!   person's entries are those of `key-tables.TABLE.bind` for a control
+//!   table, from the configuration and a preset in `presets.d`. They are
+//!   additive, and `null` removes: it matches and stops the search, so the
+//!   key does nothing there, or is typed where the control takes text. An
+//!   entry the person writes as a built-in one of the same table is written
+//!   counts as built in. `explicitly_configured` says whether a person's
+//!   entry runs an action, or removes a key that ran it; the resolved entry
+//!   carries its origin.
 //! - **Validation.** Within one table, two entries that tie for different
 //!   steps, one complete where another goes on, or a sequence whose first
 //!   key another entry can also match at a different rank (`Ctrl-x a` beside
@@ -120,14 +119,17 @@
 //!   - the owners looked up outside the input path take no conditions
 //!     (`Owner::takes_conditions`);
 //!   - typed text stays text: in a control that takes text
-//!     (`Owner::takes_text`) no literal entry uses a key that types a
-//!     character there (`Owner::structural`), at any position; the only
-//!     character-key entry allowed is a single-key entry spelled with a
-//!     variable, the leader under `input-empty`. Elsewhere no key of a
+//!     (`Owner::takes_text`) no entry that runs something uses a key that
+//!     types a character there (`Owner::structural`), at any position; the
+//!     only character-key entry allowed is one key alone under
+//!     `input-empty`, as the leader's is in a picker. Elsewhere no key of a
 //!     sequence is a choice key;
 //!   - no sequence starts with the key of a variable entry, which would hide
 //!     it;
 //!   - an approving action (`Owner::approves`) may only be a first step.
+//!
+//!   A person's entry that breaks one of these is reported with its path
+//!   and the control, and left out.
 //! - **Labels.** Hints list, per action, the spellings of the single-key,
 //!   single-step entries without `Any-`, in the order of the first table in
 //!   the owner's chain that declares a hint order for that action, and
@@ -135,9 +137,10 @@
 //!   table's entries in declaration order). A spelling is listed when the key
 //!   it names resolves to that action. So hint order no longer depends on
 //!   which table an entry is declared in, and no entry exists only to place
-//!   or hide a hint. A variable entry adds the variable's key to its action's
-//!   list and removes the spellings it hides; labels are computed with
-//!   variables applying and with them switched off.
+//!   or hide a hint. A person's entries come first in their action's list.
+//!   A variable entry adds the variable's keys to its action's list and
+//!   removes the spellings it hides; labels are computed with variables
+//!   applying and with them switched off.
 //!
 //! # Cost
 //!
@@ -161,13 +164,15 @@ pub(crate) mod legacy;
 mod prompt;
 mod session_navigation;
 
+use super::KeySequence;
 use crate::input::{KeyCode, KeyStroke, Modifiers};
 #[cfg(test)]
-pub(crate) use defaults::{Decl, TableId};
+pub(crate) use defaults::Decl;
+pub(crate) use defaults::TableId;
 use serde_yaml::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, OnceLock};
-use table::{Candidates, PersonKey, Tables, When, control_key};
+use table::{Candidates, Tables, When, control_key};
 pub use table::{Condition, Conditions};
 pub(crate) use table::{MAX_SEQUENCE, Origin, Resolution};
 
@@ -884,20 +889,6 @@ impl Action {
     }
 }
 
-/// What a control key resolves to for one owner, for tests that compare the
-/// model with the 0.5 defaults.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-struct Resolved {
-    action: Action,
-    origin: Origin,
-    /// The entry ignores modifiers beyond the ones it requires.
-    any: bool,
-    /// The key is the one the entry is written for: an exact entry's key,
-    /// or an `Any-` entry with only its required modifiers.
-    written: bool,
-}
-
 type Labels = Arc<HashMap<Action, Vec<String>>>;
 
 #[derive(Clone, Debug, Default)]
@@ -908,7 +899,8 @@ struct OwnerBindings {
     labels: Labels,
     /// Hint labels with variable entries switched off, where they differ.
     labels_without_variables: Option<Labels>,
-    /// Actions whose built-in entries a person's list replaced.
+    /// Actions a person's entry runs, or whose key a person's `null`
+    /// removed.
     configured: HashSet<Action>,
 }
 
@@ -916,99 +908,111 @@ struct OwnerBindings {
 pub struct Bindings {
     owners: HashMap<Owner, OwnerBindings>,
     window: OnceLock<super::native_window::Bindings>,
+    /// The person's entries as written, which an export writes back.
+    person: Arc<table::PersonTables>,
+    /// The built-in entries spelled with a variable that the variables in
+    /// effect leave out, by variable and table: an export writes `null` for
+    /// them, so that it reads back without the advice.
+    left_out: Arc<Vec<(Arc<str>, TableId)>>,
 }
 
 impl Default for Bindings {
     fn default() -> Self {
-        static DEFAULTS: LazyLock<Bindings> =
-            LazyLock::new(|| Bindings::with_leader(KeyStroke::char(' ')));
+        static DEFAULTS: LazyLock<Bindings> = LazyLock::new(|| {
+            Bindings::build(
+                &TABLES,
+                &table::PersonTables::default(),
+                &table::leader_keys(KeyStroke::char(' ')),
+                &HashSet::new(),
+                |owner| Bindings::built_in().owners[&owner].labels.clone(),
+            )
+        });
         DEFAULTS.clone()
     }
 }
 
-/// A person's `keys.ui` lists for one owner, as canonical keys.
-type Assignments = HashMap<Action, Vec<KeyStroke>>;
+/// The internal member of `keys` that holds the control tables a person
+/// writes under `key-tables` (`table_section` puts them there).
+pub(crate) const CONTROL_TABLES: &str = "control-tables";
+
+/// At most this many entries in one control table of a person's.
+pub(crate) const MAX_ENTRIES: usize = 256;
+
+/// A variable whose keys land on keys another entry of a built-in table is
+/// written for: the override is dropped, as for any conflict a variable
+/// makes.
+#[derive(Clone, Debug)]
+pub(crate) struct VariableConflict {
+    pub(crate) name: Arc<str>,
+    pub(crate) reason: String,
+}
+
+/// The control tables compiled for a configuration, with what was wrong.
+pub(crate) struct Compiled {
+    pub(crate) bindings: Bindings,
+    pub(crate) errors: Vec<String>,
+    pub(crate) advice: Vec<String>,
+}
 
 impl Bindings {
-    /// The built-in tables resolved for every owner, without the leader.
+    /// The built-in tables resolved for every owner, without variables.
     fn built_in() -> &'static Self {
-        static DEFAULTS: LazyLock<Bindings> =
-            LazyLock::new(|| Bindings::from_tables(&TABLES, None));
+        static DEFAULTS: LazyLock<Bindings> = LazyLock::new(|| {
+            Bindings::build(
+                &TABLES,
+                &table::PersonTables::default(),
+                &table::VariableKeys::new(),
+                &HashSet::new(),
+                |owner| Arc::new(built_in_labels(&TABLES, owner)),
+            )
+        });
         &DEFAULTS
     }
 
-    fn with_leader(leader: KeyStroke) -> Self {
-        let built_in = Self::built_in();
-        Self::build(
-            &TABLES,
-            Some(leader),
-            |owner| built_in.owners[&owner].labels.clone(),
-            None,
-        )
-    }
-
-    /// `with_leader`, with every owner checked under `leader`, as a
-    /// configured leader needs: the built-in tables are checked only with
-    /// `Space` when they are built.
-    fn with_leader_checked(leader: KeyStroke, errors: &mut Vec<String>) -> Self {
-        let built_in = Self::built_in();
-        Self::build(
-            &TABLES,
-            Some(leader),
-            |owner| built_in.owners[&owner].labels.clone(),
-            Some(errors),
-        )
-    }
-
-    /// Every owner of `tables` with `leader` as the key of `Leader`.
-    fn from_tables(tables: &Tables, leader: Option<KeyStroke>) -> Self {
-        Self::build(
-            tables,
-            leader,
-            |owner| Arc::new(built_in_labels(tables, owner)),
-            None,
-        )
-    }
-
-    /// Every owner of `tables`. With `errors`, an owner whose entries break a
-    /// rule under `leader` (the leader on the first key of one of its
-    /// sequences) is reported and keeps its entries without the leader's,
-    /// so a mistake never stops startup.
+    /// Every owner of `tables` with `person`'s entries and the variables'
+    /// keys, none of which breaks a rule any more.
     fn build(
         tables: &Tables,
-        leader: Option<KeyStroke>,
+        person: &table::PersonTables,
+        keys: &table::VariableKeys,
+        left_out: &HashSet<(Arc<str>, TableId)>,
         labels: impl Fn(Owner) -> Labels,
-        mut errors: Option<&mut Vec<String>>,
     ) -> Self {
         let mut owners = HashMap::new();
         for owner in Owner::ALL {
-            let mut owner_leader = leader;
-            let mut candidates = Candidates::build(tables, owner, leader, &[], &HashSet::new());
-            if let (Some(errors), Some(key)) = (errors.as_deref_mut(), leader)
-                && let Err(error) = candidates.check(owner)
-            {
-                errors.push(format!(
-                    "ui.{}: the leader {} cannot apply here: {error}; the leader does not cancel there",
-                    owner.name(),
-                    key.label()
-                ));
-                owner_leader = None;
-                candidates = Candidates::build(tables, owner, None, &[], &HashSet::new());
-            }
+            let candidates = Candidates::build(tables, person, owner, keys, left_out);
             owners.insert(
                 owner,
-                OwnerBindings::new(candidates, labels(owner), owner_leader, HashSet::new()),
+                OwnerBindings::new(tables, owner, candidates, labels(owner)),
             );
         }
+        let mut left_out = left_out.iter().cloned().collect::<Vec<_>>();
+        left_out.sort_by_key(|(name, table)| (*table as usize, name.clone()));
         Bindings {
             owners,
             window: OnceLock::new(),
+            person: Arc::new(person.clone()),
+            left_out: Arc::new(left_out),
         }
+    }
+
+    /// Bindings over test tables, the leader on `leader`.
+    #[cfg(test)]
+    fn for_test_tables(tables: &Tables, leader: KeyStroke) -> Self {
+        Self::build(
+            tables,
+            &table::PersonTables::default(),
+            &table::leader_keys(leader),
+            &HashSet::new(),
+            |owner| Arc::new(built_in_labels(tables, owner)),
+        )
     }
 
     /// The built-in tables with some tables' entries replaced, checked with
     /// `Space` as built-in tables are, then built under `leader` as a
-    /// configured leader is, reporting into `errors`.
+    /// configured leader is, reporting into `errors`: an owner whose
+    /// entries break a rule under `leader` keeps its entries without the
+    /// leader's.
     #[cfg(test)]
     pub(crate) fn with_test_entries_reported(
         entries: &[(TableId, &'static [Decl])],
@@ -1037,26 +1041,33 @@ impl Bindings {
         Ok(Self::for_tables(&tables, leader))
     }
 
-    /// `for_tables`, checked under `leader` as a configured leader is.
+    /// `for_tables`, with the entries spelled with `Leader` left out where
+    /// `leader` breaks a rule, reported into `errors`, and a conflict the
+    /// leader makes reported there too.
     #[cfg(test)]
     pub(crate) fn for_tables_checked(
         tables: &Tables,
         leader: KeyStroke,
         errors: &mut Vec<String>,
     ) -> Self {
-        Self::build(
-            tables,
-            Some(leader),
-            |owner| Arc::new(built_in_labels(tables, owner)),
-            Some(errors),
-        )
+        let keys = table::leader_keys(leader);
+        let person = table::PersonTables::default();
+        let mut left_out = HashSet::new();
+        let mut advice = Vec::new();
+        if let Some(conflict) = settle(tables, &person, &keys, &mut left_out, errors, &mut advice) {
+            errors.push(conflict.reason);
+        }
+        errors.append(&mut advice);
+        Self::build(tables, &person, &keys, &left_out, |owner| {
+            Arc::new(built_in_labels(tables, owner))
+        })
     }
 
     /// Bindings over test tables: the seam through which tests give a
     /// control sequences, steps and conditions.
     #[cfg(test)]
     pub(crate) fn for_tables(tables: &Tables, leader: KeyStroke) -> Self {
-        Self::from_tables(tables, Some(leader))
+        Self::for_test_tables(tables, leader)
     }
 
     /// The built-in tables with some tables' parents and then entries
@@ -1079,24 +1090,29 @@ impl Bindings {
         Ok(Self::for_tables(&tables, leader))
     }
 
-    pub(super) fn export(&self) -> Value {
-        let mut owners = std::collections::BTreeMap::new();
-        for (&owner, bindings) in &self.owners {
-            let mut actions = std::collections::BTreeMap::new();
-            for action in &bindings.configured {
-                let mut labels = bindings.labels.get(action).cloned().unwrap_or_default();
-                labels.sort();
-                actions.insert(action.name(), labels);
-            }
-            if !actions.is_empty() {
-                owners.insert(owner.name(), actions);
-            }
-        }
-        serde_yaml::to_value(owners).expect("string mappings")
+    /// The built-in tables with `leader` as the key of `Leader`, as
+    /// `keys.variables` gives it, for tests.
+    #[cfg(test)]
+    pub(crate) fn with_leader(leader: KeyStroke) -> Self {
+        let mut variables = super::variables::Variables::fallback();
+        variables = variables
+            .layer(&[("Leader".into(), leader.label())], true)
+            .0;
+        compile(None, &variables)
+            .expect("the leader conflicts with no built-in entry")
+            .bindings
     }
 
-    /// Whether a person's `keys.ui` list replaced this action's built-in
-    /// entries, including with an empty list.
+    /// The person's control tables as they are written, table by table in
+    /// declaration order, each entry as its `bind` writes it: what an export
+    /// writes under `key-tables`. Built-in entries belong to the editor and
+    /// are not written.
+    pub(super) fn export(&self) -> Vec<(&'static str, serde_yaml::Mapping)> {
+        export::tables(&self.person, &self.left_out)
+    }
+
+    /// Whether a person's entry runs this action for this owner, or removes
+    /// a key that ran it.
     pub fn explicitly_configured(&self, owner: Owner, action: Action) -> bool {
         self.owners[&owner].configured.contains(&action)
     }
@@ -1135,27 +1151,27 @@ impl Bindings {
             .and_then(|candidate| candidate.action)
     }
 
-    /// The 0.5 view of the leader: with its entries applying, or with them
-    /// switched off as a whole. Tests only: the editor evaluates conditions
-    /// (`App::control_lookup`).
+    /// `lookup` with the entries spelled with a variable alone switched
+    /// off, for the reference dump: what a key does that no variable entry
+    /// decides.
     #[cfg(test)]
-    pub fn lookup_with_leader(
-        &self,
-        owner: Owner,
-        key: KeyStroke,
-        leader_active: bool,
-    ) -> Option<Action> {
-        self.single(owner, key, Self::leader_view(leader_active))
+    pub fn lookup_without_variables(&self, owner: Owner, key: KeyStroke) -> Option<Action> {
+        self.single(owner, key, When::WITHOUT_VARIABLES)
             .and_then(|candidate| candidate.action)
     }
 
-    #[cfg(test)]
-    fn leader_view(leader_active: bool) -> When {
-        if leader_active {
-            When::ALL
-        } else {
-            When::WITHOUT_VARIABLES
-        }
+    /// The title a person gave the keys pending at `owner`, if they gave
+    /// one: `{ menu: TITLE }` on that prefix in a table of the owner's
+    /// chain, the nearest first.
+    pub(crate) fn title(&self, owner: Owner, keys: &[KeyStroke]) -> Option<&str> {
+        let keys = keys.iter().map(|key| control_key(*key)).collect::<Vec<_>>();
+        TABLES.chain(owner).into_iter().find_map(|id| {
+            self.person
+                .titles
+                .iter()
+                .find(|title| title.table == id && title.keys == keys)
+                .map(|title| &*title.title)
+        })
     }
 
     /// The action and the origin of the entry that decides `key`, with
@@ -1261,18 +1277,6 @@ impl Bindings {
             .single(control_key(key), when)
     }
 
-    #[cfg(test)]
-    fn resolved(&self, owner: Owner, key: KeyStroke) -> Option<Resolved> {
-        let key = control_key(key);
-        self.single(owner, key, When::ALL)
-            .map(|candidate| Resolved {
-                action: candidate.action.expect("a deciding entry has an action"),
-                origin: candidate.origin,
-                any: candidate.first.any,
-                written: candidate.first.written(key),
-            })
-    }
-
     /// Whether the entry that decides `key` also ignores modifiers it does
     /// not require, so that `key` with Shift added is the same entry.
     pub(crate) fn ignores_extra_modifiers(&self, owner: Owner, key: KeyStroke) -> bool {
@@ -1370,21 +1374,21 @@ impl Bindings {
     }
 
     pub fn label(&self, owner: Owner, action: Action) -> String {
-        self.label_with_leader(owner, action, true)
+        self.label_with_variables(owner, action, true)
     }
     /// Compact titles name a bounded subset of effective aliases; the full
     /// action legend can still use `label` to show every authored spelling.
     pub fn compact_label(&self, owner: Owner, action: Action, aliases: usize) -> String {
-        self.compact_label_with_leader(owner, action, aliases, true)
+        self.compact_label_with_variables(owner, action, aliases, true)
     }
-    pub fn compact_label_with_leader(
+    pub fn compact_label_with_variables(
         &self,
         owner: Owner,
         action: Action,
         aliases: usize,
-        leader_active: bool,
+        variables_apply: bool,
     ) -> String {
-        self.labels(owner, leader_active)
+        self.labels(owner, variables_apply)
             .get(&action)
             .filter(|keys| !keys.is_empty())
             .map_or_else(
@@ -1392,8 +1396,13 @@ impl Bindings {
                 |keys| keys[..keys.len().min(aliases.max(1))].join("/"),
             )
     }
-    pub fn label_with_leader(&self, owner: Owner, action: Action, leader_active: bool) -> String {
-        self.labels(owner, leader_active)
+    pub fn label_with_variables(
+        &self,
+        owner: Owner,
+        action: Action,
+        variables_apply: bool,
+    ) -> String {
+        self.labels(owner, variables_apply)
             .get(&action)
             .filter(|keys| !keys.is_empty())
             .map_or_else(|| "unbound".into(), |keys| keys.join("/"))
@@ -1451,10 +1460,10 @@ impl Bindings {
             labels.join("/")
         }
     }
-    fn labels(&self, owner: Owner, leader_active: bool) -> &HashMap<Action, Vec<String>> {
+    fn labels(&self, owner: Owner, variables_apply: bool) -> &HashMap<Action, Vec<String>> {
         let bindings = &self.owners[&owner];
         match &bindings.labels_without_variables {
-            Some(labels) if !leader_active => labels,
+            Some(labels) if !variables_apply => labels,
             _ => &bindings.labels,
         }
     }
@@ -1495,9 +1504,6 @@ pub(crate) fn table_rows() -> Vec<String> {
             if let Some(condition) = entry.when {
                 row.push_str(&format!(" | when {}", condition.name()));
             }
-            if entry.yields {
-                row.push_str(" | yields to an entry written for its key");
-            }
             rows.push(row);
         }
     }
@@ -1507,13 +1513,14 @@ pub(crate) fn table_rows() -> Vec<String> {
 /// Every single control key `candidates` bind, with the first step, under
 /// every condition and with variables applying.
 fn enumerate(candidates: &Candidates) -> Vec<(KeyStroke, Action)> {
-    enumerate_codes(candidates, candidates.codes())
+    enumerate_codes_when(candidates, candidates.codes(), When::ALL)
 }
 
-/// `enumerate` over the keys of some key codes only.
-fn enumerate_codes(
+/// `enumerate` over the keys of some key codes only, under `when`.
+fn enumerate_codes_when(
     candidates: &Candidates,
     codes: impl IntoIterator<Item = KeyCode>,
+    when: When,
 ) -> Vec<(KeyStroke, Action)> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
@@ -1523,7 +1530,7 @@ fn enumerate_codes(
             let key = control_key(KeyStroke::new(code, modifiers));
             if seen.insert(key)
                 && let Some(action) = candidates
-                    .single(key, When::ALL)
+                    .single(key, when)
                     .and_then(|candidate| candidate.action)
             {
                 found.push((key, action));
@@ -1582,229 +1589,368 @@ fn built_in_labels(tables: &Tables, owner: Owner) -> HashMap<Action, Vec<String>
 
 impl OwnerBindings {
     /// An owner's bindings from its candidates and the labels of its
-    /// literal entries, with the labels the leader's entry changes.
-    fn new(
-        candidates: Candidates,
-        labels: Labels,
-        leader: Option<KeyStroke>,
-        configured: HashSet<Action>,
-    ) -> Self {
-        let leader_key = leader.map(control_key);
-        let applies = leader_key.and_then(|key| {
-            candidates
-                .single(key, When::ALL)
-                .filter(|candidate| candidate.variable)
-                .and_then(|candidate| Some((key, candidate.action?)))
-        });
-        let Some((leader_key, leader_action)) = applies else {
+    /// built-in literal entries: a person's spellings first, every spelling
+    /// listed only where its key does what it says, and the keys of the
+    /// variable entries added.
+    fn new(tables: &Tables, owner: Owner, candidates: Candidates, built_in: Labels) -> Self {
+        let variables = candidates.all().any(|candidate| candidate.variable);
+        let person = candidates
+            .all()
+            .any(|candidate| candidate.origin == Origin::Person);
+        let configured = if person {
+            configured(tables, owner, &candidates)
+        } else {
+            HashSet::new()
+        };
+        if !variables && !person {
             return Self {
                 candidates: Arc::new(candidates),
-                labels,
+                labels: built_in,
                 labels_without_variables: None,
                 configured,
             };
-        };
-        let leader = leader.expect("a leader key");
-        let without = labels.clone();
-        let mut labels = (*labels).clone();
-        let resolves_to = |source: &str, action| {
-            KeyStroke::parse(source).is_ok_and(|key| {
-                candidates
-                    .single(control_key(key), When::ALL)
-                    .is_some_and(|found| found.action == Some(action))
-            })
-        };
-        for (&action, sources) in labels.iter_mut() {
-            sources.retain(|source| resolves_to(source, action));
         }
-        // A default spelling can stand for a legacy modifier family. If
-        // the leader masks its usual spelling, advertise a surviving exact
-        // key rather than claiming that the entire action is unbound.
-        let unlisted = labels
-            .iter()
-            .filter(|(_, sources)| sources.is_empty())
-            .map(|(action, _)| *action)
-            .collect::<HashSet<_>>();
-        if !unlisted.is_empty() {
-            // Only the key codes of entries for those actions can hold one.
-            let codes = candidates
-                .all()
-                .filter(|candidate| {
-                    candidate
-                        .action
-                        .is_some_and(|action| unlisted.contains(&action))
-                })
-                .map(|candidate| candidate.first.key.code)
-                .collect::<HashSet<_>>();
-            let keys = enumerate_codes(&candidates, codes);
-            for (&action, sources) in labels.iter_mut() {
-                if sources.is_empty() {
-                    let mut alternatives = keys
-                        .iter()
-                        .filter(|(_, found)| *found == action)
-                        .map(|(key, _)| key.label())
-                        .filter(|label| resolves_to(label, action))
-                        .collect::<Vec<_>>();
-                    alternatives.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
-                    if let Some(label) = alternatives.into_iter().next() {
-                        sources.push(label);
-                    }
-                }
-            }
-        }
-        let sources = labels.entry(leader_action).or_default();
-        if !sources
-            .iter()
-            .any(|source| KeyStroke::parse(source).is_ok_and(|key| control_key(key) == leader_key))
-        {
-            sources.push(leader.canonical_for_binding().label());
-        }
+        let labels = Arc::new(labels_in(&candidates, &built_in, When::ALL));
+        let labels_without_variables =
+            variables.then(|| Arc::new(labels_in(&candidates, &built_in, When::WITHOUT_VARIABLES)));
         Self {
             candidates: Arc::new(candidates),
-            labels: Arc::new(labels),
-            labels_without_variables: Some(without),
+            labels,
+            labels_without_variables,
             configured,
         }
     }
+}
 
-    /// The owner's bindings with a person's lists and the leader applied.
-    fn compile(
-        owner: Owner,
-        assignments: &Assignments,
-        leader: KeyStroke,
-    ) -> Result<OwnerBindings, String> {
-        let replaced = assignments.keys().copied().collect::<HashSet<_>>();
-        // What the built-in literal entries decide once the replaced
-        // actions' entries stop the search.
-        let built_in = Candidates::build(&TABLES, owner, None, &[], &replaced);
-        let leader_entry = TABLES
-            .variable(owner, table::Variable::Leader)
-            .and_then(|(_, entry)| Some((entry.action?, entry.yields)))
-            .filter(|(action, _)| !replaced.contains(action));
-        if let Some((_, yields)) = leader_entry
-            && !yields
-            && assignments.values().any(|keys| {
-                keys.iter()
-                    .any(|key| control_key(*key) == control_key(leader))
-            })
+/// What `explicitly_configured` reads for an owner: the actions a person's
+/// entry runs, and those a person's `null` takes a key away from.
+fn configured(tables: &Tables, owner: Owner, candidates: &Candidates) -> HashSet<Action> {
+    let built_in = tables.resolver(owner);
+    let mut configured = HashSet::new();
+    for candidate in candidates
+        .all()
+        .filter(|candidate| candidate.origin == Origin::Person)
+    {
+        if candidate.action.is_some() {
+            configured.extend(candidate.steps());
+        } else if candidate.rest.is_empty()
+            && let Some(action) = built_in
+                .resolve(candidate.first.key)
+                .and_then(|entry| entry.action)
         {
-            return Err("overlapping action bindings".into());
+            configured.insert(action);
         }
-        let mut person = Vec::new();
-        let mut taken = HashSet::new();
-        for (&action, keys) in assignments {
-            for &key in keys {
-                let key = control_key(key);
-                // A person's key is exact, and an exact entry wins over an
-                // `Any-` entry that reaches the key only through modifiers
-                // it ignores. It overlaps a built-in exact entry, the written
-                // form of an `Any-` entry, and another of the person's keys.
-                if !taken.insert(key)
-                    || built_in
-                        .single(key, When::ALL)
-                        .is_some_and(|found| found.first.written(key))
-                {
-                    return Err("overlapping action bindings".into());
-                }
-                person.push(PersonKey { key, action });
-            }
-        }
-        let mut labels = (*Bindings::built_in().owners[&owner].labels).clone();
-        for (&action, keys) in assignments {
-            labels.insert(action, keys.iter().map(|key| key.label()).collect());
-        }
-        let candidates = Candidates::build(&TABLES, owner, Some(leader), &person, &replaced);
-        candidates.check(owner)?;
-        Ok(OwnerBindings::new(
-            candidates,
-            Arc::new(labels),
-            Some(leader),
-            replaced,
-        ))
     }
+    configured
 }
 
-pub(super) fn compile(
-    section: Option<&Value>,
-    leader: KeyStroke,
-    errors: &mut Vec<String>,
-) -> Bindings {
-    let mut result = if leader == KeyStroke::char(' ') {
-        Bindings::default()
-    } else {
-        Bindings::with_leader_checked(leader, errors)
+/// The hint labels of an owner under `when` (see "Labels").
+fn labels_in(
+    candidates: &Candidates,
+    built_in: &HashMap<Action, Vec<String>>,
+    when: When,
+) -> HashMap<Action, Vec<String>> {
+    let resolves_to = |source: &str, action| {
+        KeyStroke::parse(source).is_ok_and(|key| {
+            candidates
+                .single(control_key(key), when)
+                .is_some_and(|found| found.action == Some(action))
+        })
     };
-    let Some(section) = section else {
-        return result;
-    };
-    result.window = OnceLock::new();
-    let Some(owners) = section.as_mapping() else {
-        errors.push("ui rejected: expected owner mappings".into());
-        return result;
-    };
-    if owners.len() > 64 {
-        errors.push("ui rejected: too many owners".into());
-        return result;
-    }
-    for (name, mapping) in owners {
-        let Some(owner) = Owner::ALL
-            .into_iter()
-            .find(|owner| Some(owner.name()) == name.as_str())
-        else {
-            errors.push("ui rejected: unknown owner".into());
-            continue;
-        };
-        let parsed = (|| -> Result<OwnerBindings, String> {
-            let mapping = mapping.as_mapping().ok_or("expected action mappings")?;
-            if mapping.len() > owner.actions().len() {
-                return Err("too many actions".into());
-            }
-            let mut assignments = HashMap::new();
-            for (name, value) in mapping {
-                let action = owner
-                    .actions()
-                    .iter()
-                    .copied()
-                    .find(|a| Some(a.name()) == name.as_str())
-                    .ok_or("unknown action")?;
-                let keys = value
-                    .as_sequence()
-                    .ok_or("expected a list of keys; use [] to unbind")?;
-                if keys.len() > 32 {
-                    return Err("at most 32 keys per action".into());
-                }
-                let mut parsed = Vec::new();
-                for key in keys {
-                    let source = key.as_str().ok_or("keys must be strings")?;
-                    if source.len() > 64 {
-                        return Err("key spelling exceeds 64 bytes".into());
-                    }
-                    let key = KeyStroke::parse(source)?.canonical_for_binding();
-                    if owner.structural(key) {
-                        return Err("key belongs to structural text or a menu choice".into());
-                    }
-                    // `Shift-Tab` and `BackTab` are one key.
-                    if parsed
-                        .iter()
-                        .any(|parsed| control_key(*parsed) == control_key(key))
-                    {
-                        return Err("duplicate normalized key".into());
-                    }
-                    parsed.push(key);
-                }
-                assignments.insert(action, parsed);
-            }
-            OwnerBindings::compile(owner, &assignments, leader)
-        })();
-        match parsed {
-            Ok(candidate) => {
-                result.owners.insert(owner, candidate);
-            }
-            Err(error) => errors.push(format!(
-                "ui.{} rejected: {error}; defaults retained",
-                owner.name()
-            )),
+    let mut labels = built_in.clone();
+    // A person's single keys come first, nearest table first.
+    let mut person = candidates
+        .all()
+        .filter(|candidate| {
+            candidate.origin == Origin::Person
+                && !candidate.variable
+                && candidate.rest.is_empty()
+                && candidate.then.is_empty()
+        })
+        .filter_map(|candidate| Some((candidate.action?, candidate)))
+        .collect::<Vec<_>>();
+    // In the order written, nearest table first.
+    person.sort_by_key(|(_, candidate)| match candidate.source {
+        table::Source::Person(source) => source,
+        _ => usize::MAX,
+    });
+    person.sort_by_key(|(_, candidate)| candidate.group().0);
+    for (action, candidate) in person.into_iter().rev() {
+        let label = candidate.label();
+        let sources = labels.entry(action).or_default();
+        if !sources.contains(&label) {
+            sources.insert(0, label);
         }
     }
-    result
+    for (&action, sources) in labels.iter_mut() {
+        sources.retain(|source| resolves_to(source, action));
+    }
+    // A default spelling can stand for a legacy modifier family. If an
+    // entry masks its usual spelling, advertise a surviving exact key
+    // rather than claiming that the entire action is unbound.
+    let unlisted = labels
+        .iter()
+        .filter(|(_, sources)| sources.is_empty())
+        .map(|(action, _)| *action)
+        .collect::<HashSet<_>>();
+    if !unlisted.is_empty() {
+        // Only the key codes of entries for those actions can hold one.
+        let codes = candidates
+            .all()
+            .filter(|candidate| {
+                candidate
+                    .action
+                    .is_some_and(|action| unlisted.contains(&action))
+            })
+            .map(|candidate| candidate.first.key.code)
+            .collect::<HashSet<_>>();
+        let keys = enumerate_codes_when(candidates, codes, when);
+        for (&action, sources) in labels.iter_mut() {
+            if sources.is_empty() {
+                let mut alternatives = keys
+                    .iter()
+                    .filter(|(_, found)| *found == action)
+                    .map(|(key, _)| key.label())
+                    .filter(|label| resolves_to(label, action))
+                    .collect::<Vec<_>>();
+                alternatives.sort_by(|a, b| a.len().cmp(&b.len()).then(a.cmp(b)));
+                if let Some(label) = alternatives.into_iter().next() {
+                    sources.push(label);
+                }
+            }
+        }
+    }
+    // The keys of the variable entries that decide them.
+    if when.variables {
+        let mut variables = candidates
+            .all()
+            .filter(|candidate| candidate.variable)
+            .filter_map(|candidate| Some((candidate.action?, candidate)))
+            .collect::<Vec<_>>();
+        variables.sort_by_key(|(_, candidate)| candidate.group());
+        for (action, candidate) in variables {
+            let keys = candidate.keys().map(|key| key.key).collect::<Vec<_>>();
+            let decides = matches!(
+                candidates.resolve(&keys, when),
+                Resolution::Bound(found) if found.variable && found.action == Some(action)
+            );
+            if !decides || !candidate.then.is_empty() {
+                continue;
+            }
+            let label = candidate.label();
+            let sources = labels.entry(action).or_default();
+            if !sources.iter().any(|source| {
+                KeySequence::parse(source).is_ok_and(|sequence| {
+                    sequence
+                        .as_slice()
+                        .iter()
+                        .map(|key| control_key(*key))
+                        .eq(keys.iter().copied())
+                })
+            }) {
+                sources.push(label);
+            }
+        }
+    }
+    labels
 }
+
+/// Every built-in variable entry an owner's chain declares that `keys`
+/// leave out, until none breaks a rule; a person's entry that breaks one
+/// is reported and taken out of `person`. Returns the variable whose keys
+/// land on another entry's, which the caller drops.
+#[cfg(test)]
+fn settle(
+    tables: &Tables,
+    person: &table::PersonTables,
+    keys: &table::VariableKeys,
+    left_out: &mut HashSet<(Arc<str>, TableId)>,
+    errors: &mut Vec<String>,
+    advice: &mut Vec<String>,
+) -> Option<VariableConflict> {
+    let mut person = person.clone();
+    settle_person(tables, &mut person, keys, left_out, errors, advice)
+}
+
+/// [`settle`], taking the person's entries that break a rule out of
+/// `person` itself.
+fn settle_person(
+    tables: &Tables,
+    person: &mut table::PersonTables,
+    keys: &table::VariableKeys,
+    left_out: &mut HashSet<(Arc<str>, TableId)>,
+    errors: &mut Vec<String>,
+    advice: &mut Vec<String>,
+) -> Option<VariableConflict> {
+    // Each pass takes one entry out, so the passes are bounded by the
+    // entries there are.
+    let bound = person.sources.len() + TableId::ALL.len() + 1;
+    for _ in 0..bound {
+        let failure = Owner::ALL.into_iter().find_map(|owner| {
+            Candidates::build(tables, person, owner, keys, left_out)
+                .check(owner)
+                .err()
+                .map(|failure| (owner, failure))
+        });
+        let (owner, failure) = failure?;
+        // The person's latest entry among those blamed goes.
+        if let Some(source) = failure
+            .sources
+            .iter()
+            .filter_map(|source| match source {
+                table::Source::Person(source) => Some(*source),
+                _ => None,
+            })
+            .max()
+        {
+            let (table, spelling) = person.sources[source].clone();
+            let control = if table_owner_name(table) == owner.name() {
+                String::new()
+            } else {
+                format!("in {}, ", owner.name())
+            };
+            errors.push(format!(
+                "{}: {control}{}",
+                super::table_section::key_path(table.name(), &spelling),
+                failure.reason
+            ));
+            person.remove(source);
+            continue;
+        }
+        let variable = failure.sources.iter().find_map(|source| match source {
+            table::Source::Variable(name, table) => Some((name.clone(), *table)),
+            _ => None,
+        });
+        let Some((name, table)) = variable else {
+            // Built-in entries alone always stand; nothing to take out.
+            errors.push(format!(
+                "control tables could not be checked: {}: {failure}",
+                owner.name()
+            ));
+            return None;
+        };
+        let spelled = keys
+            .get(&name)
+            .map(|keys| {
+                keys.iter()
+                    .map(|key| key.label())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        if failure.conflict {
+            return Some(VariableConflict {
+                reason: format!(
+                    "{name} in control table {} would be {spelled}, where {}",
+                    table.name(),
+                    failure.reason
+                ),
+                name,
+            });
+        }
+        left_out.insert((name.clone(), table));
+        // The person's own entry for the same keys in that table says what
+        // is wanted there.
+        let written = person.sources.iter().any(|(id, spelling)| {
+            *id == table
+                && (spelling.as_ref() == name.as_ref()
+                    || KeySequence::parse(spelling).is_ok_and(|sequence| {
+                        keys.get(&name).is_some_and(|keys| {
+                            sequence
+                                .as_slice()
+                                .iter()
+                                .map(|key| control_key(*key))
+                                .eq(keys.iter().map(|key| control_key(*key)))
+                        })
+                    }))
+        });
+        if !written {
+            let control = if table_owner_name(table) == owner.name() {
+                String::new()
+            } else {
+                format!("in {}, ", owner.name())
+            };
+            advice.push(format!(
+                "{name} in control table {} would be {spelled}: {control}{}; the entry was left out. \
+                 Write {name}: null in {} to leave it out yourself, or bind another key there",
+                table.name(),
+                failure.reason,
+                super::table_section::keys_path(table.name())
+            ));
+        }
+    }
+    None
+}
+
+/// The name of the owner a table stands for when one owner has it, so that
+/// a report names the control only where it adds something.
+fn table_owner_name(table: TableId) -> &'static str {
+    table.name()
+}
+
+/// The keys of the variables the entries in effect are spelled with alone.
+fn variable_keys(
+    variables: &super::variables::Variables,
+    person: &table::PersonTables,
+) -> table::VariableKeys {
+    let mut names = TABLES
+        .variable_names()
+        .map(Arc::from)
+        .collect::<HashSet<Arc<str>>>();
+    names.extend(
+        person
+            .variable_entries()
+            .map(|(_, entry)| entry.variable.clone()),
+    );
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let keys = variables.get(&name)?.keys.as_slice().into();
+            Some((name, keys))
+        })
+        .collect()
+}
+
+/// The control tables a configuration writes, `key-tables.TABLE.bind` for a
+/// control table (`CONTROL_TABLES` under `keys` holds them), over the
+/// built-in ones, with the variables in effect. A mistake leaves out the
+/// entry, or the table, it is in; `Err` is a variable that lands on keys
+/// another entry of a built-in table is written for.
+pub(crate) fn compile(
+    section: Option<&Value>,
+    variables: &super::variables::Variables,
+) -> Result<Compiled, VariableConflict> {
+    let mut errors = Vec::new();
+    let mut advice = Vec::new();
+    let mut person = parse::tables(section, variables, &mut errors, &mut advice);
+    let keys = variable_keys(variables, &person);
+    if person.is_empty() && keys == table::leader_keys(KeyStroke::char(' ')) {
+        return Ok(Compiled {
+            bindings: Bindings::default(),
+            errors,
+            advice,
+        });
+    }
+    let mut left_out = HashSet::new();
+    if let Some(conflict) = settle_person(
+        &TABLES,
+        &mut person,
+        &keys,
+        &mut left_out,
+        &mut errors,
+        &mut advice,
+    ) {
+        return Err(conflict);
+    }
+    let bindings = Bindings::build(&TABLES, &person, &keys, &left_out, |owner| {
+        Bindings::built_in().owners[&owner].labels.clone()
+    });
+    Ok(Compiled {
+        bindings,
+        errors,
+        advice,
+    })
+}
+
+mod export;
+mod parse;

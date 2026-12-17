@@ -536,7 +536,7 @@ impl App {
                 .chain(answer_key(false))
                 .collect::<Vec<_>>()
                 .join("/");
-            let cancel = self.keymap.ui().compact_label_with_leader(
+            let cancel = self.keymap.ui().compact_label_with_variables(
                 crate::keymap::ui::Owner::TreeDelete,
                 crate::keymap::ui::Action::Cancel,
                 1,

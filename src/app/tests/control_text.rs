@@ -168,7 +168,7 @@ fn validation_keeps_text_out_of_sequences_and_approval_first() {
         let error = Bindings::with_test_entries(&[], &[(id, TEXT)], KeyStroke::char(' '))
             .err()
             .unwrap();
-        assert!(error.contains("text or a choice"), "{error}");
+        assert!(error.contains("types text here"), "{error}");
     }
     // A prompt's and a typed confirmation's accept approve: never a later
     // step.

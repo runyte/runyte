@@ -216,11 +216,17 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
             serde_yaml::to_value(entries).map_err(|e| e.to_string())?,
         );
     }
+    // The control tables a person wrote, each entry as written.
+    for (name, entries) in map.ui.export() {
+        written
+            .entry(name.into())
+            .or_default()
+            .insert("bind".into(), Value::Mapping(entries));
+    }
     document.insert(
         "key-tables".into(),
         serde_yaml::to_value(written).map_err(|e| e.to_string())?,
     );
-    keys.insert("ui".into(), map.ui.export());
     // The effective pointer tables, built-in entries included, with null for
     // a built-in entry that was removed.
     document.insert("pointer".into(), map.pointer.export());
@@ -448,6 +454,20 @@ mod tests {
             original.keymap.pointer.masks(),
             loaded.keymap.pointer.masks()
         );
+        // The control tables read back to the same keys.
+        for owner in super::super::ui::Owner::ALL {
+            let keys = |map: &Keymap| {
+                map.ui()
+                    .keys(owner)
+                    .collect::<std::collections::HashSet<_>>()
+            };
+            assert_eq!(
+                keys(&original.keymap),
+                keys(&loaded.keymap),
+                "{}",
+                owner.name()
+            );
+        }
         assert_eq!(first, yaml(&loaded.keymap).unwrap());
     }
     #[test]
@@ -802,11 +822,25 @@ key-tables:
       F2: list-next
       Down: list-previous
       Up: null
+  context-launcher:
+    bind:
+      Tab: null
+  command-prompt:
+    bind:
+      F12: cancel
+      Any-F11: [first, next]
+  list-actions:
+    bind:
+      Ctrl-F2: { menu: Moves }
+      Ctrl-F2 F3: [next, next]
+  picker:
+    bind:
+      x: { steps: [cancel], when: input-empty }
+  confirmation:
+    bind:
+      Leader: null
 keys:
   variables: { Leader: Ctrl-x, Window: Ctrl-z, Tools: Leader t }
-  ui:
-    context-launcher: {open-actions: []}
-    command-prompt: {cancel: [F12]}
 pointer:
   pane: { Alt-LeftDrag: null, Alt-RightDrag: pane-move }
   media: { Ctrl-LeftDrag: ignore }

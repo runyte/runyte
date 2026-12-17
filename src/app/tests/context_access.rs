@@ -549,12 +549,14 @@ fn configure_review(app: &mut App, source: &str) {
 #[test]
 fn configured_context_review_acceptance_requires_fresh_presented_physical_input() {
     for accept in ["F8", "Esc", "Ctrl-F8"] {
+        // `Esc` is written once: for accept, in place of its cancel.
+        let esc = if accept == "Esc" { "" } else { "Esc: null, " };
         for accept_selected in [false, true] {
             let mut app = ready();
             configure_review(
                 &mut app,
                 &format!(
-                    "ui: {{context-review: {{accept: [{accept}], cancel: [F10], next: [F6], previous: [F5], toggle-selection: [F7]}}}}"
+                    "control-tables: {{context-review: {{Enter: null, {esc}Down: null, Up: null, Tab: null, Any-BackTab: null, {accept}: accept, F10: cancel, F6: next, F5: previous, F7: toggle-selection}}}}"
                 ),
             );
             app.context_ui.surface.as_mut().unwrap().accept_selected = accept_selected;
@@ -586,7 +588,9 @@ fn configured_context_review_acceptance_requires_fresh_presented_physical_input(
         let mut app = ready();
         configure_review(
             &mut app,
-            &format!("ui: {{context-review: {{accept: [{accept}], cancel: [F10]}}}}"),
+            &format!(
+                "control-tables: {{context-review: {{Enter: null, {esc}{accept}: accept, F10: cancel}}}}"
+            ),
         );
         app.note_context_frame(40, 12, 2);
         app.note_context_presented(2);
@@ -606,7 +610,7 @@ fn configured_review_scroll_actions_replace_inherited_motions_without_granting_a
     let mut app = long_grant(41);
     configure_review(
         &mut app,
-        "ui: {context-review: {page-down: [F2], page-up: [F3], half-page-down: [F4], half-page-up: [F5], first: [F6], last: [F7], accept: [F8]}}",
+        "control-tables: {context-review: {PageDown: null, Ctrl-f: null, 'z PageDown': null, 'z Ctrl-f': null, 'Z PageDown': null, 'Z Ctrl-f': null, F2: page-down, PageUp: null, Ctrl-b: null, 'z PageUp': null, 'z Ctrl-b': null, 'Z PageUp': null, 'Z Ctrl-b': null, F3: page-up, Ctrl-d: null, 'z Ctrl-d': null, 'Z Ctrl-d': null, F4: half-page-down, Ctrl-u: null, 'z Ctrl-u': null, 'Z Ctrl-u': null, F5: half-page-up, Home: null, 'g g': null, F6: first, End: null, G: null, 'g e': null, F7: last, Enter: null, F8: accept}}",
     );
     present(&mut app, 1);
     for (key, top) in [(2, 11), (4, 16), (5, 11), (3, 0), (7, 30), (6, 0)] {
@@ -638,7 +642,7 @@ fn configured_review_scroll_actions_replace_inherited_motions_without_granting_a
     );
     configure_review(
         &mut app,
-        "ui: {context-review: {first: [], last: [], half-page-down: []}}",
+        "control-tables: {context-review: {Home: null, 'g g': null, End: null, G: null, 'g e': null, Ctrl-d: null, 'z Ctrl-d': null, 'Z Ctrl-d': null}}",
     );
     press(&mut app, KeyCode::End);
     app.handle_input(InputEvent::Key(KeyStroke::ctrl('d')))
@@ -727,7 +731,7 @@ fn configured_review_keys_and_a_spent_prefix() {
     let mut app = long_grant(41);
     configure_review(
         &mut app,
-        "ui: {context-review: {accept: [F8], cancel: [F10], half-page-up: [F5]}}",
+        "control-tables: {context-review: {Enter: null, F8: accept, Esc: null, F10: cancel, Ctrl-u: null, 'z Ctrl-u': null, 'Z Ctrl-u': null, F5: half-page-up}}",
     );
     present(&mut app, 1);
     let pending = |app: &App| {

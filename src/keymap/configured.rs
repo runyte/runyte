@@ -1103,14 +1103,18 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             advice: Vec::new(),
         };
     };
-    // These owners do not inherit the leader. Their ownership policy can be
-    // checked before the variables are resolved; all UI diagnostics are
-    // reported once after the final leader is known.
-    let input_policy = super::ui::compile(section.get("ui"), built_in.leader(), &mut Vec::new());
-    let defer_policy = input_policy.input_policy_configured();
     // The configuration's variables over the preset's.
     let preset_variables = built_in.variables().clone();
     let (layered, rejected) = preset_variables.layer(&parsed.variables, true);
+    // The control tables' entries for the editor's pending sequence and the
+    // key hints decide which keys the editing tables may take. Their
+    // ownership policy is checked before the variables are resolved; every
+    // control table diagnostic is reported once they are.
+    let controls = section.get(super::ui::CONTROL_TABLES);
+    let input_policy = super::ui::compile(controls, &layered)
+        .map(|compiled| compiled.bindings)
+        .unwrap_or_default();
+    let defer_policy = input_policy.input_policy_configured();
     errors.extend(
         rejected
             .into_iter()
@@ -1135,6 +1139,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
 
     let passes_allowed = overrides.count() + 2;
     let mut passes = 0;
+    let mut compiled_controls = None;
     let resolution = loop {
         passes += 1;
         let candidate = expand(&overrides.current, base);
@@ -1183,7 +1188,30 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             continue;
         }
         if violations.is_empty() {
-            break candidate;
+            // A variable that lands on another entry of a built-in control
+            // table conflicts there as it would in an editing table.
+            match super::ui::compile(controls, &overrides.current) {
+                Ok(compiled) => {
+                    compiled_controls = Some(compiled);
+                    break candidate;
+                }
+                Err(conflict)
+                    if overrides
+                        .current
+                        .get(&conflict.name)
+                        .is_some_and(|variable| variable.configured) =>
+                {
+                    errors.push(overrides.restore(conflict.name, &conflict.reason));
+                    continue;
+                }
+                Err(conflict) => {
+                    errors.push(format!(
+                        "control tables rejected: {}; the built-in entries were kept",
+                        conflict.reason
+                    ));
+                    break candidate;
+                }
+            }
         }
 
         let mut provenance = Provenance::new();
@@ -1251,7 +1279,12 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
     keymap.macros = super::macros::compile(section.get("macros"), &mut errors);
     keymap.overrides = base.overrides.clone();
     keymap.rebuild_lookup_index();
-    keymap.ui = super::ui::compile(section.get("ui"), keymap.leader(), &mut errors);
+    let mut control_advice = Vec::new();
+    if let Some(compiled) = compiled_controls {
+        keymap.ui = compiled.bindings;
+        errors.extend(compiled.errors);
+        control_advice = compiled.advice;
+    }
     let keymap = if keymap.overrides.1.is_some() {
         super::named::apply(section.get("bind"), keymap, &mut errors, defer_policy, flow)
     } else {
@@ -1281,10 +1314,11 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         return compiled;
     }
     let mut advice = left_out;
+    advice.append(&mut control_advice);
     advice.extend(unused_variables(
         keymap.variables(),
         &parsed.variables,
-        section.get("bind"),
+        &[section.get("bind"), controls],
     ));
     advice.extend(menus_the_person_hides(&keymap, &preset_exact));
     advice.extend(keys_the_preset_hides(&keymap));
@@ -1317,14 +1351,19 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
             // source so edits depending on released keys are validated again;
             // unrelated UI owners and binding edits retain their usual rollback.
             let mut retry = section.clone();
-            if let Some(ui) = retry.get_mut("ui").and_then(Value::as_mapping_mut) {
-                ui.remove("grammar-prefix");
-                ui.remove("key-hints");
+            if let Some(tables) = retry
+                .get_mut(super::ui::CONTROL_TABLES)
+                .and_then(Value::as_mapping_mut)
+            {
+                tables.remove("prefix");
             }
             let mut compiled = compile_checked(&retry, built_in, flow);
             compiled.errors.insert(
                 0,
-                format!("ui.grammar-prefix/ui.key-hints rejected; defaults restored: {conflict}"),
+                format!(
+                    "{} rejected; the built-in entries were restored: {conflict}",
+                    super::table_section::keys_path("prefix")
+                ),
             );
             return compiled;
         }
@@ -1361,6 +1400,7 @@ fn parse_section(section: &Value, errors: &mut Vec<String>) -> Option<Parsed> {
                 | "pointer"
                 | "ui"
                 | "scopes"
+                | super::ui::CONTROL_TABLES
         ) {
             errors.push(format!("keys section rejected: unknown member {key:?}"));
             return None;
@@ -1453,7 +1493,7 @@ const UNUSED_VARIABLE: &str = " is not used by any key, menu title or other vari
 fn unused_variables(
     variables: &Variables,
     declared: &[(String, String)],
-    bind: Option<&Value>,
+    tables: &[Option<&Value>],
 ) -> Vec<String> {
     // What the keys of the tables and the preset's variables use is used,
     // and so is what a used variable uses. A variable only an unused one
@@ -1467,9 +1507,9 @@ fn unused_variables(
         .filter(|(_, variable)| variable.preset)
         .map(|(name, _)| name)
         .collect::<Vec<_>>();
-    for table in bind
-        .and_then(Value::as_mapping)
-        .into_iter()
+    for table in tables
+        .iter()
+        .filter_map(|tables| tables.and_then(Value::as_mapping))
         .flat_map(Mapping::values)
         .filter_map(Value::as_mapping)
     {
@@ -3080,7 +3120,7 @@ mod tests {
         let compiled = compile_configuration(&config, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_eq!(
-            compiled.keymap.leader(),
+            compiled.keymap.variables().single_key("Leader").unwrap(),
             crate::input::KeyStroke::plain(KeyCode::Function(12))
         );
         assert_eq!(
@@ -3349,7 +3389,10 @@ mod tests {
         let value: Value = serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap();
         let compiled = compile(&value, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
-        assert_eq!(compiled.keymap.leader(), Key::ctrl('x'));
+        assert_eq!(
+            compiled.keymap.variables().single_key("Leader").unwrap(),
+            Key::ctrl('x')
+        );
         let found = |keys: &str| match compiled
             .keymap
             .lookup(Mode::Normal, &KeySequence::parse(keys).unwrap())
@@ -3375,7 +3418,10 @@ mod tests {
     #[test]
     fn malformed_sections_are_non_fatal() {
         let compiled = compile(&Value::Bool(true), default_keymap());
-        assert_eq!(compiled.keymap.leader(), Key::char(' '));
+        assert_eq!(
+            compiled.keymap.variables().single_key("Leader").unwrap(),
+            Key::char(' ')
+        );
         assert_eq!(compiled.errors.len(), 1);
     }
 
@@ -3393,7 +3439,10 @@ mod tests {
         ] {
             let compiled = configured(source);
             assert!(!compiled.errors.is_empty(), "accepted {source}");
-            assert_eq!(compiled.keymap.leader(), Key::char(' '));
+            assert_eq!(
+                compiled.keymap.variables().single_key("Leader").unwrap(),
+                Key::char(' ')
+            );
             validate::assert_valid(&compiled.keymap);
             for mode in [Mode::Normal, Mode::Select] {
                 let mut grammar = RunyteGrammar::default();
@@ -3421,7 +3470,10 @@ mod tests {
             "keys: {variables: {Leader: Ctrl-x}}\nkey-tables: {text-normal: {bind: {'F12 Esc e': open-explorer, F10: open-file-picker}}}",
         );
         assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
-        assert_eq!(compiled.keymap.leader(), Key::ctrl('x'));
+        assert_eq!(
+            compiled.keymap.variables().single_key("Leader").unwrap(),
+            Key::ctrl('x')
+        );
         assert!(matches!(
             compiled.keymap.lookup(Mode::Normal, &KeySequence::parse("F10").unwrap()),
             Lookup::Exact(binding) if binding.target == BindingTarget::Editor(EditorCommand::OpenFilePicker)
@@ -3525,7 +3577,10 @@ mod tests {
             "keys: {variables: {Leader: Ctrl-x}}\nkey-tables: {text-normal: {bind: {Space: directory-open}}}\n",
         );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
-        assert_eq!(compiled.keymap.leader(), Key::ctrl('x'));
+        assert_eq!(
+            compiled.keymap.variables().single_key("Leader").unwrap(),
+            Key::ctrl('x')
+        );
         assert!(matches!(
             compiled.keymap.lookup(Mode::Normal, &KeySequence::parse("Space").unwrap()),
             Lookup::Exact(binding) if binding.target == BindingTarget::Editor(crate::command::EditorCommand::OpenExplorer)
@@ -3601,7 +3656,10 @@ mod tests {
         );
 
         let collision = configured("keys: {variables: {Leader: q}}\n");
-        assert_eq!(collision.keymap.leader(), Key::char(' '));
+        assert_eq!(
+            collision.keymap.variables().single_key("Leader").unwrap(),
+            Key::char(' ')
+        );
         assert!(
             collision.errors.iter().any(|error| error
                 .starts_with("keys.variables.Leader rejected; the preset's Space was restored: ")),
@@ -3676,14 +3734,24 @@ mod tests {
         ] {
             let compiled = configured(source);
             assert!(!compiled.errors.is_empty(), "{source}");
-            assert_eq!(compiled.keymap.leader(), Key::char(' '));
+            assert_eq!(
+                compiled.keymap.variables().single_key("Leader").unwrap(),
+                Key::char(' ')
+            );
         }
 
         // A leader of several keys is fine; the list's entry for it, which
         // would have filter text, is left out with advice.
         let typed = configured("keys:\n  variables: {Leader: Space e}\n");
         assert_eq!(typed.errors, [""; 0]);
-        assert_eq!(typed.advice.len(), 1, "{:?}", typed.advice);
+        assert!(
+            typed
+                .advice
+                .iter()
+                .all(|line| line.starts_with("Leader in ")),
+            "{:?}",
+            typed.advice
+        );
         assert!(
             typed.advice[0]
                 .starts_with("Leader in table list would be Space e: Space is filter text")
@@ -3694,7 +3762,10 @@ mod tests {
             bound.errors,
             ["keys.variables.Long rejected: expected 1 through 8 keys"]
         );
-        assert_eq!(bound.keymap.leader(), Key::ctrl('x'));
+        assert_eq!(
+            bound.keymap.variables().single_key("Leader").unwrap(),
+            Key::ctrl('x')
+        );
 
         let resolved_bound = configured(
             "keys:\n  variables: {Leader: Ctrl-x, Deep: F13 a b c d e f g}\nkey-tables: {text-normal: {bind: {Deep x: move-left, Deep: {menu: Mine}}}}\n",
@@ -3706,7 +3777,14 @@ mod tests {
                 "key-tables.text-normal.bind.Deep: no key of table text-normal or of a table that inherits it begins with F13 a b c d e f g; the title is left out",
             ]
         );
-        assert_eq!(resolved_bound.keymap.leader(), Key::ctrl('x'));
+        assert_eq!(
+            resolved_bound
+                .keymap
+                .variables()
+                .single_key("Leader")
+                .unwrap(),
+            Key::ctrl('x')
+        );
 
         // An override that makes the preset's own keys too long is left out,
         // and the preset's keys come back.
@@ -3764,7 +3842,10 @@ mod tests {
                 "keys.variables.Tools is not used by any key, menu title or other variable",
             ]
         );
-        assert_eq!(compiled.keymap.leader(), Key::char(' '));
+        assert_eq!(
+            compiled.keymap.variables().single_key("Leader").unwrap(),
+            Key::char(' ')
+        );
         // A variable that another uses is used.
         let chained = configured(
             "keys: {variables: {Base: F5, Tools: Base t}}\nkey-tables: {text-normal: {bind: {Tools a: select-all}}}\n",
@@ -3787,7 +3868,11 @@ mod tests {
             override_uses.advice
         );
         assert_eq!(
-            override_uses.keymap.leader(),
+            override_uses
+                .keymap
+                .variables()
+                .single_key("Leader")
+                .unwrap(),
             Key::plain(KeyCode::Function(12))
         );
     }
@@ -3979,12 +4064,22 @@ mod tests {
         let compiled = configured("keys: {variables: {Leader: F12 x}}\n");
         assert_eq!(compiled.errors, [""; 0]);
         assert_eq!(
-            compiled.advice,
-            [
-                "Leader in table list would be F12 x: x is filter text in a list, so an entry of several keys can't have it; the entry was left out. \
-                 Write Leader: null in key-tables.list.bind to leave it out yourself, or bind another key there"
-            ]
+            compiled.advice[0],
+            "Leader in table list would be F12 x: x is filter text in a list, so an entry of several keys can't have it; the entry was left out. \
+             Write Leader: null in key-tables.list.bind to leave it out yourself, or bind another key there"
         );
+        // So it is in the control tables where `x` is text or a choice, and
+        // in those that take one key per entry.
+        assert!(
+            compiled.advice[1..]
+                .iter()
+                .all(|line| line.starts_with("Leader in control table ")),
+            "{:?}",
+            compiled.advice
+        );
+        assert!(compiled.advice.iter().any(|line| line.starts_with(
+            "Leader in control table picker would be F12 x: in file-picker, a key of this entry types text here"
+        )));
         let sequence = KeySequence::parse("F12 x").unwrap();
         assert!(matches!(
             compiled.keymap.list_lookup(BindingScope::Global, &sequence),
@@ -3994,6 +4089,14 @@ mod tests {
             binding.sequence.as_slice().starts_with(sequence.as_slice())
                 && binding.modes.contains(&Mode::Normal)
         }));
+        // The advice about the list table alone.
+        fn list_advice(compiled: &CompiledKeymap) -> Vec<&String> {
+            compiled
+                .advice
+                .iter()
+                .filter(|line| line.starts_with("Leader in table "))
+                .collect()
+        }
         // The person's own entry for those keys in that table, written with
         // the variable or without it, says nothing more is needed; one that
         // binds them is checked as their own.
@@ -4002,7 +4105,7 @@ mod tests {
                 "keys: {{variables: {{Leader: F12 x}}}}\nkey-tables: {{list: {{bind: {{{entry}}}}}}}\n"
             ));
             assert_eq!(compiled.errors, [""; 0], "{entry}");
-            assert_eq!(compiled.advice, [""; 0], "{entry}");
+            assert_eq!(list_advice(&compiled), [""; 0], "{entry}");
             assert!(matches!(
                 compiled.keymap.list_lookup(BindingScope::Global, &sequence),
                 Lookup::NoMatch
@@ -4017,12 +4120,12 @@ mod tests {
                 "key-tables.list.bind.Leader: x is filter text in a list, so an entry of several keys can't have it"
             ]
         );
-        assert_eq!(compiled.advice, [""; 0]);
+        assert_eq!(list_advice(&compiled), [""; 0]);
         // In another table it does not answer for this one.
         let compiled = configured(
             "keys: {variables: {Leader: F12 x}}\nkey-tables: {session-manager: {bind: {Leader: null}}}\n",
         );
-        assert_eq!(compiled.advice.len(), 1, "{:?}", compiled.advice);
+        assert_eq!(list_advice(&compiled).len(), 1, "{:?}", compiled.advice);
     }
 
     #[test]
@@ -4100,7 +4203,10 @@ mod tests {
             "keys: !mine {preset: vim, variables: {Leader: F12}}\nkey-tables: {text-normal: {bind: {F6: save}}}\n",
         );
         assert_eq!(compiled.errors, [super::super::table_section::TAGGED_KEYS]);
-        assert_eq!(compiled.keymap.leader(), Key::char(' '));
+        assert_eq!(
+            compiled.keymap.variables().single_key("Leader").unwrap(),
+            Key::char(' ')
+        );
         // The Runyte preset, not the Vim preset the tagged section names.
         assert!(
             compiled
