@@ -956,11 +956,11 @@ the keys of its own control table, not the Normal table: `PageUp`/`Ctrl-b`,
 `PageDown`/`Ctrl-f`, `Ctrl-u`, `Ctrl-d`, `g g`, `G`, `g e`, `Home`, `End`, and
 the page keys of the `z` and `Z` view menus (`z Ctrl-d` and so on), so a
 rebound Normal motion does not move it. A key that does not continue a pending
-prefix only spends it, and no sequence reaches the accept key or the option
-keys `x r n 1 2` (`revoke`, `toggle-remember`, `next-identity`, `toggle-read`,
-`toggle-write`), which are entries a person can move but never use in a
-sequence; `revoke` decides, so it is only ever a binding's first step, and a
-replayed or recording macro never runs it. Pointer input
+prefix only spends it. No sequence reaches the accept key or the option keys
+`x r n 1 2`. These run `revoke`, `toggle-remember`, `next-identity`,
+`toggle-read` and `toggle-write`. They are entries a person can move, but never
+use in a sequence. `revoke` decides, so it is only ever a binding's first step.
+A replayed or recording macro never runs it. Pointer input
 neither scrolls nor approves. Enter applies the selected choice only through the
 existing native presentation checks; Escape closes without applying. The control
 table `context-review` can rebind these review actions; its footer and dispatch use
