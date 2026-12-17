@@ -486,9 +486,9 @@ they follow when you change the leader or the window key.
 With the Vim preset, pick keys that Vim doesn't use. `Ctrl-a` and `Ctrl-x`, for
 example, change the number under the caret there.
 
-Besides opening its menu, the leader closes things, and `Z` stays active after a key, so
-`Z j j j` scrolls three times. The leader does this through ordinary entries, which
-you can see and change. Only `Z` has a job built into the editor.
+Two prefixes do more than open a menu. The leader also closes menus, lists and
+confirmations, through ordinary entries that you can see and change. `Z` stays active
+after a key, so `Z j j j` scrolls three times. That job is built into the editor.
 
 #### The leader
 
@@ -517,7 +517,8 @@ preset and without one.
   and is reported. If you want `Space` to run an action, give `Leader` another key
   first.
 - It can be several keys. If one of them types, such as `x` in `F12 x`, the entries in
-  `list` and `picker` are left out, because that key is filter text there. The leader
+  `list`, `picker` and a few other tables are left out, because that key is filter
+  text there. The leader
   works everywhere else. The `Key bindings` notification tells you so at the info
   level, one line for each table. To stop it, write `Leader: null` in those tables.
 - If the leader's new keys already close or confirm something in a control, such as

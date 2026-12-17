@@ -1110,3 +1110,21 @@ state before this stage.
   from the `plugin-manager-actions` table.
 - Known and left: startup in a debug build is about 1.3 ms slower than
   before this stage; a release measurement belongs to stage 8.
+
+Stage 7 (the guide), 2026-12-17:
+
+- The limits of control tables are one section of the key binding
+  reference, "Limits of control tables": the single-key controls with the
+  reason the code reports for each (`Owner::single_key_reason`), steps that
+  are the control's own actions, approving as the first step, the keys that
+  stay input, and option keys. `plugin-path-completion` is listed there too,
+  though its reason is not one of D20's.
+- "Migrating to 0.6" follows what a 0.5 file has, member by member, with the
+  report of each removed member, then the renamed tables and the keys that
+  behave differently. A test loads every 0.6 example on the page, mouse
+  gestures included, and requires a report for every 0.5 configuration.
+- The guide's diagrams in the website repository: `roles-and-modes`,
+  `key-lookup` and `keymap-steps` redrawn for the new names and variables,
+  and `key-tables` and `key-resolution` added.
+- "View" for a buffer type is gone from the welcome page, contextual help,
+  describe-key, the action picker's filter and a few refusals.
