@@ -272,7 +272,7 @@ impl Tables {
     /// identity and input policy. Keep this cache local to one binding revision.
     pub fn all_indices(&self, bindings: &[Binding]) -> Vec<(ModeId, Vec<usize>)> {
         let owners: HashSet<_> = bindings.iter().flat_map(Binding::owners).collect();
-        let mut resolved = HashMap::new();
+        let mut effective = EffectiveIndices::new(self, bindings);
         self.graph
             .modes()
             .map(|(mode, _)| {
@@ -294,16 +294,30 @@ impl Tables {
                             || entry.parent().is_none()
                     })
                     .expect("chain includes a root");
-                let indices = resolved
-                    .entry(owner)
-                    .or_insert_with(|| self.indices(bindings, owner))
-                    .clone();
-                (mode, indices)
+                (mode, effective.get(owner).to_vec())
             })
             .collect()
     }
 
     pub fn indices(&self, bindings: &[Binding], mode: ModeId) -> Vec<usize> {
+        self.effective(bindings, mode, |name| {
+            bindings
+                .iter()
+                .enumerate()
+                .filter(|(_, binding)| binding.owned_by(name))
+                .map(|(index, _)| index)
+                .collect()
+        })
+    }
+
+    /// The indices of the bindings `mode` reads, given those each table
+    /// owns, in their order in `bindings`.
+    fn effective(
+        &self,
+        bindings: &[Binding],
+        mode: ModeId,
+        owned: impl Fn(&str) -> Vec<usize>,
+    ) -> Vec<usize> {
         #[cfg(test)]
         WORK.with(|work| work.indices.set(work.indices.get() + 1));
         let mut seen = HashSet::new();
@@ -314,13 +328,12 @@ impl Tables {
             if let Some(removed) = self.removed.get(name) {
                 seen.extend(removed.iter());
             }
-            let mut own = bindings
-                .iter()
-                .enumerate()
+            let mut own = owned(name)
+                .into_iter()
+                .map(|index| (index, &bindings[index]))
                 .filter(|(_, binding)| {
-                    binding.owned_by(name)
-                        && (!binding.retained_default
-                            || self.graph.chain(mode).any(|ancestor| ancestor == id))
+                    !binding.retained_default
+                        || self.graph.chain(mode).any(|ancestor| ancestor == id)
                 })
                 .collect::<Vec<_>>();
             own.sort_by_key(|(_, binding)| binding.role);
@@ -337,6 +350,59 @@ impl Tables {
             leaves.extend(added);
         }
         result
+    }
+}
+
+/// The effective table of each mode over one list of bindings, each computed
+/// once. The bindings are grouped by the tables that own them first, so a
+/// mode's table reads the bindings of the tables in its chain rather than
+/// every binding once per table.
+pub(super) struct EffectiveIndices<'a> {
+    tables: &'a Tables,
+    bindings: &'a [Binding],
+    /// The bindings each table owns, in their order in `bindings`.
+    owned: HashMap<&'a str, Vec<usize>>,
+    computed: HashMap<ModeId, Vec<usize>>,
+}
+
+impl<'a> EffectiveIndices<'a> {
+    pub fn new(tables: &'a Tables, bindings: &'a [Binding]) -> Self {
+        let mut owned = HashMap::<&str, Vec<usize>>::new();
+        for (index, binding) in bindings.iter().enumerate() {
+            for owner in binding.owners() {
+                let indices = owned.entry(owner).or_default();
+                // A table named twice owns the binding once.
+                if indices.last() != Some(&index) {
+                    indices.push(index);
+                }
+            }
+        }
+        Self {
+            tables,
+            bindings,
+            owned,
+            computed: HashMap::new(),
+        }
+    }
+
+    pub fn tables(&self) -> &'a Tables {
+        self.tables
+    }
+
+    pub fn bindings(&self) -> &'a [Binding] {
+        self.bindings
+    }
+
+    /// The indices of the bindings `mode` reads, as [`Tables::indices`].
+    pub fn get(&mut self, mode: ModeId) -> &[usize] {
+        if !self.computed.contains_key(&mode) {
+            let owned = &self.owned;
+            let indices = self.tables.effective(self.bindings, mode, |name| {
+                owned.get(name).cloned().unwrap_or_default()
+            });
+            self.computed.insert(mode, indices);
+        }
+        &self.computed[&mode]
     }
 }
 
@@ -618,6 +684,7 @@ pub(super) fn apply(
             Err(failure) => *failure,
         };
         let tables = candidate.overrides.1.as_ref().expect("named graph");
+        let mut effective_tables = EffectiveIndices::new(tables, &candidate.bindings);
         let mut rejected = false;
         // Without the person's keys that are rejected here, a preset's key may
         // no longer be in conflict. It is dropped only if none of them is.
@@ -635,7 +702,7 @@ pub(super) fn apply(
                         .named_mode
                         .or_else(|| tables.mode_for(violation.mode, violation.scope))
                         .is_some_and(|id| {
-                            let effective = tables.indices(&candidate.bindings, id);
+                            let effective = effective_tables.get(id);
                             if let Some(binding) = effective
                                 .iter()
                                 .map(|&index| &candidate.bindings[index])
@@ -1140,7 +1207,8 @@ fn apply_candidate(
                 })
         })
         .collect::<Vec<_>>();
-    candidate.namespaces = namespaces
+    let mut views = super::effective::Views::new(&candidate.bindings, &candidate.overrides);
+    let namespaces = namespaces
         .into_iter()
         .flat_map(|namespace| {
             namespace
@@ -1148,8 +1216,9 @@ fn apply_candidate(
                 .iter()
                 .copied()
                 .flat_map(|mode| {
-                    let reachable = |scope| {
-                        candidate.bindings_for_scope(mode, scope).any(|binding| {
+                    let mut reachable = |scope| {
+                        views.indices(mode, scope).into_iter().any(|index| {
+                            let binding = &candidate.bindings[index];
                             binding.sequence.len() > namespace.sequence.len()
                                 && binding.sequence.starts_with(&namespace.sequence)
                         })
@@ -1181,6 +1250,7 @@ fn apply_candidate(
         })
         .chain(titled)
         .collect();
+    candidate.namespaces = namespaces;
     let violations = super::validate::with_input_policy(
         &candidate.bindings,
         &candidate.namespaces,
@@ -1308,6 +1378,16 @@ impl MenuIndex {
         bindings: &[Binding],
         titles: impl IntoIterator<Item = (ModeId, &'a KeySequence)>,
     ) -> Self {
+        Self::with(&mut EffectiveIndices::new(tables, bindings), titles)
+    }
+
+    /// [`MenuIndex::new`] over the effective tables of `effective`.
+    pub(super) fn with<'a>(
+        effective: &mut EffectiveIndices<'_>,
+        titles: impl IntoIterator<Item = (ModeId, &'a KeySequence)>,
+    ) -> Self {
+        let tables = effective.tables();
+        let bindings = effective.bindings();
         let modes = tables.graph.modes().map(|(id, _)| id).collect::<Vec<_>>();
         let words = modes.len().div_ceil(64).max(1);
         let mut opened = HashMap::new();
@@ -1321,10 +1401,10 @@ impl MenuIndex {
         let exact = reads
             .keys()
             .map(|&table| {
-                let keys = tables
-                    .indices(bindings, table)
-                    .into_iter()
-                    .map(|index| bindings[index].sequence.clone())
+                let keys = effective
+                    .get(table)
+                    .iter()
+                    .map(|&index| bindings[index].sequence.clone())
                     .collect();
                 (table, keys)
             })
@@ -1340,7 +1420,7 @@ impl MenuIndex {
             if !relevant {
                 continue;
             }
-            for index in tables.indices(bindings, mode) {
+            for &index in effective.get(mode) {
                 let keys = bindings[index].sequence.as_slice();
                 for length in 1..keys.len() {
                     if let Some(bits) = opened.get_mut(&keys[..length]) {

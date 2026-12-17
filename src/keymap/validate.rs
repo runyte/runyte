@@ -94,10 +94,11 @@ pub(super) fn broken_aliases(
     overrides: &super::effective::Overrides,
 ) -> HashSet<(KeySequence, KeySequence)> {
     let mut views: HashMap<(Mode, BindingScope), Vec<usize>> = HashMap::new();
+    let mut effective = super::effective::Views::new(bindings, overrides);
     alias_violations(bindings, overrides, |mode, scope| {
         views
             .entry((mode, scope))
-            .or_insert_with(|| super::effective::indices(bindings, overrides, mode, scope))
+            .or_insert_with(|| effective.indices(mode, scope))
             .iter()
             .map(|&index| &bindings[index])
             .collect::<Vec<_>>()
@@ -183,6 +184,7 @@ pub(super) fn with_input_policy(
     policy: Option<&super::ui::Bindings>,
 ) -> Vec<Violation> {
     let mut violations = Vec::new();
+    let mut effective_views = super::effective::Views::new(bindings, overrides);
     if let Some(tables) = &overrides.1 {
         let mut owners = HashSet::new();
         for binding in bindings {
@@ -201,17 +203,19 @@ pub(super) fn with_input_policy(
             }
         }
         for (id, mode) in tables.graph.modes() {
-            let effective = tables.indices(bindings, id);
-            let exact: HashSet<_> = effective
+            let effective = effective_views.named(id);
+            // By their keys, which every sequence holds canonical, so that a
+            // prefix is copied only when it is a conflict.
+            let exact: HashSet<&[super::Key]> = effective
                 .iter()
-                .map(|&index| &bindings[index].sequence)
+                .map(|&index| bindings[index].sequence.as_slice())
                 .collect();
-            for &index in &effective {
+            for &index in effective {
                 let binding = &bindings[index];
                 for length in 1..binding.sequence.len() {
-                    let prefix =
-                        KeySequence::new(binding.sequence.as_slice()[..length].iter().copied());
-                    if exact.contains(&prefix) {
+                    let keys = &binding.sequence.as_slice()[..length];
+                    if exact.contains(keys) {
+                        let prefix = KeySequence::new(keys.iter().copied());
                         // The table both keys are written in, where there is
                         // one, rather than the first table that reads them.
                         let table = effective
@@ -260,7 +264,8 @@ pub(super) fn with_input_policy(
                 .copied()
                 .filter(|binding| binding.visible_in(mode, scope))
                 .collect::<Vec<_>>();
-            let effective = super::effective::indices(bindings, overrides, mode, scope)
+            let effective = effective_views
+                .indices(mode, scope)
                 .into_iter()
                 .map(|index| &bindings[index])
                 .collect::<Vec<_>>();
@@ -363,18 +368,16 @@ pub(super) fn with_input_policy(
                 }
             }
 
-            let mut proper_prefixes = HashMap::new();
+            let mut proper_prefixes: HashMap<&[super::Key], &KeySequence> = HashMap::new();
             for binding in &effective {
                 for length in 1..binding.sequence.len() {
                     proper_prefixes
-                        .entry(KeySequence::new(
-                            binding.sequence.as_slice()[..length].iter().copied(),
-                        ))
-                        .or_insert_with(|| binding.sequence.clone());
+                        .entry(&binding.sequence.as_slice()[..length])
+                        .or_insert(&binding.sequence);
                 }
             }
             for binding in &effective {
-                if let Some(longer) = proper_prefixes.get(&binding.sequence) {
+                if let Some(&longer) = proper_prefixes.get(binding.sequence.as_slice()) {
                     let longer_binding = effective.iter().find(|other| other.sequence == *longer);
                     let pair = std::iter::once(*binding)
                         .chain(longer_binding.copied())
@@ -439,9 +442,11 @@ pub(super) fn with_input_policy(
                 Some((tables.graph.id(namespace.table.as_deref()?)?, namespace))
             })
             .collect::<Vec<_>>();
-        let index = super::named::MenuIndex::new(
-            tables,
-            bindings,
+        let super::effective::Views::Named(effective) = &mut effective_views else {
+            unreachable!("the views of a named graph");
+        };
+        let index = super::named::MenuIndex::with(
+            effective,
             titled
                 .iter()
                 .map(|(table, namespace)| (*table, &namespace.sequence)),

@@ -63,6 +63,43 @@ impl Overrides {
     }
 }
 
+/// The effective views of one list of bindings. Under a named graph many
+/// buffer types and roles are in one mode, whose effective table is computed
+/// once for all of them.
+pub(super) enum Views<'a> {
+    Named(super::named::EffectiveIndices<'a>),
+    Legacy(&'a [Binding], &'a Overrides),
+}
+
+impl<'a> Views<'a> {
+    pub fn new(bindings: &'a [Binding], overrides: &'a Overrides) -> Self {
+        match &overrides.1 {
+            Some(tables) => Self::Named(super::named::EffectiveIndices::new(tables, bindings)),
+            None => Self::Legacy(bindings, overrides),
+        }
+    }
+
+    /// [`indices`] of `mode` in `scope`.
+    pub fn indices(&mut self, mode: Mode, scope: BindingScope) -> Vec<usize> {
+        match self {
+            Self::Named(effective) => effective
+                .tables()
+                .mode_for(mode, scope)
+                .map(|id| effective.get(id).to_vec())
+                .unwrap_or_default(),
+            Self::Legacy(bindings, overrides) => indices(bindings, overrides, mode, scope),
+        }
+    }
+
+    /// The effective table of mode `id` of the named graph.
+    pub fn named(&mut self, id: super::mode_graph::ModeId) -> &[usize] {
+        match self {
+            Self::Named(effective) => effective.get(id),
+            Self::Legacy(..) => &[],
+        }
+    }
+}
+
 pub(super) fn indices(
     bindings: &[Binding],
     overrides: &Overrides,
