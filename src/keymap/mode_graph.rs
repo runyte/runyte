@@ -105,6 +105,8 @@ pub(crate) fn readable_label(text: &str) -> bool {
 pub(crate) const READABLE_LABEL: &str =
     "1 through 64 bytes, with a visible character and no control or invisible format characters";
 pub const MAX_INHERITANCE_DEPTH: usize = 64;
+/// The mistakes one compile spells out; the rest are counted.
+pub const MAX_REPORTED_MISTAKES: usize = 32;
 pub const MAX_BINDING_IMPORTS: usize = 64;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -501,6 +503,13 @@ impl ModeGraph {
     /// Compile only after preset and user declarations have been layered.
     /// A binding table implicitly declares its mode, including an empty table.
     /// Entry targets alone do not make a misspelt mode valid (decision 22).
+    ///
+    /// Every mistake is reported, joined by `; `, so the report does not
+    /// depend on the order of lines in a file: first each table's own name
+    /// and properties, table by table in name order, then the checks below
+    /// one by one, each in the order of table or buffer-type names. At most
+    /// `MAX_REPORTED_MISTAKES` are spelled out. The table count is the one
+    /// limit that stops at once.
     pub fn compile(
         declarations: &Definitions,
         binding_modes: &[&str],
@@ -511,9 +520,9 @@ impl ModeGraph {
         if declarations.len() > MAX_MODES || binding_modes.len() > MAX_MODES {
             return Err(format!("at most {MAX_MODES} tables"));
         }
+        let mut errors = Vec::new();
         let mut definitions = declarations.clone();
         for &name in binding_modes {
-            valid_name(name)?;
             definitions.entry(name.to_owned()).or_default();
             if definitions.len() > MAX_MODES {
                 return Err(format!("at most {MAX_MODES} tables"));
@@ -530,17 +539,40 @@ impl ModeGraph {
             ..Self::default()
         };
         for (name, properties) in &definitions {
-            valid_name(name)?;
+            if let Err(reason) = valid_name(name) {
+                errors.push(reason);
+            }
             if properties
                 .display_name
                 .as_ref()
                 .is_some_and(|name| !readable_label(name))
             {
-                return Err(format!(
+                errors.push(format!(
                     "{} must be {READABLE_LABEL}",
                     super::table_section::property_path(name, "display-name")
                 ));
             }
+            let after_each = properties
+                .after_each
+                .as_ref()
+                .filter(|v| !v.is_null())
+                .map(|value| {
+                    let steps: Vec<super::step::StepDef> = serde_yaml::from_value(value.clone())
+                        .map_err(|e| {
+                            format!(
+                                "{}: {e}",
+                                super::table_section::property_path(name, "after-each")
+                            )
+                        })?;
+                    let program = super::step::compile(&steps, 0, false)?;
+                    program.validate_structure().map_err(str::to_owned)?;
+                    Ok::<_, String>(program)
+                })
+                .transpose()
+                .unwrap_or_else(|reason| {
+                    errors.push(reason);
+                    None
+                });
             let id = ModeId {
                 graph: graph.generation,
                 index: graph.modes.len(),
@@ -551,23 +583,7 @@ impl ModeGraph {
                 parent: None,
                 binding_tables: Vec::new(),
                 unbound_keys: properties.unbound_keys.unwrap_or_default(),
-                after_each: properties
-                    .after_each
-                    .as_ref()
-                    .filter(|v| !v.is_null())
-                    .map(|value| {
-                        let steps: Vec<super::step::StepDef> =
-                            serde_yaml::from_value(value.clone()).map_err(|e| {
-                                format!(
-                                    "{}: {e}",
-                                    super::table_section::property_path(name, "after-each")
-                                )
-                            })?;
-                        let program = super::step::compile(&steps, 0, false)?;
-                        program.validate_structure().map_err(str::to_owned)?;
-                        Ok::<_, String>(program)
-                    })
-                    .transpose()?,
+                after_each,
                 authored: properties.clone(),
                 display_name: properties.display_name.clone(),
             });
@@ -575,53 +591,33 @@ impl ModeGraph {
         for (name, properties) in &definitions {
             let id = graph.names[name];
             if let Some(parent) = &properties.inherits {
-                let parent_id = graph.id(parent).ok_or_else(|| {
-                    format!(
+                match graph.id(parent) {
+                    Some(parent_id) => graph.modes[id.index].parent = Some(parent_id),
+                    None => errors.push(format!(
                         "{} names {}",
                         super::table_section::property_path(name, "inherits"),
                         missing_table(parent)
-                    )
-                })?;
-                graph.modes[id.index].parent = Some(parent_id);
-            }
-        }
-        // Bounded traversal also detects self-parenting and longer cycles.
-        for start in 0..graph.modes.len() {
-            let mut seen = Vec::new();
-            let mut next = Some(ModeId {
-                graph: graph.generation,
-                index: start,
-            });
-            while let Some(id) = next {
-                if seen.contains(&id) {
-                    return Err(format!(
-                        "inheritance cycle from table {:?} through {:?}",
-                        graph.modes[start].name, graph.modes[id.index].name
-                    ));
+                    )),
                 }
-                if seen.len() == MAX_INHERITANCE_DEPTH {
-                    return Err(format!(
-                        "table {:?} exceeds inheritance depth {MAX_INHERITANCE_DEPTH}",
-                        graph.modes[start].name
-                    ));
-                }
-                seen.push(id);
-                next = graph.modes[id.index].parent;
             }
         }
         // Imports expand only their direct table, never their parents,
-        // properties or further imports. Precompute this bounded order once.
+        // properties or further imports.
+        let mut imports_resolve = true;
         for (name, properties) in &definitions {
             let imports = properties.use_bindings.as_deref().unwrap_or_default();
             if imports.len() > MAX_BINDING_IMPORTS {
-                return Err(format!(
+                imports_resolve = false;
+                errors.push(format!(
                     "{} exceeds {MAX_BINDING_IMPORTS} tables",
                     super::table_section::property_path(name, "use-bindings")
                 ));
+                continue;
             }
             for imported in imports {
                 if graph.id(imported).is_none() {
-                    return Err(format!(
+                    imports_resolve = false;
+                    errors.push(format!(
                         "{} names {}",
                         super::table_section::property_path(name, "use-bindings"),
                         missing_table(imported)
@@ -629,92 +625,166 @@ impl ModeGraph {
                 }
             }
         }
-        let orders: Vec<_> = graph
-            .modes()
-            .map(|(mode, _)| {
-                let mut seen = BTreeSet::new();
-                let mut order = Vec::new();
-                for ancestor in graph.chain(mode) {
-                    if seen.insert(ancestor) {
-                        order.push(ancestor);
+        // A walk up from a table ends within as many steps as there are
+        // tables: at a root, or on a table it has passed. Tables are indexed
+        // in name order. A cycle is reported once, from its first table. A
+        // chain too deep is reported once per root, from the first table by
+        // name that no other table inherits.
+        let count = graph.modes.len();
+        let parents: BTreeSet<usize> = graph
+            .modes
+            .iter()
+            .filter_map(|mode| mode.parent.map(|parent| parent.index))
+            .collect();
+        let mut tree = true;
+        let mut deep_roots = BTreeSet::new();
+        for start in 0..count {
+            let mut passed = vec![false; count];
+            let mut path = Vec::new();
+            let mut next = Some(start);
+            let mut root = None;
+            while let Some(index) = next {
+                if passed[index] {
+                    tree = false;
+                    // Back at the start: the path is the cycle.
+                    if index == start && path.iter().all(|&on| on >= start) {
+                        errors.push(format!(
+                            "inheritance cycle from table {:?} through {:?}",
+                            graph.modes[start].name,
+                            graph.modes[path.get(1).copied().unwrap_or(start)].name
+                        ));
                     }
-                    for name in graph
-                        .get(ancestor)
-                        .unwrap()
-                        .authored
-                        .use_bindings
-                        .as_deref()
-                        .unwrap_or_default()
-                    {
-                        let imported = graph.id(name).expect("validated import");
-                        if seen.insert(imported) {
-                            order.push(imported);
+                    break;
+                }
+                passed[index] = true;
+                path.push(index);
+                next = graph.modes[index].parent.map(|parent| parent.index);
+                if next.is_none() {
+                    root = Some(index);
+                }
+            }
+            if let Some(root) = root
+                && path.len() > MAX_INHERITANCE_DEPTH
+            {
+                tree = false;
+                if !parents.contains(&start) && deep_roots.insert(root) {
+                    errors.push(format!(
+                        "table {:?} exceeds inheritance depth {MAX_INHERITANCE_DEPTH}",
+                        graph.modes[start].name
+                    ));
+                }
+            }
+        }
+
+        // The binding order of each table needs a tree whose imports all
+        // resolve: precompute it once.
+        if tree && imports_resolve {
+            let orders: Vec<_> = graph
+                .modes()
+                .map(|(mode, _)| {
+                    let mut seen = BTreeSet::new();
+                    let mut order = Vec::new();
+                    for ancestor in graph.chain(mode) {
+                        if seen.insert(ancestor) {
+                            order.push(ancestor);
+                        }
+                        for name in graph
+                            .get(ancestor)
+                            .unwrap()
+                            .authored
+                            .use_bindings
+                            .as_deref()
+                            .unwrap_or_default()
+                        {
+                            let imported = graph.id(name).expect("validated import");
+                            if seen.insert(imported) {
+                                order.push(imported);
+                            }
                         }
                     }
-                }
-                order
-            })
-            .collect();
-        for (mode, order) in graph.modes.iter_mut().zip(orders) {
-            mode.binding_tables = order;
-        }
-        for (id, mode) in graph.modes() {
-            if !matches!(mode.name(), "list" | "session-manager")
-                && graph.binding_chain(id).any(|ancestor| {
-                    matches!(
-                        graph.get(ancestor).unwrap().name(),
-                        "list" | "session-manager"
-                    )
+                    order
                 })
-            {
-                return Err(format!(
-                    "table {:?} cannot inherit the tables of overlay lists",
-                    mode.name()
-                ));
+                .collect();
+            for (mode, order) in graph.modes.iter_mut().zip(orders) {
+                mode.binding_tables = order;
+            }
+            for (id, mode) in graph.modes() {
+                if !matches!(mode.name(), "list" | "session-manager")
+                    && graph.binding_chain(id).any(|ancestor| {
+                        matches!(
+                            graph.get(ancestor).unwrap().name(),
+                            "list" | "session-manager"
+                        )
+                    })
+                {
+                    errors.push(format!(
+                        "table {:?} cannot inherit the tables of overlay lists",
+                        mode.name()
+                    ));
+                }
             }
         }
         for &name in entered_modes {
             if graph.id(name).is_none() {
-                return Err(format!("entered mode {name:?} has no table"));
+                errors.push(format!("entered mode {name:?} has no table"));
             }
         }
         for &name in required_buffer_types {
             if !buffer_types.contains_key(name) {
-                return Err(format!("buffer-types.{name} requires a starting mode"));
+                errors.push(format!("buffer-types.{name} requires a starting mode"));
             }
         }
+        // A buffer type that would take its Normal role from a broken
+        // `default` is not blamed for it as well.
+        let mut default_normal_broken = false;
         let default = match buffer_types.get(DEFAULT_ROLES) {
             None => BTreeMap::new(),
             Some(RoleNames::Explicit(roles)) => roles.clone(),
             Some(RoleNames::Normal(_)) => {
-                return Err(format!("buffer-types.{DEFAULT_ROLES}: {DEFAULT_SHAPE}"));
+                errors.push(format!("buffer-types.{DEFAULT_ROLES}: {DEFAULT_SHAPE}"));
+                default_normal_broken = true;
+                BTreeMap::new()
             }
         };
+        // A role of `default` that names no usable table is reported here
+        // and given to no buffer type.
+        let mut usable_default = BTreeMap::new();
         for (role, name) in &default {
             let Some(name) = name else {
+                usable_default.insert(*role, None);
                 continue;
             };
+            let broken =
+                graph.id(name).is_none() || matches!(name.as_str(), "list" | "session-manager");
+            if broken && *role == EditingRole::Normal {
+                default_normal_broken = true;
+            }
             if graph.id(name).is_none() {
-                return Err(format!(
+                errors.push(format!(
                     "buffer-types.{DEFAULT_ROLES}.{} names {}",
                     role.name(),
                     missing_table(name)
                 ));
-            }
-            if matches!(name.as_str(), "list" | "session-manager") {
-                return Err(format!(
+            } else if matches!(name.as_str(), "list" | "session-manager") {
+                errors.push(format!(
                     "buffer-types.{DEFAULT_ROLES}.{} cannot use the overlay list table {name:?}",
                     role.name()
                 ));
+            } else {
+                usable_default.insert(*role, Some(name.clone()));
             }
         }
-        for (kind, names) in buffer_types {
+        let default = usable_default;
+        'kinds: for (kind, names) in buffer_types {
             if kind == DEFAULT_ROLES {
                 continue;
             }
             if !required_buffer_types.contains(&kind.as_str()) {
-                return Err(format!("unknown buffer type {kind:?}"));
+                errors.push(format!("unknown buffer type {kind:?}"));
+                continue;
             }
+            let writes_normal = matches!(names, RoleNames::Normal(_))
+                || matches!(names, RoleNames::Explicit(roles) if roles.contains_key(&EditingRole::Normal));
             // Each role's table, and whether it comes from `default`.
             let names: BTreeMap<EditingRole, (String, bool)> = match names {
                 RoleNames::Normal(name) => {
@@ -744,24 +814,32 @@ impl ModeGraph {
                     .collect(),
             };
             if !names.contains_key(&EditingRole::Normal) {
-                return Err(format!(
+                if default_normal_broken && !writes_normal {
+                    continue;
+                }
+                errors.push(format!(
                     "buffer-types.{kind} requires a normal starting role"
                 ));
+                continue;
             }
             let mut roles = BTreeMap::new();
             let mut sources = BTreeMap::new();
+            let mut complete = true;
             for (role, (name, from_default)) in names {
-                let id = graph.id(&name).ok_or_else(|| {
-                    format!(
+                let Some(id) = graph.id(&name) else {
+                    errors.push(format!(
                         "buffer-types.{kind}.{} names {}",
                         role.name(),
                         missing_table(&name)
-                    )
-                })?;
+                    ));
+                    complete = false;
+                    continue;
+                };
                 if matches!(name.as_str(), "list" | "session-manager") {
-                    return Err(format!(
+                    errors.push(format!(
                         "buffer-types.{kind} cannot use the overlay list table {name:?}"
                     ));
+                    continue 'kinds;
                 }
                 if let Some((&other, _)) = roles.iter().find(|(_, prior)| **prior == id) {
                     // Named by `default` when it gives one of the two.
@@ -772,7 +850,7 @@ impl ModeGraph {
                     } else {
                         None
                     };
-                    return Err(match given {
+                    errors.push(match given {
                         Some((given, other)) => format!(
                             "buffer-types.{DEFAULT_ROLES}.{} gives buffer type {kind:?} table {name:?}, which it has for {} too",
                             given.name(),
@@ -782,13 +860,30 @@ impl ModeGraph {
                             "buffer-types.{kind} assigns table {name:?} to multiple editing roles"
                         ),
                     });
+                    continue 'kinds;
                 }
                 roles.insert(role, id);
                 sources.insert(role, from_default);
             }
-            graph.roles.insert(kind.clone(), roles);
+            if complete {
+                graph.roles.insert(kind.clone(), roles);
+            }
         }
-        Ok(graph)
+        if errors.is_empty() {
+            return Ok(graph);
+        }
+        let mut said = BTreeSet::new();
+        errors.retain(|error| said.insert(error.clone()));
+        let more = errors.len().saturating_sub(MAX_REPORTED_MISTAKES);
+        errors.truncate(MAX_REPORTED_MISTAKES);
+        let mut report = errors.join("; ");
+        if more > 0 {
+            report.push_str(&format!(
+                "; and {more} more mistake{}",
+                if more == 1 { "" } else { "s" }
+            ));
+        }
+        Err(report)
     }
 
     pub fn property_is_configured(&self, mode: &str, property: &str) -> bool {
@@ -993,6 +1088,151 @@ mod tests {
             &["text", "terminal"],
         )
     }
+    #[test]
+    fn every_mistake_is_reported_once_check_by_check_in_name_order() {
+        let error = compile(
+            "b: {inherits: a}\na: {inherits: c}\nc: {inherits: b}\nself: {inherits: self}\nz: {inherits: gone, use-bindings: [lost]}\nbad name: {}\ntext-normal: {}",
+            &["bad name"],
+            &["nowhere"],
+            "default: {insert: missing}\ntext: text-normal\nterminal: absent\nmystery: text-normal",
+        )
+        .unwrap_err();
+        let parts: Vec<&str> = error.split("; ").collect();
+        assert_eq!(parts.len(), 9, "{error}");
+        // Declared and bound, and said once.
+        assert!(
+            parts[0].starts_with("invalid table name \"bad name\""),
+            "{error}"
+        );
+        assert_eq!(
+            parts[1..],
+            [
+                "key-tables.z.inherits names missing table \"gone\"",
+                "key-tables.z.use-bindings names missing table \"lost\"",
+                "inheritance cycle from table \"a\" through \"c\"",
+                "inheritance cycle from table \"self\" through \"self\"",
+                "entered mode \"nowhere\" has no table",
+                "buffer-types.default.insert names missing table \"missing\"",
+                "unknown buffer type \"mystery\"",
+                "buffer-types.terminal.normal names missing table \"absent\"",
+            ],
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_chain_too_deep_is_reported_once_from_its_first_leaf() {
+        let modes = (0..=MAX_INHERITANCE_DEPTH)
+            .map(|n| format!("t{n:03}: {{inherits: t{:03}}}", n + 1))
+            .chain([format!("t{:03}: {{}}", MAX_INHERITANCE_DEPTH + 1)])
+            .collect::<Vec<_>>()
+            .join("\n");
+        // A second leaf under the same chain is the same mistake.
+        let modes = format!("{modes}\nt999: {{inherits: t001}}");
+        let error = compile(&modes, &[], &[], "{}").unwrap_err();
+        let depth = error
+            .split("; ")
+            .filter(|part| part.contains("inheritance depth"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            depth,
+            [format!(
+                "table \"t000\" exceeds inheritance depth {MAX_INHERITANCE_DEPTH}"
+            )],
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_cycle_longer_than_the_depth_limit_is_a_cycle() {
+        let count = MAX_INHERITANCE_DEPTH + 1;
+        let modes = (0..count)
+            .map(|n| format!("t{n:03}: {{inherits: t{:03}}}", (n + 1) % count))
+            .chain([
+                "text-normal: {}".to_owned(),
+                "terminal-normal: {}".to_owned(),
+            ])
+            .collect::<Vec<_>>()
+            .join("\n");
+        let error = compile(
+            &modes,
+            &[],
+            &[],
+            "text: text-normal\nterminal: terminal-normal",
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "inheritance cycle from table \"t000\" through \"t001\""
+        );
+        // A table that leads into a cycle is not on it.
+        let error = compile(
+            "a: {inherits: b}\nb: {inherits: c}\nc: {inherits: b}\ntext-normal: {}\nterminal-normal: {}",
+            &[],
+            &[],
+            "text: text-normal\nterminal: terminal-normal",
+        )
+        .unwrap_err();
+        assert_eq!(error, "inheritance cycle from table \"b\" through \"c\"");
+    }
+
+    #[test]
+    fn a_broken_normal_role_in_default_is_reported_once() {
+        for default in ["{normal: missing}", "{normal: list}", "text-normal"] {
+            let error = compile(
+                "text-normal: {}\nlist: {}",
+                &[],
+                &[],
+                &format!("default: {default}\ntext: {{}}\nterminal: {{}}"),
+            )
+            .unwrap_err();
+            assert!(!error.contains("; "), "{default}: {error}");
+            assert!(
+                error.starts_with("buffer-types.default"),
+                "{default}: {error}"
+            );
+        }
+        // A buffer type that writes its own Normal role as null is its own
+        // mistake.
+        let error = compile(
+            "text-normal: {}",
+            &[],
+            &[],
+            "default: {normal: missing}\ntext: {normal: null}\nterminal: {}",
+        )
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "buffer-types.default.normal names missing table \"missing\"; buffer-types.text requires a normal starting role"
+        );
+    }
+
+    #[test]
+    fn at_most_so_many_mistakes_are_spelled_out() {
+        let modes = (0..MAX_REPORTED_MISTAKES + 3)
+            .map(|n| format!("t{n:03}: {{inherits: gone}}"))
+            .chain([
+                "text-normal: {}".to_owned(),
+                "terminal-normal: {}".to_owned(),
+            ])
+            .collect::<Vec<_>>()
+            .join("\n");
+        let error = compile(
+            &modes,
+            &[],
+            &[],
+            "text: text-normal\nterminal: terminal-normal",
+        )
+        .unwrap_err();
+        let parts: Vec<&str> = error.split("; ").collect();
+        assert_eq!(parts.len(), MAX_REPORTED_MISTAKES + 1, "{error}");
+        assert_eq!(
+            parts[0],
+            "key-tables.t000.inherits names missing table \"gone\""
+        );
+        assert_eq!(parts[MAX_REPORTED_MISTAKES], "and 3 more mistakes");
+    }
+
     #[test]
     fn explicit_and_implicit_modes_have_one_chain_and_own_unbound_policy() {
         let graph = compile("common: {unbound-keys: pass-to-buffer}\ntext-normal: {inherits: common}\ntext-select: {inherits: text-normal}\ntext-insert: {unbound-keys: pass-to-buffer}\ntext-replace: {unbound-keys: overwrite}",

@@ -31,6 +31,16 @@ its rendering and asset limits.
 
 The retained completed records cover:
 
+- [Key tables](completed/PLAN_KEY_TABLES.md): one input-to-action format for
+  keys, controls and the pointer, with key tables, key variables, menu titles,
+  control tables and `pointer` regions in place of `modes`, `keys.bind`,
+  `keys.ui`, `keys.pointer` and `rebind`, for 0.6
+  ([#329](https://github.com/runyte/runyte/issues/329),
+  [PR #335](https://github.com/runyte/runyte/pull/335)). Archived 2026-12-17;
+  duplicate YAML keys ([#337](https://github.com/runyte/runyte/issues/337))
+  and sequences in the desktop controls
+  ([#338](https://github.com/runyte/runyte/issues/338)) remain.
+
 - [Verified keymap cache](completed/PLAN_VERIFIED_KEYMAP_CACHE.md): a bounded
   per-user marker that lets later processes trust a keymap whose mode flow was
   verified clean for the same build and configuration

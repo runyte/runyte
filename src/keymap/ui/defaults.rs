@@ -8,7 +8,7 @@
 //! compiler.
 //!
 //! The tables follow the proposal in
-//! `context/plans/active/key-tables/inventory-0a1-control-defaults.md`,
+//! `context/plans/completed/key-tables/inventory-0a1-control-defaults.md`,
 //! section B: the shared parents `navigation`, `menu`, `prompt`, `picker`,
 //! `confirmation` and `pane-preview`, and a leaf table per control, 38
 //! names in all. A control that inherits a parent takes the parent's keys

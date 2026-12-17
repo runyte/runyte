@@ -12,7 +12,9 @@ fn the_recommended_range_admits_the_host_that_recommends_it() {
     assert!(range.contains(&Version::parse(STABLE_VERSION).unwrap()));
     assert!(range.contains(&Version::parse("0.5.0").unwrap()));
     assert!(range.contains(&Version::parse("0.5.99").unwrap()));
-    assert!(!range.contains(&Version::parse("0.6.0").unwrap()));
+    assert!(range.contains(&Version::parse("0.6.0").unwrap()));
+    assert!(range.contains(&Version::parse("0.6.99").unwrap()));
+    assert!(!range.contains(&Version::parse("0.7.0").unwrap()));
 }
 
 #[test]

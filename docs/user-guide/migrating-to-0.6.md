@@ -5,13 +5,15 @@ input first and action second, in **key tables**: `key-tables` for keys, and `po
 for mouse gestures. If you upgrade from a version before 0.5, follow [Migrating to
 0.5](migrating-to-0.5.md) first.
 
-If you never changed `keys`, your configuration needs no changes. Otherwise:
+If you never changed `keys`, your key bindings need no changes. Otherwise:
 
 1. Back up your configuration.
 2. Find each member your file has in the table below, and follow its section.
 3. Run `:config-reload`.
 4. Read the `Key bindings` notification, and check the keys you care about with
    `Space h k` (`:describe-key`).
+
+If you use plugins, read [Plugin version ranges](#plugin-version-ranges) too.
 
 There is no converter. A change here never stops Runyte from starting. Runyte reports
 each member it no longer reads, once, and loads the rest of your configuration, so a
@@ -952,6 +954,17 @@ In 0.6 you can also bind a plugin command in a key table by its full name,
 such as `F12: plugin.case.uppercase`. Such an entry turns off the key the
 plugin offers for that command. The
 [plugins chapter](plugins.md#binding-keys-to-plugin-commands) explains how.
+
+#### Plugin version ranges
+
+A plugin's `runyte` range still decides whether it starts, so a range that
+ends at `<0.6.0` keeps the plugin out of 0.6. The bundled examples and the MCP
+adapter now declare `>=0.3.0, <0.7.0`. If you copied an example, change the end
+of the range to `<0.7.0` in your configuration and in the copied plugin. For
+other plugins, test them with 0.6 and then widen their range. The `runyte-1`
+protocol is unchanged. The [compatibility
+record](../../context/reference/plugin-compatibility.md#06-keymap-boundary)
+says what has been checked.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Migrating to 0.5](migrating-to-0.5.md) · [Next: Project layout](project-layout.md)

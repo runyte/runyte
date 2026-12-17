@@ -203,3 +203,22 @@ Coverage: `src/app/tests/plugin_table_commands.rs` (admission, dispatch,
 physical authority, hints, help, copy and export) and
 `src/workspace/host/tests/plugin_table_commands.rs` (real processes through
 start, stop, restart and refusal; default keys turned off and back on reload).
+
+### The 0.6 range
+
+The 0.6 boundary preparation widens the same sites the 0.5 preparation did to
+`>=0.3.0, <0.7.0`: the bundled examples and their checks, the MCP adapter's
+`SUPPORTED_HOSTS`, `RECOMMENDED_RANGE`, the documented configuration, the
+benchmark harness and the in-crate context fixtures. `STABLE_RANGE` and every
+frozen artifact (`compatibility/ranges.json`, `hosts-and-clients.json`, the
+inventory rows and their hashes) are unchanged. `src/plugin/tests/compatibility.rs`
+and `docs/plugins/check_context.py` pin the new boundary: 0.6.0 and 0.6.99 are
+admitted, 0.7.0 is refused.
+
+CI still stages the 0.5.0 candidate. Every retained ru-time pin, `ru-time-v1-05`
+included, declares a range that ends at `<0.6.0`. Once the host reports 0.6.0,
+through a 0.6 candidate or the release's version bump, no profile accepts it
+and the frozen jobs fail their guard. Before 0.6 is released, an authorized
+ru-time revision that admits 0.6 needs its own immutable inventory row, and the
+candidate switches with it, as stage 8a3 did for 0.5. This preparation is not
+that acceptance.

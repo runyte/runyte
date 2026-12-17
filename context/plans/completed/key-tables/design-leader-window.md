@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Design: `Leader` and `Window` as ordinary variables (D14)
 
-Design input for stages 4 and 5 of `context/plans/active/PLAN_KEY_TABLES.md`.
+Design input for stages 4 and 5 of `context/plans/completed/PLAN_KEY_TABLES.md`.
 Read at `dev` af830817.
 
 Marks: **[code]** read in the source; **[test]** asserted by the named test;

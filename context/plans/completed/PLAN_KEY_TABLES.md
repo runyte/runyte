@@ -1,6 +1,34 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 # Key tables: one input-to-action format for keys, controls and the pointer
 
+**Completed.** Merged into `main` in
+[PR #335](https://github.com/runyte/runyte/pull/335) on 2026-12-17. The stage
+0 inventories and the leader and window design moved with this plan to
+`completed/key-tables/`. The user guide's key binding chapters and the source
+describe current behavior; where they differ from this record, they hold.
+
+Delivered on `dev` after the merge, 2026-12-17:
+
+- The bundled plugins, the MCP adapter, `RECOMMENDED_RANGE`, the documented
+  configuration and the context fixtures declare `>=0.3.0, <0.7.0`, so they
+  start on 0.6. Releasing 0.6 still needs an authorized ru-time revision that
+  admits 0.6, with its own inventory row; see
+  [the 0.6 range](../../reference/plugin-compatibility.md#the-06-range).
+- `benchmarks/config_reload.rs` measures `stock-without-defaults` with the
+  smallest keymap `keys.preset: null` accepts, and completes.
+- `control_decisions` compiles on every platform. Only CI runs it on macOS
+  and Windows.
+- Every mode graph mistake is reported, at most 32 spelled out, in an order
+  that does not depend on the lines of the file. A cycle is found however
+  long it is.
+
+Still open:
+
+- A duplicate YAML key stops the configuration from loading:
+  [#337](https://github.com/runyte/runyte/issues/337).
+- Key sequences in the `native-window` and `native-preview` control tables:
+  [#338](https://github.com/runyte/runyte/issues/338).
+
 Source: user guide feedback in
 [#304](https://github.com/runyte/runyte/issues/304), second round
 (comments of 2026-12-15).
@@ -8,8 +36,8 @@ Tracking issue: [#329](https://github.com/runyte/runyte/issues/329).
 Co-author of the design: Andrew Browne (@DerSaidin), whose feedback proposed
 key variables, `bind` under each mode, menu titles, input-to-action control
 bindings and a separate word for binding tables.
-Status: approved 2026-12-15, revised the same day after the stage 0
-inventories. Stage 1 is delivered. All decisions are made.
+Status: completed 2026-12-17. Approved 2026-12-15 and revised the same day
+after the stage 0 inventories.
 
 ## Summary
 
@@ -1182,3 +1210,20 @@ After the pull request was opened, 2026-12-17:
   then the keys as spelled, then the table name (`stable_order`).
 - The control router record is compared on macOS with `Cmd-` read as
   `Super-`. `control_decisions` is still compiled on Linux only.
+- The enforced line coverage floor is 90% (maintainer, 2026-12-17). The
+  pull request measured 93.69% on Linux and 93.62% on macOS.
+- The `runyte` package's tests compile at `opt-level = 1` (maintainer,
+  2026-12-17). With it the Linux gates job takes 30 minutes; without it the
+  unit tests alone took 37.
+- Configured keymaps compile with less repeated work: each mode's effective
+  table is computed once per binding list, the lookup index is built once,
+  and flow analysis decides command-return ownership once per program. Help
+  reads a buffer type's bindings once per page. Results are identical; the
+  reference dumps did not change. In unit tests each test thread keeps its
+  own compiled keymaps. The memo's key leaves out the verified-keymap store,
+  as the process-wide memo's always did.
+- Tests that read guide pages accept CRLF line endings, for Windows
+  checkouts.
+- `benchmarks/config_reload.rs` fails in its `stock-without-defaults` case:
+  its configuration predates `preset: null` needing a way into Normal. Not
+  fixed here.

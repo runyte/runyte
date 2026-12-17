@@ -758,7 +758,7 @@ python3 benchmarks/plugins.py --before /path/to/retained/base/runyte \
 
 Build both binaries and finish tests before measuring. `--after` selects the
 current binary. Enabled workloads now require stable `runyte-1` and a host in
-`>=0.3.0, <0.6.0`; during the pre-release cutover, use the explicitly versioned
+`>=0.3.0, <0.7.0`; during the pre-release cutover, use the explicitly versioned
 candidate described in [plugin conformance](../docs/plugins/conformance.md).
 Historical result files retain the protocol labels and measurements they recorded. The harness requires at least ten startup samples and three
 independent idle windows of at least ten seconds. Representative startup fixtures
@@ -902,8 +902,9 @@ This is a regression guard, separate from decision 39's readiness comparison.
 ## Configured keymap reload
 
 `cargo run --features startup-timing --example config_reload` emits JSON lines
-for an empty key configuration, the stock graph without default text keys, and
-the native preview fixture's four pane keys. Each fresh process measures preset
+for an empty key configuration, the stock graph without default text keys
+(`keys.preset: null` with only the way out of each mode it requires), and the
+native preview fixture's four pane keys. Each fresh process measures preset
 initialization, direct configured compilation, first and repeated application
 construction, a real semantic `:config-reload` after adding F6 to a running preview configuration,
 and a second unchanged reload. The repeated application construction measures
