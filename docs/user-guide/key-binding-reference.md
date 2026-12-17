@@ -523,6 +523,7 @@ names the buffer type, the mode, the key and the step.
 | --- | --- |
 | A key | That key |
 | A property in `key-tables`, or something under `buffer-types` | The properties of that table, or that buffer type, or all your properties and buffer types if it has to. Your keys that are still valid stay. |
+| A key that enters a role your buffer type writes `null`, such as `R` in text with `replace: null` | That buffer type, which then keeps the preset's modes. Your tables stay, also one that inherits the key from `modal`, because the key works in the other buffer types. |
 
 Three things are easy to miss:
 
@@ -615,10 +616,11 @@ What you type in a list filters it, so a key that types can't be part of a list 
 | The digits `1` to `9` | Not at all, because they choose a session |
 | A character with Ctrl, Alt, Super, Meta or Hyper | Doesn't type, so you can bind it anywhere in a sequence |
 | `Esc` and `Backspace` | Only as the first key |
+| `Ctrl-n`, `Ctrl-p`, `Down` and `Up` | Anywhere, as in `Ctrl-g Ctrl-n: list-next`. In a list they don't scroll the key hints. |
 | `{ menu: TEXT }` | Gives a prefix its title, as in the other tables |
 
 While you type a sequence, the keys so far show on the message line under the name of
-the table, and the key hints show what can follow:
+the table, with the prefix's title if it has one, and the key hints show what can follow:
 
 | You press next | What happens |
 | --- | --- |
@@ -714,7 +716,7 @@ reason.
 | --- | --- |
 | How a key matches | `Esc` matches only as written. `Any-Esc` matches whatever other modifiers you hold. `Shift` never counts on a character key, and `Shift-Tab` and `BackTab` are one key. |
 | Sequences and steps | Up to 4 keys and 8 steps, as in `F5 F6: [next, next]`. The steps are actions of that control, and stop when it closes. |
-| Conditions | `{ steps: [cancel], when: input-empty }` holds only while nothing is typed in the control. `persistent-session` works too. |
+| Conditions | `{ steps: [cancel], when: input-empty }` holds only while nothing is typed in the control. It is the only condition a control table takes. |
 | Text | Where a control takes text, a key that types can't be in an entry, except alone with `when: input-empty` |
 | Approving | An action that approves, such as `accept` in a confirmation, must be the first step |
 | Menu titles | `{ menu: TEXT }` on a prefix titles it on the message line |
@@ -755,7 +757,8 @@ name where one is asked for. Help and key hints show the keys you set.
 | --- | --- | --- | --- |
 | `navigation` | No control of its own: the moving keys of menus, pickers and the review of a directory edit | | `next`, `previous`, `page-up`, `page-down`, `first`, `last` |
 | `menu` | No control of its own: the action menus | `navigation` | `next`, `previous`, `accept`, `cancel` |
-| `context-actions`, `path-actions` | Context and path action menus | `menu` | `next`, `previous`, `accept`, `cancel` |
+| `context-actions` | Context action menus | `menu` | `next`, `previous`, `accept`, `cancel` |
+| `path-actions` | The path action menu | `menu` | `next`, `previous`, `accept`, `cancel`, `copy-to-clipboard`, `copy-to-register` |
 | `program-actions` | The "open with" action menu | `menu` | `next`, `previous`, `accept`, `cancel` |
 | `list-actions` | Action menus inside the buffer, terminal and session lists | `menu` | `next`, `previous`, `accept`, `back`, `cancel` |
 | `question` | The close confirmation in lists, and reloading a plugin's remote document | `menu` | `next`, `previous`, `accept`, `cancel` |
@@ -778,7 +781,7 @@ name where one is asked for. Help and key hints show the keys you set.
 | `pane-preview`, `pane-merge` | The `:resize` and `:move` previews, and `:merge` | `pane-preview` for `pane-merge` | See [Pane previews](#pane-previews) |
 | `completion` | The completion popup | | `next`, `previous`, `accept`, `cancel`, `cancel-or-continue`, `dismiss-and-continue` |
 | `plugin-path-completion` | Path completion in plugin forms | | `accept`, `accept-or-continue`, `next`, `previous` |
-| `context-review` | The permission review | | `next`, `previous`, `toggle-selection`, `accept`, `cancel`, `first`, `last`, `page-up`, `page-down`, `half-page-up`, `half-page-down` |
+| `context-review` | The permission review | | `next`, `previous`, `toggle-selection`, `accept`, `cancel`, `first`, `last`, `page-up`, `page-down`, `half-page-up`, `half-page-down`, `revoke`, `toggle-read`, `toggle-write`, `toggle-remember`, `next-identity` |
 | `prefix` | An unfinished key sequence in Normal or Select, and scrolling the key hints | | `cancel`, `back` for the sequence, `next`, `previous` for the hints |
 | `character-input` | Waiting for a character, as after `f` | | `cancel` |
 | `macro-running` | A running macro | | `cancel` |
@@ -883,7 +886,7 @@ through a variable of yours:
 | Counts | Normal and Select | `1` to `9` at the start of a key are a count, as under [Reserved keys](#reserved-keys). Plain digits can't be bound in `hover`, `context-launcher` and `native-preview` either, because they reach the editor as a count. |
 | Jump labels | After `g w` | Nothing. The labels are letters you type, and no table reads them. |
 | Pane numbers | The tree's question where to open a file | The digits pick a pane at once |
-| Choice letters | The context action menu: every plain letter but `j` and `k`. The path menu: `r` and `s`. The permission review: `x`, `r`, `n`, `1` and `2`. | Nothing. They can't be part of a sequence either. An entry in `menu` reaches the context action menu, so a sequence in `menu` can't use a plain letter. |
+| Choice letters | The context action menu: every plain letter but `j` and `k` | Nothing. They can't be part of a sequence either. An entry in `menu` reaches the context action menu, so a sequence in `menu` can't use a plain letter. |
 | A plugin's choices | Plugin pickers and choice fields | Nothing. They are the plugin's. |
 
 The choice letters of the context action menus, such as `m` to merge a branch, come
@@ -891,19 +894,42 @@ from the built-in preset's `context-actions` list, which a configuration can't
 change. A plugin's choices come from the plugin.
 
 ```text
-key-tables.picker.bind.x: in file-picker, a key of this entry types text here; one key alone may, with when: input-empty
+key-tables.picker.bind.x: a key of this entry types text here; one key alone may, with when: input-empty
 key-tables.context-actions.bind.m: a key of this entry is a choice or input here
 ```
 
 ##### Option keys are single keys
 
-The option keys of two confirmations are entries, so you can move them: `y`, `Y`, `n`
-and `N` run `yes` and `no` in `tree-delete`, and `P` runs `accept-permanent` in
-`filesystem-confirmation`. An option key is always read alone. It can't be part of a
-sequence, and a key typed after a prefix that it doesn't continue is read on its own:
+Option keys are entries, so you can move them:
+
+| Table | Option keys |
+| --- | --- |
+| `tree-delete` | `y` and `Y` run `yes`, `n` and `N` run `no` |
+| `filesystem-confirmation` | `P` runs `accept-permanent` |
+| `path-actions` | `s` runs `copy-to-clipboard` and `r` runs `copy-to-register`, with any modifiers |
+| `context-review` | `x` runs `revoke`, `1` runs `toggle-read`, `2` runs `toggle-write`, `r` runs `toggle-remember` and `n` runs `next-identity` |
+
+To move one, write `null` for the old key and an entry for the new one. The review
+and the path menu then show the new key.
+
+An option key is always read alone. It can't be part of a sequence, and a key typed
+after a prefix that it doesn't continue is read on its own:
 
 ```text
 key-tables.tree-delete.bind.F2 y: a key of this entry is an option key here
+```
+
+In the permission review, an entry also can't run one of these actions as a later
+step, or run them in a sequence. `revoke` decides, as `accept` does, so it must be the
+first step, and it ends the binding. A key replayed from a macro, or pressed while one
+records, never runs it.
+
+```yaml
+key-tables:
+  context-review:
+    bind:
+      x: null
+      F5: revoke
 ```
 
 <a id="the-leader-in-menus"></a>
@@ -916,20 +942,19 @@ they move when you move it:
 | --- | --- | --- |
 | `menu` | `Leader: cancel` | Every action menu and question |
 | `confirmation` | `Leader: cancel` | Every confirmation that inherits it: reload, discard, stash, pull, the review of a directory edit, the tree's destination question and overwriting a plugin's document. It cancels also when a picker with a query or a list with a filter is open under the confirmation. |
-| `tree-delete` | `Leader: cancel` | The tree's delete question |
-| `picker`, `plugin-manager-actions` | `Leader: { steps: [cancel], when: input-empty }` | While the filter is empty. After that, `Space` is filter text. |
+| `tree-delete`, `plugin-confirmation` | `Leader: cancel` | The tree's delete question and plugin confirmations |
+| `picker`, `plugin-manager-actions` | `Leader: { steps: [cancel], when: input-empty }` | While the filter is empty. After that, `Space` is filter text. `session-picker` and `plugin-picker` inherit it from `picker`. |
 | `text-confirmation` | `Leader: { steps: [cancel], when: input-empty }` | The branch and worktree questions where `Enter` is enough. Where you type a name, `input-empty` never holds, so the leader is always text there. |
-| `session-picker`, `plugin-picker` | `Leader: null` | Nowhere: `Space` is filter text |
 | `native-preview` | `Leader: keep-open-and-continue`, and `Window` the same | The leader and the window key reach the source while the preview stays open |
 
-`plugin-confirmation` and the prompts have no leader entry. `Leader: null` in one of
-your tables removes it there.
+The prompts have no leader entry. `Leader: null` in one of your tables removes it
+there.
 
 When you move `Leader`, its keys can meet other entries:
 
 | The leader's new keys | What happens |
 | --- | --- |
-| Keys that its own table, or a nearer table the control reads, gives to another action. For the menus these are `Enter`, `j`, `k` and `Tab`, for the tree's delete question `y` and `n`, and for the review of a directory edit `P`. | A conflict. Your `Leader` is refused, reported, and stays on `Space`. In the document preview, where the leader only keeps the preview open, its entry is left out there instead, with advice, and the preview's own action wins. |
+| Keys that its own table, or a nearer table the control reads, gives to another action. For the menus these are `Enter`, `j`, `k` and `Tab`, for the path menu also `r` and `s`, for the tree's delete question `y` and `n`, and for the review of a directory edit `P`. | A conflict. Your `Leader` is refused, reported, and stays on `Space`. In the document preview, where the leader only keeps the preview open, its entry is left out there instead, with advice, and the preview's own action wins. |
 | Keys of a farther table, such as a navigation key that `menu` inherits | The leader's entry wins there |
 | Keys that break a limit of the control | The entry is left out of that table, with advice. The leader moves everywhere else. With `Leader: F12 x` the entry is left out of `list`, `menu`, `picker`, `plugin-manager-actions` and `text-confirmation`, where `x` is text or a choice, and of `native-preview`, which takes one key. The leader then closes no action menu and no question. |
 
@@ -937,7 +962,7 @@ In practice most keys you might give the leader already do something in Normal m
 and that conflict is reported first.
 
 ```text
-Leader in control table picker would be F12 x: in file-picker, a key of this entry types text here; one key alone may, with when: input-empty; the entry was left out. Write Leader: null in key-tables.picker.bind to leave it out yourself, or bind another key there
+Leader in control table picker would be F12 x: a key of this entry types text here; one key alone may, with when: input-empty; the entry was left out. Write Leader: null in key-tables.picker.bind to leave it out yourself, or bind another key there
 ```
 
 #### Completion
@@ -961,8 +986,9 @@ Every action menu moves with `Down`/`Ctrl-n`/`j` and
 `Up`/`Ctrl-p`/`k`/`Shift-Tab`, and accepts with `Enter`.
 
 Context, path and program actions cancel with `Tab`/`Esc`/`Ctrl-c`. Context
-menus keep their plain letter choices other than `j` and `k`. Path actions
-keep `r` and `s`. Cancel in path actions returns to the path popup, and cancel
+menus keep their plain letter choices other than `j` and `k`. In path actions,
+`s` runs `copy-to-clipboard` and `r` runs `copy-to-register`, whatever other
+modifiers you hold. Cancel in path actions returns to the path popup, and cancel
 there closes it. The path popup has `open-actions` (`Tab`) and `cancel`
 (`Esc`/`Ctrl-c`).
 
@@ -977,7 +1003,7 @@ leader while the filter is empty. Other keys go to the table `list`. If you
 write `null` for these keys, `Esc` runs `list-close` from `list` instead, and so
 does the leader while the filter is empty.
 
-A menu's letter choices can't be remapped, and no entry can use them.
+The context menu's letter choices can't be remapped, and no entry can use them.
 
 ```yaml
 key-tables:
@@ -1005,7 +1031,7 @@ key-tables:
 | `tree-delete` | `Enter` or `Esc` cancels. `y`/`Y` run `yes` and `n`/`N` run `no`, only with no other modifier held. No `Ctrl-c`. |
 | `question`, the close question in lists and reloading a plugin's document | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. `Down`/`Tab`/`Ctrl-n`/`j` and `Up`/`Ctrl-p`/`k`/`Shift-Tab` move between the answers. |
 | `provider-overwrite` | `Enter` accepts, and `Esc`, `Ctrl-c` and the leader cancel. |
-| `context-review` | `Down`, `Up`, `Tab`/`Shift-Tab`/`BackTab` to toggle, `Enter` and `Esc`. It scrolls with its own keys: `PageUp`/`Ctrl-b`, `PageDown`/`Ctrl-f`, `Ctrl-u`, `Ctrl-d`, `g g`, `G`, `g e`, `Home`, `End`, and the page keys after `z` or `Z`. Your entries go over these keys, and `null` removes one. The choices `1`/`2`, `r`, `x` and `n` can't be remapped. |
+| `context-review` | `Down`, `Up`, `Tab`/`Shift-Tab`/`BackTab` to toggle, `Enter` and `Esc`. It scrolls with its own keys: `PageUp`/`Ctrl-b`, `PageDown`/`Ctrl-f`, `Ctrl-u`, `Ctrl-d`, `g g`, `G`, `g e`, `Home`, `End`, and the page keys after `z` or `Z`. Your entries go over these keys, and `null` removes one. `x` revokes, `1` and `2` toggle read and write, `r` toggles remember and `n` picks the next identity. You can move these too: see [Option keys are single keys](#option-keys-are-single-keys). |
 
 A held key never accepts these confirmations, whatever key accepts them. It
 takes a new press. The same goes for approving a merge and for stopping or
@@ -1081,7 +1107,8 @@ key-tables:
 separately from the table `list`. In the directory list, `enter-directory` (`Tab`) browses
 into a directory, while `Enter` opens it as a workspace. In the inventory, `Tab`
 moves to the next session. Cancel in the inventory returns to the session list with its
-selection kept. Cancel in the directory list returns to the editor.
+selection kept. Cancel in the directory list returns to the editor. The leader cancels
+while the filter is empty, as in the pickers.
 
 #### Plugin input
 
@@ -1089,7 +1116,8 @@ Plugin form text and picker filters stay literal input. Forms use the prompt
 keys `Ctrl-b`, `Ctrl-f`, `Ctrl-a` and `Ctrl-e` to move the cursor. Choice
 fields change with `Left`/`Ctrl-b` and `Right`/`Ctrl-f`, and plain `Space` is
 their `toggle-selection`. Text fields keep `Space` as text. In a plugin
-picker, `Tab` moves to the next row. Path completion takes keys only while it has
+picker, `Tab` moves to the next row, and the leader cancels while the filter is
+empty. The leader cancels a plugin confirmation. Path completion takes keys only while it has
 candidates. `accept` is `Tab`, and `accept-or-continue` is `Enter`, which
 completes an unfinished path and otherwise lets the form have `Enter`.
 `Shift-Enter` skips completion and submits the form, even with an unfinished

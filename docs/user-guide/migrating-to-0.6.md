@@ -373,9 +373,11 @@ What else changed:
 | A key was one keystroke, and an action had a list of up to 32 | An entry can be a sequence of up to 4 keys and run up to 8 steps, in the controls that take them. Some controls take one key and one action: see [Limits of control tables](key-binding-reference.md#limits-of-control-tables). |
 | A key you listed matched only as written | `Any-Esc: back` works whatever other modifiers you hold, and `Esc: back` only as written |
 | The leader cancelled 19 controls, and replacing `cancel` removed it | The leader's cancel is a built-in entry, `Leader: cancel`, in those tables. `Leader: null` in a table removes it there. |
+| `Space` was only filter text in the session pickers and plugin pickers, and did nothing in a plugin confirmation | The leader cancels there too: in the pickers while the filter is empty, as in the file picker |
 | A leader on a key another action had took the key | A `Leader` on keys that its table, or a table that inherits it, gives to another action is refused, and the leader stays on `Space`. See [The leader in controls](key-binding-reference.md#the-leader-in-menus). |
 | A leader on `Enter` still accepted when overwriting a plugin's document | Refused, as above |
 | The option keys `y`, `Y`, `n`, `N` of the tree's delete question and `P` of the review of a directory edit were fixed | They are entries, with the new actions `yes`, `no` and `accept-permanent`, and you can move them |
+| The path menu's `r` and `s` and the permission review's `x`, `r`, `n`, `1` and `2` were fixed | They are entries too, with the new actions `copy-to-register`, `copy-to-clipboard`, `revoke`, `toggle-remember`, `next-identity`, `toggle-read` and `toggle-write`. See [Option keys are single keys](key-binding-reference.md#option-keys-are-single-keys). |
 | A mistake left out the owner's whole list | A mistake leaves out only its entry |
 | Keys in `keys.ui` couldn't use variables | Variables work here as in every table |
 
@@ -604,6 +606,9 @@ insert was renamed to text-insert in 0.6; left out: buffer-types.directory (see 
 In `mode-enter` and in a condition the old name is a mistake like any unknown table, and
 the message adds the new name.
 
+`:write-config` writes a table under an old name back as it found it, as it does a
+member that 0.6 doesn't read.
+
 The short form of a buffer type, such as `commit-message: plain`, now takes the modes of
 text for the other three roles: `text-select`, `text-insert` and `text-replace`. With the
 Vim preset that makes Select the Visual mode of text, where 0.5 gave Runyte's Select.
@@ -831,7 +836,8 @@ key-tables:
 ```
 
 After the first key of one of its sequences, such as `g`, the keys `Esc`, `Up`, `Down`
-and `Tab` only cancel that sequence. The choices `x`, `r`, `n`, `1` and `2` stay fixed.
+and `Tab` only cancel that sequence. The choices `x`, `r`, `n`, `1` and `2` are entries
+now, which you can move.
 
 <a id="keys-in-menus-prompts-and-confirmations"></a>
 #### The built-in keys of menus, prompts and confirmations

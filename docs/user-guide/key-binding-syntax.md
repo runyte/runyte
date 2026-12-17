@@ -167,7 +167,7 @@ reported and left out.
 | Condition | Holds when | Where you can write it |
 | --- | --- | --- |
 | `input-empty` | The filter or the text field is empty, or there is none | The overlay lists: `list`, `session-manager` and tables that inherit them. Control tables, such as `picker`. |
-| `persistent-session` | Runyte runs in a persistent session | A key of its own, not a sequence, in a typing table: `typing` and the tables that inherit it. Control tables. |
+| `persistent-session` | Runyte runs in a persistent session | A key of its own, not a sequence, in a typing table: `typing` and the tables that inherit it. Not in control tables. |
 
 Some control tables take no condition: those of the controls that [take one key for
 a reason of their own](key-binding-reference.md#limits-of-control-tables), such as
