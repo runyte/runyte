@@ -165,6 +165,10 @@ fn item(
 
 /// The action `name` of a control that reads table `id`.
 fn action(id: TableId, owners: &[Owner], name: &str) -> Result<Action, String> {
+    let place = format!("control table {}", id.name());
+    if let Some(refusal) = crate::command::PluginCommandName::refused_in(name, &place) {
+        return Err(refusal);
+    }
     owners
         .iter()
         .flat_map(|owner| owner.actions().iter().copied())

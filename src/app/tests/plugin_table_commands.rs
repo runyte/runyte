@@ -172,6 +172,14 @@ fn malformed_names_aliases_and_misplaced_entries_are_refused_one_by_one() {
             "key-tables: {git-merge-review-normal: {bind: {F12: plugin.case.upper}}}",
             "plugin.case.upper is unavailable in",
         ),
+        (
+            "key-tables: {prompt: {bind: {F12: plugin.case.upper}}}",
+            "plugin.case.upper is unavailable in control table prompt; a plugin command runs from a Normal or Select table",
+        ),
+        (
+            "key-tables: {menu: {bind: {F12: [next, plugin.case.upper]}}}",
+            "plugin.case.upper is unavailable in control table menu",
+        ),
     ] {
         let errors = errors(source);
         assert_eq!(errors.len(), 1, "{source}: {errors:?}");

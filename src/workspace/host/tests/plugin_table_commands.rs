@@ -496,6 +496,15 @@ fn an_entry_nothing_reads_turns_off_no_default() {
     );
     assert!(key_errors(&host));
     assert_eq!(plugin_keys(&host), [default.clone(), registered.clone()]);
+    // A control table is no Normal or Select table: the entry is refused
+    // and turns nothing off.
+    reload_with(
+        &mut host,
+        &path,
+        "key-tables:\n  prompt:\n    bind:\n      F12: plugin.browser.back\n",
+    );
+    assert!(key_errors(&host));
+    assert_eq!(plugin_keys(&host), [default.clone(), registered.clone()]);
     // A removed member is not read.
     reload_with(
         &mut host,
