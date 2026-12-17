@@ -340,6 +340,13 @@ them, regardless of which extensibility direction is chosen.
 - **Input overlay** — a bounded input surface used when editing a value needs
   choices, preview, or inline validation. It owns input until save or cancel,
   but is not a buffer.
+- **Control** — a prompt, picker, action menu, confirmation, popup, pane
+  preview, or the desktop window's own input: what the code calls a UI owner
+  (`keymap::ui::Owner`). A control is not a mode. While it is open it reads
+  keys from its **control table**, one of 38 built-in tables under
+  `key-tables` that belong to the editor and inherit only each other; a
+  table can serve several controls of one kind. User-facing text says
+  control and control table, never UI owner.
 - **Completing prompt** — an interaction-line prompt whose typed value is
   matched against the filesystem as it is edited, offering its rows in a
   bounded hint list above the line. The rows are a completion of the value
@@ -518,8 +525,10 @@ The session manager is the first list with a legend.
   chords in a scope of its own (`BindingScope::SessionManager`) that inherits
   the generic keys rather than the editor's. Dispatch and the legend both
   read them there, so the legend cannot name a key the list does not answer.
-  Enter, Tab, Backspace, printable filter text, and the empty-filter session
-  digits are the list's fixed grammar, not bindings.
+  Printable filter text and the empty-filter session digits are the list's
+  fixed grammar, not bindings; the other list keys, Enter included, are
+  entries of `list` or `session-manager` and may be sequences of up to four
+  keys.
 - **Current state only.** An entry appears only while its key acts: `Delete
   clear filter` only while there is a filter, `1-9 attach` only while the
   filter is empty in a persistent editor, `Ctrl-t preview` only on a list with
@@ -1002,7 +1011,7 @@ The message names the captured resource and consequences. Remapped selection,
 acceptance and cancellation keys are rendered from the same UI registry.
 
 Action discovery uses the shared **Actions** picker with an **inspect** primary
-action and a **Current view and mode** filter. Selecting a row opens the
+action and a **Current buffer type and mode** filter. Selecting a row opens the
 read-only `[key discovery]` buffer; it does not execute the action. Describe key
 uses a cancellable input capture and opens that same generated buffer. Opening
 the result leaves directory-tree input focus. Details are bounded projections

@@ -2,16 +2,22 @@
 
 This register records the shipped Runyte preset, audited against the 0.5
 implementation on 2026-11-28. Custom assignments do not change the default-key
-comparison below. `key-tables.<mode>.bind` overrides effective bindings through one
+comparison below. `key-tables.<table>.bind` overrides effective bindings through one
 named inheritance chain; `buffer-types` selects each buffer type's role modes,
 which are named after the buffer type and role, such as `text-normal` and
 `directory-select`.
 `modal` shares modal text bindings. `git-lists` has no default keys;
 it sits between the Git browsers' modes and `modal`, or `vim-normal` in the
-Vim-style preset, for keys a person wants in all of them. Prefix remaps and
-aliases remain configurable. `keys.preset: null` removes assignable global
-defaults while retaining specialized defaults and structural input; see the
-[migration guide](../../docs/user-guide/migrating-to-0.5.md).
+Vim-style preset, for keys a person wants in all of them. Typing keys sit in
+`typing`, with text editing keys in `text-typing` and terminal-only keys in
+`terminal-typing`. The 24 key variables under `keys.variables` move every key
+the presets write with them; aliases remain configurable. The 38 control
+tables of prompts, menus and other controls, and the pointer tables, belong
+to the editor. `keys.preset: null` removes assignable global defaults while
+retaining specialized defaults, the control and pointer tables, and
+structural input; see the migration guides
+[to 0.5](../../docs/user-guide/migrating-to-0.5.md) and
+[to 0.6](../../docs/user-guide/migrating-to-0.6.md).
 
 The retired Vim interpreter is absent. `editor.grammar` and `:grammar` accept
 `runyte` and its `helix` alias; `vim` is rejected. The Vim-style and no-Select
@@ -596,17 +602,20 @@ never restart stopped sessions or take over an occupied attachment.
   deterministic.
 - Planned and unsupported bindings use the same registry and command metadata
   as implemented bindings.
-- Picker and text-prompt editing remain overlay-specific handlers because
-  picker/prompt are not editor `Mode` values in V1. The V4 Phase 2 result
-  picker and completion popup follow that same precedent: their entry points
-  are registry commands, and only their internal navigation is overlay-local.
+- Pickers, prompts, menus, confirmations and the other controls are not
+  editor `Mode` values. Their entry points are registry commands; their keys
+  are resolved against their control tables by the control input router
+  (`src/app/control_input.rs`), which also owns pending prefixes and steps.
 - A terminal is a pane content type, not a `BufferKind`. `Pane::terminal`
   names the live session a pane shows *instead of* its buffer, and `buffer`
   keeps its ordinary meaning as the document that pane returns to. Nothing in
   `src/terminal/` is a rope, a transaction, or an undo group, because a
   terminal has no answer to what any of them ask.
-- Terminal Insert sends keys directly except for `Ctrl-\` and `Ctrl-w`, plus
-  `Ctrl-h/j/k/l` while `editor.fast_pane_keys` is on.
+- Terminal Insert sends keys directly except for the keys its typing tables
+  (`terminal-insert`, `terminal-typing`, `typing`) bind. In the Runyte preset
+  these are `Ctrl-\` (and `Ctrl-4`), the window key's menu, `Ctrl-C` copy and,
+  in a persistent session, `Shift-Left`/`Shift-Right`, plus `Ctrl-h/j/k/l`
+  while `editor.fast_pane_keys` is on.
   `Ctrl-\` reaches `[fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]`; `Ctrl-w` enters the restricted window
   grammar used by buffers. The terminal input mode declares its terminal-safe
   continuations, keeping execution, help, and hints in one source of truth.
@@ -658,10 +667,11 @@ Runyte has no `:config-open`. `:config` and its `settings` alias open the
 registry-backed settings page rather than the YAML file, which is a Deviation
 recorded here because the two editors give the same word different subjects.
 
-A `keys` section is recompiled by the same code startup uses, so dispatch,
-help, and key hints continue to read one registry after a reload; rejected
-entries are counted in the result exactly as they are at startup, and the
-rebinding rules recorded above are unchanged by reloading. A replacement that
+The `keys`, `key-tables`, `buffer-types` and `pointer` sections are recompiled
+by the same code startup uses, so dispatch, help, and key hints continue to
+read one registry after a reload; rejected entries are counted in the result
+exactly as they are at startup, and the key table rules recorded above are
+unchanged by reloading. A replacement that
 cannot be parsed or validated leaves the compiled keymap, and the rest of the
 running configuration, untouched. The compiled maps also carry the keys of
 every plugin running at the time, which are laid back over the reloaded
@@ -679,9 +689,10 @@ page offers.
 command-only identities in the Configuration category with no default binding.
 Helix has no counterpart, so both are deliberate Runyte additions. They write
 the saved configuration and language servers to the per-user configuration file
-when no path is given, even when `--config` loaded another file. The `keys`
-section is written inline with the explicit assignments only; built-in
-bindings are not written. Custom themes go into `themes.d` beside it, and a
+when no path is given, even when `--config` loaded another file. The `keys`,
+`key-tables`, `buffer-types` and `pointer` sections are written inline with
+the explicit assignments only; built-in bindings and built-in control and
+pointer entries are not written. Custom themes go into `themes.d` beside it, and a
 preset of the person's own is copied into `presets.d`. `keybinds.d` is no
 longer written or read. The 65,536-assignment bound counts active `bind`
 entries. Export validates the prospective files, including retained theme,
@@ -750,7 +761,7 @@ occupied sessions are skipped. With no available destination, the TUI exits.
 
 Enabled process plugins register namespaced `plugin.<id>.<command>` commands.
 Their optional physical bindings enter the same keymap in Normal and Select
-modes and appear in view help and key hints. Effective-scope validation rejects
+modes and appear in contextual help and key hints. Effective-scope validation rejects
 collisions in both fast-pane variants; built-in keys are unchanged. A key table
 binds a plugin command by its full name without the colon, looked up when the
 key is pressed; while the plugin is not running the key reports why, runs no
