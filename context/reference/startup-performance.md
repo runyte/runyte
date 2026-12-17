@@ -18,6 +18,34 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-12-17 — Embedded preset initialization after the key tables redesign
+
+[#329](https://github.com/runyte/runyte/issues/329) reworked the key tables in
+the configuration. The `preset_startup` phase probe (see
+`benchmarks/README.md`, "Embedded preset initialization") was run on the
+integration branch tip (`60eb5a4d`) and on `main` (`c5951b5b`), release
+builds with `startup-timing`, in the same worktree and profile. One discarded
+warm-up per binary, then ten fresh-process samples per binary in alternating
+order (the order flipped each round). No agent build held the lock during
+any round, and a round would have been discarded had one started; none was.
+Linux x86-64 (AMD Ryzen AI 9 365). The one-minute load was 2.7 throughout,
+from other work on the machine, so the figures are noisy.
+
+| Phase | `main` ms | Tip ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 3.166 (3.012–3.285) | 3.170 (1.636–3.333) |
+| Programs and metadata | 1.009 (0.769–1.049) | 0.814 (0.591–1.138) |
+| Lookup index construction | 5.903 (3.456–6.579) | 3.965 (3.169–6.501) |
+| Total keymap initialization | 10.081 (7.448–10.875) | 8.349 (5.526–10.978) |
+
+Cells are median (min–max). The tip's median total is 1.73 ms (17%) lower, but
+the ranges overlap almost completely and the spread within one binary (up to
+3 ms in the index phase) is as large as the difference. The measurement
+supports only that the tip is not slower than `main` in these phases; it does
+not establish an improvement. It is a component probe: it does not measure
+end-to-end editing readiness (`startup.py`, not rerun), configured-keymap
+loading or the verified-keymap cache.
+
 ## 2026-12-12 — less mode-flow work per configuration
 
 [#297](https://github.com/runyte/runyte/issues/297): a mode that inherits all
