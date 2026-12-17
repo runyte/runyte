@@ -2106,18 +2106,24 @@ fn summarize_violations(violations: &[validate::Violation]) -> String {
     let (leading, rest): (Vec<_>, Vec<_>) = violations
         .iter()
         .partition(|violation| violation.kind == validate::ViolationKind::TextKeyWhileTyping);
-    let mut rendered = leading
-        .into_iter()
-        .chain(rest)
+    // One conflict met in several modes of a table is said once.
+    let mut messages = Vec::new();
+    for violation in leading.into_iter().chain(rest) {
+        if !messages.contains(&violation.message.as_str()) {
+            messages.push(violation.message.as_str());
+        }
+    }
+    let mut rendered = messages
+        .iter()
         .take(DETAIL_LIMIT)
-        .map(|violation| violation.message.as_str())
+        .copied()
         .collect::<Vec<_>>()
         .join("; ");
-    if violations.len() > DETAIL_LIMIT {
+    if messages.len() > DETAIL_LIMIT {
         rendered.push_str(&format!(
             "; and {} more conflict{}",
-            violations.len() - DETAIL_LIMIT,
-            plural(violations.len() - DETAIL_LIMIT)
+            messages.len() - DETAIL_LIMIT,
+            plural(messages.len() - DETAIL_LIMIT)
         ));
     }
     rendered

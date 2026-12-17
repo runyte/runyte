@@ -974,3 +974,40 @@ fn the_entries_a_preset_s_leader_leaves_out_come_back_under_the_person_s() {
         Some(Action::Accept)
     );
 }
+
+/// An export made under a preset of `presets.d` reloads on top of it, in
+/// both fast-pane variants, with no errors and no advice.
+#[test]
+fn an_export_under_a_preset_file_reloads_without_errors_or_advice() {
+    let directory = Directory::new(
+        "keys:\n  preset: mine\n",
+        &[(
+            "mine",
+            "keys: {preset: vim}\nkey-tables:\n  vim-normal: {bind: {F6: yank, K: null, F5: {menu: Mine}, F5 a: select-all}}\n",
+        )],
+    );
+    let config = directory.config();
+    for fast in [false, true] {
+        let base = crate::keymap::keymap_for(fast);
+        let original = compile_configuration(&config, &base);
+        assert!(original.errors.is_empty(), "{:?}", original.errors);
+        let exported = crate::keymap::export::yaml(&original.keymap).unwrap();
+        let mut document: serde_yaml::Value = serde_yaml::from_str(&exported).unwrap();
+        document["keys"]["preset"] = serde_yaml::Value::from("mine");
+        fs::write(
+            directory.path("config.yaml"),
+            serde_yaml::to_string(&document).unwrap(),
+        )
+        .unwrap();
+        let loaded = compile_configuration(&directory.config(), &base);
+        assert!(loaded.errors.is_empty(), "{fast}: {:?}", loaded.errors);
+        assert!(loaded.advice.is_empty(), "{fast}: {:?}", loaded.advice);
+        for keys in ["F6", "F5 a"] {
+            assert_eq!(
+                runs(&loaded.keymap, "vim-normal", keys),
+                runs(&original.keymap, "vim-normal", keys),
+                "{keys}"
+            );
+        }
+    }
+}

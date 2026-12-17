@@ -174,6 +174,25 @@ impl Tables {
                 .iter()
                 .any(|property| has(&person.modes, &[name(id), property]))
         };
+        // A key that enters a role the person's buffer type writes `null`
+        // is that buffer type's mistake, not the mistake of the table the
+        // key is in: the table works in every other buffer type, as a table
+        // a merge review reaches keeps the keys that enter its missing roles.
+        if failure
+            .reason
+            .split_once("mode-enter role \"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .is_some_and(|(role, _)| {
+                person
+                    .buffer_types
+                    .as_ref()
+                    .and_then(|types| types.get(failure.kind.as_str()))
+                    .and_then(|roles| roles.get(role))
+                    .is_some_and(serde_yaml::Value::is_null)
+            })
+        {
+            return vec![(Section::BufferTypes, failure.kind.clone())];
+        }
         let mode = self.mistaken_mode(failure);
         if (failure.in_hook() && declares(mode, &["after-each"]))
             || (failure.too_large && has(&person.modes, &[name(mode)]))
@@ -740,10 +759,9 @@ fn apply_candidate(
         // A layered preset's keys go under those of the person's that are
         // valid, so a mistake leaves the preset's key in place.
         let person = tables.person.as_ref();
-        let preset = person
-            .and_then(|person| person.preset.as_ref()?.bind()?.get(name)?.as_mapping())
-            .into_iter()
-            .flatten();
+        let preset_table =
+            person.and_then(|person| person.preset.as_ref()?.bind()?.get(name)?.as_mapping());
+        let preset = preset_table.into_iter().flatten();
         let authored = person.is_none_or(|person| {
             person.preset.is_none()
                 || person
@@ -795,6 +813,29 @@ fn apply_candidate(
             contexts.push((mode, owner_scope));
         }
         let contexts = contexts.as_slice();
+        // The layered preset's own rows of this table, by key, read only when
+        // the person writes the table: a row of the person's identical to one
+        // of them is the preset's, as an export writes it.
+        let preset_rows = if entries.is_some() {
+            preset_table
+                .into_iter()
+                .flatten()
+                .filter(|(_, value)| !is_menu(value))
+                .filter_map(|(source, value)| {
+                    let rule = actions::parse_rule_in(
+                        contexts[0].0,
+                        source.as_str()?,
+                        value,
+                        &base,
+                        Some(owner_scope),
+                    )
+                    .ok()?;
+                    Some((rule.sequence.clone(), rule))
+                })
+                .collect::<HashMap<_, _>>()
+        } else {
+            HashMap::new()
+        };
         let mut seen = HashSet::new();
         let mut own = Vec::<KeySequence>::new();
         let mut own_menus = Vec::<KeySequence>::new();
@@ -906,6 +947,19 @@ fn apply_candidate(
                     "{}: {APPROVE_FIRST}",
                     super::table_section::key_path(name, source)
                 ));
+                continue;
+            }
+            // The person's row is the layered preset's own, unchanged: the
+            // preset's row applies, as the preset's.
+            if !from_preset
+                && preset_rows.get(&rule.sequence).is_some_and(|preset| {
+                    preset.description == rule.description
+                        && preset.when == rule.when
+                        && preset.macro_binding == rule.macro_binding
+                        && super::program_yaml(&preset.program)
+                            == super::program_yaml(&rule.program)
+                })
+            {
                 continue;
             }
             if !seen.insert(rule.sequence.clone()) {

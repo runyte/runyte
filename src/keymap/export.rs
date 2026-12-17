@@ -419,6 +419,52 @@ mod tests {
             })
             .collect()
     }
+    /// An export of the keys in effect reloads, on top of the preset it was
+    /// made from, to the same keymap with nothing to report: its rows that
+    /// are the preset's own are the preset's.
+    #[test]
+    fn an_export_reloads_without_errors_or_advice_under_each_preset() {
+        for (preset, fast) in [
+            ("runyte", false),
+            ("runyte", true),
+            ("vim", false),
+            ("vim", true),
+        ] {
+            let base = super::super::keymap_for(fast);
+            let config: crate::config::Config =
+                serde_yaml::from_str(&format!("keys: {{preset: {preset}}}")).unwrap();
+            let original = super::super::configured::compile_configuration(&config, &base);
+            assert!(
+                original.errors.is_empty(),
+                "{preset}: {:?}",
+                original.errors
+            );
+            let exported = yaml(&original.keymap).unwrap();
+            let mut document: serde_yaml::Value = serde_yaml::from_str(&exported).unwrap();
+            // The export does not say what it was made from; the guide asks
+            // for `preset:` to be written when it is not the default.
+            document["keys"]["preset"] = serde_yaml::Value::from(preset);
+            let config: crate::config::Config = serde_yaml::from_value(document).unwrap();
+            let loaded = super::super::configured::compile_configuration(&config, &base);
+            assert!(
+                loaded.errors.is_empty(),
+                "{preset} {fast}: {:?}",
+                loaded.errors
+            );
+            assert!(
+                loaded.advice.is_empty(),
+                "{preset} {fast}: {} advice lines, first {:?}",
+                loaded.advice.len(),
+                loaded.advice.iter().take(3).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                executable(&original.keymap),
+                executable(&loaded.keymap),
+                "{preset} {fast}"
+            );
+        }
+    }
+
     fn round_trip(source: &str, fast: bool) {
         let preset = super::super::keymap_for(fast);
         let config: crate::config::Config = serde_yaml::from_str(source).unwrap();

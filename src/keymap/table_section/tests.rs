@@ -571,3 +571,54 @@ fn a_rejected_table_is_named_once_with_its_keys() {
         Some("OTHER")
     );
 }
+
+/// A key that enters a role the person's buffer type writes `null` is the
+/// buffer type's mistake: the buffer type is left out, and a table of the
+/// person's that has such a key, here `R` through `modal`, is kept.
+#[test]
+fn a_null_role_blames_the_buffer_type_and_keeps_the_table() {
+    let config: crate::config::Config = serde_yaml::from_str(
+        "buffer-types: {text: {normal: text-normal, select: text-select, insert: text-insert, replace: null}}\nkey-tables:\n  scrolling: {inherits: modal, bind: {j: move-down}}\n  text-normal: {bind: {F5: {action: mode-enter, arg: scrolling}}}\n",
+    )
+    .unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &config,
+        &crate::keymap::keymap_for(false),
+    );
+    assert!(!compiled.errors.is_empty());
+    assert!(
+        compiled
+            .errors
+            .iter()
+            .all(|error| error.starts_with("buffer-types.text rejected: ")),
+        "{:?}",
+        compiled.errors
+    );
+    let sequence = crate::keymap::KeySequence::parse("F5").unwrap();
+    assert!(matches!(
+        compiled
+            .keymap
+            .lookup(crate::command::Mode::Normal, &sequence),
+        crate::keymap::Lookup::Exact(_)
+    ));
+}
+
+/// A conflict met in several modes of one table is listed once.
+#[test]
+fn a_moved_leader_lists_each_conflict_once() {
+    let config: crate::config::Config =
+        serde_yaml::from_str("keys: {variables: {Leader: Ctrl-n}}").unwrap();
+    let compiled = crate::keymap::configured::compile_configuration(
+        &config,
+        &crate::keymap::keymap_for(false),
+    );
+    assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+    let conflicts = compiled.errors[0]
+        .split_once(" was restored: ")
+        .unwrap()
+        .1
+        .split("; ")
+        .collect::<Vec<_>>();
+    let unique = conflicts.iter().collect::<std::collections::HashSet<_>>();
+    assert_eq!(unique.len(), conflicts.len(), "{conflicts:?}");
+}
