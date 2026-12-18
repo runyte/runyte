@@ -37,8 +37,11 @@ name was dropped at 0.0.10; do not reintroduce it.
 
 ## Versioning
 
-Runyte is pre-1.0. The current release line is 0.5.x and routine releases
-bump the patch component: 0.5.0 becomes 0.5.1. A later minor-version change
+Runyte is pre-1.0. Routine releases in the 0.6.x line bump the patch
+component: 0.6.0 becomes 0.6.1. The 0.6 minor boundary is
+explicitly approved for the key-configuration format change described in
+[Migrating to 0.6](../../docs/user-guide/migrating-to-0.6.md); the stable
+`runyte-1` plugin protocol is preserved. A later minor-version change
 requires an explicit compatibility or scope decision rather than happening as
 part of an ordinary release.
 
