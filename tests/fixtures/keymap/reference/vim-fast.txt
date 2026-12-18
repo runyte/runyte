@@ -666,6 +666,7 @@ s => [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, sele
 : => open-command-palette # open-command-palette
 = => {action: mode-enter, arg: reindent-pending, keep-register: true, keep-count: true} # mode-enter reindent-pending
 @ => macro-replay-or-last # macro-replay-or-last
+Alt-c => selection-copy-down # selection-copy-down
 Ctrl-a => number-increment # number-increment
 Ctrl-e => view-scroll-down # view-scroll-down
 Ctrl-o => jump-backward # jump-backward
