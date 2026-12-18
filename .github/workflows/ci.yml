@@ -489,9 +489,9 @@ jobs:
       - name: Test compatibility gate tools
         run: python3 -m unittest discover -s docs/plugins/compatibility -p 'test_*.py' -v
 
-      - name: Prepare the exact host or 0.5 candidate
+      - name: Prepare the exact host or 0.6 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.6.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
 
       - name: Install Linux example backends
         if: runner.os == 'Linux'
@@ -611,9 +611,9 @@ jobs:
       - name: Keep helper checkout out of candidate source snapshots
         run: echo '/.ci-tools/' >> .git/info/exclude
 
-      - name: Prepare the exact host or 0.5 candidate
+      - name: Prepare the exact host or 0.6 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.6.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -688,9 +688,9 @@ jobs:
       - name: Keep helper checkout out of candidate source snapshots
         run: echo '/.ci-tools/' >> .git/info/exclude
 
-      - name: Prepare the exact host or 0.5 candidate
+      - name: Prepare the exact host or 0.6 candidate
         id: candidate
-        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.5.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
+        run: python3 docs/plugins/compatibility/candidate.py --candidate-version 0.6.0 --destination "$RUNNER_TEMP/runyte-candidate" --github-output "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ matrix.plugin.repository }}

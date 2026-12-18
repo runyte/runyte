@@ -156,7 +156,7 @@ def run_external(checkout, binary, row, expected_version):
 
 
 def reject_old_ru_time(checkout, binary, row, expected_version, profile, root):
-    """Prove retained 0.3/0.4 plugins refuse out-of-range hosts before registration."""
+    """Prove retained plugins refuse out-of-range hosts before registration."""
     from check_inventory import verify_checkout
     from application import ReleaseRange
     checkout, binary = checkout.resolve(), binary.resolve()
@@ -175,7 +175,7 @@ def reject_ru_time_hello(checkout, row, actual, profile, root):
     verify_checkout(checkout, row)
     if ReleaseRange(row['runyte']).contains(actual):
         raise ValueError('Rejection probe version must be outside the plugin range')
-    if row['id'] not in ('ru-time-v1', 'ru-time-v1-04') or row['repository'] != 'runyte/ru-time':
+    if row['id'] not in ('ru-time-v1', 'ru-time-v1-04', 'ru-time-v1-05') or row['repository'] != 'runyte/ru-time':
         raise ValueError('No rejection scenario is defined for ' + row['id'])
     fixtures = read_fixtures(root / profile['files']['fixtures']['path'])
     hello = next(fixture['message'] for fixture in fixtures
