@@ -275,6 +275,10 @@ fn report_configuration(config: &crate::config::Config, result: &mut CompiledKey
     if let Some(message) = motion_shorthand_diagnostic(config, &result.keymap) {
         result.errors.push(message);
     }
+    // A key written twice comes first, as the sections are read first.
+    result
+        .errors
+        .splice(0..0, config.duplicate_key_errors.iter().cloned());
     result.errors.extend(config.macro_errors.clone());
     result.errors.extend(config.fragment_errors.clone());
     result

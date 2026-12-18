@@ -46,7 +46,8 @@ pub struct PresetFile {
     /// keymap compiler reads it (see `keymap::table_section`).
     pub document: Value,
     pub key_sources: super::KeySources,
-    /// What was wrong with its `key-tables`, reported with the key errors.
+    /// What was wrong with its `key-tables`, and the keys a mapping in it
+    /// repeats, reported with the key errors.
     pub(crate) table_errors: Vec<String>,
     /// The members removed in 0.6 that it has, which were not read.
     pub(crate) removed: Vec<String>,
@@ -66,15 +67,16 @@ impl PresetFile {
             Some(source) => source.clone(),
             None => read_bounded(file, MAX_PRESET_FILE_BYTES, "a preset file")?,
         };
-        let mut document: Value = serde_yaml::from_str(&source)?;
+        let (mut document, duplicates) = super::duplicate_keys::document(&source)?;
         if document.is_null() {
             document = Value::Mapping(Mapping::new());
         }
         if !document.is_mapping() {
             bail!("a preset is a mapping with keys, key-tables and buffer-types");
         }
-        let (document, table_errors, removed) =
+        let (document, mut table_errors, removed) =
             crate::keymap::table_section::normalised_document(document);
+        table_errors.splice(0..0, super::duplicate_keys::reports(&duplicates, &source));
         let mut key_sources = super::KeySources::default();
         key_sources.merge(&source, file);
         Ok(Self {

@@ -1424,6 +1424,14 @@ rule doesn't cancel the good ones, and conflicting rules are rejected whatever
 their order. YAML syntax errors, and invalid settings outside these sections, still
 stop startup. The reports follow the order of your file.
 
+A key written twice in one mapping of these sections, such as `F5` twice under one
+`bind`, or one table name twice under `key-tables`, is reported with its lines, and
+every copy is left out. Runyte doesn't guess which one you meant. A key inside a list,
+such as an `after-each` step, is reported without a line. Until you remove one copy,
+Runyte can't save settings to the file, and `:write-config` refuses to write it. A
+whole section written twice, such as two `key-tables:` at the top of the file, still
+stops startup.
+
 Advice shows at the info level, in a notification of its own, and doesn't stop
 `:write-config`. Runyte gives it for these:
 

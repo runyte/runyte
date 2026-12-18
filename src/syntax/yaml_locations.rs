@@ -29,7 +29,18 @@ impl<'a> Input for CountedInput<'a> {
     }
 }
 
+/// The line of each key path in `source`; of a key a mapping repeats, the
+/// last.
 pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
+    mapping_lines(source)
+        .into_iter()
+        .filter_map(|(path, lines)| Some((path, *lines.last()?)))
+        .collect()
+}
+
+/// Every line of each key path in `source`, in order: more than one where a
+/// mapping repeats a key.
+pub(crate) fn mapping_lines(source: &str) -> BTreeMap<Vec<String>, Vec<usize>> {
     let mut result = BTreeMap::new();
     if source.len() > MAX_BYTES {
         return result;
@@ -71,7 +82,7 @@ pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
         source: &str,
         lines: &[usize],
         path: &mut Vec<String>,
-        out: &mut BTreeMap<Vec<String>, usize>,
+        out: &mut BTreeMap<Vec<String>, Vec<usize>>,
         depth: usize,
     ) {
         if depth > 32 || out.len() >= 131_072 {
@@ -90,10 +101,9 @@ pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
                 return;
             };
             path.push(name);
-            out.insert(
-                path.clone(),
-                lines.partition_point(|&i| i < key.start_byte() as usize) + 1,
-            );
+            out.entry(path.clone())
+                .or_default()
+                .push(lines.partition_point(|&i| i < key.start_byte() as usize) + 1);
             if let Some(value) = parts.next() {
                 visit(value, source, lines, path, out, depth + 1);
             }
@@ -172,6 +182,17 @@ mod tests {
                 ("keys.bind.b", 9),
                 ("last", 10),
             ],
+        );
+    }
+
+    #[test]
+    fn a_repeated_key_has_every_line() {
+        let lines = mapping_lines("a:\n  b: 1\n  b: 2\nc: {d: 3, d: 4}\n");
+        assert_eq!(lines[&vec!["a".to_owned(), "b".to_owned()]], [2, 3]);
+        assert_eq!(lines[&vec!["c".to_owned(), "d".to_owned()]], [4, 4]);
+        assert_eq!(
+            mapping_locations("a:\n  b: 1\n  b: 2\n")[&vec!["a".to_owned(), "b".to_owned()]],
+            3
         );
     }
 

@@ -15,6 +15,7 @@ use crate::notification::DEFAULT_HISTORY_LIMIT;
 
 mod catppuccin;
 mod core_themes;
+mod duplicate_keys;
 mod everforest;
 mod fragments;
 mod key_sources;
@@ -82,7 +83,7 @@ pub struct Config {
     /// the keymap compiler after the built-in registry is available.
     #[serde(
         default,
-        deserialize_with = "deserialize_present_yaml_value",
+        deserialize_with = "section_keys",
         skip_serializing_if = "Option::is_none"
     )]
     pub keys: Option<serde_yaml::Value>,
@@ -91,7 +92,7 @@ pub struct Config {
     #[serde(
         default,
         rename = "key-tables",
-        deserialize_with = "deserialize_present_yaml_value",
+        deserialize_with = "section_tables",
         skip_serializing_if = "Option::is_none"
     )]
     pub tables: Option<serde_yaml::Value>,
@@ -99,7 +100,7 @@ pub struct Config {
     /// same reason as `keys`; `keymap::pointer_tables` reads it.
     #[serde(
         default,
-        deserialize_with = "deserialize_present_yaml_value",
+        deserialize_with = "section_pointer",
         skip_serializing_if = "Option::is_none"
     )]
     pub pointer: Option<serde_yaml::Value>,
@@ -114,7 +115,7 @@ pub struct Config {
     #[serde(
         default,
         rename = "modes",
-        deserialize_with = "deserialize_present_yaml_value",
+        deserialize_with = "section_removed_modes",
         skip_serializing_if = "Option::is_none"
     )]
     pub removed_modes: Option<serde_yaml::Value>,
@@ -123,7 +124,7 @@ pub struct Config {
     #[serde(
         default,
         rename = "namespaces",
-        deserialize_with = "deserialize_present_yaml_value",
+        deserialize_with = "section_removed_namespaces",
         skip_serializing_if = "Option::is_none"
     )]
     pub removed_namespaces: Option<serde_yaml::Value>,
@@ -133,14 +134,14 @@ pub struct Config {
     #[serde(
         default,
         rename = "tables",
-        deserialize_with = "deserialize_present_yaml_value",
+        deserialize_with = "section_unread_tables",
         skip_serializing_if = "Option::is_none"
     )]
     pub unread_tables: Option<serde_yaml::Value>,
     #[serde(
         default,
         rename = "buffer-types",
-        deserialize_with = "deserialize_present_yaml_value",
+        deserialize_with = "section_buffer_types",
         skip_serializing_if = "Option::is_none"
     )]
     pub buffer_types: Option<serde_yaml::Value>,
@@ -162,6 +163,10 @@ pub struct Config {
     /// as a `keybinds.d` that is no longer read. Reported with the key errors.
     #[serde(skip)]
     pub fragment_errors: Vec<String>,
+    /// Keys a mapping of the file's key binding sections repeats, which
+    /// were left out (`duplicate_keys`), reported with the key errors.
+    #[serde(skip)]
+    pub duplicate_key_errors: Vec<String>,
     /// The theme to start in, or `None` to use [`DEFAULT_THEME`].
     ///
     /// Theme choices made inside the editor are persisted back to this field,
@@ -205,13 +210,28 @@ impl Default for FocusConfig {
     }
 }
 
-fn deserialize_present_yaml_value<'de, D>(
-    deserializer: D,
-) -> Result<Option<serde_yaml::Value>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    serde_yaml::Value::deserialize(deserializer).map(Some)
+/// The readers of the raw key binding sections, each knowing its name, so
+/// that a key one of them repeats is reported where it is
+/// (`duplicate_keys`).
+macro_rules! key_binding_sections {
+    ($($reader:ident: $section:literal),* $(,)?) => {$(
+        fn $reader<'de, D>(deserializer: D) -> Result<Option<serde_yaml::Value>, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            duplicate_keys::section($section, deserializer)
+        }
+    )*};
+}
+
+key_binding_sections! {
+    section_keys: "keys",
+    section_tables: "key-tables",
+    section_pointer: "pointer",
+    section_removed_modes: "modes",
+    section_removed_namespaces: "namespaces",
+    section_unread_tables: "tables",
+    section_buffer_types: "buffer-types",
 }
 
 /// Writes the theme a load would start in, so a written file names it rather
@@ -1338,6 +1358,7 @@ impl Default for Config {
             macro_errors: Vec::new(),
             macro_conflicts: Default::default(),
             fragment_errors: Vec::new(),
+            duplicate_key_errors: Vec::new(),
             theme: None,
             themes: built_in_themes(),
         }
@@ -1618,8 +1639,10 @@ impl Config {
     fn read(path: &Path) -> Result<Self> {
         let source = Self::read_source(path)
             .with_context(|| format!("failed to read config {}", path.display()))?;
-        let mut config: Self = serde_yaml::from_str(&source)
-            .with_context(|| format!("invalid YAML in {}", path.display()))?;
+        let (config, duplicates) =
+            duplicate_keys::collecting(|| serde_yaml::from_str::<Self>(&source));
+        let mut config = config.with_context(|| format!("invalid YAML in {}", path.display()))?;
+        config.duplicate_key_errors = duplicate_keys::reports(&duplicates, &source);
         config.key_sources.merge(&source, path);
         config.merge_fragments(path)?;
         config.merge_builtin_defaults();
