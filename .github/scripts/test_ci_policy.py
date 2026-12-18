@@ -182,6 +182,13 @@ class WorkflowPolicyTests(unittest.TestCase):
                         self.assertEqual(step['with']['shared-key'], 'windows-msvc', name)
         self.assertGreater(caches, 0)
 
+    def test_plugin_lanes_test_the_same_06_candidate(self):
+        for name in ('plugin-conformance', 'ru-time', 'frozen-plugin'):
+            steps = [step for step in self.ci['jobs'][name]['steps'] if step.get('id') == 'candidate']
+            self.assertEqual(len(steps), 1, name)
+            self.assertIn('--candidate-version 0.6.0 ', steps[0]['run'], name)
+            self.assertIn('0.6 candidate', steps[0]['name'], name)
+
     def test_artifacts_stay_in_run_and_consumers_cannot_rebuild(self):
         for name in ('ru-time', 'frozen-plugin'):
             job = self.ci['jobs'][name]

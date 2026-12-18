@@ -209,16 +209,38 @@ start, stop, restart and refusal; default keys turned off and back on reload).
 The 0.6 boundary preparation widens the same sites the 0.5 preparation did to
 `>=0.3.0, <0.7.0`: the bundled examples and their checks, the MCP adapter's
 `SUPPORTED_HOSTS`, `RECOMMENDED_RANGE`, the documented configuration, the
-benchmark harness and the in-crate context fixtures. `STABLE_RANGE` and every
-frozen artifact (`compatibility/ranges.json`, `hosts-and-clients.json`, the
-inventory rows and their hashes) are unchanged. `src/plugin/tests/compatibility.rs`
+benchmark harness and the in-crate context fixtures. `STABLE_RANGE` and the
+retained SDK, schema and shared range fixture bytes are unchanged; the
+candidate preparation below only appends inventory profiles.
+`src/plugin/tests/compatibility.rs`
 and `docs/plugins/check_context.py` pin the new boundary: 0.6.0 and 0.6.99 are
 admitted, 0.7.0 is refused.
 
-CI still stages the 0.5.0 candidate. Every retained ru-time pin, `ru-time-v1-05`
-included, declares a range that ends at `<0.6.0`. Once the host reports 0.6.0,
-through a 0.6 candidate or the release's version bump, no profile accepts it
-and the frozen jobs fail their guard. Before 0.6 is released, an authorized
-ru-time revision that admits 0.6 needs its own immutable inventory row, and the
-candidate switches with it, as stage 8a3 did for 0.5. This preparation is not
-that acceptance.
+### 0.6 candidate acceptance preparation
+
+The authorized ru-time update in
+[ru-time PR #3](https://github.com/runyte/ru-time/pull/3), pinned at
+`9b79bca238506ab645cad8e27b4f867f06af3f29`, declares
+`>=0.4.0, <0.7.0`. `python-v1-06` and `ru-time-v1-06` append this range to the
+immutable inventory, retaining the same SDK source, schema and fixture bytes.
+Every earlier inventory row, source pin and hash is unchanged.
+
+All three plugin CI jobs now select the 0.6.0 candidate together with that
+accepting pin. The three older plugin pins reject the actual 0.6 host version
+before registration, including the retained 0.5 pin; the new pin must run its
+full native workload. The guard requiring at least one accepting immutable
+profile remains: rejection-only cells cannot certify compatibility.
+
+ru-time's own native matrix retains the 0.4.0 floor and tests a 0.6.0 candidate
+from Runyte `d9a00db3e515c5766166837abdf838447f16b120`. Local Linux checks passed
+its standard-library and schema suites and both native tests against that
+candidate and an existing 0.5.0 host. Required Linux/macOS CI must still pass
+the immutable floor/newest matrix and Runyte's complete frozen-plugin matrix.
+
+This is candidate preparation, not exact-release acceptance or authorization
+to publish. The package version remains unchanged. The final 0.6 release
+commit must pass the release runbook's exact-mode gates; after publication,
+ru-time must re-pin its newest host to that release commit and rerun its matrix.
+Existing installations must regenerate their plugin configuration to admit
+0.6 and restart persistent hosts; widening the plugin's authored range does
+not widen an older configured range.
