@@ -10886,6 +10886,28 @@ fn probe_multiple_cursors() {
     );
 }
 
+/// #341: the shipped preset must offer both directions without configuration.
+#[test]
+fn vim_multi_cursor_keys_add_carets_and_edit_each_line() {
+    for (start, keys) in [(1, "Alt-c Alt-c"), (9, "Alt-C Alt-C")] {
+        let (_root, mut editor) = editor("one\none\none\n", start);
+        press(&mut editor, keys);
+        assert_eq!(carets(&editor), vec![1, 5, 9], "{keys}");
+        press(&mut editor, "i X Esc");
+        assert_eq!(editor.active_text(), "oXne\noXne\noXne\n", "{keys}");
+        assert_eq!(editor.active_selection().ranges().len(), 3, "{keys}");
+        press(&mut editor, "Esc");
+        assert_eq!(editor.active_selection().ranges().len(), 1, "{keys}");
+    }
+}
+
+#[test]
+fn vim_multi_cursor_keys_preserve_change_to_line_end() {
+    let (_root, mut editor) = editor("one\none\none\n", 1);
+    press(&mut editor, "Alt-c Alt-c C X Esc");
+    assert_eq!(editor.active_text(), "oX\noX\noX\n");
+}
+
 /// Compile cost against a default configuration. Use `benchmarks/` for numbers
 /// worth recording; this is a quick comparison in the current profile.
 #[test]

@@ -157,6 +157,8 @@ key-tables:
       ":": open-command-palette
       # Esc also drops extra cursors.
       Esc: [selection-keep-primary, selection-collapse]
+      # C changes to line end; keep a paired key for adding a cursor below.
+      Alt-c: selection-copy-down
 
       # Entering Insert and Replace
       i: {action: insert-counted, arg: before}

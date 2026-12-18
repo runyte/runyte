@@ -64,6 +64,12 @@ multiple-cursor keys keep working wherever Vim does not use the key. In
 Insert, `Ctrl-w` deletes the previous word instead of opening the window
 menu. `:` opens the command palette.
 
+In Normal mode, `Alt-c` adds a cursor below and `Alt-C` (`Alt-Shift-c`) adds
+one above, at the same column, skipping lines too short to hold it. Repeat
+the key to add more cursors, then press `i` and type to edit all of them.
+`Esc` leaves Insert mode; another `Esc` in Normal keeps only the primary
+cursor. `C` keeps its Vim meaning: change to the end of the line.
+
 Specialized buffer types (directory listings, the directory tree, help,
 settings, the Git pages, terminal review, rendered Markdown, comparisons)
 keep their own preset mode, which inherits the Vim keys. A buffer type's
