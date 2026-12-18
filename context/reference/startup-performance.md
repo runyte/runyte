@@ -18,6 +18,58 @@ cargo build --release
 benchmarks/run.py
 ```
 
+## 2026-12-18 — 0.6 candidate end-to-end editing readiness
+
+Stock terminal release builds at `v0.5.0` and `5846dcd4` (the merged 0.6
+candidate before its version bump), built separately with
+`contrib/agent cargo build --release --locked -p runyte`, Rust 1.97.1, Linux
+x86-64, AMD Ryzen AI 9 365. Both still report package version 0.5.0; source
+revisions and binary hashes in the samples distinguish them.
+
+The `benchmarks/startup.py` `measure` function drove the eight standard
+fixtures through a 120×40 PTY, using both presets and isolated account,
+configuration, cache, state and runtime paths with LSP disabled. For each
+preset/fixture, one warm-up per binary was discarded, then ten fresh-process
+samples per binary alternated order on each round. The shared agent build
+lock was held throughout; before each fixture, the quiet check observed no
+more than 0.60 busy logical cores. Every one of the 320 measured launches
+showed the inserted leading space, saved the exact whole file, and quit
+successfully. Timing ends at the completed edited frame; save verification
+and quit are outside it. Storage is retained between these launches, so
+verified-keymap markers may be reused after the warm-up.
+
+Readiness in milliseconds, median (min–max):
+
+| Fixture | 0.5 Runyte | Candidate Runyte | 0.5 Vim | Candidate Vim |
+| --- | ---: | ---: | ---: | ---: |
+| `short.txt` | 61.8 (59.8–70.5) | 52.3 (49.1–70.8) | 115.4 (109.8–126.5) | 101.4 (95.2–118.4) |
+| `medium.txt` | 64.8 (59.0–79.1) | 52.2 (47.8–59.7) | 116.1 (111.1–123.6) | 102.7 (95.5–120.0) |
+| `long.txt` | 69.0 (65.4–91.9) | 57.2 (52.5–83.5) | 118.9 (114.3–134.8) | 105.3 (101.6–117.6) |
+| `huge.txt` | 123.9 (121.8–135.7) | 113.7 (109.2–120.9) | 183.1 (171.7–225.6) | 160.0 (158.7–178.1) |
+| `short.lua` | 64.8 (61.5–76.0) | 50.8 (48.3–68.9) | 112.9 (111.1–119.7) | 98.9 (94.9–121.4) |
+| `medium.lua` | 63.2 (59.6–76.1) | 52.4 (47.9–57.5) | 112.6 (109.3–137.7) | 98.9 (94.5–123.0) |
+| `long.lua` | 70.1 (67.8–83.1) | 56.2 (53.7–59.0) | 120.3 (115.8–129.2) | 105.5 (99.1–133.1) |
+| `huge.lua` | 126.5 (122.4–151.9) | 113.4 (110.7–125.5) | 176.0 (170.1–189.8) | 164.7 (158.5–180.0) |
+
+A separate `short.lua` check gave every process fresh private storage,
+including each discarded warm-up, to exercise first-launch verification
+rather than an existing marker. Ten measured launches per binary/preset
+(40 total), with the same edit/save/quit checks, all passed:
+
+| Preset | 0.5 fresh storage | Candidate fresh storage |
+| --- | ---: | ---: |
+| runyte | 64.5 (60.2–71.8) | 52.1 (46.9–73.3) |
+| vim | 633.1 (625.7–641.7) | 400.0 (390.7–439.9) |
+
+Candidate medians were lower in every measured cell, including first-launch
+verification; the ranges overlap in several warm cells. This establishes no
+observed readiness regression for these Linux terminal workloads. It does
+not isolate the cause, establish cold-disk or desktop/macOS/Windows startup,
+or measure whole-file syntax completion, LSP readiness, or physical display
+latency. The separate fresh-storage check is not a cold-disk measurement.
+
+[Raw samples and build identities](../../benchmarks/results/release-0.6-readiness-2026-12-18.json).
+
 ## 2026-12-17 — Embedded preset initialization after the key tables redesign
 
 [#329](https://github.com/runyte/runyte/issues/329) reworked the key tables in
