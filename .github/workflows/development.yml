@@ -21,7 +21,7 @@ env:
 jobs:
   test:
     # This name intentionally differs from the full required PR checks. Pull
-    # requests and the nightly runs on dev test macOS.
+    # requests test macOS.
     name: Development tests (ubuntu-latest)
     runs-on: ubuntu-latest
     timeout-minutes: 60

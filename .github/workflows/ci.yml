@@ -7,8 +7,6 @@ on:
     branches: [main, feat/windows-support]
   pull_request:
     branches: [main, dev, exp]
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
 
 # No job here needs to write to the repository. Declaring the floor once means
@@ -19,7 +17,7 @@ permissions:
 # A newer push to the same ref makes an in-flight run obsolete. Cancelling it
 # frees the runner instead of paying for a result nobody will read.
 concurrency:
-  group: ci-${{ github.event_name == 'schedule' && 'nightly-dev' || github.ref }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -27,7 +25,7 @@ env:
 
 jobs:
   source:
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Resolve CI source
+    name: Resolve CI source
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -35,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'schedule' && 'dev' || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - id: source
         run: |
@@ -43,7 +41,7 @@ jobs:
 
   installer:
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Installer (${{ matrix.os }})
+    name: Installer (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +66,7 @@ jobs:
     # and the native acceptance steps. The library unit tests run in
     # windows-unit; the required "Native Windows" check (windows-result)
     # passes only when both jobs pass.
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows integration
+    name: Native Windows integration
     runs-on: windows-latest
     # A cold dependency cache on a slow runner must still fit.
     timeout-minutes: 60
@@ -232,7 +230,7 @@ jobs:
     # A failed source resolver must fail required checks, not skip them green.
     if: ${{ !cancelled() }}
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows unit tests (${{ matrix.shard.name }})
+    name: Native Windows unit tests (${{ matrix.shard.name }})
     runs-on: windows-latest
     # A cold dependency cache on a slow runner must still fit.
     timeout-minutes: 60
@@ -351,7 +349,7 @@ jobs:
     needs: [source, windows, windows-unit]
     # The ruleset requires this name. It passes only when the integration job
     # and every unit-test shard pass, so the split leaves the gate unchanged.
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows
+    name: Native Windows
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -377,7 +375,7 @@ jobs:
     # A failed source resolver must fail required checks, not skip them green.
     if: ${{ !cancelled() }}
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Dependency advisories
+    name: Dependency advisories
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -397,7 +395,7 @@ jobs:
     # A failed source resolver must fail required checks, not skip them green.
     if: ${{ !cancelled() }}
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Gates (ubuntu-latest)
+    name: Gates (ubuntu-latest)
     runs-on: ubuntu-latest
     # Lint and the instrumented suite took 34-38 minutes here, and more than 45
     # on slower runners.
@@ -413,8 +411,8 @@ jobs:
           # job token in .git/config would put it within reach of one.
           persist-credentials: false
 
-      # Nightlies test dev source with helpers from the workflow revision.
-      # Keep the source tree and its own packaging invariants unchanged.
+      # Helpers come from the workflow revision, apart from the source under
+      # test, so the source tree and its own packaging invariants stay unchanged.
       - name: Check out CI helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -449,7 +447,7 @@ jobs:
 
   plugin-conformance:
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Plugin conformance (${{ matrix.os }})
+    name: Plugin conformance (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -466,8 +464,8 @@ jobs:
           ref: ${{ needs.source.outputs.sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
 
-      # Nightlies test dev source with helpers from the workflow revision.
-      # Keep the source tree and its own packaging invariants unchanged.
+      # Helpers come from the workflow revision, apart from the source under
+      # test, so the source tree and its own packaging invariants stay unchanged.
       - name: Check out CI helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -579,7 +577,7 @@ jobs:
 
   ru-time:
     needs: [source, plugin-conformance]
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}ru-time moving head against this commit (${{ matrix.os }})
+    name: ru-time moving head against this commit (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     # Moving external development is advisory. Immutable supported plugins run
@@ -599,8 +597,8 @@ jobs:
           ref: ${{ needs.source.outputs.sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
 
-      # Nightlies test dev source with helpers from the workflow revision.
-      # Keep the source tree and its own packaging invariants unchanged.
+      # Helpers come from the workflow revision, apart from the source under
+      # test, so the source tree and its own packaging invariants stay unchanged.
       - name: Check out CI helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -640,7 +638,7 @@ jobs:
 
   plugin-inventory:
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Immutable plugin inventory
+    name: Immutable plugin inventory
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -657,7 +655,7 @@ jobs:
         run: python3 docs/plugins/compatibility/check_inventory.py --verify-upstream --github-output "$GITHUB_OUTPUT"
 
   frozen-plugin:
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Frozen plugin ${{ matrix.plugin.id }} (${{ matrix.os }})
+    name: Frozen plugin ${{ matrix.plugin.id }} (${{ matrix.os }})
     needs: [source, plugin-inventory, plugin-conformance]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
@@ -676,8 +674,8 @@ jobs:
           ref: ${{ needs.source.outputs.sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
 
-      # Nightlies test dev source with helpers from the workflow revision.
-      # Keep the source tree and its own packaging invariants unchanged.
+      # Helpers come from the workflow revision, apart from the source under
+      # test, so the source tree and its own packaging invariants stay unchanged.
       - name: Check out CI helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -720,7 +718,7 @@ jobs:
     # A failed source resolver must fail required checks, not skip them green.
     if: ${{ !cancelled() }}
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Tests (macos-latest)
+    name: Tests (macos-latest)
     runs-on: macos-latest
     # The whole job took 33-58 minutes here, and more than 60 on slower runners.
     # The limit also leaves room for the cache save that follows the suite.
@@ -740,8 +738,8 @@ jobs:
           ref: ${{ needs.source.outputs.sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
 
-      # Nightlies test dev source with helpers from the workflow revision.
-      # Keep the source tree and its own packaging invariants unchanged.
+      # Helpers come from the workflow revision, apart from the source under
+      # test, so the source tree and its own packaging invariants stay unchanged.
       - name: Check out CI helpers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -766,7 +764,7 @@ jobs:
 
   lifecycle-stress:
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Lifecycle stress (${{ matrix.os }})
+    name: Lifecycle stress (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -812,7 +810,7 @@ jobs:
 
   performance:
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Performance (${{ matrix.os }})
+    name: Performance (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -844,7 +842,7 @@ jobs:
     # A failed source resolver must fail required checks, not skip them green.
     if: ${{ !cancelled() }}
     needs: source
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Release build floor (ubuntu-22.04)
+    name: Release build floor (ubuntu-22.04)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -869,7 +867,7 @@ jobs:
     needs: source
     # The main ruleset requires this check by name. Keep the Rust version out
     # of it so an MSRV bump does not strand the required check.
-    name: ${{ github.event_name == 'schedule' && 'Nightly ' || '' }}MSRV
+    name: MSRV
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

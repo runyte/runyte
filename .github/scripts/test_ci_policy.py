@@ -25,12 +25,12 @@ class WorkflowPolicyTests(unittest.TestCase):
                              {'main', 'dev', 'exp'})
             for branch in ('dev', 'exp'):
                 self.assertNotIn(branch, workflow['on']['push']['branches'])
-            self.assertTrue(workflow['on']['schedule'])
+            self.assertNotIn('schedule', workflow['on'])
             source = workflow['jobs']['source']
             self.assertEqual(source['steps'][0]['with']['ref'],
-                             "${{ github.event_name == 'schedule' && 'dev' || github.sha }}")
+                             '${{ github.sha }}')
             self.assertIn('git rev-parse HEAD', source['steps'][-1]['run'])
-            self.assertIn("'nightly-dev'", workflow['concurrency']['group'])
+            self.assertTrue(workflow['concurrency']['group'].endswith('-${{ github.ref }}'))
             for name, job in workflow['jobs'].items():
                 if 'if' in job:
                     self.assertEqual(job['if'], '${{ !cancelled() }}', name)
@@ -60,9 +60,9 @@ class WorkflowPolicyTests(unittest.TestCase):
 
     def test_required_names_run_canonical_coverage_without_exclusions(self):
         self.assertEqual(self.ci['jobs']['gates']['name'],
-                         "${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Gates (ubuntu-latest)")
+                         'Gates (ubuntu-latest)')
         self.assertEqual(self.ci['jobs']['macos']['name'],
-                         "${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Tests (macos-latest)")
+                         'Tests (macos-latest)')
         for job in ('gates', 'macos'):
             steps = self.ci['jobs'][job]['steps']
             measurement = [s for s in steps if s.get('uses') == './.ci-tools/.github/actions/core-coverage']
@@ -112,8 +112,7 @@ class WorkflowPolicyTests(unittest.TestCase):
     def test_native_windows_gate_requires_every_split_part(self):
         jobs = self.ci['jobs']
         gate = jobs['windows-result']
-        self.assertEqual(gate['name'],
-                         "${{ github.event_name == 'schedule' && 'Nightly ' || '' }}Native Windows")
+        self.assertEqual(gate['name'], 'Native Windows')
         self.assertEqual(set(gate['needs']), {'source', 'windows', 'windows-unit'})
         check = [s for s in gate['steps'] if 'run' in s]
         self.assertEqual(len(check), 1)
@@ -121,7 +120,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn('!= success', check[0]['run'])
         for name, job in jobs.items():
             if name != 'windows-result':
-                self.assertFalse(job['name'].endswith('}}Native Windows'), name)
+                self.assertNotEqual(job['name'], 'Native Windows', name)
         for name in ('windows', 'windows-unit'):
             self.assertEqual(jobs[name]['timeout-minutes'], '60', name)
 
@@ -203,7 +202,7 @@ class WorkflowPolicyTests(unittest.TestCase):
             self.assertIn('plugin_host.py restore', commands)
             self.assertNotIn('cargo build', commands)
 
-    def test_helpers_follow_workflow_revision_not_scheduled_source(self):
+    def test_helpers_follow_workflow_revision(self):
         for name in ('gates', 'macos', 'plugin-conformance', 'ru-time', 'frozen-plugin'):
             steps = self.ci['jobs'][name]['steps']
             helpers = [s for s in steps if s.get('with', {}).get('path') == '.ci-tools']

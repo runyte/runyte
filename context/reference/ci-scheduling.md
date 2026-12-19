@@ -6,7 +6,6 @@
 | PR targeting main, dev or exp | Full CI and Desktop edition |
 | Push to main | Full CI and Desktop edition on the exact pushed commit |
 | Push to dev or exp | Development checks on Linux: formatting, Clippy and ordinary tests |
-| Nightly | Full CI on dev at 02:17 UTC; Desktop edition on dev at 02:47 UTC |
 | Manual CI or Desktop edition dispatch | Full selected workflow on the selected ref |
 | Manual Development checks dispatch | Slim checks on the selected ref, with development-only check names |
 
@@ -16,8 +15,13 @@ contracts and frozen compatibility, installers, release/MSRV builds, desktop
 packaging and GUI acceptance. Main push checks are required by the release
 procedure; PR results cannot replace them.
 
-Pushes to dev and exp don't test macOS. Pull requests and the nightly runs on dev
-do, so a macOS failure after a direct push shows up there.
+Pushes to dev and exp don't test macOS. Pull requests do, so a macOS failure
+after a direct push shows up in the next pull request from that branch.
+
+Nothing runs on a schedule. The nightly CI and Desktop edition runs against dev
+were removed on 2026-12-18: GitHub started them hours late, inside the working
+day, where their macOS jobs competed with pull request checks for the Free
+plan's five concurrent macOS runners, and their results went unread.
 
 Development check names differ from the required PR check names. A successful
 slim run must not stand in for a full merge check. Both ordinary and instrumented
@@ -27,21 +31,11 @@ existing required Gates and Tests jobs, retaining the canonical measurement,
 89% floor, summary and HTML reports. Coverage and ordinary-test caches have
 separate keys; LLVM instrumentation remains in cargo-llvm-cov's own target tree.
 
-Scheduled workflows are loaded from the default branch by GitHub. Each resolves
-dev to one SHA before its jobs begin, and every repository checkout in that run
-uses that SHA for the source under test. Jobs that use repository CI helpers
-separately check out `.github` from `github.workflow_sha` into an ignored
-`.ci-tools` directory. This lets the current workflow test dev even before dev
-adopts its new helper files, without rewriting the tested source or its own
-packaging tests. Direct dev/exp pushes switch to slim checks when those branches
-adopt the workflow changes.
-
-Nightly check names have a `Nightly` prefix: GitHub associates
-scheduled runs with the default-branch SHA, and a dev result must not substitute
-for a required check on main. The two nightly workflows can resolve different dev commits if
-dev advances between them. Their concurrency groups are separate from main push
-runs, so a nightly run cannot cancel validation of a release commit. Schedules
-become active only after these workflow definitions reach the default branch.
+Each full run resolves its commit to one SHA before its jobs begin, and every
+repository checkout in that run uses that SHA for the source under test. Jobs
+that use repository CI helpers separately check out `.github` from
+`github.workflow_sha` into an ignored `.ci-tools` directory, so the helpers
+never rewrite the tested source or its own packaging tests.
 
 Plugin conformance builds and tests an uninstrumented, default-feature debug
 host once per OS. The frozen-plugin and advisory ru-time jobs consume only that
@@ -91,7 +85,7 @@ back to two build jobs.
 
 The repository's Actions cache has a 10 GB budget and evicts the least recently
 used entries beyond it. A pull request's cache is scoped to its merge ref, where
-no other run can restore it, so caches are saved only by runs on `main`: pushes,
-the nightly runs and dispatches. Pull requests into `dev` restore `main`'s
+no other run can restore it, so caches are saved only by runs on `main`: pushes
+and dispatches. Pull requests into `dev` restore `main`'s
 entries. The Windows jobs share one cache key, saved by the integration job
 only. Development checks never run on `main`, so they save from `dev` pushes.
