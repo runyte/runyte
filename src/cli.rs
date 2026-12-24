@@ -264,6 +264,8 @@ pub fn main(edition: Edition, window: Option<&'static dyn WindowFrontend>) -> Re
                 .as_ref()
                 .copied()
                 .unwrap_or(Config::default().editor.font_size);
+            #[cfg(windows)]
+            release_private_console();
             return window.launch(
                 Box::new(move || {
                     presentation?;
@@ -274,6 +276,30 @@ pub fn main(edition: Edition, window: Option<&'static dyn WindowFrontend>) -> Re
         }
     }
     cli_main(environment)
+}
+
+/// Lets go of a console that exists only for this window.
+///
+/// The desktop executable is a console program, because it is also a terminal
+/// editor and its own helper. Started from a shell it shares the shell's
+/// console and keeps it, so its messages still reach that shell. Started from
+/// the desktop it is given a console of its own, which would stay open beside
+/// the window for as long as the window lives. A console this process alone is
+/// attached to is that second kind. Nothing a window launch does reads it, and
+/// every child the editor starts is created without a console window.
+#[cfg(windows)]
+fn release_private_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+
+    let mut attached = [0u32; 2];
+    // SAFETY: the buffer holds the two entries its length states.
+    let count = unsafe { GetConsoleProcessList(attached.as_mut_ptr(), 2) };
+    if count == 1 {
+        // SAFETY: detaching takes no arguments and invalidates no Rust value;
+        // the standard streams then report an invalid handle, which the
+        // standard library treats as a closed stream.
+        unsafe { FreeConsole() };
+    }
 }
 
 fn cli_main(environment: Environment) -> Result<()> {
