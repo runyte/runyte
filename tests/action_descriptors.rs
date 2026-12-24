@@ -4,7 +4,8 @@ use runyte::command::EditorCommand;
 use runyte::keymap::{BindingTarget, actions};
 
 // Every built-in identity follows the same effect rule, including colon-only
-// actions. Operands are resumable; prompts and deferred work own the tail.
+// actions. Operands are resumable, and so are the prompts whose text becomes
+// their step's argument; other prompts and deferred work own the tail.
 #[test]
 fn continuation_follows_effects_for_every_builtin_action() {
     use runyte::command::{
@@ -17,11 +18,23 @@ fn continuation_follows_effects_for_every_builtin_action() {
         .chain(ColonCommand::ALL.iter().copied().map(CommandId::Colon))
     {
         let d = id.descriptor().unwrap();
-        let expected = !d
-            .policy
-            .effects
-            .iter()
-            .any(|effect| matches!(effect, ActionEffect::Prompt | ActionEffect::Background));
+        // What these do depends on the row of the list or review they act on,
+        // so it is decided when they have run.
+        let by_outcome = matches!(
+            id,
+            CommandId::Editor(
+                EditorCommand::ListAccept
+                    | EditorCommand::ListOpenActions
+                    | EditorCommand::ListCloseTarget
+                    | EditorCommand::MergeReviewEnter
+            )
+        );
+        let expected = by_outcome
+            || !d.policy.effects.iter().any(|effect| match effect {
+                ActionEffect::Background => true,
+                ActionEffect::Prompt => !d.resumable_prompt(),
+                _ => false,
+            });
         assert_eq!(
             d.can_continue(&InvocationParameters::None),
             expected,
@@ -29,6 +42,36 @@ fn continuation_follows_effects_for_every_builtin_action() {
         );
     }
     assert!(!actions::can_continue(BindingTarget::Plugin(42)));
+
+    // The prompts in scope, so that no other one starts to resume unnoticed.
+    use EditorCommand as C;
+    let resumable: Vec<_> = C::ALL
+        .iter()
+        .copied()
+        .filter(|command| command.descriptor().resumable_prompt())
+        .collect();
+    let mut expected = vec![
+        C::Search,
+        C::SearchRegex,
+        C::SearchCursorForward,
+        C::SearchCursorBackward,
+        C::KeepMatchingSelections,
+        C::RemoveMatchingSelections,
+        C::JoinSelections,
+        C::TerminalSearch,
+        C::TerminalSearchRegex,
+        C::DirectoryTreeSearch,
+    ];
+    expected.sort_by_key(|command| C::ALL.iter().position(|other| other == command));
+    assert_eq!(resumable, expected);
+    for command in resumable {
+        assert!(
+            command
+                .supplied_argument()
+                .is_some_and(|argument| argument.replaces_prompt()),
+            "{command:?}"
+        );
+    }
 }
 
 #[test]
@@ -205,15 +248,15 @@ fn palette_arguments_and_interactive_operands_remain_separate() {
 fn configuration_rejects_blocking_effects_and_retains_mode_boundaries() {
     use runyte::keymap::{configured, default_keymap};
     for source in [
-        "bind: {normal: {F8: [pane-split-vertical, move-left]}}",
-        "bind: {normal: {F8: [{action: pipe, arg: sort}, move-left]}}",
-        "bind: {normal: {F8: list-next}}",
-        "bind: {normal: {F8: commit-undo-checkpoint}}",
-        "bind: {insert: {F8: git-status}}",
-        "bind: {normal: {F8: {action: surround-replace, arg: abc}}}",
+        "key-tables: {text-normal: {bind: {F8: [pane-split-vertical, move-left]}}}",
+        "key-tables: {text-normal: {bind: {F8: [{action: pipe, arg: sort}, move-left]}}}",
+        "key-tables: {text-normal: {bind: {F8: list-next}}}",
+        "key-tables: {text-normal: {bind: {F8: commit-undo-checkpoint}}}",
+        "key-tables: {text-insert: {bind: {F8: git-status}}}",
+        "key-tables: {text-normal: {bind: {F8: {action: surround-replace, arg: abc}}}}",
     ] {
         let value = serde_yaml::from_str(source).unwrap();
-        let compiled = configured::compile(&value, default_keymap());
+        let compiled = configured::compile_configuration(&value, default_keymap());
         assert!(
             !compiled.errors.is_empty(),
             "unexpected admission: {source}"

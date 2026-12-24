@@ -56,6 +56,18 @@ impl App {
                 authored.inherits.is_some(),
             ),
             (
+                "use-bindings",
+                format!(
+                    "[{}]",
+                    authored
+                        .use_bindings
+                        .as_deref()
+                        .unwrap_or_default()
+                        .join(", ")
+                ),
+                authored.use_bindings.is_some(),
+            ),
+            (
                 "unbound-keys",
                 match mode.unbound_keys() {
                     crate::keymap::mode_graph::UnboundKeys::PassToBuffer => "pass-to-buffer",
@@ -79,10 +91,16 @@ impl App {
                         None => location.file.display().to_string(),
                     }
                 } else {
-                    format!("configuration modes.{}.{}", mode.name(), property)
+                    format!(
+                        "configuration {}",
+                        crate::keymap::table_section::property_path(mode.name(), property)
+                    )
                 }
             } else if declared {
-                format!("preset modes.{}.{}", mode.name(), property)
+                format!(
+                    "preset {}",
+                    crate::keymap::table_section::property_path(mode.name(), property)
+                )
             } else {
                 "schema default".into()
             };
@@ -97,27 +115,39 @@ impl App {
                 let owner = graph.get(source).unwrap();
                 if graph.motion_shorthand_applies(owner.name()) {
                     format!(
-                        "editor.selecting_motions shorthand for modes.{}.motions",
-                        owner.name()
+                        "editor.selecting_motions shorthand for {}",
+                        crate::keymap::table_section::property_path(owner.name(), "motions")
                     )
                 } else if graph.property_is_configured(owner.name(), "motions") {
                     match graph.property_source(owner.name(), "motions") {
                         Some(location) => match location.line {
                             Some(line) => format!(
-                                "{}:{line} (modes.{}.motions)",
+                                "{}:{line} ({})",
                                 location.file.display(),
-                                owner.name()
+                                crate::keymap::table_section::property_path(
+                                    owner.name(),
+                                    "motions"
+                                )
                             ),
                             None => format!(
-                                "{} (modes.{}.motions)",
+                                "{} ({})",
                                 location.file.display(),
-                                owner.name()
+                                crate::keymap::table_section::property_path(
+                                    owner.name(),
+                                    "motions"
+                                )
                             ),
                         },
-                        None => format!("configuration modes.{}.motions", owner.name()),
+                        None => format!(
+                            "configuration {}",
+                            crate::keymap::table_section::property_path(owner.name(), "motions")
+                        ),
                     }
                 } else {
-                    format!("preset modes.{}.motions", owner.name())
+                    format!(
+                        "preset {}",
+                        crate::keymap::table_section::property_path(owner.name(), "motions")
+                    )
                 }
             })
             .unwrap_or_else(|| "schema default".into());
@@ -133,26 +163,200 @@ impl App {
                     match graph.property_source(owner.name(), "selection-extent") {
                         Some(location) => match location.line {
                             Some(line) => format!(
-                                "{}:{line} (modes.{}.selection-extent)",
+                                "{}:{line} ({})",
                                 location.file.display(),
-                                owner.name()
+                                crate::keymap::table_section::property_path(
+                                    owner.name(),
+                                    "selection-extent"
+                                )
                             ),
                             None => format!(
-                                "{} (modes.{}.selection-extent)",
+                                "{} ({})",
                                 location.file.display(),
-                                owner.name()
+                                crate::keymap::table_section::property_path(
+                                    owner.name(),
+                                    "selection-extent"
+                                )
                             ),
                         },
-                        None => format!("configuration modes.{}.selection-extent", owner.name()),
+                        None => format!(
+                            "configuration {}",
+                            crate::keymap::table_section::property_path(
+                                owner.name(),
+                                "selection-extent"
+                            )
+                        ),
                     }
                 } else {
-                    format!("preset modes.{}.selection-extent", owner.name())
+                    format!(
+                        "preset {}",
+                        crate::keymap::table_section::property_path(
+                            owner.name(),
+                            "selection-extent"
+                        )
+                    )
                 }
             })
             .unwrap_or_else(|| "schema default".into());
         text.push_str(&format!(
             "selection-extent: {}\n  Source: {source}\n",
             graph.selection_extent(id).name()
+        ));
+        let source = graph
+            .leave_on_failure_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "leave-on-failure") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "leave-on-failure")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "{location}{origin} {}",
+                    crate::keymap::table_section::property_path(name, "leave-on-failure")
+                )
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "leave-on-failure: {}\n  Source: {source}\n",
+            graph.leave_on_failure(id)
+        ));
+        let source = graph
+            .insert_exit_previous_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "insert-exit-previous") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "insert-exit-previous")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "{location}{origin} {}",
+                    crate::keymap::table_section::property_path(name, "insert-exit-previous")
+                )
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "insert-exit-previous: {}\n  Source: {source}\n",
+            graph.insert_exit_previous(id)
+        ));
+        let source = graph
+            .include_empty_row_break_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "include-empty-row-break") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "include-empty-row-break")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "{location}{origin} {}",
+                    crate::keymap::table_section::property_path(name, "include-empty-row-break")
+                )
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "include-empty-row-break: {}\n  Source: {source}\n",
+            graph.include_empty_row_break(id)
+        ));
+        let source = graph
+            .stop_at_final_line_break_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "stop-at-final-line-break") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "stop-at-final-line-break")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "{location}{origin} {}",
+                    crate::keymap::table_section::property_path(name, "stop-at-final-line-break")
+                )
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "stop-at-final-line-break: {}\n  Source: {source}\n",
+            graph.stop_at_final_line_break(id)
+        ));
+        let source = graph
+            .collapse_on_prompt_cancel_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "collapse-on-prompt-cancel") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "collapse-on-prompt-cancel")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "{location}{origin} {}",
+                    crate::keymap::table_section::property_path(name, "collapse-on-prompt-cancel")
+                )
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "collapse-on-prompt-cancel: {}\n  Source: {source}\n",
+            graph.collapse_on_prompt_cancel(id)
+        ));
+        let source = graph
+            .escape_runs_after_count_source(id)
+            .map(|id| {
+                let name = graph.get(id).unwrap().name();
+                let origin = if graph.property_is_configured(name, "escape-runs-after-count") {
+                    "configuration"
+                } else {
+                    "preset"
+                };
+                let location = graph
+                    .property_source(name, "escape-runs-after-count")
+                    .map(|location| match location.line {
+                        Some(line) => format!("{}:{line} ", location.file.display()),
+                        None => format!("{} ", location.file.display()),
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "{location}{origin} {}",
+                    crate::keymap::table_section::property_path(name, "escape-runs-after-count")
+                )
+            })
+            .unwrap_or_else(|| "schema default".into());
+        text.push_str(&format!(
+            "escape-runs-after-count: {}\n  Source: {source}\n",
+            graph.escape_runs_after_count(id)
         ));
         let hook_source = graph
             .chain(id)
@@ -177,7 +381,10 @@ impl App {
                 } else {
                     "preset"
                 };
-                format!("{origin} modes.{name}.after-each")
+                format!(
+                    "{origin} {}",
+                    crate::keymap::table_section::property_path(name, "after-each")
+                )
             })
             .unwrap_or_else(|| "schema default".into());
         text.push_str(&format!("after-each: {hook}\n  Source: {source}\n"));
@@ -214,7 +421,7 @@ impl App {
             || capture.scope != self.key_binding_scope()
             || !Arc::ptr_eq(&capture.map, &self.keymap)
         {
-            self.status("Describe key cancelled: view, mode or bindings changed");
+            self.status("Describe key cancelled: buffer type, mode or bindings changed");
             return;
         }
         let key = match input {
@@ -238,11 +445,10 @@ impl App {
                 capture.named_mode,
                 key,
                 self.persistent_session,
-                self.config.editor.fast_pane_keys,
             ) == crate::keymap::terminal_input::Route::Child;
         capture.sequence.push(key.canonical_for_binding());
         let mut text = format!(
-            "Describe key: {}\n\nView: {}\nMode: {}\n\n",
+            "Describe key: {}\n\nBuffer type: {}\nMode: {}\n\n",
             capture.sequence,
             capture.scope.name(),
             capture.mode_name()
@@ -252,8 +458,19 @@ impl App {
         } else {
             match capture.lookup(&capture.sequence) {
                 Lookup::Prefix(_) if capture.sequence.len() < 8 => {
+                    // A menu's title says what the keys after it are for.
+                    let title = capture
+                        .map
+                        .menu_title(
+                            capture.mode,
+                            capture.scope,
+                            capture.named_mode,
+                            &capture.sequence,
+                        )
+                        .map(|title| format!(" ({title})"))
+                        .unwrap_or_default();
                     self.status(format!(
-                        "Describe key: {} … · Esc cancels",
+                        "Describe key: {}{title} … · Esc cancels",
                         capture.sequence
                     ));
                     self.describe_key = Some(capture);
@@ -277,40 +494,86 @@ impl App {
                     if let Some(owner) = &binding.binding_mode {
                         text.push_str(&format!("Supplying mode: {owner}\n"));
                     }
+                    // The keys pressed are above; a binding written with key
+                    // variables moves with them.
+                    if let Some(authored) = &binding.authored {
+                        text.push_str(&format!("Written as: {authored}\n"));
+                    }
+                    // A plugin command the binding runs that cannot run now
+                    // makes the binding unavailable, whatever it is.
+                    let availability = match binding
+                        .plugin_commands()
+                        .find_map(|name| self.plugin_command_unavailable(name))
+                    {
+                        Some(reason) => format!("unavailable: {reason}"),
+                        None => discovery::display::binding_availability(binding.availability)
+                            .to_string(),
+                    };
                     text.push_str(&format!(
-                        "Binding: {}\nAvailability: {}\n",
+                        "Binding: {}\nAvailability: {availability}\n",
                         binding.description,
-                        discovery::display::binding_availability(binding.availability)
                     ));
+                    // Looked up when the key is pressed, so the answer is now's.
+                    for name in binding.plugin_commands() {
+                        let state = self
+                            .plugin_command_unavailable(name)
+                            .unwrap_or_else(|| "registered".to_owned());
+                        text.push_str(&format!("Plugin command: {name} ({state})\n"));
+                    }
+                    // The keys section that supplies the binding, with the
+                    // keys of `key-tables` under `bind`.
+                    let preset_file = binding
+                        .from_preset_file
+                        .then(|| crate::keymap::presets::file(&self.config))
+                        .flatten();
+                    let keys = if let Some(file) = preset_file {
+                        file.document.get("keys").cloned()
+                    } else if binding.from_preset {
+                        crate::keymap::presets::vim_keys().cloned()
+                    } else {
+                        crate::keymap::table_section::normalised(&self.config)
+                            .0
+                            .keys
+                            .clone()
+                    };
                     if let crate::keymap::BindingTarget::Plugin(id) = binding.target {
                         text.push_str(&format!("Source: runtime plugin action {id}\n"));
                     } else if binding.source_paths.is_empty() {
                         text.push_str("Source: built-in keymap\n");
                     } else {
                         for path in &binding.source_paths {
-                            match self.config.key_sources.location(path) {
+                            if binding.from_preset && preset_file.is_none() {
+                                text.push_str(&format!(
+                                    "Source: Vim-style preset ({})\n",
+                                    crate::keymap::table_section::source_path(path)
+                                ));
+                                continue;
+                            }
+                            let sources = preset_file
+                                .map_or(&self.config.key_sources, |file| &file.key_sources);
+                            match sources.location(path) {
                                 Some(location) => text.push_str(&format!(
-                                    "Source: {}{} (keys.{})\n",
+                                    "Source: {}{} ({})\n",
                                     location.file.display(),
                                     location
                                         .line
                                         .map(|line| format!(":{line}"))
                                         .unwrap_or_else(|| " (line unavailable)".into()),
-                                    path.join(".")
+                                    crate::keymap::table_section::source_path(path)
                                 )),
                                 None => text.push_str(&format!(
-                                    "Source: configuration keys.{} (file/line unavailable)\n",
-                                    path.join(".")
+                                    "Source: configuration {} (file/line unavailable)\n",
+                                    crate::keymap::table_section::source_path(path)
                                 )),
                             }
                         }
                     }
                     text.push('\n');
                     text.push_str(&discovery::binding_steps(binding, capture.scope));
-                    match discovery::binding_yaml(
+                    match discovery::binding_yaml_from(
                         binding,
                         capture.mode,
-                        self.config.keys.as_ref(),
+                        keys.as_ref(),
                         &capture.map,
                     ) {
                         Ok(yaml) => {
@@ -415,7 +678,7 @@ impl App {
             let mut item = PickerItem::new(d.metadata.name, d.metadata.description, index)
                 .with_preview(&details);
             if usable {
-                item = item.with_tag("Current view and mode");
+                item = item.with_tag("Current buffer type and mode");
             }
             items.push(item);
             actions.push(ListAction::ActionDetails(details));
@@ -425,7 +688,7 @@ impl App {
         self.list = Some(
             ListPicker::new("Actions", items)
                 .with_primary_action("inspect")
-                .with_tags(vec!["Current view and mode".into()])
+                .with_tags(vec!["Current buffer type and mode".into()])
                 .with_key_legend(),
         );
         self.list.as_mut().unwrap().show_preview = true;

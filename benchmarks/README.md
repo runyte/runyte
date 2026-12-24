@@ -123,6 +123,19 @@ across the measured loop; its samples are not synchronized to terminal refreshes
 The PDF fixture must visibly render before timing begins.
 Whole-file saves verify the edit and restored document outside timing.
 
+For a terminal companion, `--refresh-before 0,4,8,12,16,20` replaces the 1 Hz
+refresh with ones the harness triggers that many milliseconds before the keys of
+every other pair. The pairs between them have no refresh, and each sample
+records its own value, so a refresh's effect on a key can be read directly. The
+offset counts from the trigger; drawing the refresh takes a few milliseconds
+more.
+
+Compare two builds with many short processes rather than a few long ones. Which
+cores the scheduler gives a process moves its median by up to two milliseconds
+for as long as it lives, so 20 alternating passes of 15 pairs separate builds
+that four passes of 40 cannot, and a difference smaller than the one between
+identical passes is not a result.
+
 Native timing ends when `XGetImage` observes a calibrated glyph shape beyond
 the caret. PTY timing ends at exact decoded cells in a completed synchronized
 frame, including Python decoding overhead. Neither measures physical display
@@ -745,7 +758,7 @@ python3 benchmarks/plugins.py --before /path/to/retained/base/runyte \
 
 Build both binaries and finish tests before measuring. `--after` selects the
 current binary. Enabled workloads now require stable `runyte-1` and a host in
-`>=0.3.0, <0.6.0`; during the pre-release cutover, use the explicitly versioned
+`>=0.3.0, <0.7.0`; during the pre-release cutover, use the explicitly versioned
 candidate described in [plugin conformance](../docs/plugins/conformance.md).
 Historical result files retain the protocol labels and measurements they recorded. The harness requires at least ten startup samples and three
 independent idle windows of at least ten seconds. Representative startup fixtures
@@ -889,8 +902,9 @@ This is a regression guard, separate from decision 39's readiness comparison.
 ## Configured keymap reload
 
 `cargo run --features startup-timing --example config_reload` emits JSON lines
-for an empty key configuration, the stock graph without default text keys, and
-the native preview fixture's four pane keys. Each fresh process measures preset
+for an empty key configuration, the stock graph without default text keys
+(`keys.preset: null` with only the way out of each mode it requires), and the
+native preview fixture's four pane keys. Each fresh process measures preset
 initialization, direct configured compilation, first and repeated application
 construction, a real semantic `:config-reload` after adding F6 to a running preview configuration,
 and a second unchanged reload. The repeated application construction measures
@@ -907,7 +921,8 @@ guards both changed-binding and unchanged reloads in release builds.
 
 To measure cross-process verification explicitly, pass `--verified-cache DIR`
 to the compiled `config_reload` example, using a fixture-owned temporary
-directory. This also includes Vim with defaults on and off. Run once with an
+directory. This also includes the Vim acceptance fixture with defaults on and
+off, and the shipped `keys.preset: vim` (`vim-preset`). Run once with an
 absent directory for a miss and again with the same directory for a hit; each
 invocation is a fresh process. `--verification-baseline` runs the same expanded
 case set without any store injection for miss-overhead comparisons.
@@ -932,4 +947,7 @@ off. It alternates baseline/miss/hit rounds, verifies that a hit never rewrites
 the marker, and isolates all configuration, cache and account selectors. Its
 baseline is the pre-cache `3125a4fc` build; compile both binaries in the same
 profile. Run after compilation and other CPU-heavy work finishes. This harness
-requires the same `pyte` environment as `startup.py`.
+requires the same `pyte` environment as `startup.py`. `--cases vim-preset`
+adds the shipped Vim-style preset; that case has no older binary to compare
+with, so its baseline is the candidate binary with the default Runyte keys,
+and its miss and hit columns show the preset's own cold and warm cost.

@@ -45,13 +45,13 @@ impl FinderMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ResourceKind {
     Buffer,
     Terminal,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ResourceTarget {
     Buffer(usize),
     BufferLocation {
@@ -1138,6 +1138,12 @@ impl ResourceFinder {
     /// scan's table. A restarted scan refills `entries` from scratch while
     /// the finder still holds the rows the previous ranking produced, and an
     /// index read across that boundary silently names an unrelated line.
+    /// The scan the file rows were ranked against: with an entry index, what
+    /// identifies a file row, since a scan only appends to its entries.
+    pub fn file_match_scan(&self) -> Option<u64> {
+        self.file_match_scan
+    }
+
     pub fn file_entry<'a>(&self, picker: &'a FilePicker, entry: usize) -> Option<EntryView<'a>> {
         picker.view_in(self.file_match_scan?, entry)
     }

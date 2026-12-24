@@ -2,7 +2,7 @@
 
 //! Bounded semantic programs, independent of their preset authoring format.
 
-use super::{BindingScope, BindingTarget, actions::Action};
+use super::{BindingScope, BindingTarget, KeySequence, actions::Action};
 use crate::command::Mode;
 
 pub const MAX_STEPS: usize = 16;
@@ -16,12 +16,16 @@ pub enum Condition {
     BufferType(String),
     SelectionHasText,
     MultipleSelections,
+    SelectionLinewise,
     RegisterEmpty,
     ReadOnly,
     RecordingMacro,
+    ListFilterEmpty,
     TreeEntryExpanded,
     TreeEntryIsDirectory,
     TreeEntryIsRoot,
+    MediaAtFit,
+    MediaHasSelection,
 }
 
 impl Condition {
@@ -36,19 +40,33 @@ impl Condition {
             | Self::BufferType(_)
             | Self::RegisterEmpty
             | Self::ReadOnly
+            | Self::SelectionLinewise
             | Self::RecordingMacro => true,
             Self::SelectionHasText | Self::MultipleSelections => !matches!(
                 scope,
                 BindingScope::Media | BindingScope::DirectoryTree | BindingScope::SessionManager
             ),
+            Self::MediaAtFit | Self::MediaHasSelection => scope == BindingScope::Media,
+            Self::ListFilterEmpty => false,
             _ => scope == BindingScope::DirectoryTree,
         }
     }
 
+    /// Whether the condition can be asked in a merge review.
+    pub fn applicable_in_review(&self) -> bool {
+        matches!(self, Self::RegisterEmpty | Self::RecordingMacro)
+    }
+
+    /// Whether the condition can be asked in `mode`. In a list, what the pane
+    /// under it shows and how it is being edited is no answer.
     pub fn applicable_to(&self, scope: BindingScope, mode: Mode) -> bool {
+        if mode == Mode::List {
+            return matches!(
+                self,
+                Self::RegisterEmpty | Self::RecordingMacro | Self::ListFilterEmpty
+            );
+        }
         self.applicable_in(scope)
-            && !(mode == Mode::List
-                && matches!(self, Self::SelectionHasText | Self::MultipleSelections))
     }
 
     pub fn label(&self) -> String {
@@ -58,13 +76,98 @@ impl Condition {
             Self::BufferType(name) => format!("buffer-type: {name}"),
             Self::SelectionHasText => "selection-has-text".into(),
             Self::MultipleSelections => "multiple-selections".into(),
+            Self::SelectionLinewise => "selection-linewise".into(),
             Self::RegisterEmpty => "register-empty".into(),
             Self::ReadOnly => "read-only".into(),
             Self::RecordingMacro => "recording-macro".into(),
+            Self::ListFilterEmpty => "list-filter-empty".into(),
             Self::TreeEntryExpanded => "tree-entry-expanded".into(),
             Self::TreeEntryIsDirectory => "tree-entry-is-directory".into(),
             Self::TreeEntryIsRoot => "tree-entry-is-root".into(),
+            Self::MediaAtFit => "media-at-fit".into(),
+            Self::MediaHasSelection => "media-has-selection".into(),
         }
+    }
+}
+
+/// The condition an entry holds under, its `when:` member: while it does
+/// not hold, the table has no entry for the key, which is then unbound there
+/// and typed if it is text, with no inherited entry taking its place.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EntryCondition {
+    /// The surface reading the key has no text field, or an empty one.
+    InputEmpty,
+    /// The editor runs in a persistent session.
+    PersistentSession,
+}
+
+impl EntryCondition {
+    pub const NAMES: &[&str] = &["input-empty", "persistent-session"];
+
+    pub fn parse(name: &str) -> Result<Self, String> {
+        match name {
+            "input-empty" => Ok(Self::InputEmpty),
+            "persistent-session" => Ok(Self::PersistentSession),
+            _ => Err(format!(
+                "unknown condition {name:?} for when; use {}",
+                Self::NAMES.join(", ")
+            )),
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::InputEmpty => "input-empty",
+            Self::PersistentSession => "persistent-session",
+        }
+    }
+
+    /// Why the condition can't be written on an entry of `mode` with
+    /// `keys` many keys, if it can't: each is read only where a later stage
+    /// has not yet given it a meaning elsewhere. `input-empty` holds in the
+    /// overlay lists, and `persistent-session` on a one-key entry of a
+    /// typing table, where it is read when the key is pressed.
+    pub fn refused_in(self, mode: Mode, keys: usize) -> Option<&'static str> {
+        match self {
+            Self::InputEmpty if mode != Mode::List => Some(
+                "when: input-empty is read only in the overlay lists for now: list, session-manager and tables that inherit them",
+            ),
+            Self::PersistentSession if !matches!(mode, Mode::Insert | Mode::Replace) => Some(
+                "when: persistent-session is read only in the typing tables for now: typing and the tables that inherit it",
+            ),
+            Self::PersistentSession if keys != 1 => {
+                Some("when: persistent-session is read only on an entry of one key for now")
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The step `terminal-send-key` sending `keys`.
+fn send_keys(keys: &KeySequence) -> Option<Action> {
+    crate::command::CommandInvocation::from_parts(
+        crate::command::CommandId::Editor(crate::command::EditorCommand::TerminalSendKey),
+        crate::command::InvocationParameters::OptionalText(Some(keys.to_string())),
+        crate::command::CommandExecutionContext::default(),
+    )
+    .ok()
+    .map(Action::Invocation)
+}
+
+/// Whether `action` is a `terminal-send-key` written without an `arg`.
+fn unsent_key(action: &Action) -> bool {
+    match action {
+        Action::Editor(command) => *command == crate::command::EditorCommand::TerminalSendKey,
+        Action::Invocation(invocation) => {
+            invocation.id()
+                == crate::command::CommandId::Editor(crate::command::EditorCommand::TerminalSendKey)
+                && !matches!(
+                    invocation.parameters(),
+                    crate::command::InvocationParameters::OptionalText(Some(_))
+                )
+        }
+        _ => false,
     }
 }
 
@@ -101,6 +204,24 @@ pub enum Prefix<T> {
     Fixed(T),
 }
 
+/// Whether an extended motion excludes its destination endpoint.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Exclusivity {
+    Inclusive,
+    Exclusive,
+    Backward,
+}
+
+impl std::fmt::Display for Exclusivity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Inclusive => "false",
+            Self::Exclusive => "true",
+            Self::Backward => "backward",
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StepOptions {
     pub keep_count: bool,
@@ -108,14 +229,23 @@ pub struct StepOptions {
     pub count: Prefix<usize>,
     pub register: Prefix<char>,
     pub extend: Option<bool>,
+    pub exclusive: Option<Exclusivity>,
+    /// The rest of the program runs even when this step fails. The binding
+    /// still fails, and a hook it has not reached does not run.
+    pub continue_on_failure: bool,
 }
 
 impl StepOptions {
     pub fn validate(self, action: &Action) -> Result<(), &'static str> {
-        if (self.keep_count || self.keep_register)
-            && action.target() != BindingTarget::Editor(crate::command::EditorCommand::ModeEnter)
-        {
-            return Err("keep-count and keep-register require mode-enter");
+        use crate::command::EditorCommand;
+        let mode_enter = action.target() == BindingTarget::Editor(EditorCommand::ModeEnter);
+        let register_select =
+            action.target() == BindingTarget::Editor(EditorCommand::SelectRegister);
+        if self.keep_count && !mode_enter && !register_select {
+            return Err("keep-count requires mode-enter or register-select");
+        }
+        if self.keep_register && !mode_enter {
+            return Err("keep-register requires mode-enter");
         }
         if matches!(self.count, Prefix::Fixed(n) if !(1..=999_999).contains(&n)) {
             return Err("count must be between 1 and 999999");
@@ -133,8 +263,24 @@ impl StepOptions {
         if self.extend.is_some() && !descriptor.is_some_and(|d| d.supports_extend) {
             return Err("extend requires a supported motion");
         }
+        if self.exclusive == Some(Exclusivity::Backward)
+            && !matches!(action.target(), BindingTarget::Editor(command) if command.motion_direction().is_some())
+        {
+            return Err("exclusive: backward requires a direction-known motion");
+        }
+        if self.exclusive.is_some() && !descriptor.is_some_and(|d| d.supports_extend) {
+            return Err("exclusive requires a supported motion");
+        }
         Ok(())
     }
+}
+
+/// These scopes own non-text selections; pane half-open spans do not apply.
+pub(crate) fn supports_exclusive(scope: BindingScope) -> bool {
+    !matches!(
+        scope,
+        BindingScope::Media | BindingScope::Terminal | BindingScope::DirectoryTree
+    )
 }
 
 impl Program {
@@ -169,6 +315,11 @@ impl Program {
         for (index, step) in self.steps().iter().enumerate() {
             if let Step::ActionWithOptions { action, options } = step {
                 options.validate(action)?;
+                if options.exclusive.is_some()
+                    && scope.is_some_and(|scope| !supports_exclusive(scope))
+                {
+                    return Err("exclusive is unavailable for this buffer type");
+                }
                 if options.extend.is_some()
                     && scope.is_some_and(|scope| {
                         !action
@@ -228,6 +379,53 @@ impl Program {
             return Err("program exceeds 16 total steps or 4 nesting levels");
         }
         Ok(program)
+    }
+
+    /// This program with `change` applied to each action.
+    fn map_actions(&self, change: &dyn Fn(&Action) -> Action) -> Self {
+        let steps = self
+            .steps()
+            .iter()
+            .map(|step| match step {
+                Step::Action(action) => Step::Action(change(action)),
+                Step::ActionWithOptions { action, options } => Step::ActionWithOptions {
+                    action: change(action),
+                    options: *options,
+                },
+                Step::If {
+                    condition,
+                    then,
+                    otherwise,
+                } => Step::If {
+                    condition: condition.clone(),
+                    then: Box::new(then.map_actions(change)),
+                    otherwise: Box::new(otherwise.map_actions(change)),
+                },
+            })
+            .collect();
+        Self::from_steps(steps).unwrap_or_else(|_| self.clone())
+    }
+
+    /// Whether a `terminal-send-key` in it has no `arg`, so it sends the
+    /// keys that end its binding.
+    pub fn sends_binding_keys(&self) -> bool {
+        self.iter().any(unsent_key)
+    }
+
+    /// This program with each `terminal-send-key` written without an `arg`
+    /// sending `keys`. The binding keeps its program as written, so an
+    /// export or a description shows no `arg` and a moved variable follows.
+    pub(crate) fn with_sent_keys(&self, keys: &KeySequence) -> Self {
+        if !self.sends_binding_keys() {
+            return self.clone();
+        }
+        self.map_actions(&|action| {
+            if unsent_key(action) {
+                send_keys(keys).unwrap_or_else(|| action.clone())
+            } else {
+                action.clone()
+            }
+        })
     }
 
     pub fn steps(&self) -> &[Step] {
@@ -297,6 +495,58 @@ impl Program {
         })
     }
 
+    /// The actions this program can run first, one for every path through its
+    /// conditions.
+    pub fn first_actions(&self) -> Vec<&Action> {
+        fn collect<'a>(program: &'a Program, actions: &mut Vec<&'a Action>) -> bool {
+            for step in program.steps() {
+                match step {
+                    Step::Action(action) | Step::ActionWithOptions { action, .. } => {
+                        actions.push(action);
+                        return false;
+                    }
+                    Step::If {
+                        then, otherwise, ..
+                    } => {
+                        let passes = [collect(then, actions), collect(otherwise, actions)];
+                        if passes == [false, false] {
+                            return false;
+                        }
+                    }
+                }
+            }
+            true
+        }
+        let mut actions = Vec::new();
+        collect(self, &mut actions);
+        actions
+    }
+
+    /// Whether some path runs `command` after another action.
+    pub fn runs_after_another(&self, command: crate::command::EditorCommand) -> bool {
+        // Returns whether an action may have run once `program` has.
+        fn walk(program: &Program, mut ran: bool, target: BindingTarget, found: &mut bool) -> bool {
+            for step in program.steps() {
+                match step {
+                    Step::Action(action) | Step::ActionWithOptions { action, .. } => {
+                        *found |= ran && action.target() == target;
+                        ran = true;
+                    }
+                    Step::If {
+                        then, otherwise, ..
+                    } => {
+                        let taken = walk(then, ran, target, found);
+                        ran = walk(otherwise, ran, target, found) || taken;
+                    }
+                }
+            }
+            ran
+        }
+        let mut found = false;
+        walk(self, false, command.into(), &mut found);
+        found
+    }
+
     pub fn len(&self) -> usize {
         self.steps()
             .iter()
@@ -340,9 +590,14 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
         "Buffer types with ordinary text selections, including generated buffer types and terminal review; excludes media, directory-tree and UI owners",
     ),
     (
+        "selection-linewise",
+        "The selection takes whole lines, because of the mode or of the action that made it; false without an ordinary text selection",
+        "Everywhere programs execute; excludes UI owners",
+    ),
+    (
         "register-empty",
         "Pending selected register has no text or directory entries; after consumption, tests the unnamed register",
-        "Everywhere programs execute; excludes UI owners",
+        "Everywhere programs execute; lists test the unnamed register",
     ),
     (
         "read-only",
@@ -362,7 +617,12 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
     (
         "recording-macro",
         "A macro is currently being recorded",
-        "Everywhere programs execute; excludes UI owners",
+        "Everywhere programs execute",
+    ),
+    (
+        "list-filter-empty",
+        "Nothing has been typed to filter the list",
+        "list and session-manager",
     ),
     (
         "tree-entry-expanded",
@@ -379,4 +639,60 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
         "The selected tree entry is the tree root",
         "directory-tree",
     ),
+    (
+        "media-at-fit",
+        "The image or PDF page is not zoomed beyond fitting its pane",
+        "media",
+    ),
+    (
+        "media-has-selection",
+        "PDF text or an image region is selected",
+        "media",
+    ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::EditorCommand as C;
+
+    #[test]
+    fn first_actions_follow_every_path_to_its_first_action() {
+        let one = |command| Program::single(BindingTarget::Editor(command));
+        let none = || Program::from_steps(Vec::new()).unwrap();
+        let branch = |then, otherwise| Step::If {
+            condition: Condition::RecordingMacro,
+            then: Box::new(then),
+            otherwise: Box::new(otherwise),
+        };
+        let action = |command| Step::Action(Action::Editor(command));
+        let firsts = |steps| {
+            Program::from_steps(steps)
+                .unwrap()
+                .first_actions()
+                .into_iter()
+                .map(Action::target)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            firsts(vec![action(C::ListNext), action(C::ListAccept)]),
+            [C::ListNext.into()]
+        );
+        assert_eq!(
+            firsts(vec![
+                branch(one(C::ListNext), one(C::ListPrevious)),
+                action(C::ListAccept),
+            ]),
+            [C::ListNext.into(), C::ListPrevious.into()]
+        );
+        // An empty branch reaches what follows the condition.
+        assert_eq!(
+            firsts(vec![
+                branch(one(C::ListNext), none()),
+                action(C::ListAccept),
+                action(C::ListClose),
+            ]),
+            [C::ListNext.into(), C::ListAccept.into()]
+        );
+    }
+}

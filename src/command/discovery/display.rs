@@ -47,6 +47,8 @@ pub fn operands(value: OperandArity) -> &'static str {
 pub fn continuation(descriptor: crate::command::descriptor::ActionDescriptor) -> &'static str {
     if argument_releases_last(descriptor) {
         "last unless an argument supplies the prompt input"
+    } else if descriptor.resumable_prompt() {
+        "can be followed by another action, which waits for the prompt"
     } else {
         position(descriptor.can_continue(&crate::command::InvocationParameters::None))
     }

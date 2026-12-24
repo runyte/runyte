@@ -469,6 +469,7 @@ impl super::NativeView {
                     &input.window_bindings,
                     self.frame.as_ref().map(|frame| &frame.window_bindings),
                 );
+            self.report_media_views();
             for index in 0..copies {
                 if barrier && index + 1 == copies {
                     self.routing.forward(&mut input);

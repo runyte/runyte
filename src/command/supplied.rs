@@ -5,6 +5,9 @@ use super::{EditorCommand as C, descriptor::OperandArity};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SuppliedArgument {
     Literal,
+    /// One key, spelled as in a binding.
+    Key,
+    InsertPosition,
     Character,
     CharacterPair,
     Pattern,
@@ -14,7 +17,11 @@ pub enum SuppliedArgument {
 impl SuppliedArgument {
     pub const fn description(self) -> &'static str {
         match self {
+            Self::InsertPosition => "before, after, line-start, line-end, above or below",
             Self::Literal => "nonempty literal text (up to 4096 bytes); inserts at each caret",
+            Self::Key => {
+                "one key spelled as in a binding; without it, the variable or key that ends the binding"
+            }
             Self::Character => "one Unicode scalar; replaces the character operand",
             Self::CharacterPair => "two Unicode scalars (old, new); replaces both operands",
             Self::Pattern => "nonempty pattern; replaces the prompt",
@@ -36,7 +43,18 @@ impl SuppliedArgument {
             Self::CharacterPair if text.chars().count() != 2 => {
                 Err("argument requires exactly two Unicode scalars (old, new)")
             }
+            Self::InsertPosition
+                if !matches!(
+                    text,
+                    "before" | "after" | "line-start" | "line-end" | "above" | "below"
+                ) =>
+            {
+                Err("insert position must be before, after, line-start, line-end, above or below")
+            }
             Self::Literal if text.is_empty() => Err("literal text must not be empty"),
+            Self::Key if crate::input::KeyStroke::parse(text).is_err() => {
+                Err("argument must be one key spelled as in a binding")
+            }
             Self::Pattern if text.is_empty() => Err("pattern must not be empty"),
             _ => Ok(()),
         }
@@ -57,6 +75,8 @@ impl C {
         match self {
             C::Search
             | C::SearchRegex
+            | C::SearchCursorForward
+            | C::SearchCursorBackward
             | C::TerminalSearch
             | C::TerminalSearchRegex
             | C::DirectoryTreeSearch
@@ -64,7 +84,9 @@ impl C {
             | C::GlobalSearchRegex
             | C::KeepMatchingSelections
             | C::RemoveMatchingSelections => Some(SuppliedArgument::Pattern),
+            C::InsertCounted => Some(SuppliedArgument::InsertPosition),
             C::InsertText => Some(SuppliedArgument::Literal),
+            C::TerminalSendKey => Some(SuppliedArgument::Key),
             C::JoinSelections => Some(SuppliedArgument::Delimiter),
             _ => None,
         }

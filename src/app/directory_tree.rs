@@ -4,7 +4,7 @@ use super::{
     App, ApplyReport, EditorCommand, EntryKind, FsOperation, Mode, PromptKind, TreePromptAction,
 };
 use crate::{
-    input::{KeyCode, KeyStroke, Modifiers},
+    input::{KeyCode, KeyStroke},
     layout::{Axis, Rect},
 };
 use anyhow::Result;
@@ -124,7 +124,7 @@ impl App {
                     .toggle_hidden(self.config.editor.show_hidden_files);
             }
             Command::DirectoryTreeSearch if self.directory_tree.focused => {
-                self.open_prompt(PromptKind::DirectoryTreeSearch);
+                self.open_step_prompt(command, PromptKind::DirectoryTreeSearch);
             }
             Command::DirectoryTreeSearchNext | Command::DirectoryTreeSearchPrevious
                 if self.directory_tree.focused =>
@@ -149,7 +149,7 @@ impl App {
                     };
                     let panes = self.directory_tree_panes();
                     if panes.len() > 1 {
-                        self.directory_tree_destination = Some(TreeDestination {
+                        self.set_directory_tree_destination(TreeDestination {
                             path: self.directory_tree.selected.clone(),
                             panes,
                             digits: String::new(),
@@ -228,7 +228,9 @@ impl App {
                     .directory_tree
                     .prepare_delete(&self.directory_tree.selected, show_hidden)
                 {
-                    Ok(plan) => self.directory_tree_delete = Some(plan),
+                    Ok(plan) => {
+                        self.set_directory_tree_delete(plan);
+                    }
                     Err(error) => self.action_failed(error.to_string()),
                 }
             }
@@ -237,6 +239,7 @@ impl App {
                 self.leave_directory_tree();
                 self.set_editing_role(Mode::Normal);
             }
+            Command::ExtendByCount | Command::GotoCountedLine if self.directory_tree.focused => {}
             _ if self.directory_tree.focused => {
                 // Document edits and terminal commands cannot reach the
                 // covered pane. Help reads the same rule and leaves them out.
@@ -379,12 +382,34 @@ impl App {
     }
 
     pub(super) fn handle_tree_destination_key(&mut self, key: KeyStroke) -> Result<()> {
+        self.tree_destination_input(self.confirmation_action(key), Some(key))
+    }
+
+    /// Runs one action of the pane destination question. Its digits are
+    /// typed, never actions, so only a key read alone brings one.
+    pub(super) fn tree_destination_step(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+    ) -> Result<()> {
+        self.tree_destination_input(action, None)
+    }
+
+    fn tree_destination_input(
+        &mut self,
+        action: Option<crate::keymap::ui::Action>,
+        key: Option<KeyStroke>,
+    ) -> Result<()> {
         use crate::keymap::ui::Action;
-        let action = self.confirmation_action(key);
         let Some(destination) = self.directory_tree_destination.as_mut() else {
             return Ok(());
         };
-        let accept = match (action, key.code) {
+        let digit = key
+            .filter(|key| key.modifiers.is_empty())
+            .and_then(|key| match key.code {
+                KeyCode::Char(digit @ '0'..='9') => Some(digit),
+                _ => None,
+            });
+        let accept = match (action, digit) {
             (Some(Action::Cancel), _) => {
                 self.directory_tree_destination = None;
                 self.status("pane selection cancelled");
@@ -394,7 +419,7 @@ impl App {
                 destination.digits.pop();
                 false
             }
-            (None, KeyCode::Char(digit @ '0'..='9')) if key.modifiers.is_empty() => {
+            (None, Some(digit)) => {
                 let candidate = format!("{}{digit}", destination.digits);
                 if (1..=destination.panes.len()).any(|n| n.to_string().starts_with(&candidate)) {
                     destination.digits = candidate;
@@ -425,36 +450,40 @@ impl App {
         if self.confirmation_ui_owner() != Some(crate::keymap::ui::Owner::TreeDelete) {
             return None;
         }
+        // The option keys `y Y n N` are entries of the table.
         match self.confirmation_action(key) {
-            Some(crate::keymap::ui::Action::Cancel) => Some(false),
-            None if !key
-                .modifiers
-                .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER) =>
-            {
-                match key.code {
-                    KeyCode::Char('y' | 'Y') => Some(true),
-                    KeyCode::Char('n' | 'N') => Some(false),
-                    _ => None,
-                }
-            }
+            Some(crate::keymap::ui::Action::Yes) => Some(true),
+            Some(crate::keymap::ui::Action::No | crate::keymap::ui::Action::Cancel) => Some(false),
             _ => None,
         }
     }
 
     pub(super) fn handle_tree_delete_key(&mut self, key: KeyStroke) {
-        match self.tree_delete_choice(key) {
-            Some(true) => {
+        self.tree_delete_step(self.tree_delete_choice(key).map(|yes| {
+            if yes {
+                crate::keymap::ui::Action::Yes
+            } else {
+                crate::keymap::ui::Action::No
+            }
+        }));
+    }
+
+    /// Runs one action of the tree's delete question.
+    pub(super) fn tree_delete_step(&mut self, action: Option<crate::keymap::ui::Action>) {
+        use crate::keymap::ui::Action;
+        match action.filter(|_| self.directory_tree_delete.is_some()) {
+            Some(Action::Yes) => {
                 if self.tree_filesystem_ready()
                     && let Some(plan) = self.directory_tree_delete.take()
                 {
                     self.apply_native_filesystem_plan(plan, None, super::DeletionMode::Trash);
                 }
             }
-            Some(false) => {
+            Some(Action::No | Action::Cancel) => {
                 self.directory_tree_delete = None;
                 self.status("deletion cancelled");
             }
-            None => {}
+            _ => {}
         }
     }
 
@@ -464,23 +493,54 @@ impl App {
                 FsOperation::Delete { path, .. } => path,
                 _ => return None,
             };
-            let yes = ['y', 'Y']
+            // The key the table answers with: a letter where there is one, a
+            // lower-case yes and an upper-case no as `[y/N]` reads, and
+            // otherwise the shortest spelling of a bound key.
+            let answer_key = |answer: bool| {
+                let mut keys = self
+                    .keymap
+                    .ui()
+                    .keys(crate::keymap::ui::Owner::TreeDelete)
+                    .map(|(key, _)| key)
+                    // Read alone: a pending prefix does not hide a key.
+                    .filter(|key| {
+                        match self.control_lookup(crate::keymap::ui::Owner::TreeDelete, *key) {
+                            Some(crate::keymap::ui::Action::Yes) => answer,
+                            Some(
+                                crate::keymap::ui::Action::No | crate::keymap::ui::Action::Cancel,
+                            ) => !answer,
+                            _ => false,
+                        }
+                    })
+                    .map(|key| {
+                        let letter = match key.code {
+                            KeyCode::Char(c) if key.modifiers.is_empty() && c.is_alphanumeric() => {
+                                Some(c)
+                            }
+                            _ => None,
+                        };
+                        let label = key.label();
+                        (
+                            letter.is_none(),
+                            letter.is_some_and(|c| c.is_uppercase() != !answer),
+                            label.len(),
+                            label,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                keys.sort();
+                keys.into_iter().next().map(|(.., label)| label)
+            };
+            let choices = answer_key(true)
                 .into_iter()
-                .find(|c| self.tree_delete_choice(KeyStroke::char(*c)) == Some(true));
-            let no = ['N', 'n']
-                .into_iter()
-                .find(|c| self.tree_delete_choice(KeyStroke::char(*c)) == Some(false));
-            let choices = yes
-                .into_iter()
-                .chain(no)
-                .map(|c| c.to_string())
+                .chain(answer_key(false))
                 .collect::<Vec<_>>()
                 .join("/");
-            let cancel = self.keymap.ui().compact_label_with_leader(
+            let cancel = self.keymap.ui().compact_label_with_variables(
                 crate::keymap::ui::Owner::TreeDelete,
                 crate::keymap::ui::Action::Cancel,
                 1,
-                self.space_dismisses_input_overlay(),
+                self.control_leader_applies(crate::keymap::ui::Owner::TreeDelete),
             );
             return Some(format!(
                 "Delete {}? [{choices}] · {cancel} cancel",

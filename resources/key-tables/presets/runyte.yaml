@@ -1,0 +1,2756 @@
+# SPDX-License-Identifier: MPL-2.0
+# The Runyte preset. docs/keymaps/runyte.yaml lists the same tables as
+# ordinary configuration, for the user guide; a test keeps the two equal.
+#
+# The keys of the menus are written with the variables declared here, one
+# for each titled prefix but Z, so that moving a variable moves every key
+# written with it, in every table.
+keys:
+  variables:
+    Leader: Space
+    Window: Ctrl-w
+    Buffers: Leader b
+    Clipboard: Leader c
+    Tree: Leader d
+    Git: Leader g
+    Help: Leader h
+    Lsp: Leader l
+    Macros: Leader m
+    Config: Leader o
+    Layout: Leader p
+    Selections: Leader s
+    Terminals: Leader t
+    Search: Leader /
+    Panes: Leader w
+    Syntax: Leader x
+    LspGoto: Lsp g
+    SyntaxPrevious: Syntax [
+    SyntaxNext: Syntax ]
+    Goto: g
+    Match: m
+    MatchInside: Match i
+    MatchAround: Match a
+    View: z
+buffer-types:
+  # The roles a buffer type below leaves out.
+  default:
+    insert: text-insert
+    replace: text-replace
+  text:
+    normal: text-normal
+    select: text-select
+  media:
+    normal: media-normal
+    select: media-select
+  pdf-pages:
+    normal: pdf-pages-normal
+    select: pdf-pages-select
+  directory:
+    normal: directory-normal
+    select: directory-select
+  directory-tree:
+    normal: directory-tree-normal
+    select: directory-tree-select
+  settings:
+    normal: settings-normal
+    select: settings-select
+  git-status:
+    normal: git-status-normal
+    select: git-status-select
+  git-branches:
+    normal: git-branches-normal
+    select: git-branches-select
+  git-conflicts:
+    normal: git-conflicts-normal
+    select: git-conflicts-select
+  git-conflict-file:
+    normal: git-conflict-file-normal
+    select: git-conflict-file-select
+  git-conflict-markdown:
+    normal: git-conflict-markdown-normal
+    select: git-conflict-markdown-select
+  git-merge-review:
+    normal: git-merge-review-normal
+    select: git-merge-review-select
+    insert: null
+    replace: null
+  git-merge-detail:
+    normal: git-merge-detail-normal
+    select: git-merge-detail-select
+    insert: null
+    replace: null
+  git-merge-input:
+    normal: git-merge-input-normal
+    select: git-merge-input-select
+    insert: null
+    replace: null
+  terminal:
+    normal: terminal-normal
+    select: terminal-select
+    insert: terminal-insert
+    # A terminal never enters Replace: the editor refuses a mode that
+    # overwrites (unbound-keys: overwrite) in a terminal, so this role and
+    # its table below are never reached.
+    replace: terminal-replace
+  git-worktrees:
+    normal: git-worktrees-normal
+    select: git-worktrees-select
+  git-comparison:
+    normal: git-comparison-normal
+    select: git-comparison-select
+  git-revision-diff:
+    normal: git-revision-diff-normal
+    select: git-revision-diff-select
+  git-log:
+    normal: git-log-normal
+    select: git-log-select
+  git-network:
+    normal: git-network-normal
+    select: git-network-select
+  git-blame:
+    normal: git-blame-normal
+    select: git-blame-select
+  git-stash:
+    normal: git-stash-normal
+    select: git-stash-select
+  workspace-search:
+    normal: workspace-search-normal
+    select: workspace-search-select
+  help:
+    normal: help-normal
+    select: help-select
+  commit-message:
+    normal: commit-message-normal
+    select: commit-message-select
+  diff:
+    normal: diff-normal
+    select: diff-select
+  markdown:
+    normal: markdown-normal
+    select: markdown-select
+key-tables:
+  common: {}
+  modal:
+    inherits: common
+    bind:
+      .: repeat-last-change
+      Esc:
+        steps:
+          - fit-selection-for-normal-mode
+          - action: mode-enter
+            arg: normal
+        target: fit-selection-for-normal-mode
+      Ctrl-\:
+        steps:
+          - fit-selection-for-normal-mode
+          - action: mode-enter
+            arg: normal
+        target: fit-selection-for-normal-mode
+      Ctrl-4:
+        steps:
+          - fit-selection-for-normal-mode
+          - action: mode-enter
+            arg: normal
+        target: fit-selection-for-normal-mode
+        role: compatibility
+      ':': open-command-palette
+      h: move-left
+      Left: move-left
+      j: move-down
+      Down: move-down
+      k: move-up
+      Up: move-up
+      l: move-right
+      Right: move-right
+      w: move-word-forward
+      b: move-word-backward
+      e: move-word-end
+      W: move-long-word-forward
+      B: move-long-word-backward
+      E: move-long-word-end
+      f: find-next-char
+      F: find-previous-char
+      t: find-till-next-char
+      T: find-till-previous-char
+      Home: move-line-start
+      End: move-line-end
+      '0': move-line-start
+      ^: move-first-non-whitespace
+      $: move-line-end
+      Ctrl-b: view-page-up
+      PageUp: view-page-up
+      Ctrl-f: view-page-down
+      PageDown: view-page-down
+      Ctrl-u: view-page-up-half
+      Ctrl-d: view-page-down-half
+      i:
+        steps: [{action: mode-enter, arg: insert}, selection-collapse-start]
+        description: Insert before the selection
+        target: selection-collapse-start
+      a: append-after
+      I: insert-line-start
+      A: insert-line-end
+      o: open-line-below
+      O: open-line-above
+      r:
+        - replace-char
+        - action: mode-enter
+          arg: normal
+      R:
+        steps: [{action: mode-enter, arg: replace}, selection-collapse-head]
+        description: Replace text from each selection head
+        target: selection-collapse-head
+      '~':
+        - toggle-case
+        - action: mode-enter
+          arg: normal
+      Alt-u: selection-undo
+      Alt-U: selection-redo
+      # Each menu title sits right above its first entry; the key hints show it.
+      Selections: {menu: Selections}
+      Selections u:
+        steps:
+          - selection-undo
+        alias: Alt-u
+      Selections U:
+        steps:
+          - selection-redo
+        alias: Alt-U
+      u: undo
+      U: redo
+      y: [yank, selection-collapse, {action: mode-enter, arg: normal}]
+      Y: [yank-line, selection-collapse, {action: mode-enter, arg: normal}]
+      p: [paste-after-or-replace, {action: mode-enter, arg: normal}]
+      P: [paste-before-or-replace, {action: mode-enter, arg: normal}]
+      '>': indent
+      <: unindent
+      Ctrl-c: toggle-comments
+      d:
+        - cut-selection
+        - action: mode-enter
+          arg: normal
+      c:
+        - cut-selection-for-change
+        - action: mode-enter
+          arg: insert
+      v:
+        steps:
+          - if:
+              mode: select
+            then:
+              - selection-collapse
+              - action: mode-enter
+                arg: normal
+            else:
+              - {action: mode-enter, arg: select}
+        description: Toggle Select; collapse when leaving
+        target: mode-enter
+      x:
+        - select-line
+        - action: mode-enter
+          arg: select
+          temporary: true
+      X:
+        - extend-line-above
+        - action: mode-enter
+          arg: select
+          temporary: true
+      '%':
+        - select-all
+        - action: mode-enter
+          arg: select
+      ;:
+        - selection-collapse
+        - action: mode-enter
+          arg: normal
+      Alt-;:
+        - selection-flip
+        - action: mode-enter
+          arg: select
+      ',': selection-keep-primary
+      Alt-,: selection-remove-primary
+      C: selection-copy-down
+      Alt-C: selection-copy-up
+      V: selection-copy-down-padded
+      Alt-V: selection-copy-up-padded
+      ): selection-rotate-forward
+      (: selection-rotate-backward
+      Alt-): selection-rotate-contents-forward
+      Alt-(: selection-rotate-contents-backward
+      '&': selections-align
+      _: trim-trailing-whitespace
+      Alt-_: selections-trim
+      Layout: {menu: Text layout and whitespace}
+      Layout w: hard-wrap
+      Layout r: reflow
+      Layout s: toggle-soft-wrap
+      Layout .: toggle-whitespace
+      Layout j: join-selections
+      J: join-lines
+      Layout t: format-table
+      s: search
+      /: search-regex
+      n: [search-next, {action: mode-enter, arg: select}]
+      N: [search-previous, {action: mode-enter, arg: select}]
+      '*':
+        - search-set-from-selection
+        - search-select-all-matches
+        - action: mode-enter
+          arg: select
+      Ctrl-s: save
+      Ctrl-C: clipboard-yank
+      Super-c:
+        steps:
+          - clipboard-yank
+        platforms: [macos]
+      Ctrl-v: [clipboard-paste, {action: mode-enter, arg: normal}]
+      Alt-v: [clipboard-paste, {action: mode-enter, arg: normal}]
+      Ctrl-o: jump-backward
+      Alt-o: jump-backward-buffer
+      Alt-i: jump-forward-buffer
+      Ctrl-i: jump-forward
+      Tab: code-action
+      Goto: {menu: Goto}
+      Goto g: move-file-start
+      G: move-file-end
+      Goto e: move-file-end
+      Goto h: move-line-start
+      Goto l: move-line-end
+      Goto s: move-first-non-whitespace
+      Goto t: goto-window-top
+      Goto c: goto-window-center
+      Goto b: goto-window-bottom
+      H: goto-window-top
+      M: goto-window-center
+      L: goto-window-bottom
+      Goto f: goto-file
+      Goto w: goto-word
+      Goto d: goto-definition
+      Goto D: goto-declaration
+      Goto y: goto-type-definition
+      Goto r: goto-references
+      Goto i: goto-implementation
+      View: {menu: View alignment}
+      View z: view-align-center
+      View c: view-align-center
+      View t: view-align-top
+      View b: view-align-bottom
+      View m: view-align-middle
+      View j: view-scroll-down
+      View Down: view-scroll-down
+      View k: view-scroll-up
+      View Up: view-scroll-up
+      View Ctrl-f: view-page-down
+      View PageDown: view-page-down
+      View Ctrl-b: view-page-up
+      View PageUp: view-page-up
+      View Ctrl-u: view-page-up-half
+      View Ctrl-d: view-page-down-half
+      Z: {menu: "View alignment, staying open"}
+      Z z: view-align-center
+      Z c: view-align-center
+      Z t: view-align-top
+      Z b: view-align-bottom
+      Z m: view-align-middle
+      Z j: view-scroll-down
+      Z Down: view-scroll-down
+      Z k: view-scroll-up
+      Z Up: view-scroll-up
+      Z Ctrl-f: view-page-down
+      Z PageDown: view-page-down
+      Z Ctrl-b: view-page-up
+      Z PageUp: view-page-up
+      Z Ctrl-u: view-page-up-half
+      Z Ctrl-d: view-page-down-half
+      Leader: {menu: Application commands}
+      Leader e:
+        steps:
+          - directory-open
+        role: fast
+      Tree: {menu: Directory tree}
+      Tree t: directory-tree-toggle
+      Tree d: directory-tree-focus
+      Leader E:
+        steps:
+          - directory-open-working-directory
+        role: fast
+      Leader Space: session-list
+      Leader 1: session-1
+      Leader 2: session-2
+      Leader 3: session-3
+      Leader 4: session-4
+      Leader 5: session-5
+      Leader 6: session-6
+      Leader 7: session-7
+      Leader 8: session-8
+      Leader 9: session-9
+      Leader n: open-navigator
+      Window: {menu: Pane commands}
+      Window n:
+        steps:
+          - open-navigator
+        role: compatibility
+      Window p:
+        steps:
+          - pane-floating-toggle-all
+        role: compatibility
+      Window P:
+        steps:
+          - pane-floating-new
+        role: compatibility
+      Window a:
+        steps:
+          - session-previous
+        role: compatibility
+      Shift-Left: session-previous-running
+      Shift-Right: session-next-running
+      Leader ?: show-help
+      Help: {menu: Help}
+      Help k: describe-key
+      Help m: describe-mode
+      Help a: browse-actions
+      Buffers: {menu: Buffers}
+      Buffers b: open-buffer-picker
+      Buffers c: close
+      Buffers d: diff-disk
+      Buffers n: new-buffer
+      Terminals: {menu: Terminals}
+      Terminals t: terminal-open-list
+      Terminals n: terminal-open
+      Terminals f: terminal-floating-toggle
+      Terminals N: terminal-floating-new
+      Terminals c: terminal-floating-next
+      Terminals q: terminal-leave
+      Terminals r: terminal-rename
+      Terminals y: terminal-copy-output
+      Terminals s: terminal-send
+      Search: {menu: Look past this buffer}
+      Search s: search-workspace
+      Search /: search-workspace-regex
+      Search f:
+        steps:
+          - open-file-picker
+        alias: Leader f
+      Leader f:
+        steps:
+          - open-file-picker
+        role: fast
+      Search a: open-all-files-picker
+      Search p: open-path-file-picker
+      Selections e:
+        - selection-split-at-line-ends
+        - action: mode-enter
+          arg: normal
+      Selections b:
+        - selection-split-at-line-starts
+        - action: mode-enter
+          arg: normal
+      Selections c:
+        steps:
+          - selection-keep-primary
+        alias: ','
+      Selections a:
+        steps:
+          - selections-align
+        alias: '&'
+      Selections k: selections-keep-matching
+      Selections r: selections-remove-matching
+      Leader r: reload
+      Git: {menu: Git, capability: GitProject}
+      Git b: git-branches
+      Git g: git-status
+      Git w: git-worktrees
+      Git l: git-log
+      Git n: git-network
+      Git f: git-search-commits
+      Git B: git-blame-file
+      Git d: git-diff
+      Git D: git-diff-side-by-side
+      Git r: git-refresh
+      Git t: git-stashes
+      Clipboard: {menu: Clipboard}
+      Clipboard y: clipboard-yank
+      Clipboard p: [clipboard-paste-after, {action: mode-enter, arg: normal}]
+      Clipboard P: [clipboard-paste-before, {action: mode-enter, arg: normal}]
+      Lsp: {menu: Language (LSP), capability: LspDocument}
+      Lsp h: show-documentation
+      Lsp c:
+        steps:
+          - trigger-completion
+        alias: Ctrl-x
+        alias-modes:
+          - insert
+          - replace
+      Lsp s: document-symbols
+      Lsp S: workspace-symbols
+      Lsp d: diagnostics
+      Lsp r: rename-symbol
+      Lsp a: code-action
+      Lsp f: format
+      Lsp R: lsp-restart
+      Lsp ?: lsp-status
+      Config: {menu: Configuration}
+      Config o: open-settings
+      Config t: open-theme-settings
+      Config s: service-health
+      LspGoto: {menu: Language navigation, capability: LspDocument}
+      LspGoto d: goto-definition
+      LspGoto D: goto-declaration
+      LspGoto y: goto-type-definition
+      LspGoto r: goto-references
+      LspGoto i: goto-implementation
+      Syntax: {menu: Syntax (Tree-sitter), capability: Syntax}
+      Syntax e:
+        - syntax-extend-selection
+        - action: mode-enter
+          arg: select
+      Syntax s: syntax-shrink-selection
+      Syntax p:
+        - select-syntax-parent
+        - action: mode-enter
+          arg: select
+      Syntax c:
+        - select-syntax-child
+        - action: mode-enter
+          arg: select
+      Syntax h:
+        - select-previous-syntax-sibling
+        - action: mode-enter
+          arg: select
+      Syntax l:
+        - select-next-syntax-sibling
+        - action: mode-enter
+          arg: select
+      Syntax o: syntax-document-outline
+      Syntax f: syntax-fold-all
+      Syntax x: syntax-toggle-fold
+      Syntax u: syntax-unfold-all
+      SyntaxPrevious: {menu: Previous syntax object, capability: Syntax}
+      SyntaxPrevious f: goto-previous-syntax-function
+      SyntaxPrevious c: goto-previous-syntax-class
+      SyntaxPrevious p: goto-previous-syntax-parameter
+      SyntaxNext: {menu: Next syntax object, capability: Syntax}
+      SyntaxNext f: goto-next-syntax-function
+      SyntaxNext c: goto-next-syntax-class
+      SyntaxNext p: goto-next-syntax-parameter
+      Window x:
+        steps:
+          - pane-swap
+        role: compatibility
+      Window H:
+        steps:
+          - pane-move-left
+        role: compatibility
+      Window J:
+        steps:
+          - pane-move-down
+        role: compatibility
+      Window K:
+        steps:
+          - pane-move-up
+        role: compatibility
+      Window L:
+        steps:
+          - pane-move-right
+        role: compatibility
+      Window v:
+        steps:
+          - pane-split-vertical
+        role: compatibility
+      Window Ctrl-v:
+        steps:
+          - pane-split-vertical
+        role: compatibility
+      Window s:
+        steps:
+          - pane-split-horizontal
+        role: compatibility
+      Window Ctrl-s:
+        steps:
+          - pane-split-horizontal
+        role: compatibility
+      Window c:
+        steps:
+          - pane-close
+        role: compatibility
+      Window o:
+        steps:
+          - pane-only
+        role: compatibility
+      Window Ctrl-o:
+        steps:
+          - pane-only
+        role: compatibility
+      Window f:
+        steps:
+          - toggle-fullscreen
+        role: compatibility
+      Window z:
+        steps:
+          - toggle-zen
+        role: compatibility
+      Window t:
+        steps:
+          - terminal-floating-toggle
+        role: compatibility
+      Window h:
+        steps:
+          - pane-focus-left
+        role: compatibility
+      Window Ctrl-h:
+        steps:
+          - pane-focus-left
+        role: compatibility
+      Window j:
+        steps:
+          - pane-focus-down
+        role: compatibility
+      Window Ctrl-j:
+        steps:
+          - pane-focus-down
+        role: compatibility
+      Window k:
+        steps:
+          - pane-focus-up
+        role: compatibility
+      Window Ctrl-k:
+        steps:
+          - pane-focus-up
+        role: compatibility
+      Window l:
+        steps:
+          - pane-focus-right
+        role: compatibility
+      Window Ctrl-l:
+        steps:
+          - pane-focus-right
+        role: compatibility
+      Panes: {menu: Windows}
+      Panes w: pane-next
+      Panes x: pane-swap
+      Panes v: pane-split-vertical
+      Panes s: pane-split-horizontal
+      Panes c: pane-close
+      Panes o: pane-only
+      Panes =: pane-equalize
+      Panes f: toggle-fullscreen
+      Panes z: toggle-zen
+      Panes h: pane-focus-left
+      Panes j: pane-focus-down
+      Panes k: pane-focus-up
+      Panes l: pane-focus-right
+      Panes H: pane-move-left
+      Panes J: pane-move-down
+      Panes K: pane-move-up
+      Panes L: pane-move-right
+      '"': register-select
+      Macros: {menu: Macros}
+      Macros m:
+        steps:
+          - if: recording-macro
+            then:
+              - macro-stop-recording
+            else:
+              - macro-record-default
+        description: Record the default macro, or stop recording
+        target: macro-record-default
+      Macros M: macro-record
+      Macros r: macro-replay-default
+      Macros R: macro-replay
+      Macros l: macro-list
+      Git c: git-conflicts
+      '|':
+        steps:
+          - shell-pipe
+        availability:
+          unsupported: use :pipe <shell-command>
+      Match: {menu: Match}
+      Match m: match-bracket
+      Match s:
+        - surround-add
+        - action: mode-enter
+          arg: normal
+      Match r:
+        - surround-replace
+        - action: mode-enter
+          arg: normal
+      Match d:
+        - surround-delete
+        - action: mode-enter
+          arg: normal
+      MatchInside: {menu: Select inside}
+      MatchInside w:
+        - {action: select-inside-word, count: none}
+        - action: mode-enter
+          arg: select
+      MatchInside W:
+        - {action: select-inside-long-word, count: none}
+        - action: mode-enter
+          arg: select
+      MatchInside p:
+        - select-inside-paragraph
+        - action: mode-enter
+          arg: select
+          temporary: true
+      MatchInside (:
+        - select-inside-parentheses
+        - action: mode-enter
+          arg: select
+      MatchInside ):
+        - select-inside-parentheses
+        - action: mode-enter
+          arg: select
+      MatchInside [:
+        - select-inside-square-brackets
+        - action: mode-enter
+          arg: select
+      MatchInside ]:
+        - select-inside-square-brackets
+        - action: mode-enter
+          arg: select
+      MatchInside {:
+        - select-inside-braces
+        - action: mode-enter
+          arg: select
+      MatchInside }:
+        - select-inside-braces
+        - action: mode-enter
+          arg: select
+      MatchInside <:
+        - select-inside-angle-brackets
+        - action: mode-enter
+          arg: select
+      MatchInside >:
+        - select-inside-angle-brackets
+        - action: mode-enter
+          arg: select
+      MatchInside ":
+        - select-inside-double-quotes
+        - action: mode-enter
+          arg: select
+      MatchInside ':
+        - select-inside-single-quotes
+        - action: mode-enter
+          arg: select
+      MatchInside `:
+        - select-inside-backticks
+        - action: mode-enter
+          arg: select
+      MatchInside m:
+        - select-inside-closest-delimiter
+        - action: mode-enter
+          arg: select
+      MatchInside f:
+        - select-inside-syntax-function
+        - action: mode-enter
+          arg: select
+      MatchInside t:
+        - select-inside-syntax-class
+        - action: mode-enter
+          arg: select
+      MatchInside a:
+        - select-inside-syntax-parameter
+        - action: mode-enter
+          arg: select
+      MatchAround: {menu: Select around}
+      MatchAround w:
+        - {action: select-around-word, count: none}
+        - action: mode-enter
+          arg: select
+      MatchAround W:
+        - {action: select-around-long-word, count: none}
+        - action: mode-enter
+          arg: select
+      MatchAround p:
+        - select-around-paragraph
+        - action: mode-enter
+          arg: select
+          temporary: true
+      MatchAround (:
+        - select-around-parentheses
+        - action: mode-enter
+          arg: select
+      MatchAround ):
+        - select-around-parentheses
+        - action: mode-enter
+          arg: select
+      MatchAround [:
+        - select-around-square-brackets
+        - action: mode-enter
+          arg: select
+      MatchAround ]:
+        - select-around-square-brackets
+        - action: mode-enter
+          arg: select
+      MatchAround {:
+        - select-around-braces
+        - action: mode-enter
+          arg: select
+      MatchAround }:
+        - select-around-braces
+        - action: mode-enter
+          arg: select
+      MatchAround <:
+        - select-around-angle-brackets
+        - action: mode-enter
+          arg: select
+      MatchAround >:
+        - select-around-angle-brackets
+        - action: mode-enter
+          arg: select
+      MatchAround ":
+        - select-around-double-quotes
+        - action: mode-enter
+          arg: select
+      MatchAround ':
+        - select-around-single-quotes
+        - action: mode-enter
+          arg: select
+      MatchAround `:
+        - select-around-backticks
+        - action: mode-enter
+          arg: select
+      MatchAround m:
+        - select-around-closest-delimiter
+        - action: mode-enter
+          arg: select
+      MatchAround f:
+        - select-syntax-function
+        - action: mode-enter
+          arg: select
+      MatchAround t:
+        - select-syntax-class
+        - action: mode-enter
+          arg: select
+      MatchAround a:
+        - select-syntax-parameter
+        - action: mode-enter
+          arg: select
+  # No keys here: a person's keys for every Git list go in this table.
+  git-lists:
+    inherits: modal
+  # Every typing mode, terminals included: what is bound here is taken
+  # from a terminal's program. Text editing keys are in text-typing.
+  typing:
+    inherits: common
+    bind:
+      # Menu title: the key hints show it for this prefix.
+      Ctrl-C: clipboard-yank
+      Super-c:
+        steps:
+          - clipboard-yank
+        platforms: [macos]
+      Window: {menu: Move between panes}
+      Window n:
+        steps:
+          - open-navigator
+        role: compatibility
+      Window p:
+        steps:
+          - pane-floating-toggle-all
+        role: compatibility
+      Window P:
+        steps:
+          - pane-floating-new
+        role: compatibility
+      Window a:
+        steps:
+          - session-previous
+        role: compatibility
+      Shift-Left:
+        steps:
+          - session-previous-running
+        when: persistent-session
+      Shift-Right:
+        steps:
+          - session-next-running
+        when: persistent-session
+      Window x:
+        steps:
+          - pane-swap
+        role: compatibility
+      Window H:
+        steps:
+          - pane-move-left
+        role: compatibility
+      Window J:
+        steps:
+          - pane-move-down
+        role: compatibility
+      Window K:
+        steps:
+          - pane-move-up
+        role: compatibility
+      Window L:
+        steps:
+          - pane-move-right
+        role: compatibility
+      Window h:
+        steps:
+          - pane-focus-left
+        role: compatibility
+      Window Ctrl-h:
+        steps:
+          - pane-focus-left
+        role: compatibility
+      Window j:
+        steps:
+          - pane-focus-down
+        role: compatibility
+      Window Ctrl-j:
+        steps:
+          - pane-focus-down
+        role: compatibility
+      Window k:
+        steps:
+          - pane-focus-up
+        role: compatibility
+      Window Ctrl-k:
+        steps:
+          - pane-focus-up
+        role: compatibility
+      Window l:
+        steps:
+          - pane-focus-right
+        role: compatibility
+      Window Ctrl-l:
+        steps:
+          - pane-focus-right
+        role: compatibility
+      Ctrl-\:
+        steps:
+          - fit-selection-for-normal-mode
+          - action: mode-enter
+            arg: normal
+        target: fit-selection-for-normal-mode
+      Ctrl-4:
+        steps:
+          - fit-selection-for-normal-mode
+          - action: mode-enter
+            arg: normal
+        target: fit-selection-for-normal-mode
+        role: compatibility
+  # Typing text into a buffer; terminals don't inherit these.
+  text-typing:
+    inherits: typing
+    bind:
+      Ctrl-v: clipboard-paste
+      Alt-v: clipboard-paste
+      Esc:
+        steps:
+          - fit-selection-for-normal-mode
+          - action: mode-enter
+            arg: normal
+        target: fit-selection-for-normal-mode
+      Alt-Backspace: delete-word-backward
+      Alt-Delete: delete-word-forward
+      Ctrl-u: delete-to-line-start
+      Ctrl-k: delete-to-line-end
+      Ctrl-c: toggle-comments
+      Backspace:
+        steps:
+          - delete-char-backward
+        alias: Shift-Backspace
+      Shift-Backspace:
+        steps:
+          - delete-char-backward
+        role: compatibility
+      Delete: delete-char-forward
+      Ctrl-j: insert-newline
+      Enter: insert-newline
+      Tab: insert-indent
+      Ctrl-x: trigger-completion
+      Shift-BackTab: insert-other-indent
+      Left: move-left
+      Right: move-right
+      Up: move-up
+      Down: move-down
+      Home: move-line-start
+      End: move-line-end
+      PageUp: view-page-up
+      PageDown: view-page-down
+      Ctrl-s: save
+  # No keys in these two: the Vim preset layers its own text-normal and
+  # text-select over them, and a key here would reach its text too.
+  text-normal:
+    motions: select
+    display-name: NOR
+    inherits: modal
+  text-select:
+    motions: extend
+    display-name: SEL
+    inherits: text-normal
+  text-insert:
+    motions: move
+    display-name: INS
+    inherits: text-typing
+    unbound-keys: pass-to-buffer
+  text-replace:
+    motions: move
+    display-name: REP
+    inherits: text-typing
+    unbound-keys: overwrite
+  media-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+    bind:
+      +: media-zoom-in
+      j: media-move-down
+      Down: media-move-down
+      k: media-move-up
+      Up: media-move-up
+      Ctrl-n: view-page-down
+      Ctrl-p: view-page-up
+      '=': media-zoom-in
+      '-': media-zoom-out
+      View f: media-fit
+      View 1: media-actual-size
+      View h: media-pan-left
+      View l: media-pan-right
+      y: media-copy-selection
+      Ctrl-C: media-copy-selection
+      Super-c:
+        steps:
+          - media-copy-selection
+        platforms: [macos]
+      Ctrl-c: media-copy-selection
+      Esc:
+        steps:
+          - {action: mode-enter, arg: normal}
+          - if: media-at-fit
+            then:
+              - if: media-has-selection
+                then: [media-selection-clear]
+                else: [media-leave]
+            else: [media-fit]
+        description: Fit media, clear selection, or leave preview
+        target: media-leave
+      q:
+        steps:
+          - {action: mode-enter, arg: normal}
+          - if: media-at-fit
+            then:
+              - if: media-has-selection
+                then: [media-selection-clear]
+                else: [media-leave]
+            else: [media-fit]
+        description: Fit media, clear selection, or leave preview
+        target: media-leave
+      '%': media-select-all
+  media-select:
+    motions: extend
+    display-name: SEL
+    inherits: media-normal
+  pdf-pages-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+    bind:
+      Esc:
+        steps:
+          - if: {mode: select}
+            then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head]
+            else: [media-leave]
+        description: Return to Normal mode or open the containing directory
+        target: media-leave
+      q:
+        steps:
+          - if: {mode: select}
+            then: [{action: mode-enter, arg: normal}, selection-keep-primary, selection-collapse-head]
+            else: [media-leave]
+        description: Return to Normal mode or open the containing directory
+        target: media-leave
+      Enter: media-show-page
+  pdf-pages-select:
+    motions: extend
+    display-name: SEL
+    inherits: pdf-pages-normal
+  directory-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+    bind:
+      Enter: directory-open-entry
+      Backspace: directory-open-parent
+      '-': directory-open-parent
+      .: directory-toggle-hidden-files
+      '?': directory-toggle-details
+      p: [directory-paste, {action: mode-enter, arg: normal}]
+  directory-select:
+    motions: extend
+    display-name: SEL
+    inherits: directory-normal
+  directory-tree-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+    bind:
+      Goto g: directory-tree-first
+      Goto e: directory-tree-last
+      Goto w: goto-word
+      G: directory-tree-last
+      Ctrl-b: directory-tree-page-up
+      Ctrl-f: directory-tree-page-down
+      Ctrl-u: view-page-up-half
+      Ctrl-d: view-page-down-half
+      Goto t: goto-window-top
+      Goto c: goto-window-center
+      Goto b: goto-window-bottom
+      H: goto-window-top
+      M: goto-window-center
+      L: goto-window-bottom
+      .: directory-toggle-hidden-files
+      /: directory-tree-search
+      N: directory-tree-search-previous
+      Ctrl-n: directory-tree-search-next
+      Ctrl-p: directory-tree-search-previous
+      n: directory-tree-new
+      d: directory-tree-delete
+      m: directory-tree-move
+      r: directory-tree-rename
+      Tab: directory-tree-legend
+      v:
+        steps:
+          - if: tree-entry-is-directory
+            then:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-collapse
+                else:
+                  - directory-tree-expand
+            else:
+              - directory-tree-open-vertical
+        description: Open in a vertical split or toggle directory
+        target: directory-tree-open-vertical
+      s:
+        steps:
+          - if: tree-entry-is-directory
+            then:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-collapse
+                else:
+                  - directory-tree-expand
+            else:
+              - directory-tree-open-horizontal
+        description: Open in a horizontal split or toggle directory
+        target: directory-tree-open-horizontal
+      '1': directory-tree-pane-1
+      '2': directory-tree-pane-2
+      '3': directory-tree-pane-3
+      '4': directory-tree-pane-4
+      '5': directory-tree-pane-5
+      '6': directory-tree-pane-6
+      '7': directory-tree-pane-7
+      '8': directory-tree-pane-8
+      '9': directory-tree-pane-9
+      j: directory-tree-down
+      Down: directory-tree-down
+      k: directory-tree-up
+      Up: directory-tree-up
+      h:
+        steps:
+          - if: tree-entry-is-root
+            then:
+              - directory-tree-select-parent
+            else:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-collapse
+                else:
+                  - directory-tree-select-parent
+        description: Collapse or select the parent directory
+        target: directory-tree-collapse
+      Left:
+        steps:
+          - if: tree-entry-is-root
+            then:
+              - directory-tree-select-parent
+            else:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-collapse
+                else:
+                  - directory-tree-select-parent
+        description: Collapse or select the parent directory
+        target: directory-tree-collapse
+      l:
+        steps:
+          - if: tree-entry-is-directory
+            then:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-select-first-child
+                else:
+                  - directory-tree-expand
+            else: []
+        description: Expand or select the first child
+        target: directory-tree-expand
+      Right:
+        steps:
+          - if: tree-entry-is-directory
+            then:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-select-first-child
+                else:
+                  - directory-tree-expand
+            else: []
+        description: Expand or select the first child
+        target: directory-tree-expand
+      Home: directory-tree-first
+      End: directory-tree-last
+      PageUp: directory-tree-page-up
+      PageDown: directory-tree-page-down
+      Enter:
+        steps:
+          - if: tree-entry-is-directory
+            then:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-collapse
+                else:
+                  - directory-tree-expand
+            else:
+              - directory-tree-open
+        description: Open or expand the selected tree entry
+        target: directory-tree-open
+      Esc: directory-tree-close
+      Leader r: directory-tree-refresh
+  directory-tree-select:
+    motions: extend
+    display-name: SEL
+    inherits: directory-tree-normal
+  settings-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+    bind:
+      Enter: activate-setting
+  settings-select:
+    motions: extend
+    display-name: SEL
+    inherits: settings-normal
+  git-status-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+    bind:
+      Enter: git-diff
+  git-status-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-status-normal
+  git-branches-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+    bind:
+      Enter: git-checkout-branch
+  git-branches-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-branches-normal
+  git-conflicts-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+    bind:
+      Enter: git-open-conflict
+  git-conflicts-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-conflicts-normal
+  git-conflict-file-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+  git-conflict-file-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-conflict-file-normal
+  git-conflict-markdown-normal:
+    display-name: NOR
+    motions: select
+    inherits: markdown-normal
+  git-conflict-markdown-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-conflict-markdown-normal
+  git-merge-review-normal:
+    display-name: NOR
+    motions: select
+    inherits: common
+    bind:
+      Esc: git-review-cancel
+      # The review's hints name its letters rather than the leader.
+      Leader:
+        steps:
+          - git-review-cancel
+        role: compatibility
+      Down: git-review-next
+      Up: git-review-previous
+      Left: git-review-left
+      Right: git-review-right
+      Enter: git-review-enter
+      Ctrl-c: git-review-cancel
+      a: git-review-approve
+      A: git-review-approve
+      c: git-review-cancel
+      C: git-review-cancel
+  git-merge-review-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-merge-review-normal
+  git-merge-detail-normal:
+    display-name: NOR
+    motions: select
+    inherits: common
+    bind:
+      Esc: git-review-back
+      Leader:
+        steps:
+          - git-review-back
+        role: compatibility
+      Down: git-review-next
+      Up: git-review-previous
+      Left: git-review-left
+      Right: git-review-right
+      Enter: git-review-enter
+      Ctrl-c: git-review-cancel
+  git-merge-detail-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-merge-detail-normal
+  git-merge-input-normal:
+    display-name: NOR
+    motions: select
+    inherits: common
+    bind:
+      Esc: git-review-cancel
+      Down: git-review-next
+      Up: git-review-previous
+      Left: git-review-left
+      Right: git-review-right
+      Enter: git-review-enter
+      Ctrl-c: git-review-cancel
+  git-merge-input-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-merge-input-normal
+  terminal-normal:
+    display-name: NOR
+    inherits: modal
+    bind:
+      i: terminal-enter-input
+      a: terminal-enter-input
+      I: terminal-enter-input
+      A: terminal-enter-input
+      o: terminal-enter-input
+      O: terminal-enter-input
+      u: terminal-undo-paste
+      y: [yank, {action: mode-enter, arg: normal}]
+      p:
+        - terminal-paste
+        - action: mode-enter
+          arg: insert
+      P:
+        - terminal-paste
+        - action: mode-enter
+          arg: insert
+      s: terminal-search
+      /: terminal-search-regex
+      n: terminal-search-next
+      N: terminal-search-previous
+      ')': terminal-search-next
+      '(': terminal-search-previous
+      Clipboard p: terminal-clipboard-paste-text
+      Clipboard P: terminal-clipboard-paste-text
+  terminal-select:
+    motions: extend
+    display-name: SEL
+    inherits: terminal-normal
+  # Typing into a terminal's program: only what is bound here or in
+  # typing is taken from it, and every other key goes to the program.
+  terminal-typing:
+    inherits: typing
+    bind:
+      # The window key twice sends it to the program.
+      Window Window: terminal-send-key
+      Window t: terminal-floating-toggle
+      Window v:
+        steps:
+          - pane-split-vertical
+        role: compatibility
+      Window Ctrl-v:
+        steps:
+          - pane-split-vertical
+        role: compatibility
+      Window s:
+        steps:
+          - pane-split-horizontal
+        role: compatibility
+      Window Ctrl-s:
+        steps:
+          - pane-split-horizontal
+        role: compatibility
+      Window f:
+        steps:
+          - toggle-fullscreen
+        role: compatibility
+      Window z:
+        steps:
+          - toggle-zen
+        role: compatibility
+  terminal-insert:
+    motions: move
+    display-name: INS
+    inherits: terminal-typing
+    unbound-keys: pass-to-buffer
+  # Never reached: see the terminal buffer type's replace role above.
+  terminal-replace:
+    motions: move
+    display-name: REP
+    inherits: terminal-typing
+    unbound-keys: overwrite
+  git-worktrees-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+    bind:
+      Enter: git-open-worktree
+  git-worktrees-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-worktrees-normal
+  git-comparison-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+    bind:
+      Enter: git-diff
+  git-comparison-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-comparison-normal
+  git-revision-diff-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+  git-revision-diff-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-revision-diff-normal
+  git-log-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+    bind:
+      Enter: git-open-commit
+      Ctrl-n: git-log-next-page
+      Ctrl-p: git-log-previous-page
+  git-log-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-log-normal
+  git-network-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+    bind:
+      Enter: git-open-commit
+      Ctrl-n: git-network-next-page
+      Ctrl-p: git-network-previous-page
+  git-network-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-network-normal
+  git-blame-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+    bind:
+      Enter: git-open-commit
+  git-blame-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-blame-normal
+  git-stash-normal:
+    display-name: NOR
+    motions: select
+    inherits: git-lists
+  git-stash-select:
+    motions: extend
+    display-name: SEL
+    inherits: git-stash-normal
+  workspace-search-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+    bind:
+      Enter: search-open-workspace-result
+  workspace-search-select:
+    motions: extend
+    display-name: SEL
+    inherits: workspace-search-normal
+  help-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+    bind:
+      q: close
+  help-select:
+    motions: extend
+    display-name: SEL
+    inherits: help-normal
+  commit-message-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+  commit-message-select:
+    motions: extend
+    display-name: SEL
+    inherits: commit-message-normal
+  diff-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+  diff-select:
+    motions: extend
+    display-name: SEL
+    inherits: diff-normal
+  markdown-normal:
+    display-name: NOR
+    motions: select
+    inherits: text-normal
+    bind:
+      '?': toggle-markdown-render
+  markdown-select:
+    motions: extend
+    display-name: SEL
+    inherits: markdown-normal
+  # The overlay lists, which have keys of their own and no buffer type.
+  list:
+    bind:
+      Ctrl-n: list-next
+      Down:
+        steps:
+          - list-next
+        role: compatibility
+      Ctrl-p: list-previous
+      Up:
+        steps:
+          - list-previous
+        role: compatibility
+      BackTab:
+        steps:
+          - list-previous
+        role: compatibility
+      Ctrl-d: list-page-down
+      PageDown:
+        steps:
+          - list-page-down
+        role: compatibility
+      Ctrl-u: list-page-up
+      PageUp:
+        steps:
+          - list-page-up
+        role: compatibility
+      Home: list-first
+      End: list-last
+      Ctrl-t: list-toggle-preview
+      Delete: list-close-target
+      Esc: list-close
+      # Closes the list while its filter is empty; after that it is text.
+      # The legend names it only when no Esc closes the list.
+      Leader:
+        steps:
+          - list-close
+        when: input-empty
+        role: compatibility
+      Ctrl-c:
+        steps:
+          - list-close
+        role: compatibility
+      Enter: list-accept
+      Shift-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Shift-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Shift-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Shift-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Super-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Super-Shift-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Super-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Super-Shift-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Super-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Super-Shift-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Super-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Shift-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Shift-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Shift-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Shift-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Super-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Super-Shift-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Super-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Super-Shift-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Super-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Super-Shift-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Super-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Hyper-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Shift-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Shift-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Shift-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Shift-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Super-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Super-Shift-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Super-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Super-Shift-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Super-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Super-Shift-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Super-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Shift-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Shift-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Shift-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Shift-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Super-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Super-Shift-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Super-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Super-Shift-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Super-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Alt-Super-Shift-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Super-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Hyper-Meta-Enter:
+        steps:
+          - list-accept
+        role: compatibility
+      Tab: list-open-actions
+      Shift-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Shift-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Shift-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Shift-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Super-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Super-Shift-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Super-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Super-Shift-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Super-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Super-Shift-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Super-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Shift-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Shift-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Shift-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Shift-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Super-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Super-Shift-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Super-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Super-Shift-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Super-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Super-Shift-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Super-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Hyper-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Shift-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Shift-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Shift-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Shift-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Super-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Super-Shift-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Super-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Super-Shift-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Super-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Super-Shift-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Super-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Shift-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Shift-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Shift-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Shift-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Super-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Super-Shift-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Super-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Super-Shift-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Super-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Alt-Super-Shift-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Super-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Hyper-Meta-Tab:
+        steps:
+          - list-open-actions
+        role: compatibility
+      Backspace: list-backspace
+      Shift-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Shift-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Shift-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Shift-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Super-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Super-Shift-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Super-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Super-Shift-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Super-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Super-Shift-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Super-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Shift-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Shift-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Shift-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Shift-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Super-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Super-Shift-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Super-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Super-Shift-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Super-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Super-Shift-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Super-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Hyper-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Shift-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Shift-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Shift-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Shift-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Super-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Super-Shift-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Super-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Super-Shift-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Super-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Super-Shift-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Super-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Shift-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Shift-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Shift-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Shift-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Super-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Super-Shift-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Super-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Super-Shift-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Super-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Alt-Super-Shift-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Super-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+      Ctrl-Alt-Super-Shift-Hyper-Meta-Backspace:
+        steps:
+          - list-backspace
+        role: compatibility
+  session-manager:
+    display-name: LST
+    inherits: list
+    bind:
+      Ctrl-o: session-open-directory
+      Ctrl-e: session-open-destinations
+      Ctrl-g: git-worktrees
+context-actions:
+  - scope: git-branches
+    key: m
+    name: merge
+    target: git-merge-branch
+    description: Review merging this branch into the current branch
+    context: row
+  - scope: git-conflicts
+    key: c
+    name: continue
+    target: git-merge-continue
+    description: Review the resolved index and write a merge commit message
+    context: buffer
+  - scope: git-conflicts
+    key: A
+    name: abort
+    target: git-merge-abort
+    description: Review and confirm aborting the active merge
+    context: buffer
+  - scope: git-status
+    key: C
+    name: continue
+    target: git-merge-continue
+    description: Review the resolved index and write a merge commit message
+    context: buffer
+  - scope: git-status
+    key: A
+    name: abort
+    target: git-merge-abort
+    description: Review and confirm aborting the active merge
+    context: buffer
+  - scope: git-branches
+    key: f
+    name: fetch
+    target: git-fetch-branch
+    description: Fetch this remote branch or local branch upstream
+    context: row
+  - scope: git-branches
+    key: d
+    name: compare
+    target: git-compare
+    description: Compare committed tips with this branch
+    context: row
+  - scope: git-conflicts
+    key: d
+    name: sides
+    target: git-conflict-sides
+    description: Inspect Base, Current and Other index stages
+    context: row
+  - scope: git-conflicts
+    key: r
+    name: resolve
+    target: git-conflict-resolve
+    description: Review staging this saved file or deletion as resolved
+    context: row
+  - scope: git-conflicts
+    key: R
+    name: literal
+    target: git-conflict-resolve-literal-markers
+    description: Review staging literal marker text as resolved
+    context: row
+  - scope: git-conflicts
+    key: O
+    name: keepfile
+    target: git-conflict-file-current
+    description: Review replacing the whole file with Current
+    context: row
+  - scope: git-conflicts
+    key: T
+    name: takefile
+    target: git-conflict-file-other
+    description: Review replacing the whole file with Other
+    context: row
+  - scope: git-conflict-file
+    key: R
+    name: literal
+    target: git-conflict-resolve-literal-markers
+    description: Review staging literal marker text as resolved
+    context: buffer
+  - scope: git-conflict-file
+    key: n
+    name: next
+    target: git-conflict-next
+    description: Go to the next unresolved region or file
+    context: buffer
+  - scope: git-conflict-file
+    key: p
+    name: previous
+    target: git-conflict-previous
+    description: Go to the previous unresolved region or file
+    context: buffer
+  - scope: git-conflict-file
+    key: o
+    name: current
+    target: git-conflict-keep-current
+    description: Keep Current in this region as an undoable edit
+    context: buffer
+  - scope: git-conflict-file
+    key: t
+    name: other
+    target: git-conflict-take-other
+    description: Take Other in this region as an undoable edit
+    context: buffer
+  - scope: git-conflict-file
+    key: d
+    name: sides
+    target: git-conflict-sides
+    description: Inspect Base, Current and Other index stages
+    context: buffer
+  - scope: git-conflict-file
+    key: r
+    name: resolve
+    target: git-conflict-resolve
+    description: Review staging this saved file or deletion as resolved
+    context: buffer
+  - scope: git-conflict-file
+    key: l
+    name: list
+    target: git-conflict-list
+    description: Return to the unresolved conflict list
+    context: buffer
+  - scope: git-conflict-file
+    key: O
+    name: keepfile
+    target: git-conflict-file-current
+    description: Review replacing the whole file with Current
+    context: buffer
+  - scope: git-conflict-file
+    key: T
+    name: takefile
+    target: git-conflict-file-other
+    description: Review replacing the whole file with Other
+    context: buffer
+  - scope: git-worktrees
+    key: d
+    name: compare
+    target: git-compare
+    description: Compare committed tips with this worktree
+    context: row
+  - scope: git-network
+    key: a
+    name: all
+    target: git-network-all
+    description: Show all cached refs and HEAD in the commit network
+    context: buffer
+  - scope: git-network
+    key: h
+    name: head
+    target: git-network-head
+    description: Restrict the commit network to current HEAD
+    context: buffer
+  - scope: git-network
+    key: r
+    name: ref
+    target: git-network-choose-ref
+    description: Choose a captured full ref for the commit network
+    context: buffer
+  - scope: git-comparison
+    key: d
+    name: diff
+    target: git-diff-side-by-side
+    description: Compare the two complete versions of the active file
+    context: row
+  - scope: git-status
+    key: d
+    name: diff
+    target: git-diff-side-by-side
+    description: Compare the two complete versions of the active file
+    context: row
+  - scope: git-status
+    key: s
+    name: stage
+    target: git-stage
+    description: Stage every file the selection covers
+    context: row
+  - scope: git-status
+    key: u
+    name: unstage
+    target: git-unstage
+    description: Unstage every file the selection covers
+    context: row
+  - scope: git-status
+    key: D
+    name: discard
+    target: git-discard
+    description: Discard every selected file's changes, after a confirmation
+    context: row
+  - scope: git-status
+    key: o
+    name: open
+    target: git-open-changed-file
+    description: Open the file on this line
+    context: row
+  - scope: git-status
+    key: S
+    name: stage
+    target: git-stage-all-changed-files
+    description: Stage every changed file
+    context: buffer
+  - scope: git-status
+    key: c
+    name: commit
+    target: git-commit
+    description: Write a message and commit what is staged
+    context: buffer
+  - scope: git-status
+    key: i
+    name: index
+    target: git-index
+    description: Review everything staged for the next commit
+    context: buffer
+  - scope: git-status
+    key: p
+    name: pull
+    target: git-pull-branch
+    description: Fast-forward the current branch onto what it tracks
+    context: buffer
+  - scope: git-status
+    key: P
+    name: push
+    target: git-push-branch
+    description: Publish this branch to what it tracks
+    context: buffer
+  - scope: git-branches
+    key: n
+    name: create
+    target: git-create-branch
+    description: Create a branch at the one on this line and switch to it
+    context: row
+  - scope: git-branches
+    key: w
+    name: worktree
+    target: git-create-worktree
+    description: Create a worktree for this branch; attach in persistent mode
+    context: row
+  - scope: git-branches
+    key: D
+    name: delete
+    target: git-delete-branch
+    description: Delete the branch on this line, after a confirmation
+    context: row
+  - scope: git-branches
+    key: p
+    name: pull
+    target: git-pull-branch
+    description: Fast-forward the current branch onto what it tracks
+    context: buffer
+  - scope: git-branches
+    key: P
+    name: push
+    target: git-push-branch
+    description: Publish this branch to what it tracks
+    context: row
+  - scope: git-worktrees
+    key: n
+    name: branch
+    target: git-create-new-worktree
+    description: Create a new branch and worktree from this checkout; attach in persistent mode
+    context: row
+  - scope: git-worktrees
+    key: D
+    name: remove
+    target: git-remove-worktree
+    description: Remove the worktree on this row, leaving its branch
+    context: row
+  - scope: git-stash
+    key: a
+    name: apply
+    target: git-stash-apply
+    description: Confirm applying the selected stash without dropping it
+    context: row
+  - scope: git-stash
+    key: D
+    name: drop
+    target: git-stash-drop
+    description: Confirm dropping the selected stash
+    context: row
+  - scope: diff
+    key: s
+    name: stage
+    target: git-stage-hunk
+    description: Stage the exact hunk under the cursor
+    context: row
+  - scope: diff
+    key: u
+    name: unstage
+    target: git-unstage-hunk
+    description: Unstage the exact hunk under the cursor
+    context: row
+  - scope: directory
+    key: s
+    name: session
+    target: session-open-explorer
+    description: Open persistent session here
+    context: buffer
+  - scope: directory
+    key: c
+    name: cd
+    target: directory-open-workspace
+    description: Change to this directory's workspace, making one if needed
+    context: buffer
+  - scope: directory
+    key: t
+    name: terminal
+    target: terminal-open-directory-root
+    description: Open a terminal in the directory the explorer shows
+    context: buffer
+  - scope: directory
+    key: f
+    name: finder
+    target: directory-open-finder
+    description: Open finder in the current directory
+    context: buffer
+  - scope: directory
+    key: e
+    name: external
+    target: directory-open-system
+    description: Open in system file manager
+    context: buffer
+  - scope: directory
+    key: h
+    name: hidden
+    target: directory-toggle-hidden-files
+    description: Show or hide dotfiles
+    context: buffer
+  - scope: directory
+    key: d
+    name: details
+    target: directory-toggle-details
+    description: Show or hide file details in the explorer
+    context: buffer
+  - scope: settings
+    key: l
+    name: language
+    target: override-setting-language
+    description: Override for language…
+    context: row
+  - scope: settings
+    key: f
+    name: files
+    target: override-setting-pattern
+    description: Override for file pattern…
+    context: row
+  - scope: settings
+    key: r
+    name: remove
+    target: remove-setting-override
+    description: Remove override
+    context: row
+  - scope: directory
+    key: o
+    name: order
+    target: directory-choose-order
+    description: Choose the order the explorer lists entries in
+    context: buffer
+fast-pane:
+  key-tables:
+    modal:
+      bind:
+        Ctrl-h:
+          steps:
+            - pane-focus-left
+          role: fast
+          alias: Window h
+        Ctrl-j:
+          steps:
+            - pane-focus-down
+          role: fast
+          alias: Window j
+        Ctrl-k:
+          steps:
+            - pane-focus-up
+          role: fast
+          alias: Window k
+        Ctrl-l:
+          steps:
+            - pane-focus-right
+          role: fast
+          alias: Window l
+    # Over text-typing's own Ctrl-j and Ctrl-k, which come before the
+    # ones text inherits from typing.
+    text-typing:
+      bind:
+        Ctrl-j:
+          steps:
+            - pane-focus-down
+          role: fast
+          alias: Window j
+        Ctrl-k:
+          steps:
+            - pane-focus-up
+          role: fast
+          alias: Window k
+    typing:
+      bind:
+        Ctrl-h:
+          steps:
+            - pane-focus-left
+          role: fast
+          alias: Window h
+        Ctrl-j:
+          steps:
+            - pane-focus-down
+          role: fast
+          alias: Window j
+        Ctrl-k:
+          steps:
+            - pane-focus-up
+          role: fast
+          alias: Window k
+        Ctrl-l:
+          steps:
+            - pane-focus-right
+          role: fast
+          alias: Window l

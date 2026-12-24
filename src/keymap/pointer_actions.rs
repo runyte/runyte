@@ -1,8 +1,51 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Exact pointer bindings, grouped by the interaction that owns the hit region.
+//! Pointer bindings: the actions, their triggers, and the masks compiled
+//! from the pointer tables (`super::pointer_tables`) that the bundled
+//! frontends read.
 use crate::input::{KeyStroke, Modifiers, PointerButton, PointerEvent, PointerEventKind};
 use serde_yaml::Value;
 use std::sync::Arc;
+
+/// The regions of the screen a pointer table is written for: where a press
+/// lands decides which table reads it.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[repr(usize)]
+pub enum Region {
+    /// Any pane, over its text, terminal, media or preview content.
+    Pane,
+    /// Split borders and floating pane borders.
+    Border,
+    /// Pane content that is not a native media or preview surface.
+    Text,
+    /// The directory tree, its rows and its right border column.
+    Tree,
+    /// The session strip.
+    Sessions,
+    /// A native image or PDF surface.
+    Media,
+    /// A native document preview surface.
+    Preview,
+    /// The native window's input-loss notice.
+    Window,
+}
+
+impl Region {
+    pub const ALL: [Self; 8] = [
+        Self::Pane,
+        Self::Border,
+        Self::Text,
+        Self::Tree,
+        Self::Sessions,
+        Self::Media,
+        Self::Preview,
+        Self::Window,
+    ];
+    pub fn name(self) -> &'static str {
+        [
+            "pane", "border", "text", "tree", "sessions", "media", "preview", "window",
+        ][self as usize]
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
@@ -130,6 +173,36 @@ impl Action {
             Self::InputOverflowDismiss => "Dismiss the overflowing input notice",
         }
     }
+    /// The region whose table binds this action. The wheel in the tree
+    /// follows the text's `scroll-up` and `scroll-down`.
+    pub fn region(self) -> Region {
+        match self {
+            Self::PaneMove | Self::PaneExtend => Region::Pane,
+            Self::Resize => Region::Border,
+            Self::Select
+            | Self::Extend
+            | Self::OpenLink
+            | Self::Copy
+            | Self::ScrollUp
+            | Self::ScrollDown
+            | Self::ScrollLeft
+            | Self::ScrollRight => Region::Text,
+            Self::TreeResize | Self::TreeSelect | Self::TreeOpen => Region::Tree,
+            Self::SessionActivate => Region::Sessions,
+            Self::MediaPan
+            | Self::MediaRegion
+            | Self::MediaAutoSelect
+            | Self::MediaToggleZoom
+            | Self::MediaZoom
+            | Self::MediaHorizontal
+            | Self::MediaScroll => Region::Media,
+            Self::PreviewSelect
+            | Self::PreviewHorizontal
+            | Self::PreviewScroll
+            | Self::PreviewZoom => Region::Preview,
+            Self::InputOverflowDismiss => Region::Window,
+        }
+    }
     fn owner(self) -> usize {
         match self {
             Self::PaneMove | Self::PaneExtend => 0,
@@ -150,7 +223,7 @@ impl Action {
             Self::InputOverflowDismiss => 15,
         }
     }
-    fn accepts(self, trigger: Trigger) -> bool {
+    pub(super) fn accepts(self, trigger: Trigger) -> bool {
         match self {
             Self::OpenLink
             | Self::Copy
@@ -171,7 +244,7 @@ impl Action {
         }
     }
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 #[repr(usize)]
 pub enum Trigger {
     LeftClick,
@@ -190,7 +263,7 @@ pub enum Trigger {
     Wheel,
 }
 impl Trigger {
-    const ALL: [Self; 14] = [
+    pub(super) const ALL: [Self; 14] = [
         Self::LeftClick,
         Self::MiddleClick,
         Self::RightClick,
@@ -206,7 +279,7 @@ impl Trigger {
         Self::WheelRight,
         Self::Wheel,
     ];
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         [
             "LeftClick",
             "MiddleClick",
@@ -233,7 +306,7 @@ impl Trigger {
     fn is_double(self) -> bool {
         (6..9).contains(&(self as usize))
     }
-    fn is_directional_wheel(self) -> bool {
+    pub(super) fn is_directional_wheel(self) -> bool {
         (9..13).contains(&(self as usize))
     }
     pub fn click(button: PointerButton) -> Self {
@@ -246,175 +319,88 @@ impl Trigger {
         Self::ALL[6 + super::pointer::button_index(button)]
     }
 }
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Bindings(Arc<[[u64; 14]; 27]>);
+/// The compiled pointer bindings: one mask per action and trigger, with a
+/// bit per exact set of modifiers, and on the host the tables they were
+/// compiled from. Two bindings are equal when their masks are: the masks are
+/// all a frontend reads.
+#[derive(Clone, Debug)]
+pub struct Bindings {
+    masks: Arc<[[u64; 14]; 27]>,
+    /// The tables, where these were compiled from them; a frontend that
+    /// received only the masks has none.
+    tables: Option<Arc<super::pointer_tables::Tables>>,
+}
+impl PartialEq for Bindings {
+    fn eq(&self, other: &Self) -> bool {
+        self.masks == other.masks
+    }
+}
+impl Eq for Bindings {}
 impl Default for Bindings {
     fn default() -> Self {
-        use Action::*;
-        use Trigger::*;
-        let mut masks = [[0; 14]; 27];
-        for bits in 0..64 {
-            let modifiers = Modifiers::from_bits(bits).unwrap();
-            let shift = modifiers.contains(Modifiers::SHIFT);
-            let mut set = |action: Action, trigger: Trigger| {
-                masks[action as usize][trigger as usize] |= 1 << bits
-            };
-            if modifiers == Modifiers::ALT {
-                set(PaneMove, LeftDrag);
-            }
-            if modifiers == (Modifiers::ALT | Modifiers::SHIFT) {
-                set(PaneExtend, LeftDrag);
-            }
-            set(Resize, LeftDrag);
-            set(TreeResize, LeftDrag);
-            set(if shift { Extend } else { Select }, LeftDrag);
-            if modifiers
-                == if cfg!(target_os = "macos") {
-                    Modifiers::SUPER
-                } else {
-                    Modifiers::CONTROL
-                }
-            {
-                set(OpenLink, LeftClick);
-            }
-            set(Copy, RightClick);
-            set(ScrollUp, WheelUp);
-            set(ScrollDown, WheelDown);
-            set(ScrollLeft, WheelLeft);
-            set(ScrollRight, WheelRight);
-            set(TreeSelect, LeftClick);
-            set(TreeOpen, LeftDoubleClick);
-            set(SessionActivate, LeftClick);
-            set(InputOverflowDismiss, LeftClick);
-            let alt = modifiers.contains(Modifiers::ALT);
-            let zoom =
-                modifiers.contains(Modifiers::CONTROL) || modifiers.contains(Modifiers::SUPER);
-            set(MediaPan, RightDrag);
-            set(MediaPan, MiddleDrag);
-            set(
-                if alt {
-                    MediaPan
-                } else if shift {
-                    MediaRegion
-                } else {
-                    MediaAutoSelect
-                },
-                LeftDrag,
-            );
-            if !alt && !shift {
-                set(MediaToggleZoom, LeftDoubleClick);
-            }
-            set(
-                if zoom {
-                    MediaZoom
-                } else if shift {
-                    MediaHorizontal
-                } else {
-                    MediaScroll
-                },
-                Wheel,
-            );
-            set(PreviewSelect, LeftDrag);
-            set(
-                if zoom {
-                    PreviewZoom
-                } else if shift {
-                    PreviewHorizontal
-                } else {
-                    PreviewScroll
-                },
-                Wheel,
-            );
-        }
-        Self(Arc::new(masks))
+        static DEFAULT: std::sync::OnceLock<Bindings> = std::sync::OnceLock::new();
+        DEFAULT
+            .get_or_init(|| Self::from_tables(super::pointer_tables::Tables::built_in().clone()))
+            .clone()
     }
 }
 impl Bindings {
+    fn from_tables(tables: super::pointer_tables::Tables) -> Self {
+        Self {
+            masks: Arc::new(tables.masks()),
+            tables: Some(Arc::new(tables)),
+        }
+    }
+    /// The tables these were compiled from, or the built-in ones for
+    /// bindings a frontend received as masks.
+    pub fn tables(&self) -> &super::pointer_tables::Tables {
+        self.tables
+            .as_deref()
+            .unwrap_or_else(|| super::pointer_tables::Tables::built_in())
+    }
     pub fn same_action(&self, other: &Self, action: Action) -> bool {
-        self.0[action as usize] == other.0[action as usize]
+        self.masks[action as usize] == other.masks[action as usize]
     }
     pub fn is_default(&self, action: Action) -> bool {
         static DEFAULTS: std::sync::OnceLock<Bindings> = std::sync::OnceLock::new();
-        self.0[action as usize] == DEFAULTS.get_or_init(Self::default).0[action as usize]
+        self.masks[action as usize] == DEFAULTS.get_or_init(Self::default).masks[action as usize]
     }
 
+    /// The top-level `pointer` section that loads back to these bindings.
     pub(super) fn export(&self) -> Value {
-        let mut actions = std::collections::BTreeMap::new();
-        for action in Action::ALL {
-            if !self.is_default(action) {
-                let label = self.label(action);
-                let labels = if label == "unbound" {
-                    Vec::new()
-                } else {
-                    label.split(" / ").map(str::to_owned).collect()
-                };
-                actions.insert(action.name(), labels);
-            }
-        }
-        serde_yaml::to_value(actions).expect("string mappings")
+        self.tables().export()
     }
 
     pub fn label(&self, action: Action) -> String {
+        // The built-in gestures as the built-in tables write them, the
+        // spelling a configuration accepts and an export writes.
         if self.is_default(action) {
-            return match action {
-                Action::PaneMove => "Alt-LeftDrag",
-                Action::PaneExtend => "Shift-Alt-LeftDrag",
-                Action::Resize | Action::TreeResize => "LeftDrag (any modifiers)",
-                Action::Select => "LeftDrag (without Shift)",
-                Action::Extend => "Shift-LeftDrag (any other modifiers)",
-                Action::OpenLink => {
-                    if cfg!(target_os = "macos") {
-                        "Super-LeftClick"
-                    } else {
-                        "Ctrl-LeftClick"
-                    }
-                }
-                Action::Copy => "RightClick (any modifiers)",
-                Action::ScrollUp => "WheelUp (any modifiers)",
-                Action::ScrollDown => "WheelDown (any modifiers)",
-                Action::ScrollLeft => "WheelLeft (any modifiers)",
-                Action::ScrollRight => "WheelRight (any modifiers)",
-                Action::TreeSelect | Action::SessionActivate | Action::InputOverflowDismiss => {
-                    "LeftClick (any modifiers)"
-                }
-                Action::TreeOpen => "LeftDoubleClick (any modifiers)",
-                Action::MediaPan => "MiddleDrag / RightDrag / Alt-LeftDrag (any other modifiers)",
-                Action::MediaRegion => "Shift-LeftDrag (without Alt)",
-                Action::MediaAutoSelect => "LeftDrag (without Shift or Alt)",
-                Action::MediaToggleZoom => "LeftDoubleClick (without Shift or Alt)",
-                Action::MediaZoom => "Ctrl-Wheel / Super-Wheel (any other modifiers)",
-                Action::MediaHorizontal => "Shift-Wheel (without Ctrl or Super)",
-                Action::MediaScroll => "Wheel (without Shift, Ctrl or Super)",
-                Action::PreviewSelect => "LeftDrag (any modifiers)",
-                Action::PreviewHorizontal => "Shift-Wheel (without Ctrl or Super)",
-                Action::PreviewScroll => "Wheel (without Shift, Ctrl or Super)",
-                Action::PreviewZoom => "Ctrl-Wheel / Super-Wheel (any other modifiers)",
-            }
-            .into();
+            let spellings = uncovered(super::pointer_tables::Tables::built_in().spellings(action));
+            return if spellings.is_empty() {
+                "unbound".into()
+            } else {
+                capped(spellings)
+            };
         }
-        let mut labels = Vec::new();
-        for trigger in Trigger::ALL {
-            let mask = self.0[action as usize][trigger as usize];
-            for bits in 0..64 {
-                if mask & (1u64 << bits) == 0 {
-                    continue;
-                }
-                let spelling = KeyStroke::new(
-                    crate::input::KeyCode::Left,
-                    Modifiers::from_bits(bits).unwrap(),
-                )
-                .label();
-                labels.push(format!(
-                    "{}{}",
-                    spelling.strip_suffix("Left").unwrap(),
-                    trigger.name()
-                ));
-            }
+        // On the host, the entries that bind it, as they are written.
+        if let Some(tables) = &self.tables {
+            let spellings = uncovered(tables.spellings(action));
+            return if spellings.is_empty() {
+                "unbound".into()
+            } else {
+                capped(spellings)
+            };
         }
+        // A frontend has only the masks.
+        let labels = mask_labels(
+            Trigger::ALL
+                .into_iter()
+                .map(|trigger| (trigger, self.masks[action as usize][trigger as usize])),
+        );
         if labels.is_empty() {
             "unbound".into()
         } else {
-            labels.join(" / ")
+            capped(labels)
         }
     }
 
@@ -425,7 +411,7 @@ impl Bindings {
     pub fn help(&self, title: &str, actions: &[Action]) -> String {
         let mut text = String::new();
         for &action in actions {
-            if self.0[action as usize].iter().all(|mask| *mask == 0) {
+            if self.masks[action as usize].iter().all(|mask| *mask == 0) {
                 continue;
             }
             if text.is_empty() {
@@ -443,7 +429,7 @@ impl Bindings {
         text
     }
     pub fn matches(&self, action: Action, trigger: Trigger, modifiers: Modifiers) -> bool {
-        self.0[action as usize][trigger as usize] & (1u64 << modifiers.bits()) != 0
+        self.masks[action as usize][trigger as usize] & (1u64 << modifiers.bits()) != 0
     }
     pub fn press(&self, action: Action, event: PointerEvent) -> bool {
         let PointerEventKind::Down(button) = event.kind else {
@@ -483,9 +469,9 @@ impl Bindings {
     pub fn pane_gestures(&self) -> super::pointer::PaneGestures {
         let masks = |action: Action| {
             [
-                self.0[action as usize][3],
-                self.0[action as usize][4],
-                self.0[action as usize][5],
+                self.masks[action as usize][3],
+                self.masks[action as usize][4],
+                self.masks[action as usize][5],
             ]
         };
         super::pointer::PaneGestures {
@@ -494,7 +480,7 @@ impl Bindings {
         }
     }
     pub fn masks(&self) -> &[[u64; 14]; 27] {
-        &self.0
+        &self.masks
     }
     pub fn from_masks(masks: [[u64; 14]; 27]) -> Option<Self> {
         for action in Action::ALL {
@@ -512,106 +498,100 @@ impl Bindings {
                 }
             }
         }
-        Some(Self(Arc::new(masks)))
+        Some(Self {
+            masks: Arc::new(masks),
+            tables: None,
+        })
     }
 }
 
-pub(super) fn compile(section: Option<&Value>, errors: &mut Vec<String>) -> Bindings {
-    let defaults = Bindings::default();
-    let Some(section) = section else {
-        return defaults;
-    };
-    let Some(mapping) = section.as_mapping() else {
-        errors.push("pointer rejected: expected action-to-gesture-list mapping".into());
-        return defaults;
-    };
-    if mapping.len() > Action::ALL.len()
-        || mapping.keys().any(|key| {
-            !Action::ALL
-                .iter()
-                .any(|action| Some(action.name()) == key.as_str())
-        })
-    {
-        errors.push("pointer rejected: unknown action; default gestures retained".into());
-        return defaults;
-    }
-    let mut masks = *defaults.0;
-    for owner in 0..16 {
-        let result = (|| -> Result<(), String> {
-            for action in Action::ALL
-                .into_iter()
-                .filter(|action| action.owner() == owner)
-            {
-                let Some(value) = mapping.get(Value::String(action.name().into())) else {
-                    continue;
-                };
-                let gestures = value
-                    .as_sequence()
-                    .ok_or("expected a gesture list; use [] to unbind")?;
-                if gestures.len() > 192 {
-                    return Err("at most 192 aliases per action".into());
-                }
-                masks[action as usize] = [0; 14];
-                for value in gestures {
-                    let spelling = value.as_str().ok_or("gestures must be strings")?;
-                    if spelling.len() > 64 {
-                        return Err("gesture spelling exceeds 64 bytes".into());
-                    }
-                    let (trigger, prefix) = Trigger::ALL
-                        .into_iter()
-                        .filter(|trigger| action.accepts(*trigger))
-                        .find_map(|trigger| {
-                            spelling
-                                .strip_suffix(trigger.name())
-                                .map(|prefix| (trigger, prefix))
-                        })
-                        .ok_or_else(|| format!("unsupported gesture for {}", action.name()))?;
-                    let key = KeyStroke::parse(&format!("{prefix}Left"))?;
-                    let bit = 1u64 << key.modifiers.bits();
-                    let mask = &mut masks[action as usize][trigger as usize];
-                    if *mask & bit != 0 {
-                        return Err(format!("duplicate gesture {spelling:?}"));
-                    }
-                    *mask |= bit;
-                }
+/// The labels of masks, one per trigger, as a frontend writes them without
+/// the tables: a set of modifiers with all its supersets is one `Any-`
+/// spelling, and other sets are listed one by one.
+pub(super) fn mask_labels(masks: impl IntoIterator<Item = (Trigger, u64)>) -> Vec<String> {
+    let mut labels = Vec::new();
+    for (trigger, mask) in masks {
+        if mask == 0 {
+            continue;
+        }
+        let least = (0..64u8)
+            .filter(|bits| mask & (1u64 << bits) != 0)
+            .fold(63u8, |least, bits| least & bits);
+        let supersets = (0..64u8)
+            .filter(|bits| bits & least == least)
+            .fold(0u64, |mask, bits| mask | 1u64 << bits);
+        let spell = |bits: u8| {
+            let spelling = KeyStroke::new(
+                crate::input::KeyCode::Left,
+                Modifiers::from_bits(bits).unwrap(),
+            )
+            .label();
+            format!(
+                "{}{}",
+                spelling.strip_suffix("Left").unwrap(),
+                trigger.name()
+            )
+        };
+        if mask == supersets {
+            labels.push(format!("Any-{}", spell(least)));
+            continue;
+        }
+        for bits in 0..64u8 {
+            if mask & (1u64 << bits) != 0 {
+                labels.push(spell(bits));
             }
-            for action in Action::ALL
-                .into_iter()
-                .filter(|action| action.owner() == owner)
-            {
-                for prior in Action::ALL
-                    .into_iter()
-                    .take(action as usize)
-                    .filter(|prior| prior.owner() == owner)
-                {
-                    if masks[action as usize]
-                        .iter()
-                        .zip(masks[prior as usize])
-                        .any(|(left, right)| left & right != 0)
-                    {
-                        return Err(format!(
-                            "{} and {} overlap; explicitly replace both lists",
-                            action.name(),
-                            prior.name()
-                        ));
-                    }
-                }
-            }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            for action in Action::ALL
-                .into_iter()
-                .filter(|action| action.owner() == owner)
-            {
-                masks[action as usize] = defaults.0[action as usize];
-            }
-            errors.push(format!(
-                "pointer owner rejected: {error}; its default gestures retained"
-            ));
         }
     }
-    Bindings(Arc::new(masks))
+    labels
+}
+
+/// Labels joined for help and messages, at most six of them and a count.
+/// `spellings` without those another of them already covers: with `Any-`,
+/// `Any-Ctrl-Wheel` takes `Ctrl-Shift-Wheel` too, so `Any-Ctrl-Shift-Wheel`
+/// for the same action says nothing more.
+fn uncovered(spellings: Vec<String>) -> Vec<String> {
+    fn parts(spelling: &str) -> Option<(Vec<&str>, &str)> {
+        let mut parts = spelling
+            .strip_prefix("Any-")?
+            .split('-')
+            .collect::<Vec<_>>();
+        let trigger = parts.pop()?;
+        Some((parts, trigger))
+    }
+    spellings
+        .iter()
+        .filter(|spelling| {
+            let Some((modifiers, trigger)) = parts(spelling) else {
+                return true;
+            };
+            !spellings.iter().any(|other| {
+                parts(other).is_some_and(|(fewer, other_trigger)| {
+                    other_trigger == trigger
+                        && fewer.len() < modifiers.len()
+                        && fewer.iter().all(|modifier| modifiers.contains(modifier))
+                })
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+pub(super) fn capped(labels: Vec<String>) -> String {
+    const SHOWN: usize = 6;
+    if labels.len() <= SHOWN {
+        return labels.join(" / ");
+    }
+    format!(
+        "{} (and {} more)",
+        labels[..SHOWN].join(" / "),
+        labels.len() - SHOWN
+    )
+}
+
+/// Compiles a configuration's top-level `pointer`, the region tables, over
+/// the built-in entries.
+pub(super) fn compile(section: Option<&Value>, errors: &mut Vec<String>) -> Bindings {
+    Bindings::from_tables(super::pointer_tables::Tables::configured(section, errors))
 }
 
 #[cfg(test)]

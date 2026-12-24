@@ -65,6 +65,12 @@ Repository-local skills live in `skills/`; read the relevant skill's `SKILL.md` 
   sequence of keys replayed through the keymap, and a **preset** is a
   complete set of modes and bindings. See
   `context/plans/completed/PLAN_COMPOSABLE_KEY_BINDINGS.md`.
+- A **key table** is a named set of bindings under `key-tables`, written input
+  first. A table the editor can be in is a mode; the others are shared tables
+  such as `modal` and `typing`, the list tables, and the 38 built-in **control
+  tables** of prompts, menus and other **controls**, which the code calls UI
+  owners. A **key variable** under `keys.variables` names a key sequence, such
+  as `Leader`. See `context/plans/completed/PLAN_KEY_TABLES.md`.
 
 ## Storage boundary
 
@@ -192,7 +198,8 @@ and the order of the push. Do not infer any of those from the commit history.
 - `src/syntax/`: tree-sitter highlighting. The only module aware of
   `tree-house`; everything above it sees `Scope` values and character offsets.
   Grammars are statically linked, not loaded from disk.
-- `src/lsp/`: language server client. The only module aware of `lsp-types`.
+- `src/lsp/`: language server client. The only module that names `lsp-types`;
+  other code uses the types `src/lsp/mod.rs` re-exports.
   All JSON-RPC lives in one Tokio task; the editor holds a non-blocking
   handle and drains events from the main loop, so no language server can
   stall rendering or input.
@@ -306,6 +313,10 @@ and the order of the push. Do not infer any of those from the commit history.
   words, paragraphs, and the bounded balanced-pair scan delimiter objects fall
   back to without a syntax tree. Knows nothing about syntax trees, buffers, or
   selections.
+- `src/word_class.rs`: which neighbouring characters read as one word, for every
+  word motion, text object, word deletion, word search and jump label in editors
+  and terminal review. Knows nothing about motions or identifiers; completion,
+  rename and the word index do not read it.
 - `src/media.rs`: native media classification and presentation operations;
   media projections have no editable file identity.
 - `src/document_preview.rs`: bounded, engine-independent text captures.
@@ -334,7 +345,7 @@ and the order of the push. Do not infer any of those from the commit history.
   participants' terminals and renders `[agent channel]`.
   `src/mcp.rs` and `src/mcp/` implement the built-in `runyte mcp` stdio adapter;
   the host remains the authorization boundary. This is the supported MCP
-  integration, with thirteen tools. Pane, selection, viewport and snapshot operations
+  integration, with twelve tools. Pane, selection, viewport and snapshot operations
   remain part of the host context protocol, outside the MCP tool catalog.
   MCP acceptance tests and editor/PTY fixtures live in `tests/mcp/`. Terminal
   text never carries Enter; Enter is a separate, guarded request.
@@ -392,6 +403,10 @@ registry.
   under whatever name the test needs and put the behavior beside the link in a
   `<program>.behavior` data file, which it sources.
 - Keep source files MPL-2.0 compatible and retain existing SPDX headers.
+- Keep the list of dependencies as short as possible. Adding one, including a
+  development or build dependency, requires the maintainer's approval first.
+  When a task gives the opportunity, look for dependencies that could be
+  removed and propose them.
 
 Before handing off a Rust change, run:
 
@@ -407,3 +422,65 @@ When a change can affect the desktop edition, also run:
 cargo clippy -p runyte-native -p runyte-desktop -p runyte-preview --all-targets -- -D warnings
 cargo test -p runyte-native -p runyte-desktop -p runyte-preview
 ```
+
+An agent runs these through `contrib/agent cargo`, as described below.
+
+## Parallel agent work
+
+Compiling and testing this workspace is what exhausts a machine: linking the
+debug test binaries takes gigabytes of memory, their output takes tens of
+gigabytes of disk, and two builds at once can stall the machine. Reading code,
+reasoning, and running external oracles cost little. Work spread over several
+agents runs the second kind in parallel and builds one at a time.
+
+- One orchestrating agent talks to the person. It splits the work, dispatches
+  subagents, reviews their commits, merges into `dev`, pushes, opens pull
+  requests, and writes issues and comments. It gathers the subagents' design
+  questions and puts them to the person together. Subagents report to the
+  orchestrator; they do not push, merge, or write on GitHub, and they keep
+  their slot until the orchestrator says their branch is merged.
+- A task moves through research, implementation, build and test, review, and
+  merge. Research (the issue and its discussion, the code, oracles such as
+  `vim --clean`, a written plan with its open questions) runs no build, so
+  research and editing may run in parallel freely. Every cargo command goes
+  through `contrib/agent cargo …`, which waits for the build lock shared by
+  all of the person's sessions on the machine and applies the limits in
+  `.agents/machine.env`; `cargo fmt` compiles nothing and does not wait. Run
+  it in the background when the wait could outlast a command timeout.
+  `contrib/agent status` shows who holds the lock and which slots are in use.
+  However the runner ends, whether by a signal, a kill, or a harness timeout,
+  every process left in the build's process group is killed before the lock is
+  free; one that starts a session of its own, as terminal sessions and
+  persistent-session hosts do, may run on. Cargo reads its input from
+  `/dev/null`, so the runner is for non-interactive commands.
+  Worktrees run the main checkout's copy of `contrib/agent`.
+- `.agents/` is Git-ignored and holds this machine's agent state:
+  `machine.env`, the target directories, and the worktree slots. When
+  `.agents/machine.env` is missing, run `contrib/agent init`, show the person
+  the values it measured, and start no parallel work until they accept or
+  adjust them.
+- Implementation happens in a worktree slot, `.agents/worktrees/slot-N`,
+  claimed with `contrib/agent slot N <branch>` and freed with
+  `contrib/agent release N` once the branch is merged; `release` keeps a
+  branch that the main checkout's branch (`dev`) does not contain. The
+  orchestrator assigns slots. Subagents build only in their slot; the
+  orchestrator builds the integrated `dev` in the main checkout. Never use
+  `git stash`: all worktrees share one stash.
+- Each worktree builds into its own directory under `.agents/target`: `main`
+  for the main checkout and `wt-<name>` for the others, after git's own unique
+  name for the worktree. Never point two worktrees at one target directory:
+  cargo identifies this workspace's crates by their path inside the
+  workspace, so it can treat another worktree's binaries as up to date and run
+  them. A slot keeps its name, so its build output is reused from task to
+  task, and disk use grows with the worktrees that build: the slots and the
+  main checkout.
+- Tasks that change the same files run in sequence. Frequent collisions are
+  `resources/key-tables/presets/vim.yaml`, `src/app/movement.rs`, the action descriptor
+  lists, and the action inventory counts in `src/app/tests/commands.rs` and
+  `src/key_hints.rs`. Merges into `dev` are fast-forward and one at a time; a
+  branch based on an older `dev` rebases and passes its checks again before
+  review.
+- Iterate with targeted tests. Run the full checks above once per branch, and
+  the desktop checks once on the integrated `dev`.
+- Keep scratch output small. `RUNYTE_AGENT_TMP` in `machine.env` records
+  whether `/tmp` is backed by memory.

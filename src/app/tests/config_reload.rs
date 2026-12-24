@@ -242,12 +242,18 @@ fn a_setting_read_at_startup_stays_effective_and_is_reported_as_saved() {
 #[test]
 fn a_changed_keys_section_reaches_dispatch_help_and_hints_together() {
     let (mut app, path) = editor("keys.yaml", "editor:\n  tab_width: 4\n");
-    assert_eq!(app.keymap().leader(), Key::char(' '));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        Key::char(' ')
+    );
 
-    fs::write(&path, "keys:\n  leader: Ctrl-x\n").unwrap();
+    fs::write(&path, "keys:\n  variables:\n    Leader: Ctrl-x\n").unwrap();
     app.execute_command("config-reload").unwrap();
 
-    assert_eq!(app.keymap().leader(), Key::ctrl('x'));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        Key::ctrl('x')
+    );
     // Help and key hints read the same keymap dispatch does, so an actionable
     // message spells the reloaded binding rather than the built-in one.
     assert!(
@@ -260,7 +266,10 @@ fn a_changed_keys_section_reaches_dispatch_help_and_hints_together() {
     // Removing the section returns dispatch to the built-in registry.
     fs::write(&path, "editor:\n  tab_width: 4\n").unwrap();
     app.execute_command("config-reload").unwrap();
-    assert_eq!(app.keymap().leader(), Key::char(' '));
+    assert_eq!(
+        app.keymap().variables().single_key("Leader").unwrap(),
+        Key::char(' ')
+    );
     fs::remove_file(path).unwrap();
 }
 
@@ -268,15 +277,11 @@ fn a_changed_keys_section_reaches_dispatch_help_and_hints_together() {
 fn rejected_key_entries_are_counted_without_failing_the_reload() {
     let (mut app, path) = editor("keys-bad.yaml", "editor:\n  tab_width: 4\n");
 
-    fs::write(&path, "keys:\n  rebind:\n    Space e: Space\n").unwrap();
+    fs::write(&path, "keys:\n  variables:\n    Leader: q\n").unwrap();
     app.execute_command("config-reload").unwrap();
 
     assert!(!app.status_error, "{}", app.status);
-    assert!(
-        app.status.contains("key binding entries rejected"),
-        "{}",
-        app.status
-    );
+    assert!(app.status.contains("key binding entr"), "{}", app.status);
     fs::remove_file(path).unwrap();
 }
 
@@ -374,35 +379,28 @@ fn a_configuration_file_created_after_startup_reloads_from_it() {
 }
 
 #[test]
-fn a_key_file_edited_after_startup_reloads_without_a_configuration_file() {
-    // A directory of its own, so the shared temporary directory's
-    // `keybinds.d`, if any test ever made one, is not read here.
+fn a_theme_file_edited_after_startup_reloads_without_a_configuration_file() {
+    // A directory of its own, so no other test's files beside a
+    // configuration are read here.
     let root = config_path("fragments-only");
-    fs::create_dir_all(root.join("keybinds.d")).unwrap();
+    fs::create_dir_all(root.join("themes.d")).unwrap();
     let path = root.join("config.yaml");
-    let fragment = root.join("keybinds.d").join("normal.yaml");
-    fs::write(&fragment, "bind:\n  normal:\n    F5: save\n").unwrap();
+    let theme = root.join("themes.d").join("mine.yaml");
+    fs::write(&theme, "accent: '#000001'\n").unwrap();
     let (config, _) = Config::load(Some(&path)).unwrap();
     let mut app = App::new(config, None).unwrap();
     app.note_loaded_config(&path);
-    let lookup = |app: &App| match app.keymap().lookup(
-        Mode::Normal,
-        &KeySequence::from(Key::plain(KeyCode::Function(5))),
-    ) {
-        Lookup::Exact(binding) => Some(binding.target.name()),
-        _ => None,
-    };
-    assert_eq!(lookup(&app), Some("save"));
+    assert_eq!(app.config.themes["mine"].accent, "#000001");
 
-    fs::write(&fragment, "bind:\n  normal:\n    F5: yank\n").unwrap();
+    fs::write(&theme, "accent: '#000002'\n").unwrap();
     app.execute_command("config-reload").unwrap();
 
     assert!(!app.status_error, "{}", app.status);
-    assert_eq!(lookup(&app), Some("yank"));
+    assert_eq!(app.config.themes["mine"].accent, "#000002");
     assert!(!path.exists());
 
     // Once a configuration file has been read, losing it is still refused
-    // rather than falling back to the key files alone.
+    // rather than falling back to the files beside it alone.
     fs::write(&path, "editor:\n  tab_width: 7\n").unwrap();
     app.execute_command("config-reload").unwrap();
     assert_eq!(app.config.editor.tab_width, 7);
@@ -410,6 +408,63 @@ fn a_key_file_edited_after_startup_reloads_without_a_configuration_file() {
     app.execute_command("config-reload").unwrap();
     assert!(app.status.contains("no longer exists"), "{}", app.status);
     assert_eq!(app.config.editor.tab_width, 7);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_keybinds_directory_is_reported_at_load_and_reload_and_not_read() {
+    let root = config_path("keybinds");
+    fs::create_dir_all(root.join("keybinds.d")).unwrap();
+    let path = root.join("config.yaml");
+    fs::write(
+        &path,
+        "key-tables:\n  text-normal:\n    bind:\n      F6: undo\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("keybinds.d").join("normal.yaml"),
+        "bind:\n  normal:\n    F5: save\n    F6: redo\n",
+    )
+    .unwrap();
+    let (config, _) = Config::load(Some(&path)).unwrap();
+    let mut app = App::new(config, None).unwrap();
+    // It rejects no entry of the keys, and the status does not say so.
+    assert!(
+        app.status.contains("key binding configuration reported")
+            && !app.status.contains("entries rejected"),
+        "{}",
+        app.status
+    );
+    app.note_loaded_config(&path);
+    let lookup = |app: &App, key: u8| match app.keymap().lookup(
+        Mode::Normal,
+        &KeySequence::from(Key::plain(KeyCode::Function(key))),
+    ) {
+        Lookup::Exact(binding) => Some(binding.target.name()),
+        _ => None,
+    };
+    let reported = |app: &App| {
+        app.key_configuration_errors()
+            .iter()
+            .filter(|error| error.starts_with("keybinds.d was removed in 0.6"))
+            .count()
+    };
+    assert_eq!(reported(&app), 1, "{:?}", app.key_configuration_errors());
+    assert_eq!(app.key_configuration_errors().len(), 1);
+    assert_eq!(lookup(&app, 5), None);
+    assert_eq!(lookup(&app, 6), Some("undo"));
+
+    app.execute_command("config-reload").unwrap();
+    assert_eq!(reported(&app), 1, "{:?}", app.key_configuration_errors());
+    assert_eq!(lookup(&app, 6), Some("undo"));
+
+    fs::remove_dir_all(root.join("keybinds.d")).unwrap();
+    app.execute_command("config-reload").unwrap();
+    assert!(
+        app.key_configuration_errors().is_empty(),
+        "{:?}",
+        app.key_configuration_errors()
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -617,13 +672,13 @@ fn auto_close_setting_previews_rolls_back_persists_and_reloads() {
 fn action_bindings_reload_and_cancel_pending_sequences() {
     let (mut app, path) = editor(
         "actions.yaml",
-        "keys:\n  bind:\n    normal:\n      F1 x: move-right\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F1 x: move-right\n",
     );
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(1), Modifiers::NONE);
     fs::write(
         &path,
-        "keys:\n  bind:\n    normal:\n      F1: [move-right, move-right]\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F1: [move-right, move-right]\n",
     )
     .unwrap();
     app.execute_command("config-reload").unwrap();
@@ -675,6 +730,38 @@ fn auto_close_terminal_setting_previews_rolls_back_persists_and_reloads() {
     fs::write(&path, "editor:\n  auto_close_terminal: false\n").unwrap();
     app.execute_command("config-reload").unwrap();
     assert!(!app.config.editor.auto_close_terminal);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn native_cursor_setting_is_off_by_default_persists_and_reloads() {
+    let (mut app, path) = editor("native-cursor.yaml", "# kept\n");
+    assert!(!app.config.editor.native_cursor);
+    app.open_setting_values(SettingId::EditorNativeCursor);
+    let yes = app
+        .list_actions
+        .iter()
+        .position(|action| {
+            matches!(
+                action,
+                ListAction::SettingValue {
+                    setting: SettingId::EditorNativeCursor,
+                    value: SettingValue::Boolean(true)
+                }
+            )
+        })
+        .unwrap();
+    app.list.as_mut().unwrap().selected = yes;
+    app.preview_selected_setting_value();
+    assert!(app.config.editor.native_cursor);
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "# kept\neditor:\n  native_cursor: true\n"
+    );
+    fs::write(&path, "# kept\n").unwrap();
+    app.execute_command("config-reload").unwrap();
+    assert!(!app.config.editor.native_cursor);
     fs::remove_file(path).unwrap();
 }
 
@@ -797,7 +884,7 @@ fn focus_reload_adopts_the_file_toggle_and_tuning_and_rejects_invalid_values() {
 
 #[test]
 fn unrelated_reload_reuses_compilation_and_key_edits_invalidate_it() {
-    let source = "keys:\n  bind:\n    normal:\n      F6: move-left\n";
+    let source = "key-tables:\n  text-normal:\n    bind:\n      F6: move-left\n";
     let (mut app, path) = editor("cached-keymap.yaml", source);
     let previous = app.keymap_compilation.1.keymaps.as_ref().unwrap()[0].clone();
     fs::write(
@@ -829,7 +916,8 @@ fn unrelated_reload_reuses_compilation_and_key_edits_invalidate_it() {
 
 #[test]
 fn cached_rejected_entries_keep_reload_diagnostics() {
-    let source = "keys:\n  bind:\n    normal:\n      F6: no-such-action\n      F7: yank\n";
+    let source =
+        "key-tables:\n  text-normal:\n    bind:\n      F6: no-such-action\n      F7: yank\n";
     let (mut app, path) = editor("cached-rejection.yaml", source);
     let errors = app.keymap_compilation.1.errors.clone();
     assert!(!errors.is_empty());
@@ -837,7 +925,7 @@ fn cached_rejected_entries_keep_reload_diagnostics() {
         app.execute_command("config-reload").unwrap();
         assert_eq!(app.keymap_compilation.1.errors, errors);
         assert!(
-            app.status.contains("1 key binding entries rejected"),
+            app.status.contains("1 key binding entry rejected"),
             "{}",
             app.status
         );
@@ -847,13 +935,14 @@ fn cached_rejected_entries_keep_reload_diagnostics() {
 
 #[test]
 fn mode_property_sources_follow_unchanged_declarations_on_reload() {
-    let source = "editor: {scratch_markdown: false}\nmodes:\n  normal: {display-name: Custom}\n";
+    let source =
+        "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {display-name: Custom}\n";
     let (mut app, path) = editor("mode-sources.yaml", source);
     let location = |app: &App| {
         app.keymap
             .mode_graph()
             .unwrap()
-            .property_source("normal", "display-name")
+            .property_source("text-normal", "display-name")
             .unwrap()
             .line
     };
@@ -862,4 +951,60 @@ fn mode_property_sources_follow_unchanged_declarations_on_reload() {
     app.execute_command("config-reload").unwrap();
     assert_eq!(location(&app), Some(5));
     fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn saving_the_key_preset_switches_the_running_keys_without_a_preview() {
+    use crate::settings::KeyPreset;
+    // A directory of its own, so no other test's preset files are read.
+    let root = config_path("key-preset");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join("config.yaml");
+    fs::write(&path, "editor:\n  tab_width: 4\n").unwrap();
+    let (config, _) = Config::load(Some(&path)).unwrap();
+    let mut app = App::new(config, None).unwrap();
+    app.note_loaded_config(&path);
+    let vim = SettingValue::KeyPreset(KeyPreset::Vim);
+    let runyte = SettingValue::KeyPreset(KeyPreset::Runyte);
+
+    // Moving to a preset in the list changes nothing until it is saved.
+    app.open_setting_values(SettingId::KeysPreset);
+    app.list.as_mut().unwrap().selected = 1;
+    app.preview_selected_setting_value();
+    assert!(
+        app.status.contains("vim · Enter saves and applies"),
+        "{}",
+        app.status
+    );
+    assert_eq!(SettingId::KeysPreset.configured_value(&app.config), runyte);
+    app.cancel_settings_picker();
+
+    seed(&mut app, "one\ntwo\n");
+    assert!(app.persist_selected_setting(SettingId::KeysPreset, vim.clone()));
+    assert!(!app.status_error, "{}", app.status);
+    assert!(
+        app.status.contains("saved keys.preset: vim"),
+        "{}",
+        app.status
+    );
+    assert_eq!(SettingId::KeysPreset.configured_value(&app.config), vim);
+    // `dd` deletes the whole line only with the Vim-style keys.
+    press(&mut app, 'd');
+    press(&mut app, 'd');
+    assert_eq!(text(&app), "two\n");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "editor:\n  tab_width: 4\nkeys:\n  preset: vim\n"
+    );
+
+    assert!(app.persist_selected_setting(SettingId::KeysPreset, runyte.clone()));
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(
+        SettingId::KeysPreset.configured_value(&app.persisted_config),
+        runyte
+    );
+    seed(&mut app, "one\n");
+    press(&mut app, 'd');
+    assert_eq!(text(&app), "ne\ntwo\n");
+    fs::remove_dir_all(root).unwrap();
 }

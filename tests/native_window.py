@@ -17,7 +17,7 @@ import tempfile
 import time
 import zlib
 
-from native_readiness import has_debug_witness, painted_host, wait_until
+from native_readiness import attachment_id, read_sessions, wait_until, wait_window
 from native_process import stop_process, wait_pty_exit
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -40,16 +40,10 @@ parser.add_argument("--max-idle-wakeups", type=float, help="with --latency, fail
 parser.add_argument("--input-burst", action="store_true", help="verify a rapid ordered key burst is saved without loss")
 parser.add_argument("--paint-styles", action="store_true", help="capture styled terminal cells, including wide glyphs and decorated emoji")
 parser.add_argument("--paint-reference", type=pathlib.Path, help="compare styled-cell pixels against an earlier --paint-styles output directory")
-parser.add_argument("--debug-readiness", action="store_true", help="require debug witnesses (automatically enabled when compiled into the binary)")
 args = parser.parse_args()
-if args.debug_readiness and not (args.document_preview and args.mux):
-    parser.error("--debug-readiness requires --document-preview --mux")
 if args.configured_mode and (not args.mux or args.graphical_launch or args.startup_failure):
     parser.error('--configured-mode requires --mux and excludes --graphical-launch and --startup-failure')
 binary = args.binary.resolve()
-debug_readiness = args.debug_readiness or has_debug_witness(binary)
-print('Host readiness: ' + ('painted debug witness' if debug_readiness else
-      'release compatibility pauses; no production paint witness'), flush=True)
 fixture = tempfile.TemporaryDirectory(prefix="runyte-native-window-")
 storage = pathlib.Path(fixture.name)
 root = storage / "project"
@@ -174,9 +168,6 @@ env=os.environ.copy();env.pop('WAYLAND_DISPLAY',None)
 # A harness started from a Runyte terminal must not hand its parent context to the fixture.
 for inherited in [key for key in env if key.startswith('RUNYTE_') and key != 'RUNYTE_NATIVE_PAINT_TIMING']:env.pop(inherited)
 env['RUNYTE_INPUT_TRACE']=str(storage/'input-{pid}.log')
-if args.mux and debug_readiness:
-    (storage/'native-state').mkdir()
-    env['RUNYTE_NATIVE_TEST_STATE']=str(storage/'native-state')
 env['HOME']=str(storage/'home')
 env['XDG_STATE_HOME']=str(storage/'state')
 env['RUNYTE_TEST_STATE_HOME']=str(storage/'state/runyte')
@@ -194,7 +185,7 @@ if args.no_system_fonts:
     env['FONTCONFIG_FILE'] = str(fontconfig)
 if args.document_preview:
     with (storage / 'config/config.yaml').open('a') as config:
-        config.write('editor:\n  fast_pane_keys: true\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n')
+        config.write('editor:\n  fast_pane_keys: true\nkey-tables:\n  text-normal:\n    bind:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n')
     import shutil
     fixtures = pathlib.Path(__file__).resolve().parents[1] / 'crates/runyte-preview/fixtures'
     for source in fixtures.iterdir():
@@ -202,6 +193,12 @@ if args.document_preview:
     (root/'busy.md').write_text('| a | b |\n| - | - |\n' + '| content | content |\n' * 5000)
     (root/'section.md').write_text('# First\n\n# Second\n\n')
     (root/'selection.html').write_text('<html><body style="margin:0;background:white;font:20px monospace"><p style="margin:0">Selectable text</p><a href="https://example.com">Link target</a><div style="height:2000px;width:2000px;background:#09a"></div></body></html>')
+def sessions(timeout=5):
+    return read_sessions(binary,timeout=timeout,cwd=root,env=env)
+if args.mux and not args.startup_failure:
+    # A binary that cannot report a drawn attachment fails here, before any
+    # wait depends on it. The first start of a cold binary may be slow.
+    sessions(timeout=30)
 log=open(root/'window.log','w')
 launch=[str(binary),'--window','--mux' if args.mux else '--ide','--config',str(storage/'config/config.yaml')]
 if args.configured_mode:
@@ -311,12 +308,12 @@ try:
         button(number,False)
         if shift:xt.XTestFakeKeyEvent(d,shift_code,0,0)
         x.XFlush(d);time.sleep(.3)
-    def wheel(number, ctrl=False):
+    def wheel(number, ctrl=False, pause=.3):
         code=x.XKeysymToKeycode(d,x.XStringToKeysym(b'Control_L'))
         if ctrl:xt.XTestFakeKeyEvent(d,code,1,0)
         button(number,True);button(number,False)
         if ctrl:xt.XTestFakeKeyEvent(d,code,0,0)
-        x.XFlush(d);time.sleep(.3)
+        x.XFlush(d);time.sleep(pause)
     def reset_clipboard():
         # This fixture owns an isolated X server. Remove the previous selection
         # so even a repeated copy must publish anew before it can be read.
@@ -403,7 +400,7 @@ try:
         x.XDestroyImage(im)
         return value
     def wait_pixel(xpos, ypos, expected, message):
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 15
         while pixel(xpos, ypos) != expected and time.monotonic() < deadline:
             time.sleep(.05)
         actual = pixel(xpos, ypos)
@@ -425,59 +422,54 @@ try:
         empty=pixel(600,400)
         assert pixel(1083,400)==empty and pixel(600,803)==empty, ('margin differs from theme background', hex(empty), hex(pixel(1083,400)), hex(pixel(600,803)))
         x.XResizeWindow(d,win,geometry.width,geometry.height);x.XFlush(d);time.sleep(1)
-    def native_states():
-        states = []
-        for path in sorted((storage/'native-state').glob('host-*.json')):
-            try:states.append(json.loads(path.read_text()))
-            except (OSError, ValueError):pass
-        return states
-    def wait_host(project, predicate, message, previous_attachment=None):
-        if not debug_readiness:
-            # Release builds have no paint witness. Preserve existing acceptance
-            # timing until production exposes attachment/input readiness (#184).
-            time.sleep(1)
-            return None
-        state = wait_until(lambda:painted_host(native_states(),project,predicate,previous_attachment),
-                           message,alive=lambda:p.poll() is None)
+    def wait_host(project, condition, previous=None, timeout=15):
+        session = wait_window(sessions,project,condition,previous,timeout=timeout,
+                              alive=lambda:p.poll() is None)
         if args.output:
             with (args.output/'readiness.jsonl').open('a') as output:
-                output.write(json.dumps({'check':message,'state':state})+'\n')
-        return state
+                output.write(json.dumps({'check':condition,'session':session})+'\n')
     def attachment(project):
-        return next((state['attachment'] for state in native_states()
-                     if state['workspace']==str(project)), None)
+        return attachment_id(sessions,project)
     def switch_workspace(project, command_text=None):
         previous = attachment(project)
         if command_text is None:
             key('w',ctrl=True);key('a')
         else:
             command(command_text,pause=False)
-        wait_host(project,lambda state:state['mode']=='Normal',
-                  'workspace attachment was not painted in Normal mode',previous)
-    def active_state(state):
-        return next((pane for pane in state['panes'] if pane['id'] == state['active_pane']), {})
-    def open_preview(project, filename):
-        if not debug_readiness:
-            command('open '+filename);command('preview');time.sleep(1)
-            return
-        command('open '+filename,pause=False)
-        wait_host(project, lambda state: state['mode']=='Normal' and
-                  active_state(state).get('path')==str(project/filename),
-                  'open did not reach the expected file in Normal mode')
-        command('preview',pause=False)
-        wait_host(project, lambda state: state['mode']=='Normal' and
-                  active_state(state).get('path')==str(project/filename) and
-                  active_state(state).get('preview') is not None,
-                  'preview did not publish a capture for the active file')
+        wait_host(project,'workspace switch',previous)
+    def reopen_window():
+        # Start the editor again after its window closed, and focus the new one.
+        global p, win
+        existing=set(children(x.XDefaultRootWindow(d)))
+        previous=attachment(root) if args.mux else None
+        p=subprocess.Popen(launch,cwd=root,env=env,stdout=log,stderr=log)
+        win=None
+        for _ in range(150):
+            for w in children(x.XDefaultRootWindow(d)):
+                if w not in existing and name(w)==b'Runyte':
+                    attr=Attr();x.XGetWindowAttributes(d,w,C.byref(attr))
+                    if attr.map_state==2:win=w;break
+            if win:break
+            assert p.poll() is None,(root/'window.log').read_text()[-3000:]
+            time.sleep(.1)
+        assert win,'restart did not create a window'
+        x.XSetInputFocus(d,win,1,0);x.XFlush(d)
+        if args.mux:
+            wait_host(root,'window reattachment',previous)
+        else:
+            time.sleep(1)
+    def open_preview(filename):
+        # The caller waits for the preview's own pixels.
+        command('open '+filename);command('preview',pause=False)
     if args.mux:
-        wait_host(root, lambda state: state['mode']=='Normal', 'initial host frame was not ready')
+        wait_host(root,'initial attachment',timeout=30)
     if args.document_preview and args.mux:
         source_background = pixel(600,400)
         destination = storage/'other'
         destination.mkdir()
         subprocess.run(['git','init','-q',str(destination)],check=True,env=env)
         (destination/'other.html').write_text('<body style="margin:0"><div style="height:2000px;background:#ee00ee">Other workspace</div></body>')
-        open_preview(root,'selection.html')
+        open_preview('selection.html')
         wait_pixel(600,400,0x0099aa,'source workspace did not preview')
         # Burst input must wait for host routing state, without consuming h/s
         # as preview navigation or dismissing the retained capture.
@@ -490,7 +482,7 @@ try:
         key('q')
         wait_pixel(600,400,source_background,'source preview did not dismiss before workspace attach')
         switch_workspace(destination,'session-attach '+str(destination))
-        open_preview(destination,'other.html')
+        open_preview('other.html')
         wait_pixel(600,400,0xee00ee,'destination workspace did not preview')
         switch_workspace(root)
         wait_pixel(600,400,source_background,'dismissed preview revived after workspace return')
@@ -498,14 +490,19 @@ try:
         wait_pixel(600,400,0xee00ee,'dismissal affected another workspace capture')
         key('q');switch_workspace(root)
         command('preview',pause=False)
-        wait_host(root, lambda state: active_state(state).get('preview') is not None,
-                  'explicit preview did not publish a capture')
         wait_pixel(600,400,0x0099aa,'explicit preview could not reopen after dismissal')
         key('Escape');switch_workspace(destination)
         wait_pixel(600,400,source_background,'destination dismissal was not retained')
         switch_workspace(root)
         wait_pixel(600,400,source_background,'Escape dismissal revived after workspace return')
-        print('Persistent preview dismissal survives workspace visits; other captures and explicit reopen remain intact', flush=True)
+        close_window();p.wait(timeout=15);assert p.returncode == 0
+        reopen_window()
+        # Typed without a pause: a key sent before the new window took input
+        # over would be lost and the edit would not be saved as written.
+        text(':open notes.txt');key('Return')
+        key('i');text('Reattached ');key('Escape');command('write',pause=False)
+        wait_text(root/'notes.txt','Reattached Runyte native window',contains=True)
+        print('Persistent preview dismissal survives workspace visits; other captures and explicit reopen remain intact; input reaches a reattached window', flush=True)
         raise SystemExit(0)
     if args.document_preview:
         preview_background = pixel(600,400)
@@ -915,25 +912,7 @@ try:
         # A newly opened window reads config even when its mux host already exists.
         # A bare configured launch must keep selecting mux to reach the existing host.
         (storage/'config/config.yaml').write_text('mode: ' + ('mux' if args.configured_mode else 'ide') + '\nlsp:\n  enable: false\neditor:\n  font_size: 21\n')
-        existing=set(children(x.XDefaultRootWindow(d)))
-        previous_attachment=attachment(root) if args.mux else None
-        p=subprocess.Popen(launch,cwd=root,env=env,stdout=log,stderr=log)
-        win=None
-        for _ in range(150):
-            for w in children(x.XDefaultRootWindow(d)):
-                if w not in existing and name(w)==b'Runyte':
-                    attr=Attr();x.XGetWindowAttributes(d,w,C.byref(attr))
-                    if attr.map_state==2:win=w;break
-            if win:break
-            assert p.poll() is None,(root/'window.log').read_text()[-3000:]
-            time.sleep(.1)
-        assert win, 'restart did not create a window'
-        x.XSetInputFocus(d,win,1,0);x.XFlush(d)
-        if args.mux:
-            wait_host(root,lambda state:state['mode']=='Normal',
-                      'reattached host was not painted',previous_attachment)
-        else:
-            time.sleep(1)
+        reopen_window()
         command('terminal'); time.sleep(.4)
         configured=terminal_size('font-configured')
         screenshot('font-configured')
@@ -987,6 +966,11 @@ try:
     assert clipboard(b'UTF8_STRING').decode()=='Hello Runyte', 'fit Escape cleared the PDF selection'
     key('Escape');key('v');key('l');copy_key('y',shift=False,ctrl=False);time.sleep(.3)
     assert clipboard(b'UTF8_STRING').decode()=='Hello Runyte','keyboard PDF selection failed'
+    key('Escape');time.sleep(.2)
+    # A key decides from the pointer zoom just before it, with no frame between.
+    mouse(500,350);wheel(4,ctrl=True,pause=0);key('j');time.sleep(.4)
+    _,wheel_panned_color=screenshot('03f-pdf-wheel-pan')
+    assert wheel_panned_color[2] > wheel_panned_color[0] + 100, 'j changed the page of a PDF zoomed by the wheel'
     key('Escape');key('j');time.sleep(.15);second_page,second_color=screenshot('04-pdf-second');assert second_color[0] > second_color[2] + 100, second_color
     key('equal')
     for previous,next_page in [('p','n'),('b','f'),('u','d')]:
@@ -1005,6 +989,18 @@ try:
     key('Escape');time.sleep(.3);key('j');key('Return');time.sleep(.4);_,picked_color=screenshot('04d-picked-second');assert picked_color[0] > picked_color[2] + 100, picked_color
     key('Escape');time.sleep(.3);key('Escape');time.sleep(.3);screenshot('04e-pdf-explorer')
     key('Return');time.sleep(.4);_,reopened_color=screenshot('04f-pdf-reopened');assert reopened_color[0] > reopened_color[2] + 100, 'PDF page was not retained'
+    # A zoomed page that stops loading can still be left and turned.
+    def break_zoomed_pdf(motion):
+        key('equal');key('equal');time.sleep(.3)
+        (root/'pages.pdf').write_bytes(b'%PDF-1.4 broken\n');key(motion);time.sleep(1.5)
+    def restore_pdf():
+        (root/'pages.pdf').write_bytes(pdf.read_bytes())
+        key('g');key('Escape');time.sleep(1.5)  # Redraw, so a shown page reloads.
+    break_zoomed_pdf('j');key('Escape');time.sleep(.3);restore_pdf()
+    _,left_color=screenshot('04g-failed-pdf-left');assert left_color[0] < 100, 'Escape did not leave a zoomed PDF that failed'
+    key('Return');time.sleep(1);_,returned_color=screenshot('04h-failed-pdf-returned');assert returned_color[0] > returned_color[2] + 100, returned_color
+    break_zoomed_pdf('k');key('k');time.sleep(.3);restore_pdf()
+    _,turned_color=screenshot('04i-failed-pdf-turned');assert turned_color[2] > turned_color[0] + 100, 'k did not turn a zoomed PDF that failed'
     key('space');time.sleep(.5);screenshot('05-key-hints');key('Escape')
     x.XResizeWindow(d, win, 1000, 700);x.XFlush(d);time.sleep(.5)
     key('w', ctrl=True); key('v'); time.sleep(.5)
@@ -1046,25 +1042,7 @@ try:
                 stop_process(terminal)
             finally:
                 os.close(master)
-        existing=set(children(x.XDefaultRootWindow(d)))
-        previous_attachment=attachment(root) if args.mux else None
-        p=subprocess.Popen(launch,cwd=root,env=env,stdout=log,stderr=log)
-        win=None
-        for _ in range(150):
-            for w in children(x.XDefaultRootWindow(d)):
-                if w not in existing and name(w)==b'Runyte':
-                    attr=Attr();x.XGetWindowAttributes(d,w,C.byref(attr))
-                    if attr.map_state==2:win=w;break
-            if win:break
-            assert p.poll() is None,(root/'window.log').read_text()[-3000:]
-            time.sleep(.1)
-        assert win,'reattachment did not create a window'
-        x.XSetInputFocus(d,win,1,0);x.XFlush(d)
-        if args.mux:
-            wait_host(root,lambda state:state['mode']=='Normal',
-                      'reattached host was not painted',previous_attachment)
-        else:
-            time.sleep(1)
+        reopen_window()
         screenshot('08-reattached');command('write')
         assert (root/'notes.txt').read_text().startswith('Unsaved Native edit '), 'handoff lost unsaved text or quit fallback selected the wrong session'
         close_window();p.wait(timeout=15);assert p.returncode==0
@@ -1087,7 +1065,8 @@ except Exception:
     if args.output:
         try:
             screenshot('failure')
-            (args.output/'host-state.json').write_text(json.dumps(native_states(),indent=2))
+            if args.mux:
+                (args.output/'sessions.json').write_text(json.dumps(sessions(),indent=2))
         except Exception as error:
             print('Could not capture failure state:', error, flush=True)
     diagnostics = [root/'window.log'] + [path for path in sorted(storage.rglob('*.log'))

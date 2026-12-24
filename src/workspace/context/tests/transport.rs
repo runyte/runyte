@@ -119,3 +119,32 @@ async fn lease_cancellation_wakes_an_idle_reader_without_another_request() {
         0
     );
 }
+
+#[tokio::test]
+async fn a_failed_accept_is_tried_again_and_ends_no_other_connection() {
+    use crate::workspace::accept::Starved;
+
+    let root = TestRuntimeRoot::new("ctx-accept").unwrap();
+    let socket = root.path().join("socket");
+    let (send, mut events) = mpsc::channel(4);
+    let (listener, failures) = Starved::new(tokio::net::UnixListener::bind(&socket).unwrap());
+    let _server = Server::serve(socket.clone(), listener, send);
+    let mut first = UnixStream::connect(&socket).await.unwrap();
+    first.write_all(b"1\n").await.unwrap();
+    let Some(Event::Frame {
+        reply: _first_reply,
+        ..
+    }) = events.recv().await
+    else {
+        panic!("expected request")
+    };
+
+    failures.store(3, Ordering::SeqCst);
+    let mut second = UnixStream::connect(&socket).await.unwrap();
+    second.write_all(b"2\n").await.unwrap();
+    let event = tokio::time::timeout(Duration::from_secs(10), events.recv())
+        .await
+        .unwrap();
+    assert!(matches!(event, Some(Event::Frame { bytes, .. }) if bytes == b"2\n"));
+    assert_eq!(failures.load(Ordering::SeqCst), 0);
+}

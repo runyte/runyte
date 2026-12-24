@@ -36,7 +36,7 @@ use crate::{
     path_safety::open_regular_file,
     row_hints::{RowHints, display_cells},
     settings::{SETTINGS_BUFFER_NAME, SettingId},
-    text::{Offset, Text, Transaction},
+    text::{LineEnding, Offset, Text, Transaction},
 };
 
 pub use crate::text::Position;
@@ -318,6 +318,61 @@ pub struct WorkspaceSearchTarget {
 /// wrappable. Layout retention has its own bounded budget in `wrap::Cache`.
 pub const SOFT_WRAP_LINE_LIMIT: usize = 64_000_000;
 
+/// The last Visual area of a buffer, as `gv` restores it.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct VisualMark {
+    /// The binding mode that owned the area, resolved again on use.
+    pub mode: String,
+    pub anchor: usize,
+    pub head: usize,
+    /// A Visual-block area whose right edge follows each row's end.
+    pub to_end: bool,
+    /// The area reaches the empty row after a final line break, and no edit
+    /// has been made since.
+    pub past_end: bool,
+    /// The last edit deleted the area's rows, and no rows follow them.
+    pub deleted: bool,
+}
+
+/// Positions that follow edits to their buffer, mapped through every applied
+/// transaction, including undo and redo. Replacing the whole text forgets
+/// them, and readers clamp them to the current length.
+#[derive(Clone, Debug, Default)]
+struct EditorMarks {
+    visual: Option<VisualMark>,
+    insert: Option<usize>,
+}
+
+impl EditorMarks {
+    fn map(&mut self, transaction: &Transaction) {
+        use crate::text::Assoc;
+        // Both corners name characters, so each follows its character.
+        if let Some(visual) = self.visual.as_mut() {
+            visual.anchor = transaction.map_offset(visual.anchor, Assoc::After);
+            visual.head = transaction.map_offset(visual.head, Assoc::After);
+            visual.past_end = false;
+            visual.deleted = false;
+        }
+        if let Some(insert) = self.insert.as_mut() {
+            *insert = transaction.map_offset(*insert, Assoc::After);
+        }
+    }
+}
+
+/// One undo or redo step: the transactions in the order they apply.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Checkpoint {
+    transactions: Vec<Transaction>,
+    start: Option<EditStart>,
+}
+
+/// Where the edits of one undo step started, one position for each selection.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct EditStart {
+    pub positions: Vec<Position>,
+    pub primary: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct Buffer {
     text: Text,
@@ -338,13 +393,18 @@ pub struct Buffer {
     ///
     /// Scratch and generated buffers may have no saved baseline.
     saved_text: Option<Text>,
-    undo: Vec<Vec<Transaction>>,
-    redo: Vec<Vec<Transaction>>,
+    undo: Vec<Checkpoint>,
+    redo: Vec<Checkpoint>,
+    /// Where the edits of the open checkpoint, or of the next one, start.
+    edit_start: Option<EditStart>,
     /// Inverse transactions collected during one Insert-mode action.
     ///
     /// They are kept newest-last while the action is live, then reversed into
     /// the order in which undo must apply them when the checkpoint is closed.
     undo_group: Option<Vec<Transaction>>,
+    /// Editor positions that follow this buffer's edits: the last Visual
+    /// area for `gv` and where Insert last ended for `gi`.
+    marks: EditorMarks,
     revision_guards: Vec<Weak<AtomicBool>>,
     /// What the file looked like when this buffer last agreed with it.
     ///
@@ -378,7 +438,6 @@ pub struct Buffer {
 /// Cheap immutable input for a worker-prepared generated projection.
 #[derive(Clone, Debug)]
 pub(crate) struct PluginProjectionSource {
-    text: Text,
     layout: ContentLayout,
     revision: Option<u64>,
 }
@@ -394,23 +453,18 @@ pub(crate) struct PreparedPluginProjection {
 impl PluginProjectionSource {
     pub fn empty() -> Self {
         Self {
-            text: Text::new(),
             layout: ContentLayout::default(),
             revision: None,
         }
     }
 
-    /// Run on the bounded publication worker. The owned body becomes one
-    /// transaction; inverse text and display measurements never run at commit.
+    /// Run on the bounded publication worker, so that building the text and
+    /// measuring it for display never run at commit.
     pub fn prepare(self, body: String) -> PreparedPluginProjection {
         let layout = self.layout.remeasured(&body);
         let longest_line = body.split('\n').map(str::len).max().unwrap_or_default();
-        let mut text = self.text;
-        let transaction =
-            Transaction::new(vec![crate::text::Change::new(0, text.len_chars(), body)]);
-        text.apply(&transaction);
         PreparedPluginProjection {
-            text,
+            text: Text::from_str(&body),
             layout,
             longest_line,
             revision: self.revision,
@@ -1858,6 +1912,11 @@ impl DocumentSave {
     }
 }
 
+/// How a page showing a patch reads its rows. Git ends its own rows in LF and
+/// quotes the file's as they are, so the mixture says nothing about the page,
+/// and a return before a line feed stays part of the ending.
+const PATCH_LINE_ENDING: LineEnding = LineEnding::Crlf;
+
 impl Buffer {
     pub(crate) fn opened_path_identity(&self) -> Option<&Path> {
         self.opened_path_identity.as_deref()
@@ -1928,7 +1987,9 @@ impl Buffer {
             saved_text: Some(Text::new()),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -1970,7 +2031,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: Some(disk_state),
             disk_generation: 1,
@@ -2129,6 +2192,8 @@ impl Buffer {
         self.disk_state = Some(state.clone());
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -2188,7 +2253,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2243,7 +2310,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2262,7 +2331,8 @@ impl Buffer {
         diff_start: Offset,
     ) -> Self {
         debug_assert!(diff_start <= text.chars().count());
-        let text = Text::from_str(text);
+        let mut text = Text::from_str(text);
+        text.set_line_ending(Some(PATCH_LINE_ENDING));
         Self {
             media_path: None,
             wrap_cache: crate::wrap::Cache::default(),
@@ -2283,7 +2353,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2370,7 +2442,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2401,7 +2475,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2432,7 +2508,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2463,7 +2541,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2499,7 +2579,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2529,7 +2611,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2559,7 +2643,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2577,7 +2663,10 @@ impl Buffer {
         text: &str,
         diff_start: Option<Offset>,
     ) -> Self {
-        let text = Text::from_str(text);
+        let mut text = Text::from_str(text);
+        if diff_start.is_some() {
+            text.set_line_ending(Some(PATCH_LINE_ENDING));
+        }
         Self {
             media_path: None,
             wrap_cache: crate::wrap::Cache::default(),
@@ -2598,7 +2687,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2629,7 +2720,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2662,7 +2755,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2694,7 +2789,9 @@ impl Buffer {
             git_log_hints: HashMap::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            edit_start: None,
             undo_group: None,
+            marks: EditorMarks::default(),
             revision_guards: Vec::new(),
             disk_state: None,
             disk_generation: 0,
@@ -2903,6 +3000,8 @@ impl Buffer {
         }
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         debug_assert_eq!(rows.len(), self.text.len_lines());
         self.kind = BufferKind::WorkspaceSearch {
             query: query.into(),
@@ -3016,6 +3115,8 @@ impl Buffer {
         );
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3155,6 +3256,7 @@ impl Buffer {
         let directory_before = self.is_directory().then(|| self.text.to_string());
         self.invalidate_revision_guards();
         let revert = self.text.apply(transaction);
+        self.marks.map(transaction);
         if let (Some(before), Some(directory)) = (directory_before, self.directory.as_mut()) {
             directory.reconcile(&before, &self.text.to_string());
         }
@@ -3162,14 +3264,20 @@ impl Buffer {
         if let Some(group) = &mut self.undo_group {
             group.push(inverse);
         } else {
-            self.undo.push(vec![inverse]);
-            if self.undo.len() > HISTORY_LIMIT {
-                self.undo.remove(0);
-            }
+            let start = self.edit_start.take();
+            self.push_checkpoint(vec![inverse], start);
         }
         self.redo.clear();
         self.update_dirty();
         true
+    }
+
+    /// Settles how rows end in a buffer that has no line break yet, ahead of
+    /// an edit that inserts one.
+    pub(crate) fn decide_line_ending(&mut self, ending: LineEnding) {
+        if self.text.line_ending().is_none() && !self.is_read_only() {
+            self.text.set_line_ending(Some(ending));
+        }
     }
 
     /// Starts collecting subsequent edits into one undo checkpoint.
@@ -3186,10 +3294,33 @@ impl Buffer {
             return;
         }
         group.reverse();
-        self.undo.push(group);
+        let start = self.edit_start.take();
+        self.push_checkpoint(group, start);
+    }
+
+    fn push_checkpoint(&mut self, transactions: Vec<Transaction>, start: Option<EditStart>) {
+        self.undo.push(Checkpoint {
+            transactions,
+            start,
+        });
         if self.undo.len() > HISTORY_LIMIT {
             self.undo.remove(0);
         }
+    }
+
+    /// Notes where the next edit starts. Within a checkpoint that already has
+    /// edits, the first of them decides.
+    pub(crate) fn note_edit_start(&mut self, start: Option<EditStart>) {
+        if self.undo_group.as_ref().is_none_or(Vec::is_empty) {
+            self.edit_start = start;
+        }
+    }
+
+    /// Where the edits of the change last undone, or with `redone` last
+    /// redone, started.
+    pub(crate) fn last_edit_start(&self, redone: bool) -> Option<&EditStart> {
+        let history = if redone { &self.undo } else { &self.redo };
+        history.last()?.start.as_ref()
     }
 
     /// Characters of text retained by the undo and redo stacks.
@@ -3200,7 +3331,7 @@ impl Buffer {
         self.undo
             .iter()
             .chain(&self.redo)
-            .flatten()
+            .flat_map(|checkpoint| &checkpoint.transactions)
             .chain(self.undo_group.iter().flatten())
             .map(Transaction::footprint)
             .sum()
@@ -3219,6 +3350,37 @@ impl Buffer {
         self.undo_with_transactions().is_some()
     }
 
+    pub fn visual_mark(&self) -> Option<VisualMark> {
+        let len = self.text.len_chars();
+        self.marks.visual.clone().map(|mut mark| {
+            mark.anchor = mark.anchor.min(len);
+            mark.head = mark.head.min(len);
+            mark
+        })
+    }
+
+    pub fn set_visual_mark(&mut self, mark: VisualMark) {
+        self.marks.visual = Some(mark);
+    }
+
+    /// Notes that the last edit deleted the rows of the Visual area and none
+    /// follow them. Any later edit, such as an undo, forgets this.
+    pub fn visual_mark_deleted(&mut self) {
+        if let Some(visual) = self.marks.visual.as_mut() {
+            visual.deleted = true;
+        }
+    }
+
+    pub fn insert_mark(&self) -> Option<usize> {
+        self.marks
+            .insert
+            .map(|offset| offset.min(self.text.len_chars()))
+    }
+
+    pub fn set_insert_mark(&mut self, offset: usize) {
+        self.marks.insert = Some(offset);
+    }
+
     /// Undoes one checkpoint and returns the inverse transactions in the
     /// order they were applied, so editor selections can follow the text.
     pub(crate) fn undo_with_transactions(&mut self) -> Option<Vec<Transaction>> {
@@ -3226,19 +3388,26 @@ impl Buffer {
             return None;
         }
         self.commit_undo_group();
-        let group = self.undo.pop()?;
+        let Checkpoint {
+            transactions: group,
+            start,
+        } = self.undo.pop()?;
         let mut redo = Vec::with_capacity(group.len());
         for transaction in &group {
             let directory_before = self.is_directory().then(|| self.text.to_string());
             self.invalidate_revision_guards();
             let revert = self.text.apply(transaction);
+            self.marks.map(transaction);
             if let (Some(before), Some(directory)) = (directory_before, self.directory.as_mut()) {
                 directory.reconcile(&before, &self.text.to_string());
             }
             redo.push(revert.into_transaction());
         }
         redo.reverse();
-        self.redo.push(redo);
+        self.redo.push(Checkpoint {
+            transactions: redo,
+            start,
+        });
         self.update_dirty();
         Some(group)
     }
@@ -3253,32 +3422,38 @@ impl Buffer {
             return None;
         }
         self.commit_undo_group();
-        let group = self.redo.pop()?;
+        let Checkpoint {
+            transactions: group,
+            start,
+        } = self.redo.pop()?;
         let mut undo = Vec::with_capacity(group.len());
         for transaction in &group {
             let directory_before = self.is_directory().then(|| self.text.to_string());
             self.invalidate_revision_guards();
             let revert = self.text.apply(transaction);
+            self.marks.map(transaction);
             if let (Some(before), Some(directory)) = (directory_before, self.directory.as_mut()) {
                 directory.reconcile(&before, &self.text.to_string());
             }
             undo.push(revert.into_transaction());
         }
         undo.reverse();
-        self.undo.push(undo);
+        self.undo.push(Checkpoint {
+            transactions: undo,
+            start,
+        });
         self.update_dirty();
         Some(group)
     }
 
     pub(crate) fn plugin_projection_source(&self) -> PluginProjectionSource {
         PluginProjectionSource {
-            text: self.text.clone(),
             layout: self.layout,
             revision: Some(self.revision()),
         }
     }
 
-    /// Adopt only a transaction computed from this exact generated document.
+    /// Adopt only a projection prepared to replace this exact generated document.
     pub(crate) fn install_plugin_projection(&mut self, prepared: PreparedPluginProjection) -> bool {
         if !matches!(
             self.generated_view_identity(),
@@ -3293,6 +3468,8 @@ impl Buffer {
         }
         self.invalidate_revision_guards();
         self.text = prepared.text;
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.layout = prepared.layout;
         self.longest_line = prepared.longest_line;
         self.undo.clear();
@@ -3312,6 +3489,18 @@ impl Buffer {
         }
         self.invalidate_revision_guards();
         self.text = Text::from_str(text);
+        if matches!(
+            self.kind,
+            BufferKind::GitCommit { .. }
+                | BufferKind::Virtual {
+                    diff_start: Some(_),
+                    ..
+                }
+        ) {
+            self.text.set_line_ending(Some(PATCH_LINE_ENDING));
+        }
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         // Alignment survives a reprojection, but the width it centres does
         // not: new text is a new block.
         self.layout = self.layout.remeasured(text);
@@ -3568,6 +3757,8 @@ impl Buffer {
         self.disk_state = Some(disk_state);
         self.invalidate_revision_guards();
         self.text = Text::from_str(&contents);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3713,6 +3904,8 @@ impl Buffer {
             .reload(view)?;
         self.invalidate_revision_guards();
         self.text = Text::from_str(&text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3732,6 +3925,8 @@ impl Buffer {
             .refresh_baseline_preserving_order(&text, show_hidden)?;
         self.invalidate_revision_guards();
         self.text = Text::from_str(&text);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3795,6 +3990,8 @@ impl Buffer {
         self.opened_link_count = 0;
         self.invalidate_revision_guards();
         self.text = Text::from_str(&contents);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;
@@ -3825,6 +4022,8 @@ impl Buffer {
     pub fn set_text(&mut self, value: &str) {
         self.invalidate_revision_guards();
         self.text = Text::from_str(value);
+        // Positions in the old text mean nothing in the new one.
+        self.marks = EditorMarks::default();
         self.undo.clear();
         self.redo.clear();
         self.undo_group = None;

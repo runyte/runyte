@@ -398,10 +398,14 @@ fn explorer_native_chords_honor_fast_panes_and_leave_navigation_keys_intact() {
         assert_eq!(app.active_buffer().directory_root(), Some(root.path()));
     }
     let config_path = root.join("remapped.yaml");
-    std::fs::write(&config_path, "keys:\n  rebind:\n    Ctrl-w l: Ctrl-h\n").unwrap();
+    std::fs::write(
+        &config_path,
+        "key-tables: {modal: {bind: {Window l: null, Ctrl-h: pane-focus-right}}}\n",
+    )
+    .unwrap();
     let (config, _) = Config::load(Some(&config_path)).unwrap();
-    let compiled = crate::keymap::configured::compile(
-        config.keys.as_ref().unwrap(),
+    let compiled = crate::keymap::configured::compile_configuration(
+        &config,
         &crate::keymap::keymap_for(false),
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

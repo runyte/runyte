@@ -888,6 +888,7 @@ fn render_editor_frame(
     let mut app = TuiApp::with_color_depth(app, &snapshot.theme, color_depth);
     app.theme.terminal_theme_colors = snapshot.terminal_theme_colors;
     let editor_area = snapshot.geometry.editor;
+    let mut pane_cursor = PaneCursor::new(Frontend::Terminal, snapshot, &overlays);
     let global_status_line_area = to_tui_rect(snapshot.geometry.status);
     let interaction_line_area = to_tui_rect(snapshot.geometry.message);
 
@@ -896,7 +897,7 @@ fn render_editor_frame(
         draw_directory_tree(frame, &app.theme, tree);
     }
     for pane in &snapshot.panes {
-        draw_focused_pane(frame, &app.theme, snapshot, pane);
+        pane_cursor.pane(frame, &app.theme, snapshot, pane);
     }
     draw_pane_drop(frame, &app.theme, snapshot.pane_drop);
     if let Some(tree) = &snapshot.directory_tree {
@@ -915,7 +916,12 @@ fn render_editor_frame(
         global_status_line_area,
         interaction_line_area,
     );
-    if app.native_prompt_input_rejected() {
+    if app.merge_review_reads_keys() {
+        // Its snapshot is then the only overlay, and places its own cursor.
+        for overlay in &overlays {
+            draw_snapshot_overlay(frame, &app.theme, overlay, snapshot);
+        }
+    } else if app.native_prompt_input_rejected() {
         // Native legacy draw helpers do not carry overlay feedback. Use the
         // same complete snapshots as the attached frontend while it is shown.
         for overlay in &overlays {
@@ -942,6 +948,13 @@ fn render_editor_frame(
             draw_snapshot_overlay(frame, &app.theme, overlay, snapshot);
         } else {
             draw_list(frame, &app, editor_area);
+        }
+        // The keys that continue a prefix pending at the list.
+        if let Some(hints) = overlays
+            .iter()
+            .find(|overlay| overlay.kind == OverlayKind::KeyHints)
+        {
+            draw_snapshot_overlay(frame, &app.theme, hints, snapshot);
         }
     } else if let Some(choice) = overlays.iter().find(|overlay| {
         overlay.kind == OverlayKind::ResultList
@@ -973,14 +986,21 @@ fn render_editor_frame(
             && matches!(app.prompt_kind, PromptKind::SettingValue(_))
         {
             draw_setting_prompt(frame, &app, editor_area);
+        } else if let Some(overlay) = overlays
+            .iter()
+            .find(|overlay| overlay.kind == OverlayKind::Prompt)
+        {
+            // An indentation override explains its value or pattern here, and
+            // why one was refused; the interaction line holds the text.
+            draw_snapshot_overlay(frame, &app.theme, overlay, snapshot);
         } else if app.key_hint_mode().is_some() && key_hints.is_visible() {
-            draw_key_hints(frame, &app, key_hints, editor_area);
+            pane_cursor.cover(draw_key_hints(frame, &app, key_hints, editor_area));
         }
         // Language-server popups are anchored to the caret and drawn last, so
         // they sit above the text without displacing it.
-        draw_hover(frame, &app, snapshot, editor_area);
-        draw_signature(frame, &app, snapshot, editor_area);
-        draw_completion(frame, &app, snapshot, editor_area);
+        pane_cursor.cover(draw_hover(frame, &app, snapshot, editor_area));
+        pane_cursor.cover(draw_signature(frame, &app, snapshot, editor_area));
+        pane_cursor.cover(draw_completion(frame, &app, snapshot, editor_area));
         if !matches!(app.prompt_kind, PromptKind::SettingValue(_)) {
             place_prompt_cursor(frame, &snapshot.status, interaction_line_area);
         }
@@ -990,6 +1010,86 @@ fn render_editor_frame(
     }
     if let Some(overlay) = path_overlay {
         draw_snapshot_overlay(frame, &app.theme, overlay, snapshot);
+    }
+    pane_cursor.place(frame);
+}
+
+/// Who presents a frame, which decides what can draw a caret.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Frontend {
+    /// A terminal, with a cursor of its own.
+    Terminal,
+    /// The desktop window attached to a session, which paints every caret.
+    Window,
+    /// The standalone desktop window, which also supplies default colours.
+    StandaloneWindow,
+}
+
+/// The terminal cursor standing in for the active pane's primary caret.
+///
+/// A terminal has one cursor. The pane gets it only while nothing else takes
+/// the keyboard; a prompt, a list or the directory tree otherwise keeps its
+/// own cursor, or none, and the pane's caret is painted as it is without
+/// `editor.native_cursor`.
+#[derive(Debug)]
+struct PaneCursor {
+    enabled: bool,
+    position: Option<ScreenPosition>,
+}
+
+impl PaneCursor {
+    fn new(frontend: Frontend, editor: &EditorSnapshot, overlays: &[OverlaySnapshot]) -> Self {
+        Self {
+            enabled: editor.native_cursor
+                && frontend == Frontend::Terminal
+                && editor.status.prompt_cursor_column.is_none()
+                && editor
+                    .directory_tree
+                    .as_ref()
+                    .is_none_or(|tree| !tree.focused)
+                && overlays.iter().all(|overlay| {
+                    matches!(
+                        overlay.kind,
+                        OverlayKind::Completion
+                            | OverlayKind::Signature
+                            | OverlayKind::Hover
+                            | OverlayKind::KeyHints
+                    )
+                }),
+            position: None,
+        }
+    }
+
+    /// Draws one pane. A pane drawn later can lie over the active one.
+    fn pane(
+        &mut self,
+        frame: &mut Frame<'_>,
+        theme: &TuiTheme,
+        editor: &EditorSnapshot,
+        pane: &PaneSnapshot,
+    ) {
+        if pane.drawable {
+            self.cover(Some(to_tui_rect(pane.area)));
+        }
+        if let Some(position) = draw_focused_pane(frame, theme, editor, pane, self.enabled) {
+            self.position = Some(position);
+        }
+    }
+
+    /// Notes a surface painted over the panes. A terminal shows its cursor
+    /// through whatever is drawn on that cell, so a covered one is left out.
+    fn cover(&mut self, area: Option<TuiRect>) {
+        if let Some(position) = self.position
+            && area.is_some_and(|area| area.contains(position))
+        {
+            self.position = None;
+        }
+    }
+
+    fn place(&self, frame: &mut Frame<'_>) {
+        if let Some(position) = self.position.filter(|at| frame.area().contains(*at)) {
+            frame.set_cursor_position(position);
+        }
     }
 }
 
@@ -1033,7 +1133,7 @@ fn draw_setting_prompt(frame: &mut Frame<'_>, app: &TuiApp<'_>, editor_area: Rec
             format!("integer {minimum}–{maximum}")
         }
         crate::settings::SettingType::Text => "text".to_owned(),
-        crate::settings::SettingType::Grammar
+        crate::settings::SettingType::KeyPreset
         | crate::settings::SettingType::Boolean
         | crate::settings::SettingType::Theme
         | crate::settings::SettingType::SessionStrip
@@ -1104,7 +1204,47 @@ pub fn render_host_frame(
     snapshot: &HostFrame,
     color_depth: TerminalColorDepth,
 ) {
-    render_attached_frame(frame, snapshot, SessionMode::Persistent, color_depth, false);
+    render_attached_frame(
+        frame,
+        snapshot,
+        SessionMode::Persistent,
+        color_depth,
+        Frontend::Terminal,
+    );
+}
+
+/// Draws a transport-owned frame in an attached desktop window. It differs
+/// from [`render_host_frame`] in what only a terminal has: its own cursor.
+pub fn render_window_host_frame(
+    frame: &mut Frame<'_>,
+    snapshot: &HostFrame,
+    color_depth: TerminalColorDepth,
+) {
+    render_attached_frame(
+        frame,
+        snapshot,
+        SessionMode::Persistent,
+        color_depth,
+        Frontend::Window,
+    );
+}
+
+/// Draws the screen of a client that waits for a session host. No session is
+/// attached, so there is neither a theme nor an editor to draw.
+#[cfg(unix)]
+pub(crate) fn render_session_host_wait(frame: &mut Frame<'_>, destination: &str) {
+    let destination = destination.replace(char::is_control, "\u{fffd}");
+    let lines = vec![
+        Line::raw("Runyte"),
+        Line::default(),
+        Line::raw(format!("Waiting for the session host of {destination}…")),
+        Line::default(),
+        Line::raw("Press Esc or Ctrl-C to stop waiting."),
+    ];
+    frame.render_widget(
+        Paragraph::new(lines).wrap(Wrap { trim: true }),
+        frame.area(),
+    );
 }
 
 /// Preserves a transport-owned frame's exact RGB for presentation-oriented
@@ -1116,7 +1256,7 @@ pub fn render_host_frame_exact_colors_for_test(frame: &mut Frame<'_>, snapshot: 
         snapshot,
         SessionMode::Persistent,
         TerminalColorDepth::TrueColor,
-        false,
+        Frontend::Terminal,
     );
 }
 
@@ -1207,7 +1347,13 @@ pub fn render_native_frame(
     session: SessionMode,
     color_depth: TerminalColorDepth,
 ) {
-    render_attached_frame(frame, snapshot, session, color_depth, true);
+    render_attached_frame(
+        frame,
+        snapshot,
+        session,
+        color_depth,
+        Frontend::StandaloneWindow,
+    );
 }
 
 fn render_attached_frame(
@@ -1215,20 +1361,21 @@ fn render_attached_frame(
     snapshot: &HostFrame,
     session: SessionMode,
     color_depth: TerminalColorDepth,
-    native_defaults: bool,
+    frontend: Frontend,
 ) {
     let mut theme = TuiTheme::with_color_depth(&snapshot.editor.theme, color_depth);
     theme.terminal_theme_colors = snapshot.editor.terminal_theme_colors;
-    theme.native_defaults = native_defaults;
+    theme.native_defaults = frontend == Frontend::StandaloneWindow;
     if draw_resize(frame, &theme, &snapshot.editor) {
         return;
     }
+    let mut pane_cursor = PaneCursor::new(frontend, &snapshot.editor, &snapshot.overlays);
     draw_session_strip(frame, &theme, &snapshot.editor);
     if let Some(tree) = &snapshot.editor.directory_tree {
         draw_directory_tree(frame, &theme, tree);
     }
     for pane in &snapshot.editor.panes {
-        draw_focused_pane(frame, &theme, &snapshot.editor, pane);
+        pane_cursor.pane(frame, &theme, &snapshot.editor, pane);
     }
     draw_pane_drop(frame, &theme, snapshot.editor.pane_drop);
     if let Some(tree) = &snapshot.editor.directory_tree {
@@ -1274,6 +1421,7 @@ fn render_attached_frame(
             .filter(|overlay| overlay.kind == kind)
         {
             draw_snapshot_overlay(frame, &theme, overlay, &snapshot.editor);
+            pane_cursor.cover(snapshot_overlay_area(&snapshot.editor, overlay));
         }
     }
     place_prompt_cursor(
@@ -1281,6 +1429,7 @@ fn render_attached_frame(
         &snapshot.editor.status,
         to_tui_rect(snapshot.editor.geometry.message),
     );
+    pane_cursor.place(frame);
 }
 
 /// Cell rectangles painted by the snapshot renderer's visible overlays.
@@ -1957,10 +2106,12 @@ fn merge_review_row_line(
         SELECTION_GUTTER
     };
     let mut spans = vec![Span::styled(gutter, ground.fg(theme.accent))];
-    spans.push(Span::styled(
-        merge_review_label(&row.label, width.saturating_sub(gutter.width())),
-        style,
-    ));
+    let room = width.saturating_sub(gutter.width());
+    let label = elided_label(&row.label, row.elide_from, room)
+        .into_iter()
+        .map(|(_, character)| character)
+        .collect::<String>();
+    spans.push(Span::styled(merge_review_label(&label, room), style));
     fit_row_with_trailing_spans(spans, Vec::new(), width, selected.then_some(ground))
 }
 
@@ -2554,7 +2705,7 @@ fn draw_resize(frame: &mut Frame<'_>, theme: &TuiTheme, editor: &EditorSnapshot)
     };
     let fading = if resize.fade < 255 {
         for pane in &editor.panes {
-            draw_focused_pane(frame, theme, editor, pane);
+            draw_focused_pane(frame, theme, editor, pane, false);
         }
         if let Some(tree) = &editor.directory_tree {
             draw_directory_tree(frame, theme, tree);
@@ -2695,14 +2846,18 @@ fn draw_pane_drop(frame: &mut Frame<'_>, theme: &TuiTheme, area: Option<crate::l
     frame.render_widget(outline, area);
 }
 
+/// Draws a pane with its colours and fading. With `native_cursor`, the active
+/// pane's primary caret is left unpainted and its position returned, if it is
+/// on screen.
 fn draw_focused_pane(
     frame: &mut Frame<'_>,
     theme: &TuiTheme,
     editor: &EditorSnapshot,
     pane: &PaneSnapshot,
-) {
+    native_cursor: bool,
+) -> Option<ScreenPosition> {
     if !pane.drawable {
-        return;
+        return None;
     }
     let alternate = (!pane.active && editor.focus.is_some())
         .then_some(editor.inactive_theme.as_ref())
@@ -2730,7 +2885,13 @@ fn draw_focused_pane(
         .as_ref()
         .map(|(palette, _)| palette)
         .unwrap_or(theme);
-    draw_pane(frame, theme, editor.mode, pane);
+    let cursor = draw_pane(
+        frame,
+        theme,
+        editor.mode,
+        pane,
+        native_cursor && pane.active,
+    );
     // Native windows have frame-wide defaults. Bake the alternate pane's
     // defaults into its cells before fading so Reset never inherits another
     // palette's contrast. External terminals keep their own Reset semantics.
@@ -2752,6 +2913,7 @@ fn draw_focused_pane(
         }
     }
     apply_focus(frame, theme, pane, editor.focus.as_ref());
+    cursor
 }
 
 /// Fade the completed content before drawing overlays, preserving every colour role.
@@ -2848,9 +3010,15 @@ fn focus_opacity(
     1.0 - (1.0 - minimum) * smooth
 }
 
-fn draw_pane(frame: &mut Frame<'_>, theme: &TuiTheme, mode: Mode, pane: &PaneSnapshot) {
+fn draw_pane(
+    frame: &mut Frame<'_>,
+    theme: &TuiTheme,
+    mode: Mode,
+    pane: &PaneSnapshot,
+    native_cursor: bool,
+) -> Option<ScreenPosition> {
     if !pane.drawable {
-        return;
+        return None;
     }
     let area = to_tui_rect(pane.area);
     frame.render_widget(Clear, area);
@@ -2919,8 +3087,18 @@ fn draw_pane(frame: &mut Frame<'_>, theme: &TuiTheme, mode: Mode, pane: &PaneSna
     }
 
     if let Some(terminal) = pane.terminal.as_ref() {
-        draw_terminal(frame, theme, mode, pane.active, pane.dimmed, terminal, body);
-        return;
+        return draw_terminal(
+            frame,
+            theme,
+            mode,
+            TerminalPane {
+                active: pane.active,
+                dimmed: pane.dimmed,
+                native_cursor,
+            },
+            terminal,
+            body,
+        );
     }
 
     if pane.media.as_ref().is_some_and(|media| !media.page_buffer) {
@@ -2930,18 +3108,62 @@ fn draw_pane(frame: &mut Frame<'_>, theme: &TuiTheme, mode: Mode, pane: &PaneSna
                 .style(Style::default().fg(theme.muted).bg(background)),
             body,
         );
-        return;
+        return None;
     }
 
     let lines = pane
         .rows
         .iter()
-        .map(|row| snapshot_line(theme, mode, pane, row))
+        .map(|row| snapshot_line(theme, mode, pane, row, native_cursor))
         .collect::<Vec<_>>();
+    let cursor = native_cursor
+        .then(|| native_caret_cell(&pane.rows, &lines))
+        .flatten()
+        .and_then(|(row, column)| body_position(body, row, column));
     frame.render_widget(
         Paragraph::new(lines).style(Style::default().fg(theme.foreground).bg(background)),
         body,
     );
+    cursor
+}
+
+/// The row and column, inside the pane's body, of the primary caret's run.
+/// The spans before a row's runs are its gutter and margin.
+fn native_caret_cell(rows: &[SnapshotRow], lines: &[Line<'_>]) -> Option<(usize, usize)> {
+    rows.iter()
+        .zip(lines)
+        .enumerate()
+        .find_map(|(index, (row, line))| {
+            let SnapshotRow::Text(row) = row else {
+                return None;
+            };
+            let run = row.runs.iter().position(
+                |run| matches!(run.kind, TextRunKind::Text { role, .. } if role.is_primary_caret()),
+            )?;
+            let before = line.spans.len() - row.runs.len() + run;
+            let column = line.spans[..before]
+                .iter()
+                .map(|span| crate::grapheme::str_width(&span.content))
+                .sum();
+            Some((index, column))
+        })
+}
+
+/// A cell of a pane's body on the screen, if the body has that cell.
+fn body_position(body: TuiRect, row: usize, column: usize) -> Option<ScreenPosition> {
+    let x = body.x.checked_add(u16::try_from(column).ok()?)?;
+    let y = body.y.checked_add(u16::try_from(row).ok()?)?;
+    let position = ScreenPosition::new(x, y);
+    body.contains(position).then_some(position)
+}
+
+/// How a terminal's cells are drawn apart from what the child wrote.
+#[derive(Clone, Copy, Debug, Default)]
+struct TerminalPane {
+    active: bool,
+    dimmed: bool,
+    /// Leave the caret to the terminal Runyte runs in.
+    native_cursor: bool,
 }
 
 /// Draws a terminal pane's cells.
@@ -2952,25 +3174,25 @@ fn draw_pane(frame: &mut Frame<'_>, theme: &TuiTheme, mode: Mode, pane: &PaneSna
 /// means the editor's own foreground and background — which is what keeps a
 /// shell readable in a light theme instead of assuming a black screen. The
 /// active caret is editor chrome rather than child content, so it follows the
-/// current mode's cursor colour just as it does over a file.
+/// current mode's cursor colour just as it does over a file, unless the outer
+/// terminal's cursor stands in for it; its position is then returned.
 fn draw_terminal(
     frame: &mut Frame<'_>,
     theme: &TuiTheme,
     mode: Mode,
-    active: bool,
-    dimmed: bool,
+    pane: TerminalPane,
     terminal: &TerminalView,
     body: TuiRect,
-) {
+) -> Option<ScreenPosition> {
     // A retained host frame can outlive the client's previous window size.
     // Use the same clipped geometry for Paragraph and direct spacer styling.
     let body = body.intersection(frame.area());
-    let background = theme.pane_background(active);
+    let background = theme.pane_background(pane.active);
     let lines = terminal
         .rows
         .iter()
         .enumerate()
-        .map(|(row, cells)| terminal_line(theme, mode, active, dimmed, terminal, row, cells))
+        .map(|(row, cells)| terminal_line(theme, mode, pane, terminal, row, cells))
         .collect::<Vec<_>>();
     frame.render_widget(
         Paragraph::new(lines).style(Style::default().fg(theme.foreground).bg(background)),
@@ -2999,17 +3221,32 @@ fn draw_terminal(
             }
         }
     }
+    if !pane.native_cursor {
+        return None;
+    }
+    let (row, column) = terminal.cursor?;
+    // The child can leave its cursor on the second cell of a wide character.
+    let spacer = terminal
+        .rows
+        .get(row)
+        .and_then(|cells| cells.get(column))
+        .is_some_and(|cell| cell.width == 0);
+    body_position(body, row, column.saturating_sub(usize::from(spacer)))
 }
 
 fn terminal_line(
     theme: &TuiTheme,
     mode: Mode,
-    active: bool,
-    dimmed: bool,
+    pane: TerminalPane,
     terminal: &TerminalView,
     row: usize,
     cells: &[TerminalCell],
 ) -> Line<'static> {
+    let TerminalPane {
+        active,
+        dimmed,
+        native_cursor,
+    } = pane;
     let background = theme.pane_background(active);
     let cursor = terminal
         .cursor
@@ -3049,8 +3286,9 @@ fn terminal_line(
                     .bg(background),
             };
         }
-        if cursor
-            .is_some_and(|cursor| cursor >= column && cursor < column + usize::from(cell.width))
+        if !native_cursor
+            && cursor
+                .is_some_and(|cursor| cursor >= column && cursor < column + usize::from(cell.width))
         {
             style = if active {
                 // Like an editor caret, the active terminal caret follows the
@@ -3083,7 +3321,16 @@ fn terminal_preview_lines(
         .enumerate()
         .skip(start)
         .take(height)
-        .map(|(row, cells)| terminal_line(theme, Mode::Normal, false, false, terminal, row, cells))
+        .map(|(row, cells)| {
+            terminal_line(
+                theme,
+                Mode::Normal,
+                TerminalPane::default(),
+                terminal,
+                row,
+                cells,
+            )
+        })
         .collect()
 }
 
@@ -3176,6 +3423,7 @@ fn snapshot_line(
     mode: Mode,
     pane: &PaneSnapshot,
     row: &SnapshotRow,
+    native_cursor: bool,
 ) -> Line<'static> {
     let background = theme.pane_background(pane.active);
     let row = match row {
@@ -3296,6 +3544,13 @@ fn snapshot_line(
                 whitespace,
                 count,
             } => {
+                // The terminal's cursor is drawn over this cell, so the cell
+                // keeps the look of the text it belongs to.
+                let role = if native_cursor && role.is_primary_caret() {
+                    row.under_caret.unwrap_or(TextRole::Plain)
+                } else {
+                    role
+                };
                 let style = text_run_style(
                     theme,
                     mode,
@@ -4025,12 +4280,12 @@ fn draw_picker(frame: &mut Frame<'_>, app: &TuiApp<'_>, editor_area: Rect) {
         String::new()
     };
     let (found, candidates) = app.picker_progress_counts();
-    let preview_key = app.keymap().ui().label_with_leader(
+    let preview_key = app.keymap().ui().label_with_variables(
         app.picker_ui_owner(),
         crate::keymap::ui::Action::TogglePreview,
         picker.query.is_empty(),
     );
-    let mode_key = app.keymap().ui().label_with_leader(
+    let mode_key = app.keymap().ui().label_with_variables(
         app.picker_ui_owner(),
         crate::keymap::ui::Action::ToggleMode,
         picker.query.is_empty(),
@@ -4224,12 +4479,12 @@ fn draw_resource_finder(
         .as_ref()
         .map_or(String::new(), |error| format!(" · scan failed: {error}"));
     let (found, candidates) = app.picker_progress_counts();
-    let preview_key = app.keymap().ui().label_with_leader(
+    let preview_key = app.keymap().ui().label_with_variables(
         app.picker_ui_owner(),
         crate::keymap::ui::Action::TogglePreview,
         picker.query.is_empty(),
     );
-    let mode_key = app.keymap().ui().label_with_leader(
+    let mode_key = app.keymap().ui().label_with_variables(
         app.picker_ui_owner(),
         crate::keymap::ui::Action::ToggleMode,
         picker.query.is_empty(),
@@ -5069,19 +5324,17 @@ fn draw_completion(
     app: &TuiApp<'_>,
     snapshot: &EditorSnapshot,
     editor_area: Rect,
-) {
+) -> Option<TuiRect> {
     let Some(state) = &app.completion else {
-        return;
+        return None;
     };
     let visible = state.visible_indices();
     if visible.is_empty() {
-        return;
+        return None;
     }
     let rows = visible.len().min(8);
     let width = editor_area.width.clamp(16, 64);
-    let Some(area) = anchored(app, snapshot, editor_area, width, rows as u16 + 2) else {
-        return;
-    };
+    let area = anchored(app, snapshot, editor_area, width, rows as u16 + 2)?;
     let selected = state.selected.min(visible.len() - 1);
     let visible_rows = usize::from(area.height.saturating_sub(2));
     let row_offset = selected.saturating_sub(visible_rows.saturating_sub(1));
@@ -5146,6 +5399,7 @@ fn draw_completion(
     let mut list_state = ListState::default().with_selected(Some(selected - row_offset));
     frame.render_widget(Clear, area);
     StatefulWidget::render(list, area, frame.buffer_mut(), &mut list_state);
+    Some(area)
 }
 
 fn draw_signature(
@@ -5153,9 +5407,9 @@ fn draw_signature(
     app: &TuiApp<'_>,
     snapshot: &EditorSnapshot,
     editor_area: Rect,
-) {
+) -> Option<TuiRect> {
     let Some(state) = &app.signature else {
-        return;
+        return None;
     };
     if app
         .completion
@@ -5163,7 +5417,7 @@ fn draw_signature(
         .is_some_and(|completion| !completion.visible_indices().is_empty())
     {
         // Both popups anchor to the caret; the one being driven wins.
-        return;
+        return None;
     }
     let lines = state
         .signatures
@@ -5203,9 +5457,7 @@ fn draw_signature(
         .collect::<Vec<_>>();
     let height = (lines.len() as u16 + 2).min(editor_area.height);
     let width = editor_area.width.clamp(16, 80);
-    let Some(area) = anchored(app, snapshot, editor_area, width, height) else {
-        return;
-    };
+    let area = anchored(app, snapshot, editor_area, width, height)?;
     frame.render_widget(Clear, area);
     frame.render_widget(
         Paragraph::new(lines)
@@ -5218,6 +5470,7 @@ fn draw_signature(
             .style(Style::default().bg(app.theme.overlay_background)),
         area,
     );
+    Some(area)
 }
 
 fn draw_hover(
@@ -5225,15 +5478,13 @@ fn draw_hover(
     app: &TuiApp<'_>,
     snapshot: &EditorSnapshot,
     editor_area: Rect,
-) {
+) -> Option<TuiRect> {
     let Some(state) = &app.hover else {
-        return;
+        return None;
     };
     let width = editor_area.width.clamp(16, 80);
     let rows = state.lines.len().min(12) as u16;
-    let Some(area) = anchored(app, snapshot, editor_area, width, rows + 2) else {
-        return;
-    };
+    let area = anchored(app, snapshot, editor_area, width, rows + 2)?;
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(Style::default().fg(app.theme.accent));
@@ -5260,6 +5511,7 @@ fn draw_hover(
         ),
         area,
     );
+    Some(area)
 }
 
 /// A popup rectangle placed under the caret, flipped above it when the space
@@ -5557,9 +5809,9 @@ fn draw_key_hints(
     app: &TuiApp<'_>,
     key_hints: &KeyHintState,
     editor_area: Rect,
-) {
+) -> Option<TuiRect> {
     if editor_area.width < 3 || editor_area.height < 3 {
-        return;
+        return None;
     }
 
     if let Some(message) = key_hints.message() {
@@ -5583,7 +5835,7 @@ fn draw_key_hints(
             );
         frame.render_widget(Clear, area);
         frame.render_widget(popup, area);
-        return;
+        return Some(area);
     }
 
     let mode = app.key_hint_mode().unwrap_or(app.mode);
@@ -5595,7 +5847,7 @@ fn draw_key_hints(
         row.apply_capabilities(&capabilities);
     }
     if rows.is_empty() {
-        return;
+        return None;
     }
 
     let widest_key = rows
@@ -5665,6 +5917,7 @@ fn draw_key_hints(
             cell,
         );
     }
+    Some(area)
 }
 
 fn key_hint_line(row: &KeyHintRow, app: &TuiApp<'_>, key_width: usize) -> Line<'static> {
@@ -5954,6 +6207,36 @@ mod tests {
         buffer::Position, config::Config, jump_labels::LabelPart, key_hints::KeyHintState,
         selection::Selection, snapshot::LongRunningActionSnapshot, text::Transaction,
     };
+
+    #[cfg(unix)]
+    #[test]
+    fn a_session_host_wait_names_its_destination_at_any_size() {
+        for (width, height) in [(0, 0), (1, 1), (3, 2), (40, 12)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| render_session_host_wait(frame, "/work/\u{1b}[31mone"))
+                .unwrap();
+            if width < 40 {
+                continue;
+            }
+            let screen: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect();
+            assert!(
+                screen.contains("Waiting for the session host of"),
+                "{screen}"
+            );
+            assert!(screen.contains("/work/\u{fffd}[31mone"), "{screen}");
+            assert!(
+                screen.contains("Press Esc or Ctrl-C to stop waiting."),
+                "{screen}"
+            );
+        }
+    }
 
     #[test]
     fn directory_tree_legend_is_dimmed_below_a_separator() {
@@ -6698,24 +6981,16 @@ mod tests {
 
     #[test]
     fn rendered_status_tracks_the_directory_selected_by_cd() {
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "runyte-status-workspace-{}-{unique}",
-            std::process::id()
-        ));
-        let before = root.join("before");
-        let after = root.join("café");
-        std::fs::create_dir_all(&before).unwrap();
-        std::fs::create_dir_all(&after).unwrap();
-        let root = root.canonicalize().unwrap();
-        let before = root.join("before");
-        let after = root.join("café");
-        let mut app = App::new(Config::default(), None).unwrap();
+        // The fixture owns the workspace as well as the directories, so the
+        // label does not depend on where the checkout is.
+        let fixture = crate::test_support::OwnedTempDir::new().unwrap();
+        let workspace = fixture.path().join("workspace");
+        let before = fixture.path().join("before");
+        let after = fixture.path().join("café");
+        for directory in [&workspace, &before, &after] {
+            std::fs::create_dir(directory).unwrap();
+        }
+        let mut app = App::new_in_project(Config::default(), None, &workspace).unwrap();
         app.working_directory = before;
 
         app.handle_key(crate::input::KeyStroke::char(':')).unwrap();
@@ -6736,16 +7011,16 @@ mod tests {
             snapshot.status.workspace_directory,
             crate::project_root::ordinary_spelling(&app.project_root).to_string_lossy()
         );
-        let screen = rendered(&mut app, 200, 8);
-        assert!(
-            screen.contains(&format!(
-                "Workspace: {} (cd: {after})",
-                snapshot.status.workspace_directory
-            )),
-            "{screen:?}"
+        // Both paths are below the system temporary directory, which can be
+        // long. A row too narrow for the label abbreviates it, so leave room
+        // for all of it and the rest of the row.
+        let label = format!(
+            "Workspace: {} (cd: {after})",
+            snapshot.status.workspace_directory
         );
-
-        std::fs::remove_dir_all(root).unwrap();
+        let width = u16::try_from(UnicodeWidthStr::width(label.as_str()) + 80).unwrap();
+        let screen = rendered(&mut app, width, 8);
+        assert!(screen.contains(&label), "{screen:?}");
     }
 
     #[test]
@@ -7248,10 +7523,11 @@ mod tests {
             diff: None,
             compared: None,
             notification_severity: None,
+            under_caret: None,
             runs: Vec::new(),
         });
 
-        let line = snapshot_line(&theme, Mode::Normal, &pane, &row);
+        let line = snapshot_line(&theme, Mode::Normal, &pane, &row, false);
         assert_eq!(line.spans[0].content, "136");
         assert_eq!(line.spans[1].content, "▸");
         assert_eq!(line.spans[1].style.fg, Some(theme.accent));
@@ -7321,9 +7597,10 @@ mod tests {
                 diff: None,
                 compared: None,
                 notification_severity: None,
+                under_caret: None,
                 runs: Vec::new(),
             });
-            let line = snapshot_line(&theme, Mode::Normal, &pane, &row);
+            let line = snapshot_line(&theme, Mode::Normal, &pane, &row, false);
             assert_eq!(line.spans.len(), 1);
             assert_eq!(line.spans[0].width(), 1, "the column is exactly one cell");
             (
@@ -7414,8 +7691,10 @@ mod tests {
                     diff: None,
                     compared: None,
                     notification_severity: None,
+                    under_caret: None,
                     runs: Vec::new(),
                 }),
+                false,
             )
         };
 
@@ -7500,10 +7779,11 @@ mod tests {
             diff: None,
             compared: None,
             notification_severity: None,
+            under_caret: None,
             runs: Vec::new(),
         });
 
-        let line = snapshot_line(&theme, Mode::Normal, &pane, &row);
+        let line = snapshot_line(&theme, Mode::Normal, &pane, &row, false);
         assert_eq!(
             line.spans
                 .iter()
@@ -7577,6 +7857,7 @@ mod tests {
                 diff,
                 compared: None,
                 notification_severity: None,
+                under_caret: None,
                 runs: vec![crate::snapshot::TextRun {
                     text: text.to_owned(),
                     kind: TextRunKind::Text {
@@ -7589,7 +7870,7 @@ mod tests {
                     },
                 }],
             });
-            snapshot_line(&theme, Mode::Normal, &pane, &row).spans[0]
+            snapshot_line(&theme, Mode::Normal, &pane, &row, false).spans[0]
                 .style
                 .fg
                 .unwrap()
@@ -8417,7 +8698,7 @@ mod tests {
                 let prepared = app.prepare_view(frame_geometry(frame.area()));
                 let snapshot = app.snapshot(&prepared);
                 for pane in &snapshot.panes {
-                    draw_pane(frame, theme, snapshot.mode, pane);
+                    draw_pane(frame, theme, snapshot.mode, pane, false);
                 }
                 draw_snapshot_overlay(frame, theme, overlay, &snapshot);
             })
@@ -9082,7 +9363,7 @@ mod tests {
                 let prepared = app.prepare_view(frame_geometry(frame.area()));
                 let snapshot = app.snapshot(&prepared);
                 for pane in &snapshot.panes {
-                    draw_pane(frame, &theme, snapshot.mode, pane);
+                    draw_pane(frame, &theme, snapshot.mode, pane, false);
                 }
                 draw_snapshot_overlay(frame, &theme, &overlay, &snapshot);
             })
@@ -9177,8 +9458,10 @@ mod tests {
                                 frame,
                                 &theme,
                                 Mode::Insert,
-                                active,
-                                false,
+                                TerminalPane {
+                                    active,
+                                    ..TerminalPane::default()
+                                },
                                 &view,
                                 frame.area(),
                             );
@@ -9230,8 +9513,10 @@ mod tests {
                     frame,
                     &theme,
                     Mode::Insert,
-                    true,
-                    false,
+                    TerminalPane {
+                        active: true,
+                        ..TerminalPane::default()
+                    },
                     &view,
                     TuiRect::new(1, 1, 8, 3),
                 );
@@ -9280,7 +9565,18 @@ mod tests {
             Mode::Select,
             Mode::Command,
         ] {
-            let line = terminal_line(&theme, mode, true, false, &view, 0, &view.rows[0]);
+            let line = terminal_line(
+                &theme,
+                mode,
+                TerminalPane {
+                    active: true,
+                    dimmed: false,
+                    native_cursor: false,
+                },
+                &view,
+                0,
+                &view.rows[0],
+            );
             let style = line.spans[0].style;
             assert_eq!(
                 style.fg,
@@ -9325,14 +9621,36 @@ mod tests {
             highlights: Vec::new(),
         };
 
-        let line = terminal_line(&theme, Mode::Command, true, true, &view, 0, &view.rows[0]);
+        let line = terminal_line(
+            &theme,
+            Mode::Command,
+            TerminalPane {
+                active: true,
+                dimmed: true,
+                native_cursor: false,
+            },
+            &view,
+            0,
+            &view.rows[0],
+        );
         // A terminal is pane content like any other, so a prompt grays the
         // child's own colours too.
         assert_eq!(line.spans[1].style.fg, Some(theme.jump_text_muted));
         // The caret is rebuilt after the dim and still names the mode.
         assert_eq!(line.spans[0].style.bg, Some(theme.cursor_command));
 
-        let bright = terminal_line(&theme, Mode::Command, true, false, &view, 0, &view.rows[0]);
+        let bright = terminal_line(
+            &theme,
+            Mode::Command,
+            TerminalPane {
+                active: true,
+                dimmed: false,
+                native_cursor: false,
+            },
+            &view,
+            0,
+            &view.rows[0],
+        );
         assert_eq!(
             bright.spans[1].style.fg,
             Some(ratatui::style::Color::Rgb(1, 2, 3))
@@ -9380,6 +9698,7 @@ mod tests {
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             }]),
         });
@@ -9457,6 +9776,7 @@ mod tests {
                     worktree: None,
                     remote: None,
                 }),
+                attachment: None,
                 missing_directory: false,
             }]),
         });
@@ -9764,6 +10084,7 @@ mod tests {
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             }]),
         });
@@ -9858,6 +10179,7 @@ mod tests {
                         worktree: None,
                         remote: None,
                     }),
+                    attachment: None,
                     missing_directory: false,
                 },
                 crate::workspace::WorkspaceRow {
@@ -9886,6 +10208,7 @@ mod tests {
                         worktree: None,
                         remote: None,
                     }),
+                    attachment: None,
                     missing_directory: false,
                 },
             ]),
@@ -9948,6 +10271,7 @@ mod tests {
                     interactive_attached: None,
                     open_buffers: None,
                     git: None,
+                    attachment: None,
                     missing_directory: false,
                 },
                 crate::workspace::WorkspaceRow {
@@ -9972,6 +10296,7 @@ mod tests {
                     interactive_attached: None,
                     open_buffers: None,
                     git: None,
+                    attachment: None,
                     missing_directory: false,
                 },
             ]),
@@ -10527,7 +10852,7 @@ mod tests {
     fn publish_diagnostic(
         app: &mut App,
         path: std::path::PathBuf,
-        diagnostic: lsp_types::Diagnostic,
+        diagnostic: crate::lsp::LspDiagnostic,
     ) {
         let server = crate::lsp::ServerId::new("rust", app.project_root.clone());
         app.diagnostics
@@ -10541,12 +10866,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 4),
                     crate::lsp::LspPosition::new(0, 5),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "unused variable".to_owned(),
                 ..Default::default()
             },
@@ -10596,12 +10921,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 0),
                     crate::lsp::LspPosition::new(0, 1),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "界".repeat(10_000),
                 ..Default::default()
             },
@@ -10643,12 +10968,12 @@ mod tests {
         publish_diagnostic(
             &mut app,
             path,
-            lsp_types::Diagnostic {
+            crate::lsp::LspDiagnostic {
                 range: crate::lsp::LspRange::new(
                     crate::lsp::LspPosition::new(0, 0),
                     crate::lsp::LspPosition::new(0, 1),
                 ),
-                severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+                severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
                 message: "at eof".to_owned(),
                 ..Default::default()
             },
@@ -10850,8 +11175,11 @@ mod tests {
 
     #[test]
     fn standalone_picker_titles_follow_configured_owner_actions() {
-        let mut config = Config::default();
-        config.merge_keys_source("ui: {finder: {toggle-mode: [F9], toggle-preview: [F10]}, file-picker: {toggle-preview: [F11]}}").unwrap();
+        // The Finder and the file picker share the table `picker`.
+        let config: Config = serde_yaml::from_str(
+            "key-tables: {picker: {bind: {Tab: null, F9: toggle-mode, Any-Ctrl-t: null, F10: toggle-preview}}}",
+        )
+        .unwrap();
         let mut app = App::new(config, None).unwrap();
         app.picker = Some(crate::file_picker::FilePicker::new(
             1,
@@ -10867,7 +11195,7 @@ mod tests {
         assert!(!screen.contains("Ctrl-t preview"));
         app.finder = None;
         let screen = rendered(&mut app, 160, 28);
-        assert!(screen.contains("F11 preview"), "{screen}");
+        assert!(screen.contains("F10 preview"), "{screen}");
     }
 
     #[test]

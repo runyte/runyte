@@ -5,12 +5,12 @@ members = ["crates/runyte-native", "crates/runyte-desktop", "crates/runyte-previ
 
 [package]
 name = "runyte"
-version = "0.4.5"
+version = "0.6.0"
 edition = "2024"
 # Edition 2024 needs 1.85; the resolved dependency graph raises the floor to
 # 1.89. Declaring it turns an obscure build failure into a clear message.
 rust-version = "1.89"
-description = "Helix-style modal text editor with file management, persistent terminals, and MCP for AI agents to talk to each other"
+description = "A terminal workspace built around a modal text editor, with file management, persistent terminals, and MCP for AI agents to talk to each other"
 license = "MPL-2.0"
 repository = "https://github.com/runyte/runyte"
 # Left empty while the most useful topic labels are still undecided.
@@ -31,7 +31,8 @@ include = [
     "/docs/**",
     "/contrib/**",
     "/licenses/**",
-    "/logo/ascii/logo.txt",
+    "/resources/key-tables/**",
+    "/resources/logo/ascii/logo.txt",
     "/README.md",
     "/INSTALLATION.md",
     "/LICENSE",
@@ -120,7 +121,6 @@ tree-sitter-xml = "=0.7.0"
 tree-sitter-zig = "=1.1.2"
 unicode-segmentation = "1.13"
 unicode-width = "0.2"
-rusqlite = { version = "0.41.1", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 png = "0.18"
@@ -153,6 +153,12 @@ windows-sys = { version = "0.61", features = [
 [profile.release]
 lto = true
 strip = true
+
+# The unit tests build many keymaps, and unoptimised they take about 40%
+# longer to run. Level 1 costs about a minute on a cold build and nothing on
+# an incremental one. Dependencies and ordinary debug builds are unaffected.
+[profile.test.package.runyte]
+opt-level = 1
 
 [[test]]
 name = "lsp_windows_transport"

@@ -1,0 +1,64 @@
+{
+  "description": "Linux ARM64 GitHub Actions run of benchmarks/verified_keymaps.py and benchmarks/verified_keymap_readiness.py for the Vim-style preset (PR #207). Raw samples are in the sibling *-vim-preset-arm64-*-2026-12-05.json files, copied unmodified from the run's artifacts.",
+  "workflow": ".github/workflows/keymap-benchmark.yml",
+  "workflow_note": "Dispatched on feat/vim-preset-prototype with cases=vim-preset. That readiness case runs only the candidate binary, comparing keys.preset: vim against the candidate's default keys; the baseline was built but not timed.",
+  "run_url": "https://github.com/runyte/runyte/actions/runs/47510196398",
+  "profiles": {
+    "debug": {
+      "baseline": "38dd045a9fb43960f253eb5a6c653228f7aa55b9",
+      "candidate": "fa0529a8d3f8b69452d73071a941727d42fac151",
+      "workflow_sha": "fa0529a8d3f8b69452d73071a941727d42fac151",
+      "run_id": "47510196398",
+      "run_attempt": "1",
+      "profile": "debug",
+      "runs": 10,
+      "cases": [
+        "vim-preset"
+      ],
+      "runner_os": "Linux",
+      "runner_arch": "ARM64",
+      "platform": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+      "machine": "aarch64",
+      "cpus": 4,
+      "load_after": [
+        1.29638671875,
+        1.1865234375,
+        1.11572265625
+      ],
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "binary_sha256": {
+        "baseline-runyte": "089dc85e776e92a3f2f28fbc0e201a2bb0ec6242a2bc351769f1626da8d8f47e",
+        "candidate-config-reload": "92e84585ebdc1e084e554e9ab8c9b5a290c67ff34b657f6e49e9de7835ac1046",
+        "candidate-runyte": "df694066aa56e47dfddd1a0707e89bee12c9402fe5bdb2dddf96178a4674102c"
+      }
+    },
+    "release": {
+      "baseline": "38dd045a9fb43960f253eb5a6c653228f7aa55b9",
+      "candidate": "fa0529a8d3f8b69452d73071a941727d42fac151",
+      "workflow_sha": "fa0529a8d3f8b69452d73071a941727d42fac151",
+      "run_id": "47510196398",
+      "run_attempt": "1",
+      "profile": "release",
+      "runs": 10,
+      "cases": [
+        "vim-preset"
+      ],
+      "runner_os": "Linux",
+      "runner_arch": "ARM64",
+      "platform": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+      "machine": "aarch64",
+      "cpus": 4,
+      "load_after": [
+        1.11279296875,
+        1.564453125,
+        1.33984375
+      ],
+      "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+      "binary_sha256": {
+        "baseline-runyte": "813f4af65cd3bf28051b42cb5f41340b9728b78f1b9e7c11c0702b471025c2b6",
+        "candidate-config-reload": "0a571b1473e42c8fffa37d94967f645525759c6cea0bc58ebd3d15ffea49cd7c",
+        "candidate-runyte": "28c8532bc1afdebed4cb7e6931dba6e1e2896b3b5896f94a7c9f5c808eb81cb4"
+      }
+    }
+  }
+}

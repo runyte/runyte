@@ -173,3 +173,18 @@ fn halfwidth_sound_marks_take_the_cell_the_buffer_gives_them() {
     assert_eq!(clusters("ｶﾞ".chars()).count(), 1);
     assert_eq!(width("ﾞ"), 1);
 }
+
+#[test]
+fn prepend_joins_ascii_and_following_marks() {
+    for source in ["(\u{0600})", "(\u{0600})\u{0301}", "\u{0600}a\u{0301}b"] {
+        assert_eq!(boundaries(source), expected_boundaries(source));
+        let actual: Vec<_> = clusters(source.chars())
+            .map(|cluster| cluster.chars)
+            .collect();
+        let expected: Vec<_> = source
+            .graphemes(true)
+            .map(|cluster| cluster.chars().count())
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}

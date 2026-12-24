@@ -175,10 +175,16 @@ fn agent_text_queues_behind_other_text_and_typing_supersedes_it() {
     assert_eq!(earlier.state(), DeliveryState::Cancelled);
 }
 
-fn wait_until(mut predicate: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+/// Waits for what the child must do. The deadline bounds a hang, not how fast
+/// a loaded machine has to be.
+fn wait_until(output: &Mutex<Vec<u8>>, mut predicate: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !predicate() {
-        assert!(Instant::now() < deadline, "PTY condition timed out");
+        assert!(
+            Instant::now() < deadline,
+            "PTY condition timed out; the child wrote {:?}",
+            String::from_utf8_lossy(&output.lock().unwrap())
+        );
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -192,7 +198,7 @@ fn real_pty_inserts_without_submitting_and_preserves_native_view() {
         Path::new("/tmp"), 40, 10, move |event| {
             if let PtyEvent::Output(bytes) = event { captured.lock().unwrap().extend(bytes); }
         }).unwrap();
-    wait_until(|| {
+    wait_until(&output, || {
         output
             .lock()
             .unwrap()
@@ -208,14 +214,16 @@ fn real_pty_inserts_without_submitting_and_preserves_native_view() {
     let delivery = session
         .queue_agent_text(&Text::new("echo 界").unwrap())
         .unwrap();
-    wait_until(|| delivery.state() == DeliveryState::Delivered);
+    wait_until(&output, || delivery.state() == DeliveryState::Delivered);
     assert_eq!(&*output.lock().unwrap(), b"READY");
     assert!(session.review.is_some());
     assert_eq!(session.revision(), revision);
     assert_eq!(session.unread_activity, attention);
     // Only this independent native input supplies the line terminator.
     assert!(session.pty.as_ref().unwrap().write(b"\n".to_vec()));
-    wait_until(|| String::from_utf8_lossy(&output.lock().unwrap()).contains("SUBMITTED:echo 界"));
+    wait_until(&output, || {
+        String::from_utf8_lossy(&output.lock().unwrap()).contains("SUBMITTED:echo 界")
+    });
 }
 
 #[test]
@@ -236,7 +244,7 @@ fn real_pty_receives_only_generated_paste_framing() {
         },
     )
     .unwrap();
-    wait_until(|| {
+    wait_until(&output, || {
         output
             .lock()
             .unwrap()
@@ -247,9 +255,11 @@ fn real_pty_receives_only_generated_paste_framing() {
         .enqueue_proposal(&Text::new("界 e\u{301}").unwrap(), true)
         .unwrap();
     let expected = "READY\x1b[200~界 e\u{301}\x1b[201~".as_bytes();
-    wait_until(|| output.lock().unwrap().len() >= expected.len());
+    wait_until(&output, || output.lock().unwrap().len() >= expected.len());
     assert_eq!(&*output.lock().unwrap(), expected);
-    assert_eq!(delivery.state(), DeliveryState::Delivered);
+    // The child can echo the bytes before the writer thread has recorded that
+    // it wrote them.
+    wait_until(&output, || delivery.state() == DeliveryState::Delivered);
 }
 
 #[test]

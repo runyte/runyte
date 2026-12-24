@@ -159,6 +159,7 @@ impl PickerItem {
 
 #[derive(Clone, Debug)]
 pub struct ListPicker {
+    id: u64,
     pub title: String,
     pub purpose: ListPurpose,
     /// User-facing verb performed by Enter. Reports deliberately have none.
@@ -239,7 +240,9 @@ impl ListPicker {
         indices
     }
     pub fn new(title: impl Into<String>, items: Vec<PickerItem>) -> Self {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
+            id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             title: title.into(),
             purpose: ListPurpose::Picker,
             primary_action: Some("open".to_owned()),
@@ -256,6 +259,22 @@ impl ListPicker {
             fuzzy: false,
             key_legend: false,
         }
+    }
+
+    /// Tells one opened list from another.
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// This list as a rebuild of `previous` in place, as a status poll
+    /// rebuilds the session manager: the same list to a binding running at
+    /// it and to a prefix typed at it, while its rows stand for the same
+    /// things (`App::list_rows`).
+    pub(crate) fn rebuilding(mut self, previous: Option<&ListPicker>) -> Self {
+        if let Some(previous) = previous {
+            self.id = previous.id;
+        }
+        self
     }
 
     pub fn fuzzy(title: impl Into<String>, items: Vec<PickerItem>) -> Self {
@@ -502,16 +521,24 @@ impl ListPicker {
     }
 
     pub fn up(&mut self) {
+        self.up_by(1);
+    }
+
+    pub fn up_by(&mut self, rows: usize) {
         let count = self.visible_indices().len();
         if count > 0 {
-            self.selected = (self.selected.min(count - 1) + count - 1) % count;
+            self.selected = (self.selected.min(count - 1) + count - rows % count) % count;
         }
     }
 
     pub fn down(&mut self) {
+        self.down_by(1);
+    }
+
+    pub fn down_by(&mut self, rows: usize) {
         let count = self.visible_indices().len();
         if count > 0 {
-            self.selected = (self.selected.min(count - 1) + 1) % count;
+            self.selected = (self.selected.min(count - 1) + rows % count) % count;
         }
     }
 

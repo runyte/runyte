@@ -121,7 +121,9 @@ impl App {
         list.selected = saved.selected.and_then(|selected| visible.iter().position(|index| {
             matches!(self.list_actions.get(list.items[*index].index), Some(ListAction::PluginEntry(id)) if *id == selected)
         })).unwrap_or(0);
+        let list = list.rebuilding(self.list.as_ref().filter(|list| list.title == "Plugins"));
         self.list = Some(list);
+        self.drop_stale_list_pending();
     }
 
     pub(super) fn open_plugin_manager(&mut self) {

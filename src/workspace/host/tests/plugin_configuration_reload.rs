@@ -874,9 +874,8 @@ fn a_keys_section_colliding_with_a_live_plugin_binding_is_refused_on_its_own() {
 
     std::fs::write(
         &path,
-        // The left side names an existing default; the right side is where it
-        // moves to. Open-explorer moves onto the key the plugin holds.
-        "editor:\n  tab_width: 8\nkeys:\n  rebind:\n    Space e: F12\n",
+        // The leader moves onto the key the plugin holds.
+        "editor:\n  tab_width: 8\nkeys:\n  variables:\n    Leader: F12\n",
     )
     .unwrap();
     reload_command(&mut host);
@@ -888,7 +887,9 @@ fn a_keys_section_colliding_with_a_live_plugin_binding_is_refused_on_its_own() {
     assert!(
         host.app.notifications().entries().iter().any(|retained| {
             retained.title == "Key bindings"
-                && retained.body.contains("the keys section was not applied")
+                && retained
+                    .body
+                    .contains("the key configuration was not applied")
         }),
         "the refusal is reported rather than silently dropped"
     );

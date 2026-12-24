@@ -95,14 +95,10 @@ fn provider_reload_choice_snapshot_is_metadata_only_and_physical_enter_is_requir
     assert_eq!(overlay.rows[0].label, "Reload remote text");
     assert!(overlay.message.as_ref().unwrap().contains("Notes 猫"));
     assert!(!format!("{overlay:?}").contains("opaque-never-display"));
-    for input in [
-        InputEvent::Text("do not insert\n".into()),
-        InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::SHIFT)),
-        InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::CONTROL)),
-    ] {
-        app.handle_input(input).unwrap();
-        assert!(app.take_provider_reload_decisions().is_empty());
-    }
+    // D25: a modified Enter answers too, through the same gates.
+    app.handle_input(InputEvent::Text("do not insert\n".into()))
+        .unwrap();
+    assert!(app.take_provider_reload_decisions().is_empty());
     app.handle_replayed_input(InputEvent::Key(KeyStroke::new(
         KeyCode::Enter,
         Modifiers::NONE,
@@ -118,6 +114,32 @@ fn provider_reload_choice_snapshot_is_metadata_only_and_physical_enter_is_requir
     assert!(context.foreground > foreground);
     app.plugin_foreground(&context).unwrap();
     assert_eq!(app.buffers[buffer].to_string(), "local original\n");
+    assert!(app.take_provider_reload_decisions().is_empty());
+}
+
+#[test]
+fn provider_reload_shift_enter_decides_only_through_the_enter_gates() {
+    // D25: the reload question inherits Any-Enter; a modified Enter passes
+    // the same gates as plain Enter.
+    let shift_enter = InputEvent::Key(KeyStroke::new(KeyCode::Enter, Modifiers::SHIFT));
+    let (mut app, _) = fixture(true);
+    let intent = queue(&mut app);
+    show(&mut app, intent);
+    key(&mut app, KeyCode::Up, Modifiers::NONE);
+    assert!(app.input_requires_presented_approval(&shift_enter));
+    app.handle_repeated_input(shift_enter.clone()).unwrap();
+    assert!(app.plugins.provider_reload.is_some());
+    assert!(app.take_provider_reload_decisions().is_empty());
+    app.handle_replayed_input(shift_enter.clone()).unwrap();
+    assert!(app.plugins.provider_reload.is_some());
+    assert!(app.take_provider_reload_decisions().is_empty());
+    app.handle_input(shift_enter).unwrap();
+    assert!(app.plugins.provider_reload.is_none());
+    let mut decisions = app.take_provider_reload_decisions();
+    assert_eq!(decisions.len(), 1);
+    let decision = decisions.pop().unwrap();
+    assert_eq!(decision.choice, Some(ProviderReloadChoice::KeepLocal));
+    assert!(decision.context.is_some());
     assert!(app.take_provider_reload_decisions().is_empty());
 }
 
@@ -522,7 +544,7 @@ fn configured_provider_reload_acceptance_retains_selection_and_fresh_context() {
             configure_reload(
                 &mut app,
                 &format!(
-                    "ui: {{provider-reload: {{accept: [{spelling}], cancel: [F10], next: [F6], previous: [F5]}}}}"
+                    "control-tables: {{question: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, Any-Tab: null, j: null, Any-Down: null, Any-Ctrl-n: null, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, {spelling}: accept, F10: cancel, F6: next, F5: previous}}}}"
                 ),
             );
             let intent = queue(&mut app);
@@ -585,16 +607,20 @@ fn provider_reload_raw_modifier_policies_and_navigation_survive_registry_routing
             let intent = queue(&mut app);
             show(&mut app, intent);
             key(&mut app, code, modifiers);
-            let control = modifiers == Modifiers::CONTROL;
+            // D25: menu's Any- keys; Ctrl-c, Ctrl-n and Ctrl-p ignore other
+            // modifiers, and so do the named keys.
+            let control = modifiers.contains(Modifiers::CONTROL);
             if code == KeyCode::Char('c') && control {
                 assert!(app.plugins.provider_reload.is_none());
             } else {
+                // A Tab with Shift is Shift-Tab, which is BackTab.
                 let expected = if code == KeyCode::BackTab
-                    || (code == KeyCode::Up && modifiers.is_empty())
+                    || (code == KeyCode::Tab && modifiers.contains(Modifiers::SHIFT))
+                    || code == KeyCode::Up
                     || (code == KeyCode::Char('p') && control)
                 {
                     1
-                } else if (matches!(code, KeyCode::Down | KeyCode::Tab) && modifiers.is_empty())
+                } else if matches!(code, KeyCode::Down | KeyCode::Tab)
                     || (code == KeyCode::Char('n') && control)
                 {
                     0
@@ -612,33 +638,16 @@ fn provider_reload_raw_modifier_policies_and_navigation_survive_registry_routing
 }
 
 #[test]
-fn provider_reload_enter_leader_keeps_inherited_repeat_guard_and_explicit_cancel_can_repeat() {
-    let (mut app, _) = fixture(true);
-    app.set_keymap(Arc::new(crate::keymap::Keymap::new(vec![]).unwrap()));
-    configure_reload(&mut app, "leader: Enter");
-    let intent = queue(&mut app);
-    show(&mut app, intent);
-    let input = InputEvent::Key(KeyStroke::plain(KeyCode::Enter));
-    assert!(!app.input_requires_presented_approval(&input));
-    app.handle_repeated_input(input.clone()).unwrap();
-    assert!(app.plugins.provider_reload.is_some());
-    app.handle_input(input.clone()).unwrap();
-    assert!(
-        app.take_provider_reload_decisions()
-            .pop()
-            .unwrap()
-            .choice
-            .is_none()
-    );
-
+fn provider_reload_explicit_cancel_can_repeat() {
     let (mut app, _) = fixture(true);
     configure_reload(
         &mut app,
-        "ui: {provider-reload: {accept: [], cancel: [Enter]}}",
+        "control-tables: {question: {Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, Enter: cancel}}",
     );
     let intent = queue(&mut app);
     show(&mut app, intent);
-    app.handle_repeated_input(input).unwrap();
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+        .unwrap();
     assert!(app.plugins.provider_reload.is_none());
     assert!(
         app.take_provider_reload_decisions()
@@ -654,7 +663,7 @@ fn stale_provider_reload_remapped_acceptance_does_not_approve_a_covering_confirm
     let (mut app, buffer) = fixture(true);
     configure_reload(
         &mut app,
-        "ui: {provider-reload: {accept: [F8]}, confirmation: {accept: [F8]}}",
+        "control-tables: {question: {Any-Enter: null, F8: accept}, confirmation: {Any-Enter: null, F8: accept}}",
     );
     let intent = queue(&mut app);
     show(&mut app, intent);

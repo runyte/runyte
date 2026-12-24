@@ -23,7 +23,7 @@ fn authentication_is_strict_and_does_not_accept_other_messages() {
 }
 
 fn registration() -> serde_json::Value {
-    json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.6.0","name":"Local bridge",
+    json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.7.0","name":"Local bridge",
         "required_features":[FEATURE],"optional_features":[],"commands":[],
         "required_capabilities":["terminal_read"],"optional_capabilities":["editor_context_read"]})
 }
@@ -431,6 +431,10 @@ fn terminal_input_carries_only_its_own_enter_and_enter_needs_a_revision() {
         ),
         ("terminal.input.status", json!({"proposal":"i:1"})),
         ("terminal.input.cancel", json!({"proposal":"i:1"})),
+        (
+            "channel.durable",
+            json!({"credential":"a".repeat(64),"store":"b".repeat(64),"operation":{"action":"resume"}}),
+        ),
     ] {
         assert!(parse_request(&request(method, params)).is_err(), "{method}");
     }
@@ -506,10 +510,19 @@ fn retired_and_grant_only_names_stay_out_of_negotiation() {
         .is_err()
     );
     let mut requested = registration();
-    requested["optional_features"] = json!(["runyte.context.channel.nudge.v1"]);
+    requested["optional_features"] = json!([
+        "runyte.context.channel.nudge.v1",
+        "runyte.context.channel.durable.v1"
+    ]);
     assert!(
         parse_registration(&requested.to_string()).is_ok(),
         "unknown optional features are ignored"
+    );
+    let mut requested = registration();
+    requested["required_features"] = json!([FEATURE, "runyte.context.channel.durable.v1"]);
+    assert_eq!(
+        parse_registration(&requested.to_string()).unwrap_err().code,
+        ErrorCode::Unsupported
     );
     let mut requested = registration();
     requested["optional_features"] = json!([TERMINAL_WRITE_FEATURE]);

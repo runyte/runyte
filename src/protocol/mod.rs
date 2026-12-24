@@ -228,7 +228,13 @@ use crate::workspace::{
 // Version 97 carries compact pane chrome and separator ownership.
 // Version 98 carries experimental focus fading settings.
 // Version 99 carries the optional inactive-pane focus palette.
-pub const VERSION: u32 = 101;
+// Version 102 carries directional cursor-search prompt identity.
+// Version 103 reports the interactive attachment in Health.
+// Version 104 reports media view state, replacing the window's own back step.
+// Version 105 sends an edit's changed rows, revision and titles as editor damage.
+// Version 106 lets a terminal client show the primary caret with its own cursor.
+// Version 107 carries the option keys the window guard keeps from window bindings.
+pub const VERSION: u32 = 107;
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_PATHS: usize = 32;
 pub const MAX_PATH_BYTES: usize = 32 * 1024;
@@ -506,10 +512,16 @@ pub enum ClientRequest {
         path: Vec<u8>,
         delta: i32,
     },
-    MediaBack {
+    /// What the window shows in one media pane, as its zoom and selection
+    /// stand once the host's view request `revision` has been applied.
+    MediaView {
         pane: usize,
         path: Vec<u8>,
         page: usize,
+        revision: u64,
+        zoom: f32,
+        actual_zoom: Option<f32>,
+        selected: bool,
     },
     DismissDocumentPreview {
         pane: usize,
@@ -737,6 +749,7 @@ impl From<CoreCommandOutcome> for CommandOutcome {
 pub enum PromptKind {
     Command,
     Search(SearchMode),
+    CursorSearch { backward: bool },
     TerminalSearch(SearchMode),
     GlobalSearch(SearchMode),
     FilterSelections { keep: bool },
@@ -768,6 +781,7 @@ impl From<CorePromptKind> for PromptKind {
         match value {
             CorePromptKind::Command => Self::Command,
             CorePromptKind::Search(mode) => Self::Search(mode.into()),
+            CorePromptKind::CursorSearch { backward } => Self::CursorSearch { backward },
             CorePromptKind::TerminalSearch(mode) => Self::TerminalSearch(mode.into()),
             CorePromptKind::GlobalSearch(mode) => Self::GlobalSearch(mode.into()),
             CorePromptKind::FilterSelections { keep } => Self::FilterSelections { keep },
@@ -856,9 +870,22 @@ impl ClientRequest {
                 validate_path_bytes(path)?;
                 require(delta.unsigned_abs() <= 10_000, "media delta exceeds limit")
             }
-            Self::MediaBack { path, page, .. } => {
+            Self::MediaView {
+                path,
+                page,
+                zoom,
+                actual_zoom,
+                selected,
+                ..
+            } => {
                 validate_path_bytes(path)?;
-                require((1..=10_000).contains(page), "invalid media page")
+                require((1..=10_000).contains(page), "invalid media page")?;
+                let state = crate::media::ViewState {
+                    zoom: *zoom,
+                    actual_zoom: *actual_zoom,
+                    selected: *selected,
+                };
+                require(state.reportable(), "media zoom is outside the limits")
             }
             Self::DismissDocumentPreview { .. } => Ok(()),
             Self::MediaPages { path, pages } => {
@@ -1088,6 +1115,19 @@ pub enum ClientRole {
     Control,
 }
 
+/// Which attachment a host holds, and whether its window has drawn it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttachmentHealth {
+    /// Equal only for the same attachment, and only while this host runs.
+    pub id: u64,
+    /// A graphical window rather than a terminal client.
+    pub window: bool,
+    /// Whether a window has confirmed one of this attachment's frames with
+    /// [`ClientRequest::FrameDrawn`]. Absent for a terminal client.
+    pub drawn: Option<bool>,
+}
+
 /// Bounded host-owned activity metadata; no countdown or plugin payload.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ActivityLeaseHealth {
@@ -1179,6 +1219,7 @@ pub enum HostResponse {
         path: Vec<u8>,
         page: usize,
         action: frame::MediaAction,
+        revision: u64,
     },
     Welcome {
         protocol: u32,
@@ -1287,6 +1328,9 @@ pub enum HostResponse {
         terminal_line_activity_unix_seconds: Option<u64>,
         unread_terminals: usize,
         terminal_bell: bool,
+        /// The interactive attachment, when there is one.
+        #[serde(default)]
+        attachment: Option<Box<AttachmentHealth>>,
     },
     SessionPreview {
         preview: SessionPreview,
@@ -1639,7 +1683,7 @@ mod tests {
 
     #[test]
     fn protocol_version_and_request_bounds_are_explicit() {
-        assert_eq!(VERSION, 101);
+        assert_eq!(VERSION, 107);
         let oversized_command = ClientRequest::Invoke {
             command: CommandRequest {
                 name: "open".to_owned(),

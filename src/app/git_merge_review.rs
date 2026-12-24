@@ -3,8 +3,9 @@
 //! Native merge review input, details, and bounded semantic snapshots.
 
 use super::git_merges::{ReviewIntent, ReviewPlan};
-use super::{App, EditorCommand, KeyCode, KeyStroke, Modifiers};
+use super::{App, CommandOutcome, EditorCommand, KeyCode, KeyStroke, Modifiers};
 use crate::git::{BaseContent, GitOperation, GitRequestId, MergePreviewOutcome, RevisionFileView};
+use crate::keymap::{Binding, Lookup};
 use crate::snapshot::{
     OverlayAction, OverlayInput, OverlayKind, OverlayLayout, OverlayPurpose, OverlayRow,
     OverlaySnapshot,
@@ -12,10 +13,12 @@ use crate::snapshot::{
 
 pub(super) struct MergeReview {
     pub plan: ReviewPlan,
-    pub origin: Option<super::git_merges::ReviewOrigin>,
+    pub origin: Option<super::git_merges::RequestOrigin>,
     pub focus: usize,
     pub root_scroll: usize,
     pub detail: Option<Vec<String>>,
+    /// The path the details start with, and how many lines of them it takes.
+    detail_path: Option<(String, usize)>,
     pub detail_scroll: usize,
     pub acknowledgment: String,
     pub cursor: usize,
@@ -170,14 +173,15 @@ impl MergeReview {
                         }
                     }
                 };
+                // The path comes last, so that shortening it keeps its file name.
                 let mut rows = vec![format!(
-                    "{} · {}",
-                    crate::git::display_path(&p.path),
+                    "{} {}",
                     if matches!(p.reviewed_content, BaseContent::Absent) {
-                        "reviewed deletion"
+                        "Delete"
                     } else {
-                        "reviewed complete file"
-                    }
+                        "Stage"
+                    },
+                    crate::git::display_path(&p.entry.path)
                 )];
                 let related = p.inventory.related_paths(&p.entry.path);
                 if related.len() > 1 {
@@ -208,6 +212,7 @@ impl MergeReview {
             focus,
             root_scroll: 0,
             detail: None,
+            detail_path: None,
             detail_scroll: 0,
             acknowledgment: String::new(),
             cursor: 0,
@@ -220,6 +225,10 @@ impl MergeReview {
     }
     pub fn input_focused(&self) -> bool {
         self.requires_ack && self.detail.is_none() && self.focus == self.rows.len()
+    }
+    /// Whether activating the focused row approves the review.
+    pub fn approval_focused(&self) -> bool {
+        self.detail.is_none() && self.focus == self.rows.len() + usize::from(self.requires_ack)
     }
     fn display_message(&self) -> String {
         let body = self.detail.as_ref().unwrap_or(&self.rows);
@@ -238,6 +247,46 @@ impl MergeReview {
             self.message.clone()
         }
     }
+    /// Shows `lines` as the details, below the whole path they are about.
+    pub fn show_detail(&mut self, path: Option<String>, mut lines: Vec<String>) {
+        if let Some(path) = &path {
+            lines.insert(0, path.clone());
+        }
+        self.detail = Some(lines);
+        self.detail_path = path.map(|path| (path, 1));
+        self.detail_scroll = 0;
+    }
+    /// Breaks the path of the details into lines of `width` cells. The review
+    /// itself may have to shorten the path, and two files can look alike then.
+    fn wrap_detail_path(&mut self, width: usize) {
+        let (Some(detail), Some((path, taken))) = (&mut self.detail, &mut self.detail_path) else {
+            return;
+        };
+        let mut lines = vec![String::new()];
+        let mut used = 0;
+        for (character, cells) in crate::grapheme::cells(path.chars()) {
+            if used > 0 && used + cells > width {
+                lines.push(String::new());
+                used = 0;
+            }
+            lines.last_mut().unwrap().push(character);
+            used += cells;
+        }
+        if detail[..*taken] != lines {
+            let count = lines.len();
+            detail.splice(..*taken, lines);
+            *taken = count;
+            self.detail_scroll = self.detail_scroll.min(detail.len() - 1);
+        }
+    }
+    /// Where the path of the file being resolved starts in `row`.
+    fn path_start(&self, row: &str) -> Option<usize> {
+        let ReviewPlan::Resolution(plan) = &self.plan else {
+            return None;
+        };
+        row.strip_suffix(&crate::git::display_path(&plan.entry.path))
+            .map(|before| before.chars().count())
+    }
     pub fn approval_available(&self) -> bool {
         self.plan.valid()
             && !self.standalone_details
@@ -252,20 +301,28 @@ impl App {
         let scope = self
             .merge_scope()
             .unwrap_or(crate::keymap::BindingScope::GitMergeReview);
-        self.keymap
-            .bindings_for_scope(super::Mode::Normal, scope)
-            .filter(|binding| {
-                binding.scope == scope
-                    && self.keymap.merge_binding_reachable(
-                        scope,
-                        binding,
-                        self.space_dismisses_input_overlay()
-                            .then_some(self.keymap.leader()),
-                    )
-                    && binding.target == crate::keymap::BindingTarget::Editor(command)
-            })
+        let reachable = || {
+            self.keymap
+                .bindings_for_scope(super::Mode::Normal, scope)
+                .filter(|binding| {
+                    binding.scope == scope && self.keymap.merge_binding_reachable(scope, binding)
+                })
+        };
+        let target = crate::keymap::BindingTarget::Editor(command);
+        let mut bindings = reachable()
+            .filter(|binding| self.merge_binding_action(binding) == Some(target))
+            .collect::<Vec<_>>();
+        if bindings.is_empty() {
+            // Better a key that does more besides, or does it at other times.
+            bindings = reachable()
+                .filter(|binding| binding.can_start_with(command))
+                .collect();
+        }
+        bindings
+            .into_iter()
             .min_by_key(|binding| {
                 (
+                    usize::from(binding.role != crate::keymap::BindingRole::Primary),
                     usize::from(binding.sequence.as_slice().iter().any(|key| {
                         !matches!(key.code, KeyCode::Char(_))
                             || (!key.modifiers.is_empty() && key.modifiers != Modifiers::SHIFT)
@@ -278,12 +335,27 @@ impl App {
     }
 
     pub(super) fn merge_input_route(&self, key: KeyStroke) -> crate::keymap::ui::MergeInput {
-        self.keymap.ui().merge_input(
-            self.merge_scope().unwrap(),
-            key,
-            self.space_dismisses_input_overlay()
-                .then_some(self.keymap.leader()),
-        )
+        self.keymap
+            .ui()
+            .merge_input(self.merge_scope().unwrap(), key)
+    }
+
+    /// The binding `key` would run, after the keys already pressed.
+    pub(super) fn merge_review_binding(&self, key: KeyStroke) -> Option<&Binding> {
+        let scope = self.merge_scope()?;
+        let crate::keymap::ui::MergeInput::Scoped { key, reset } = self.merge_input_route(key)
+        else {
+            return None;
+        };
+        let mut keys = self.merge_ui.keys.clone();
+        if reset {
+            keys.clear();
+        }
+        keys.push(key);
+        match self.keymap.merge_lookup(scope, &keys) {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => Some(binding),
+            Lookup::Prefix(_) | Lookup::NoMatch => None,
+        }
     }
 
     pub(super) fn handle_merge_review_key(&mut self, key: KeyStroke) -> super::Result<()> {
@@ -320,31 +392,53 @@ impl App {
             self.merge_ui.keys.clear();
         }
         self.merge_ui.keys.push(key);
-        let command = match self
-            .keymap
-            .lookup_in(super::Mode::Normal, scope, &self.merge_ui.keys)
-        {
-            crate::keymap::Lookup::Exact(binding)
-            | crate::keymap::Lookup::ExactAndPrefix { exact: binding, .. }
-                if binding.scope == scope =>
-            {
-                let command = match binding.target {
-                    crate::keymap::BindingTarget::Editor(c) => Some(c),
-                    _ => None,
-                };
-                self.merge_ui.keys.clear();
-                command
+        let binding = match self.keymap.merge_lookup(scope, &self.merge_ui.keys) {
+            Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
+                Some(binding.clone())
             }
-            crate::keymap::Lookup::Prefix(_) => None,
-            _ => {
-                self.merge_ui.keys.clear();
-                None
-            }
+            Lookup::Prefix(_) => return Ok(()),
+            Lookup::NoMatch => None,
         };
-        if let Some(command) = command {
-            self.handle_merge_command(command);
+        self.merge_ui.keys.clear();
+        match binding {
+            Some(binding) => {
+                let revision = self.status_revision;
+                let result = self.run_merge_program(&binding);
+                // Until now the message line tells which key asked for the
+                // review. Show what came of this one instead.
+                if self.status_revision != revision {
+                    if self.status_error {
+                        self.report_input_feedback();
+                    } else {
+                        let message = CommandOutcome::Status(self.status.clone());
+                        let keys = binding.sequence.to_string();
+                        self.report_completed_action(&keys, "", message);
+                    }
+                }
+                result
+            }
+            None => Ok(()),
         }
-        Ok(())
+    }
+
+    /// Runs one step of a review binding. Returns whether it is an action of
+    /// the review.
+    pub(super) fn run_merge_step(
+        &mut self,
+        target: crate::keymap::BindingTarget,
+        count: usize,
+    ) -> bool {
+        let crate::keymap::BindingTarget::Editor(command) = target else {
+            return false;
+        };
+        // Both motions stop at the ends.
+        let rows = self.merge_ui.review.as_ref().map_or(0, |review| {
+            review
+                .detail
+                .as_ref()
+                .map_or(review.rows.len() + 2, Vec::len)
+        });
+        (0..count.min(rows.max(1))).all(|_| self.handle_merge_command(command))
     }
 
     pub(super) fn reflow_merge_review(&mut self) {
@@ -357,16 +451,15 @@ impl App {
             width: 80,
             height: 24,
         });
-        let capacity = usize::from(
-            crate::merge_review_layout::merge_review_layout(
-                area,
-                &review.display_message(),
-                review.requires_ack && review.detail.is_none(),
-            )
-            .body
-            .height,
+        let body = crate::merge_review_layout::merge_review_layout(
+            area,
+            &review.display_message(),
+            review.requires_ack && review.detail.is_none(),
         )
-        .clamp(1, 510);
+        .body;
+        // Rows start behind the selection marker.
+        review.wrap_detail_path(usize::from(body.width.saturating_sub(2)));
+        let capacity = usize::from(body.height).clamp(1, 510);
         if review.detail.is_none() && review.focus < review.rows.len() {
             if review.focus < review.root_scroll {
                 review.root_scroll = review.focus;
@@ -436,9 +529,8 @@ impl App {
         };
         if let ReviewPlan::Resolution(plan) = &review.plan {
             let entry = plan.entry.clone();
-            review.detail = Some(vec!["Loading captured index sides…".into()]);
-            review.detail_scroll = 0;
-            self.merge_ui.details_origin = Some(self.review_origin());
+            review.show_detail(None, vec!["Loading captured index sides…".into()]);
+            self.merge_ui.details_origin = Some(self.request_origin());
             self.merge_ui.detail_append_result = false;
             self.merge_ui.details_request = self.request_git(GitOperation::ConflictSides {
                 repository,
@@ -473,9 +565,8 @@ impl App {
         } else {
             return;
         };
-        review.detail = Some(vec!["Loading reviewed change…".into()]);
-        review.detail_scroll = 0;
-        self.merge_ui.details_origin = Some(self.review_origin());
+        review.show_detail(None, vec!["Loading reviewed change…".into()]);
+        self.merge_ui.details_origin = Some(self.request_origin());
         self.merge_ui.details_request = self.request_git(operation);
     }
 
@@ -519,10 +610,10 @@ impl App {
             if self.merge_ui.detail_append_result {
                 review.detail.as_mut().unwrap().extend(lines);
                 self.merge_ui.detail_append_result = false;
+                review.detail_scroll = 0;
             } else {
-                review.detail = Some(lines);
+                review.show_detail(None, lines);
             }
-            review.detail_scroll = 0;
         }
         true
     }
@@ -533,18 +624,30 @@ impl App {
         entry: crate::git::ConflictEntry,
         sides: [BaseContent; 3],
     ) {
-        if request != self.merge_ui.details_request
-            || request.is_none()
-            || self
-                .merge_ui
-                .details_origin
-                .as_ref()
-                .is_none_or(|origin| !origin.matches(self))
-        {
+        if request != self.merge_ui.details_request || request.is_none() {
             return;
         }
         self.merge_ui.details_request = None;
-        let mut lines = vec![crate::git::display_path(&entry.path)];
+        let Some(origin) = self.merge_ui.details_origin.clone() else {
+            return;
+        };
+        if !origin.matches(self) {
+            self.merge_ui.details_origin = None;
+            self.merge_ui.details_inventory = None;
+            self.action_failed(
+                "the originating view changed before the sides were ready; ask for them again",
+            );
+            return;
+        }
+        // Without a review to show them in, the sides open one of their own.
+        if self.merge_ui.review.is_none() && self.answer_would_take_keys(&origin) {
+            self.merge_ui.details_origin = None;
+            self.merge_ui.details_inventory = None;
+            self.report_unopened_review(&origin);
+            return;
+        }
+        let path = Some(crate::git::display_path(&entry.path));
+        let mut lines = Vec::new();
         let captured_inventory = self
             .merge_ui
             .review
@@ -613,13 +716,12 @@ impl App {
                     BaseContent::Text(text) => lines.extend(text.lines().map(str::to_owned)),
                 }
             }
-            review.detail = Some(lines);
-            review.detail_scroll = 0;
+            review.show_detail(path, lines);
         } else if self.merge_ui.inventory.is_some() {
             let mut review = MergeReview::new(ReviewPlan::Sides, false);
             review.title = "Inspect conflict sides".into();
             review.message.clear();
-            review.detail = Some(lines);
+            review.show_detail(path, lines);
             review.standalone_details = true;
             review.origin = self.merge_ui.details_origin.clone();
             self.merge_ui.review = Some(review);
@@ -663,22 +765,28 @@ impl App {
             .enumerate()
             .skip(offset)
             .take(510)
-            .map(|(i, text)| review_row(format!("body:{i}"), text.clone(), true))
+            .map(|(i, text)| {
+                let mut row = review_row(format!("body:{i}"), text.clone(), true);
+                if i == 0 && detail.is_none() {
+                    row.elide_from = review.path_start(text);
+                }
+                row
+            })
             .collect::<Vec<_>>();
         let displayed_body = rows.len();
         rows.push(review_row(
             if detail.is_some() { "back" } else { "approve" },
             if detail.is_some() {
-                format!(
-                    "[{}] Back",
-                    self.review_key_hint(EditorCommand::MergeReviewBack)
+                keyed_label(
+                    &self.review_key_hint(EditorCommand::MergeReviewBack),
+                    "Back",
                 )
             } else {
                 let key = self.review_key_hint(EditorCommand::MergeReviewApprove);
                 if key.eq_ignore_ascii_case("a") {
                     "[A]pprove merge".into()
                 } else {
-                    format!("[{key}] Approve merge")
+                    keyed_label(&key, "Approve merge")
                 }
             },
             detail.is_some() || review.approval_available(),
@@ -687,7 +795,7 @@ impl App {
         let cancel_label = if cancel_key.eq_ignore_ascii_case("c") {
             "[C]ancel merge".into()
         } else {
-            format!("[{cancel_key}] Cancel merge")
+            keyed_label(&cancel_key, "Cancel merge")
         };
         rows.push(review_row("cancel", cancel_label, true));
         let selected = if detail.is_some() {
@@ -735,6 +843,16 @@ impl App {
             preview_title: None,
             preview: None,
         })
+    }
+}
+
+/// A button with its key, or without one while no key runs it: while the branch
+/// name is typed, letters are text and nothing approves.
+fn keyed_label(key: &str, label: &str) -> String {
+    if key.is_empty() {
+        label.into()
+    } else {
+        format!("[{key}] {label}")
     }
 }
 

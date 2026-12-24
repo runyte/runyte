@@ -7,13 +7,13 @@ use unicode_width::UnicodeWidthStr;
 use crate::help_document::{HelpDocument, HelpDocumentWriter, HelpRole};
 use crate::keymap::{Keymap, default_keymap};
 
-const LOGO: &str = include_str!("../logo/ascii/logo.txt");
+const LOGO: &str = include_str!("../resources/logo/ascii/logo.txt");
 const DESCRIPTION: &str = "A fast modal terminal editor for focused work.";
 const HEADING: &str = "Getting around";
 const FIRST_STEPS: &[(&str, &str)] = &[
     (":tutorial", "learn Runyte interactively"),
     (":help", "open the general manual"),
-    ("{binding:Space ?}", "help for the current view"),
+    ("{binding:Space ?}", "help for the current buffer type"),
     ("{binding:Space e}", "explore the active directory"),
     ("{binding:Space n}", "list open buffers and terminals"),
     (
@@ -56,7 +56,11 @@ pub(crate) fn render_document_for(keymap: &Keymap) -> HelpDocument {
     let version = vec![format!("Runyte {}", env!("CARGO_PKG_VERSION"))];
     let description = vec![DESCRIPTION.to_owned()];
     let heading = vec![HEADING.to_owned()];
-    let steps = first_steps(keymap);
+    let shown = first_steps(keymap);
+    let steps = shown
+        .iter()
+        .map(|(_, rendered)| rendered.clone())
+        .collect::<Vec<_>>();
     let blocks = [&logo, &version, &description, &heading, &steps];
     let width = blocks
         .iter()
@@ -81,7 +85,7 @@ pub(crate) fn render_document_for(keymap: &Keymap) -> HelpDocument {
     }
     document.mark_since(0, &version[0], HelpRole::Heading);
     document.mark_since(0, HEADING, HelpRole::Heading);
-    for ((key, _), rendered) in FIRST_STEPS.iter().zip(&steps) {
+    for (key, rendered) in &shown {
         let key = if key.starts_with(':') {
             (*key).to_owned()
         } else {
@@ -99,29 +103,37 @@ pub(crate) fn render_document_for(keymap: &Keymap) -> HelpDocument {
     document.finish()
 }
 
-/// The key table, each key padded to the widest so the separators line up.
-fn first_steps(keymap: &Keymap) -> Vec<String> {
+/// The key table, each key padded to the widest so the separators line up,
+/// with the row each comes from. A row whose keys the keymap leaves unbound
+/// is left out.
+fn first_steps(keymap: &Keymap) -> Vec<(&'static str, String)> {
     let resolved = FIRST_STEPS
         .iter()
-        .map(|(key, description)| {
-            let key = if key.starts_with(':') {
+        .filter_map(|(key, description)| {
+            let resolved = if key.starts_with(':') {
                 (*key).to_owned()
             } else {
-                crate::key_spelling::resolve(key, keymap)
-                    .expect("about key markers must resolve")
-                    .text
+                // Of keys offered side by side, the ones bound.
+                let bound = key
+                    .split(" | ")
+                    .filter_map(|part| crate::key_spelling::resolve_bound(part, keymap))
+                    .collect::<Vec<_>>();
+                if bound.is_empty() {
+                    return None;
+                }
+                bound.join(" | ")
             };
-            (key, *description)
+            Some((*key, resolved, *description))
         })
         .collect::<Vec<_>>();
     let key_width = resolved
         .iter()
-        .map(|(key, _)| key.width())
+        .map(|(_, key, _)| key.width())
         .max()
         .unwrap_or_default();
     resolved
         .into_iter()
-        .map(|(key, description)| format!("{key:<key_width$} · {description}"))
+        .map(|(row, key, description)| (row, format!("{key:<key_width$} · {description}")))
         .collect()
 }
 
@@ -157,16 +169,40 @@ mod tests {
     #[test]
     fn the_buffer_jump_row_follows_the_keymap() {
         let config: crate::config::Config = serde_yaml::from_str(
-            "keys: {bind: {modal-keys: {Alt-o: null, Alt-i: null, F6: jump-forward-buffer}}}",
+            "key-tables: {modal: {bind: {Alt-o: null, Alt-i: null, F6: jump-forward-buffer}}}",
         )
         .unwrap();
         let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let rendered = render_document_for(&compiled.keymap).text().to_owned();
         assert!(
-            rendered.contains("[unbound: jump-backward-buffer] | F6 · move back and forth"),
+            rendered
+                .lines()
+                .any(|line| line.trim_start().starts_with("F6 ")
+                    && line.ends_with(" · move back and forth between buffers")),
             "{rendered}"
         );
+        assert!(!rendered.contains("[unbound"), "{rendered}");
+    }
+
+    /// Under `keys.preset: null` the page shows only what is bound: no row
+    /// for an unbound action.
+    #[test]
+    fn without_a_preset_the_page_shows_only_bound_keys() {
+        let config: crate::config::Config = serde_yaml::from_str(
+            "keys: {preset: null}\nkey-tables:\n  text-normal: {bind: {':': open-command-palette, F1: show-help}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  terminal-typing: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let rendered = render_document_for(&compiled.keymap).text().to_owned();
+        assert!(!rendered.contains("[unbound"), "{rendered}");
+        // Unbound rows are left out; the rows bound stay. (`Ctrl-w` still
+        // begins the window commands of the buffer types this configuration
+        // leaves alone, the help page's among them, so its row stays.)
+        assert!(!rendered.contains("Space"), "{rendered}");
+        assert!(rendered.contains("F1 "), "{rendered}");
+        assert!(rendered.contains(":tutorial"), "{rendered}");
     }
 
     #[test]
@@ -195,7 +231,7 @@ mod tests {
         for row in [
             ":tutorial     · learn Runyte interactively",
             ":help         · open the general manual",
-            "Space ?       · help for the current view",
+            "Space ?       · help for the current buffer type",
             "Space e       · explore the active directory",
             "Space n       · list open buffers and terminals",
             "Space f       · find anything (Tab to switch between files/content)",
@@ -257,7 +293,12 @@ mod tests {
             .lines()
             .find(|line| line.ends_with("quit"))
             .unwrap();
-        let steps = cells(&first_steps(default_keymap()));
+        let steps = cells(
+            &first_steps(default_keymap())
+                .into_iter()
+                .map(|(_, row)| row)
+                .collect::<Vec<_>>(),
+        );
         assert_eq!(
             quit.width() - quit.trim_start().width(),
             (width - steps) / 2

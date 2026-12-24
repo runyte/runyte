@@ -18,7 +18,7 @@ use crate::{
         GitOperation, GitRequestId, GitResponse, GitServiceEvent, GitServiceState, RefreshSpec,
         RepositoryGeneration,
     },
-    git_monitor::GitInvalidation,
+    git_monitor::{GitInvalidation, GitMonitorTarget},
     input::{InputEvent, PointerEvent},
     key_hints::{KeyHintState, key_hint_description, key_hint_keys, key_hint_layout},
     lsp::{LspEvent, LspHandle},
@@ -1313,10 +1313,12 @@ impl WorkspaceHost {
                 .collect();
         }
         let mut overlays = self.app.overlay_snapshots();
-        // A review counts the lines it has shown, so nothing may cover them.
+        // A grant review counts the lines it has shown, and a merge review
+        // reads the next key, so nothing may cover either.
         if let Some(key_hints) = key_hints
             && key_hints.is_visible()
             && !self.app.context_overlay_active()
+            && !self.app.merge_review_reads_keys()
             && let Some(mode) = self.app.key_hint_mode()
         {
             let capabilities = self.app.command_capabilities();
@@ -1756,9 +1758,31 @@ impl WorkspaceHost {
             GitServiceEvent::Progress(_) => None,
         };
         let completed = Self::completed_git_snapshot(&event);
+        let attached = self.app.git_repository().cloned();
+        // A result for a repository the editor has since let go of was
+        // dropped there, whatever its outcome, so it reconciles nothing here
+        // either. Nor does it say anything about the repository attached
+        // now, which must not be marked stale or retried on its account.
+        let detached = match &event {
+            GitServiceEvent::Completed { operation, .. } => operation
+                .repository()
+                .is_some_and(|repository| attached.as_ref() != Some(repository)),
+            GitServiceEvent::Progress(_) => false,
+        };
         self.app.apply_git_service_event(event);
+        if self.app.git_repository() != attached.as_ref() {
+            // What was reconciled and observed describes the repository just
+            // let go of; the one attached now starts uncovered.
+            self.git_reconciled = None;
+            self.last_git_reconciliation = None;
+            self.latest_git_observation = None;
+            self.next_git_retry = None;
+        }
         let pending = completed_id
             .and_then(|id| self.pending_git_refresh.take_if(|pending| pending.id == id));
+        if detached {
+            return;
+        }
         let Some(completed) = completed else {
             if pending.is_some() {
                 self.next_git_retry = Some(Instant::now() + AUTOMATIC_GIT_RETRY_DELAY);
@@ -1842,6 +1866,10 @@ impl WorkspaceHost {
                 self.git_reconciled = None;
                 self.app.mark_git_snapshot_stale();
             }
+        } else if self.app.git_monitor_target().is_some_and(|target| {
+            target == GitMonitorTarget::UnattachedRoot(event.repository.clone())
+        }) {
+            let _ = self.app.request_automatic_git_discovery();
         }
     }
 
@@ -2086,6 +2114,16 @@ mod tests {
             staged_paths: vec![path.clone()],
             ..RefreshSpec::default()
         };
+        // A snapshot applies only to the attached repository.
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(90),
+            operation: GitOperation::Discover {
+                start: root.clone(),
+            },
+            result: Box::new(Ok(GitResponse::Discovered(Some(repository.clone())))),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        }));
         let started_at = Instant::now();
         let mutation = GitMutation::Stage(vec![path.clone()]);
         host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
@@ -2147,10 +2185,237 @@ mod tests {
         assert!(host.git_reconciled.is_none());
     }
 
+    /// `.git` appearing in a project found outside Git starts one silent
+    /// discovery; an invalidation for any other root does not.
+    #[test]
+    fn an_unattached_root_invalidation_starts_discovery_once() {
+        let mut host = host();
+        let (service, operations) = crate::git::GitServiceHandle::recording_for_test();
+        host.app.attach_git_service(service);
+        let initial = operations
+            .recv_timeout(Duration::from_secs(2))
+            .expect("initial discovery");
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(1),
+            operation: initial,
+            result: Box::new(Ok(GitResponse::Discovered(None))),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        }));
+        let root = host.project_root.clone();
+        assert_eq!(
+            host.app.git_monitor_target(),
+            Some(GitMonitorTarget::UnattachedRoot(root.clone()))
+        );
+
+        host.apply_event(HostEvent::GitInvalidation(GitInvalidation {
+            repository: root.join("elsewhere"),
+            observed_at: Instant::now(),
+            overflowed: false,
+        }));
+        assert!(operations.try_recv().is_err());
+
+        for _ in 0..2 {
+            host.apply_event(HostEvent::GitInvalidation(GitInvalidation {
+                repository: root.clone(),
+                observed_at: Instant::now(),
+                overflowed: false,
+            }));
+        }
+        assert!(matches!(
+            operations.recv_timeout(Duration::from_secs(2)).unwrap(),
+            GitOperation::Discover { start } if start == root
+        ));
+        assert!(
+            operations.try_recv().is_err(),
+            "a discovery in flight answers for a second invalidation"
+        );
+        // The watch stays registered while that discovery runs.
+        assert_eq!(
+            host.app.git_monitor_target(),
+            Some(GitMonitorTarget::UnattachedRoot(root))
+        );
+        assert!(!host.git_dirty);
+    }
+
+    /// An automatic refresh of a repository `:git-refresh` has since let go
+    /// of neither reconciles the repository attached now nor marks it stale
+    /// and schedules a retry on its account.
+    #[test]
+    fn a_refresh_of_a_detached_repository_is_discarded() {
+        let mut host = host();
+        let root = host.project_root.clone();
+        let nested = Repository::new(&root);
+        let parent = Repository::new(root.parent().unwrap());
+        host.apply_event(HostEvent::Git(discovered(90, &root, Some(nested.clone()))));
+        let last_success = host.last_git_refresh;
+        host.git_dirty = true;
+        host.pending_git_refresh = Some(PendingAutomaticGitRefresh {
+            id: GitRequestId::from_raw(93),
+            spec: RefreshSpec::default(),
+            fallback: false,
+        });
+
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(93),
+            operation: GitOperation::Refresh {
+                repository: parent.clone(),
+                spec: RefreshSpec::default(),
+            },
+            result: Box::new(Ok(GitResponse::Snapshot(Box::new(RepositorySnapshot {
+                repository: parent,
+                generation: RepositoryGeneration::from_raw(1),
+                started_at: Instant::now(),
+                requested: RefreshSpec::default(),
+                status: RepositoryStatus {
+                    head: Head::Branch("main".to_owned()),
+                    upstream: None,
+                    divergence: Divergence::default(),
+                    files: Vec::new(),
+                },
+                stats: Default::default(),
+                head_oid: Some("a".repeat(40)),
+                staged: Vec::new(),
+                branches: None,
+                staged_diff: None,
+                file_diffs: Vec::new(),
+                worktrees: None,
+                log: None,
+                requested_log_anchors: Vec::new(),
+                reachable_log_anchors: Vec::new(),
+                stashes: None,
+            })))),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        }));
+
+        assert!(host.pending_git_refresh.is_none());
+        assert!(host.git_reconciled.is_none());
+        assert!(host.next_git_retry.is_none());
+        assert_eq!(host.last_git_refresh, last_success);
+        assert_eq!(host.app.git_repository(), Some(&nested));
+    }
+
+    /// A failed automatic refresh of a repository `:git-refresh` has since
+    /// let go of is not retried, and what was reconciled for the old
+    /// repository is not credited to the new one.
+    #[test]
+    fn a_failed_refresh_of_a_detached_repository_is_not_retried() {
+        let mut host = host();
+        let root = host.project_root.clone();
+        let parent = Repository::new(root.parent().unwrap());
+        let nested = Repository::new(&root);
+        host.apply_event(HostEvent::Git(discovered(90, &root, Some(parent.clone()))));
+        host.git_dirty = true;
+        host.git_reconciled = Some(RefreshSpec::default());
+        host.last_git_reconciliation = Some(AppliedGitReconciliation {
+            repository: parent.workdir().to_path_buf(),
+            started_at: Instant::now(),
+            spec: RefreshSpec::default(),
+        });
+        host.pending_git_refresh = Some(PendingAutomaticGitRefresh {
+            id: GitRequestId::from_raw(93),
+            spec: RefreshSpec::default(),
+            fallback: false,
+        });
+
+        host.apply_event(HostEvent::Git(discovered(91, &root, Some(nested.clone()))));
+        assert!(host.git_reconciled.is_none());
+        assert!(host.last_git_reconciliation.is_none());
+
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(93),
+            operation: GitOperation::Refresh {
+                repository: parent,
+                spec: RefreshSpec::default(),
+            },
+            result: Box::new(Err(GitError::Failed {
+                command: "git status".to_owned(),
+                code: Some(128),
+                signal: None,
+                stderr: "not a git repository".to_owned(),
+            })),
+            state: GitServiceState::Failed,
+            coalesced: false,
+        }));
+
+        assert!(host.pending_git_refresh.is_none());
+        assert!(host.next_git_retry.is_none());
+        assert_eq!(host.app.git_repository(), Some(&nested));
+    }
+
+    /// A linked worktree whose `.git` file a `git init` replaced keeps its
+    /// working directory but not its repository: a result for the old one is
+    /// discarded although the two share a workdir.
+    #[test]
+    fn a_detached_repository_is_told_apart_by_more_than_its_workdir() {
+        let mut host = host();
+        let root = host.project_root.clone();
+        let linked = Repository::with_git_dirs(
+            root.clone(),
+            root.parent().unwrap().join("main/.git/worktrees/linked"),
+            root.parent().unwrap().join("main/.git"),
+        );
+        let replaced = Repository::new(&root);
+        assert_eq!(linked.workdir(), replaced.workdir());
+        host.apply_event(HostEvent::Git(discovered(90, &root, Some(linked.clone()))));
+        host.apply_event(HostEvent::Git(discovered(
+            91,
+            &root,
+            Some(replaced.clone()),
+        )));
+        host.git_dirty = true;
+        host.pending_git_refresh = Some(PendingAutomaticGitRefresh {
+            id: GitRequestId::from_raw(93),
+            spec: RefreshSpec::default(),
+            fallback: false,
+        });
+
+        host.apply_event(HostEvent::Git(GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(93),
+            operation: GitOperation::Refresh {
+                repository: linked,
+                spec: RefreshSpec::default(),
+            },
+            result: Box::new(Err(GitError::Failed {
+                command: "git status".to_owned(),
+                code: Some(128),
+                signal: None,
+                stderr: "not a git repository".to_owned(),
+            })),
+            state: GitServiceState::Failed,
+            coalesced: false,
+        }));
+
+        assert!(host.pending_git_refresh.is_none());
+        assert!(host.next_git_retry.is_none());
+    }
+
+    fn discovered(
+        id: u64,
+        start: &std::path::Path,
+        repository: Option<Repository>,
+    ) -> GitServiceEvent {
+        GitServiceEvent::Completed {
+            id: GitRequestId::from_raw(id),
+            operation: GitOperation::Discover {
+                start: start.to_path_buf(),
+            },
+            result: Box::new(Ok(GitResponse::Discovered(repository))),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        }
+    }
+
     #[test]
     fn a_failed_automatic_refresh_does_not_claim_reconciliation() {
         let mut host = host();
         let repository = Repository::new(host.project_root.clone());
+        host.apply_event(HostEvent::Git(discovered(
+            90,
+            &host.project_root,
+            Some(repository.clone()),
+        )));
         let spec = RefreshSpec::default();
         let last_success = host.last_git_refresh;
         host.git_dirty = true;
@@ -2535,11 +2800,9 @@ mod tests {
             row: source.y + 3,
             modifiers: Modifiers::NONE,
         };
-        let section =
-            serde_yaml::from_str("pointer: {scroll-up: [WheelDown], scroll-down: [WheelUp]}")
-                .unwrap();
-        let configured =
-            crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+        let configured = crate::keymap::Keymap::with_pointer_tables(
+            "pointer: {text: {Any-WheelUp: null, Any-WheelDown: null, WheelDown: scroll-up, WheelUp: scroll-down}}",
+        );
         assert!(configured.errors.is_empty());
         host.app_mut().set_keymap(configured.keymap);
         for prepared in [false, true] {
@@ -2580,9 +2843,9 @@ mod tests {
                     .unwrap(),
                 )
                 .unwrap();
-            let section = serde_yaml::from_str("pointer: {pane-move: [RightDrag]}").unwrap();
-            let configured =
-                crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+            let configured = crate::keymap::Keymap::with_pointer_tables(
+                "pointer: {pane: {Alt-LeftDrag: null, RightDrag: pane-move}}",
+            );
             assert!(configured.errors.is_empty());
             host.app_mut().set_keymap(configured.keymap);
             let pane = host.app().active_pane;
@@ -2675,10 +2938,9 @@ mod tests {
                 .unwrap();
                 assert!(host.app().pointer_pane_drag_active());
             }
-            let section =
-                serde_yaml::from_str("pointer: {pane-move: [], pane-extend: []}").unwrap();
-            let configured =
-                crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+            let configured = crate::keymap::Keymap::with_pointer_tables(
+                "pointer: {pane: {Alt-LeftDrag: null, Alt-Shift-LeftDrag: null}}",
+            );
             host.app_mut().set_keymap(configured.keymap);
             let second = host.prepare_frame(geometry());
             if !press_before_reload {
@@ -2956,6 +3218,50 @@ mod tests {
         assert_eq!(overlay.row_offset, 0);
         assert_eq!(overlay.scroll_anchor, Some(0));
         assert!(!overlay.rows.is_empty());
+    }
+
+    /// While typing, a pending prefix shows the hints in the frame, and the
+    /// hint scroll keys scroll them rather than reach the text.
+    #[test]
+    fn a_typing_prefix_shows_its_hints_and_scrolls_them() {
+        let mut host = host();
+        host.app.mode = Mode::Insert;
+        let mut hints = KeyHintState::default();
+        let observe = |host: &WorkspaceHost, hints: &mut KeyHintState, key: KeyStroke| {
+            let mode = host
+                .app
+                .key_hint_mode_for_key(key)
+                .expect("a typing prefix");
+            hints.observe_named(
+                key,
+                mode,
+                host.app.key_binding_scope(),
+                host.app.current_binding_mode(),
+                host.app.keymap(),
+            )
+        };
+        let window = KeyStroke::ctrl('w');
+        assert_eq!(
+            observe(&host, &mut hints, window),
+            crate::key_hints::HintEventResult::Forward
+        );
+        host.app.handle_key(window).unwrap();
+        let frame = host.prepare_frame_with_hints(geometry(), Some(&hints));
+        let overlay = frame
+            .overlays
+            .iter()
+            .find(|overlay| overlay.kind == crate::snapshot::OverlayKind::KeyHints)
+            .expect("the pending prefix shows its hints while typing");
+        assert_eq!(overlay.title, "Keys: Ctrl-w …");
+        assert!(!overlay.rows.is_empty());
+        let text = host.app.active_buffer().text().to_string();
+        assert_eq!(
+            observe(&host, &mut hints, KeyStroke::ctrl('n')),
+            crate::key_hints::HintEventResult::Consumed
+        );
+        assert_eq!(hints.scroll_offset(), 1);
+        assert_eq!(hints.pending().to_string(), "Ctrl-w");
+        assert_eq!(host.app.active_buffer().text().to_string(), text);
     }
 
     #[test]

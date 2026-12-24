@@ -1,0 +1,792 @@
+{
+  "platform": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+  "machine": "aarch64",
+  "profile": "release",
+  "baseline_commit": "3125a4fc7eafe3c8fc2201b698ee1b0db8a393a7",
+  "baseline_sha256": "ed1f5655f791297cb8c1ca78a4a2f20d9fc2b31c3593ef93a86de34d685396c7",
+  "candidate_sha256": "841850d9c86171e98b4151d6a06a42b9a30f1bdd465394a5be9d83beec6cb9b8",
+  "runs": 10,
+  "samples": [
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 0,
+      "load": [
+        1.15966796875,
+        1.66650390625,
+        1.31640625
+      ],
+      "document_visible": 321.3241440000729,
+      "ready_to_edit": 335.6445030001396,
+      "quit": 8.823238000104539
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 0,
+      "load": [
+        1.15966796875,
+        1.66650390625,
+        1.31640625
+      ],
+      "document_visible": 326.1132009999983,
+      "ready_to_edit": 340.5949180000789,
+      "quit": 9.758353000052011
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 0,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 186.75870500010205,
+      "ready_to_edit": 201.04932999993252,
+      "quit": 5.338522000101875
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 1,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 331.447523000179,
+      "ready_to_edit": 342.2332660002212,
+      "quit": 5.532974999823637
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 1,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 191.3209829999687,
+      "ready_to_edit": 202.76161700007833,
+      "quit": 4.769018000160941
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 1,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 322.0990360000542,
+      "ready_to_edit": 332.9015449999133,
+      "quit": 4.706734000137658
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 2,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 325.0208060001114,
+      "ready_to_edit": 335.75168000015765,
+      "quit": 7.706645000098433
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 2,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 326.0754589998669,
+      "ready_to_edit": 340.4350069999964,
+      "quit": 4.742540000052031
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 2,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 190.3735500000039,
+      "ready_to_edit": 201.08680800012735,
+      "quit": 8.666559000175766
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 3,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 328.8349269998889,
+      "ready_to_edit": 340.5180909999217,
+      "quit": 4.819558999997753
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 3,
+      "load": [
+        1.06640625,
+        1.638671875,
+        1.30908203125
+      ],
+      "document_visible": 186.72331399989162,
+      "ready_to_edit": 201.1229380000259,
+      "quit": 6.480793000037011
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 3,
+      "load": [
+        0.98095703125,
+        1.611328125,
+        1.3017578125
+      ],
+      "document_visible": 324.6046579999984,
+      "ready_to_edit": 346.4038470001469,
+      "quit": 8.314352999832408
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 4,
+      "load": [
+        0.98095703125,
+        1.611328125,
+        1.3017578125
+      ],
+      "document_visible": 323.252125999943,
+      "ready_to_edit": 336.9867159999558,
+      "quit": 8.306944999958432
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 4,
+      "load": [
+        0.98095703125,
+        1.611328125,
+        1.3017578125
+      ],
+      "document_visible": 328.8308660000894,
+      "ready_to_edit": 343.2322740000018,
+      "quit": 4.658184000163601
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 4,
+      "load": [
+        0.98095703125,
+        1.611328125,
+        1.3017578125
+      ],
+      "document_visible": 186.89529600010246,
+      "ready_to_edit": 202.46299800010092,
+      "quit": 9.653966000087166
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 5,
+      "load": [
+        0.98095703125,
+        1.611328125,
+        1.3017578125
+      ],
+      "document_visible": 331.07631600000786,
+      "ready_to_edit": 341.94460399999116,
+      "quit": 4.870677000099022
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 5,
+      "load": [
+        0.98095703125,
+        1.611328125,
+        1.3017578125
+      ],
+      "document_visible": 187.40321200016297,
+      "ready_to_edit": 200.42911400014418,
+      "quit": 8.817292999992787
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 5,
+      "load": [
+        0.98095703125,
+        1.611328125,
+        1.3017578125
+      ],
+      "document_visible": 318.8035299999683,
+      "ready_to_edit": 332.7413570000317,
+      "quit": 7.509909999953379
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 6,
+      "load": [
+        0.98095703125,
+        1.611328125,
+        1.3017578125
+      ],
+      "document_visible": 321.290805000217,
+      "ready_to_edit": 335.5553090000285,
+      "quit": 5.801383000061833
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 6,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 339.77859800006627,
+      "ready_to_edit": 350.7798470000125,
+      "quit": 7.332912999800101
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 6,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 188.07301299989376,
+      "ready_to_edit": 201.23311599991212,
+      "quit": 9.831659999917974
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 7,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 327.83331500013446,
+      "ready_to_edit": 341.95930700002464,
+      "quit": 7.543509000015547
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 7,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 188.09226799999124,
+      "ready_to_edit": 201.916140999856,
+      "quit": 7.332649000090896
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 7,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 318.67680099981044,
+      "ready_to_edit": 332.93684999989637,
+      "quit": 8.734691999961797
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 8,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 324.8739890000252,
+      "ready_to_edit": 335.69788299996617,
+      "quit": 9.186586000168973
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 8,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 328.4536279998065,
+      "ready_to_edit": 339.3221429998903,
+      "quit": 7.7075419999346195
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 8,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 187.4135790001219,
+      "ready_to_edit": 201.5514060001351,
+      "quit": 5.998989999852711
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "miss",
+      "round": 9,
+      "load": [
+        0.90234375,
+        1.58447265625,
+        1.29443359375
+      ],
+      "document_visible": 330.87127499993585,
+      "ready_to_edit": 342.46123799994166,
+      "quit": 8.55079799998748
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "hit",
+      "round": 9,
+      "load": [
+        0.91064453125,
+        1.57470703125,
+        1.29248046875
+      ],
+      "document_visible": 186.85239399997045,
+      "ready_to_edit": 201.25462199985122,
+      "quit": 6.755539000096178
+    },
+    {
+      "case": "vim-defaults-off",
+      "kind": "baseline",
+      "round": 9,
+      "load": [
+        0.91064453125,
+        1.57470703125,
+        1.29248046875
+      ],
+      "document_visible": 319.994417000089,
+      "ready_to_edit": 350.7907130001513,
+      "quit": 4.960832000051596
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 0,
+      "load": [
+        0.91064453125,
+        1.57470703125,
+        1.29248046875
+      ],
+      "document_visible": 266.08803099998113,
+      "ready_to_edit": 281.72621400017306,
+      "quit": 9.547469000153797
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 0,
+      "load": [
+        0.91064453125,
+        1.57470703125,
+        1.29248046875
+      ],
+      "document_visible": 274.8269710000386,
+      "ready_to_edit": 285.782313000027,
+      "quit": 9.125197999992452
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 0,
+      "load": [
+        0.91064453125,
+        1.57470703125,
+        1.29248046875
+      ],
+      "document_visible": 136.8347340001037,
+      "ready_to_edit": 149.88054300010845,
+      "quit": 8.37596799988205
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 1,
+      "load": [
+        0.91064453125,
+        1.57470703125,
+        1.29248046875
+      ],
+      "document_visible": 272.6095759999225,
+      "ready_to_edit": 287.6488319998316,
+      "quit": 4.720300999906613
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 1,
+      "load": [
+        0.91064453125,
+        1.57470703125,
+        1.29248046875
+      ],
+      "document_visible": 132.64778600000682,
+      "ready_to_edit": 143.51885299993228,
+      "quit": 4.385145000014745
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 1,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 264.97733399992285,
+      "ready_to_edit": 280.50623499984795,
+      "quit": 4.850806999911583
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 2,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 266.9090540000525,
+      "ready_to_edit": 281.34321700008513,
+      "quit": 10.00069299993811
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 2,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 272.294378999959,
+      "ready_to_edit": 286.52214600015213,
+      "quit": 8.240871999987576
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 2,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 132.91852800011839,
+      "ready_to_edit": 144.49118800007454,
+      "quit": 7.618554999908156
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 3,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 275.8626980000827,
+      "ready_to_edit": 289.27516600015224,
+      "quit": 10.043674000144165
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 3,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 134.12555599984444,
+      "ready_to_edit": 144.90232499997546,
+      "quit": 4.818303999854834
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 3,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 269.44004400002086,
+      "ready_to_edit": 283.70668000002297,
+      "quit": 4.507186999944679
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 4,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 267.41424600004393,
+      "ready_to_edit": 280.37388400002783,
+      "quit": 6.59952399996655
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 4,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 275.2809950000028,
+      "ready_to_edit": 286.8655019999551,
+      "quit": 4.827776000183803
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 4,
+      "load": [
+        0.83740234375,
+        1.54833984375,
+        1.28515625
+      ],
+      "document_visible": 132.82287700008055,
+      "ready_to_edit": 143.7497010001607,
+      "quit": 8.218217000148798
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 5,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 272.27511699993556,
+      "ready_to_edit": 303.4099460001016,
+      "quit": 6.739283999877443
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 5,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 133.3362479999778,
+      "ready_to_edit": 144.7739959999126,
+      "quit": 5.217602000129773
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 5,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 265.4053829999157,
+      "ready_to_edit": 279.7550949999277,
+      "quit": 6.675999999970372
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 6,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 266.5701819998958,
+      "ready_to_edit": 282.2040289997858,
+      "quit": 8.46385900013047
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 6,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 275.31054499991114,
+      "ready_to_edit": 286.2499289999505,
+      "quit": 4.719710000017585
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 6,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 133.53777299994363,
+      "ready_to_edit": 144.37038699998084,
+      "quit": 4.605820000051608
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 7,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 276.3440589999391,
+      "ready_to_edit": 288.1780099999105,
+      "quit": 4.500915000107852
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 7,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 132.7363340001284,
+      "ready_to_edit": 143.51781599998503,
+      "quit": 4.696239999930185
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 7,
+      "load": [
+        0.8505859375,
+        1.5390625,
+        1.283203125
+      ],
+      "document_visible": 288.18690200000674,
+      "ready_to_edit": 302.7447629999642,
+      "quit": 8.348810000143203
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 8,
+      "load": [
+        0.7822265625,
+        1.51318359375,
+        1.27587890625
+      ],
+      "document_visible": 268.4210869999788,
+      "ready_to_edit": 282.7260099998057,
+      "quit": 7.254078999949343
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 8,
+      "load": [
+        0.7822265625,
+        1.51318359375,
+        1.27587890625
+      ],
+      "document_visible": 271.5105610000137,
+      "ready_to_edit": 285.86785700008477,
+      "quit": 6.243032999918796
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 8,
+      "load": [
+        0.7822265625,
+        1.51318359375,
+        1.27587890625
+      ],
+      "document_visible": 132.39641799987112,
+      "ready_to_edit": 144.21830499986754,
+      "quit": 6.898139999975683
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "miss",
+      "round": 9,
+      "load": [
+        0.7822265625,
+        1.51318359375,
+        1.27587890625
+      ],
+      "document_visible": 274.29417999996986,
+      "ready_to_edit": 287.59807200003706,
+      "quit": 4.5877580000706075
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "hit",
+      "round": 9,
+      "load": [
+        0.7822265625,
+        1.51318359375,
+        1.27587890625
+      ],
+      "document_visible": 129.23134799984837,
+      "ready_to_edit": 144.90948200000275,
+      "quit": 7.04363599993485
+    },
+    {
+      "case": "vim-defaults-on",
+      "kind": "baseline",
+      "round": 9,
+      "load": [
+        0.7822265625,
+        1.51318359375,
+        1.27587890625
+      ],
+      "document_visible": 270.1866830000199,
+      "ready_to_edit": 281.0601599999245,
+      "quit": 4.626059999964127
+    }
+  ],
+  "contract": "Launch until a visible edit, subsequently verified by saving exact contents; ordinary CLI binaries, editor mode."
+}

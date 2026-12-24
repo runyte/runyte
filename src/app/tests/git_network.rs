@@ -234,7 +234,7 @@ fn graph_snapshot_roles_and_private_protocol_round_trip_preserve_owned_text() {
 }
 
 #[test]
-fn late_response_does_not_consume_new_request_or_steal_focus_after_motion() {
+fn an_old_response_leaves_the_new_request_alone_and_motion_does_not_stop_it() {
     let (_fixture, mut app) = fixture();
     command(&mut app, "git-network");
     let page = app.network.pages[0].clone();
@@ -242,18 +242,15 @@ fn late_response_does_not_consume_new_request_or_steal_focus_after_motion() {
     app.network.pending = Some(PendingNetwork {
         id: newer,
         page: 0,
-        pane: app.active_pane,
-        binding: app.active().binding_generation,
-        selection: app.active().selection_revision,
-        buffer: app.active().buffer,
         scope: NetworkScope::Head,
         anchor: None,
     });
-    app.apply_network_response(Some(GitRequestId::from_raw(1)), page.clone());
+    let origin = app.request_origin();
+    app.apply_network_response(Some(GitRequestId::from_raw(1)), page.clone(), None);
     assert_eq!(app.network.pending.as_ref().unwrap().id, newer);
     key(&mut app, KeyCode::Char('l'), Modifiers::NONE);
-    app.apply_network_response(Some(newer), page);
-    assert_eq!(app.network.scope, NetworkScope::All);
+    app.apply_network_response(Some(newer), page, Some(origin));
+    assert_eq!(app.network.scope, NetworkScope::Head);
     assert!(app.network.pending.is_none());
 }
 
@@ -271,7 +268,13 @@ fn cached_pages_and_missing_refresh_anchor_restore_safe_page() {
     key(&mut app, KeyCode::Char('p'), Modifiers::CONTROL);
     assert_eq!(app.network.page, 0);
     assert_eq!(app.network.pages[0], first);
-    app.open_network_result(first.clone(), 0, NetworkScope::All, Some("f".repeat(40)));
+    app.open_network_result(
+        first.clone(),
+        0,
+        NetworkScope::All,
+        Some("f".repeat(40)),
+        Some(app.request_origin()),
+    );
     assert_eq!(app.network.page, 0);
     assert_eq!(app.network.pages[0], first);
     // A scope switch publishes the first page without searching for the
@@ -320,6 +323,27 @@ fn detail_return_restores_original_cached_graph_page_after_other_navigation() {
     );
 }
 
+/// The check follows a new snapshot, so its failure is not that of the command
+/// the snapshot was read for.
+#[test]
+fn a_root_check_belongs_to_no_action() {
+    let (_fixture, mut app) = fixture();
+    command(&mut app, "git-network");
+    let (service, operations) = crate::git::GitServiceHandle::recording_for_test();
+    app.attach_git_service(service);
+    while operations.try_recv().is_ok() {}
+    app.git_state.action_origins_mut().clear();
+    app.network.roots_check = None;
+    app.active_action_id = Some(7);
+    app.check_network_roots();
+    assert!(matches!(
+        operations.try_recv().unwrap(),
+        crate::git::GitOperation::NetworkRoots { .. }
+    ));
+    assert!(app.network.roots_check.is_some());
+    assert!(app.git_state.action_origins_mut().is_empty());
+}
+
 #[test]
 fn stale_generation_root_check_and_cancelled_read_release_state_without_publication() {
     let (_fixture, mut app) = fixture();
@@ -349,10 +373,6 @@ fn stale_generation_root_check_and_cancelled_read_release_state_without_publicat
     app.network.pending = Some(PendingNetwork {
         id,
         page: 0,
-        pane: app.active_pane,
-        binding: app.active().binding_generation,
-        selection: app.active().selection_revision,
-        buffer: app.active().buffer,
         scope: NetworkScope::Head,
         anchor: None,
     });
@@ -395,13 +415,25 @@ fn atomic_refresh_retains_at_most_two_bounded_generations() {
         app.network.pages.len() + app.network.loading.as_ref().unwrap().pages.len()
             < 2 * MAX_NETWORK_PAGES
     );
-    app.open_network_result(page.clone(), MAX_NETWORK_PAGES, NetworkScope::All, None);
+    app.open_network_result(
+        page.clone(),
+        MAX_NETWORK_PAGES,
+        NetworkScope::All,
+        None,
+        Some(app.request_origin()),
+    );
     assert_eq!(app.network.pages.len(), MAX_NETWORK_PAGES);
     assert_eq!(
         app.network.loading.as_ref().unwrap().pages.len(),
         MAX_NETWORK_PAGES - 1
     );
-    app.open_network_result(page, MAX_NETWORK_PAGES - 1, NetworkScope::All, None);
+    app.open_network_result(
+        page,
+        MAX_NETWORK_PAGES - 1,
+        NetworkScope::All,
+        None,
+        Some(app.request_origin()),
+    );
     assert!(app.network.loading.is_none());
     assert_eq!(app.network.pages.len(), MAX_NETWORK_PAGES);
     assert_eq!(app.network.page, 0);
@@ -655,7 +687,13 @@ fn refresh_reveals_an_anchor_that_moves_more_than_one_screen() {
     let mut refreshed = page;
     refreshed.rows.rotate_left(1);
     app.active_mut().preserve_scroll = true;
-    app.open_network_result(refreshed, 0, NetworkScope::All, Some(anchor.clone()));
+    app.open_network_result(
+        refreshed,
+        0,
+        NetworkScope::All,
+        Some(anchor.clone()),
+        Some(app.request_origin()),
+    );
     assert_eq!(app.selected_network_oid(), Some(anchor));
     assert!(!app.active().preserve_scroll);
     assert_network_caret_visible(&mut app);

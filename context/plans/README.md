@@ -29,18 +29,33 @@ Current desktop ownership, supported behavior and measurements are recorded in
 [document preview reference](../reference/native-document-preview.md) retaining
 its rendering and asset limits.
 
-Active work:
-
-- [Verified keymap cache](active/PLAN_VERIFIED_KEYMAP_CACHE.md): remember clean
-  flow verification across processes ([#203](https://github.com/runyte/runyte/issues/203)).
-
-Proposed work:
-
-- [Browser panes](proposed/PLAN_BROWSER_PANES.md): a design stub for interactive
-  web pages in native panes, evaluating CEF off-screen rendering, platform
-  portability and browser lifecycle ownership before implementation.
-
 The retained completed records cover:
+
+- [Key tables](completed/PLAN_KEY_TABLES.md): one input-to-action format for
+  keys, controls and the pointer, with key tables, key variables, menu titles,
+  control tables and `pointer` regions in place of `modes`, `keys.bind`,
+  `keys.ui`, `keys.pointer` and `rebind`, for 0.6
+  ([#329](https://github.com/runyte/runyte/issues/329),
+  [PR #335](https://github.com/runyte/runyte/pull/335)). Archived 2026-12-17;
+  duplicate YAML keys ([#337](https://github.com/runyte/runyte/issues/337))
+  and sequences in the desktop controls
+  ([#338](https://github.com/runyte/runyte/issues/338)) remain.
+
+- [Verified keymap cache](completed/PLAN_VERIFIED_KEYMAP_CACHE.md): a bounded
+  per-user marker that lets later processes trust a keymap whose mode flow was
+  verified clean for the same build and configuration
+  ([#203](https://github.com/runyte/runyte/issues/203)). Archived 2026-12-06.
+
+- [Vim-style preset](completed/PLAN_VIM_PRESET.md): the embedded
+  `keys.preset: vim` with Visual-block, exclusive motions, counted edits and
+  Insert commands, verified against Vim in an acceptance table
+  ([#182](https://github.com/runyte/runyte/issues/182)). Archived 2026-12-06;
+  reload timing with the preset was not measured.
+
+- [Floating panes](completed/PLAN_FLOATING_PANES.md): docked or floating
+  placement for every buffer type and terminal, hidden floats, floating
+  terminal cycling, and keyboard move and resize
+  ([#193](https://github.com/runyte/runyte/issues/193)). Archived 2026-12-06.
 
 - [Composable key bindings](completed/PLAN_COMPOSABLE_KEY_BINDINGS.md): atomic
   actions with one descriptor each, bindings as programs in one table keyed by
@@ -56,7 +71,8 @@ The retained completed records cover:
 - [Runyte MCP skill and durable agent channels](completed/PLAN_AGENT_CHANNEL_SKILL_AND_STORAGE.md):
   delivered skill, installer, SQLite foundation and opt-in live trial. Closed
   on 2026-11-26 with remaining user tests and general durable-channel deployment
-  explicitly deferred; nudges were superseded by terminal writes;
+  explicitly deferred; nudges were superseded by terminal writes. The SQLite
+  trial and its storage were removed on 2026-12-08;
 
 - [Terminal and desktop editions](completed/PLAN_EDITIONS_AND_EXTENSIONS.md):
   shared Cargo workspace, desktop helpers, edition packaging and automated
@@ -82,8 +98,7 @@ The retained completed records cover:
   workspace-scoped conversation through `runyte mcp`, with verified participant
   identity, direct messages, unread indicators and the person's read-only view
   ([#29](https://github.com/runyte/runyte/issues/29), item 5). Follow-up work is
-  recorded in the completed MCP skill and durable-channel plan above, with
-  unfinished rollout work deferred;
+  recorded in the completed MCP skill and durable-channel plan above;
 - [Aligned indentation and document overrides](completed/PLAN_INDENTATION_OVERRIDES.md):
   shared per-buffer indentation, aligned Backspace, and configurable language
   and ordered file-pattern overrides through the settings page;

@@ -313,7 +313,6 @@ impl App {
             original_config: self.config.clone(),
             original_theme: self.theme.clone(),
             original_theme_name: self.theme_name.clone(),
-            original_grammar: self.grammar.clone(),
             original_mode: self.mode,
             original_binding_mode: self.binding_mode_name(),
         })));

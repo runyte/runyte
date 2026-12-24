@@ -19,8 +19,25 @@ use crate::command::{CommandCategory, EditorCommand as C};
 pub fn admits(scope: BindingScope, target: BindingTarget) -> bool {
     match target {
         BindingTarget::Editor(command) => admits_command(scope, command),
-        BindingTarget::Colon(_) | BindingTarget::Plugin(_) => true,
+        BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => true,
     }
+}
+
+/// Whether `target` acts on an open merge review.
+pub(crate) fn reviews_merge(target: BindingTarget) -> bool {
+    matches!(
+        target,
+        BindingTarget::Editor(
+            C::MergeReviewApprove
+                | C::MergeReviewCancel
+                | C::MergeReviewBack
+                | C::MergeReviewEnter
+                | C::MergeReviewNext
+                | C::MergeReviewPrevious
+                | C::MergeReviewLeft
+                | C::MergeReviewRight
+        )
+    )
 }
 
 /// Whether `command` does anything in `scope`. Every scope not listed here
@@ -38,6 +55,12 @@ pub fn admits_command(scope: BindingScope, command: C) -> bool {
             | C::TerminalSearchPrevious
     ) {
         return scope == BindingScope::Terminal;
+    }
+    if command == C::MediaSelectionClear {
+        return scope == BindingScope::Media;
+    }
+    if command == C::MediaLeave {
+        return matches!(scope, BindingScope::Media | BindingScope::PdfPages);
     }
     if command == C::DirectoryPaste {
         return scope == BindingScope::Directory;
@@ -75,6 +98,12 @@ fn addresses_text(command: C) -> bool {
         command,
         C::Search
             | C::SearchRegex
+            | C::SearchCursorForward
+            | C::SearchCursorBackward
+            | C::SearchCursorWordForward
+            | C::SearchCursorWordBackward
+            | C::SearchCursorRepeat
+            | C::SearchCursorReverse
             | C::SearchNext
             | C::SearchPrevious
             | C::SearchExtendNext
@@ -91,6 +120,14 @@ fn addresses_text(command: C) -> bool {
             | CommandCategory::Register
             | CommandCategory::Clipboard
     )
+}
+
+/// Actions keys may name in a buffer type though no default key there does.
+pub(super) fn keyless(scope: BindingScope) -> &'static [C] {
+    match scope {
+        BindingScope::Media | BindingScope::PdfPages => &[C::MediaBack],
+        _ => &[],
+    }
 }
 
 /// Text commands an image or PDF answers to. The media handler owns most of
@@ -119,6 +156,8 @@ const MEDIA: &[C] = &[
     C::RecordDefaultMacro,
     C::StopMacroRecording,
     C::ReplayMacro,
+    C::ReplayMacroOrLast,
+    C::ReplayLastMacro,
     C::ReplayDefaultMacro,
     C::ListMacros,
 ];
@@ -132,8 +171,11 @@ const MEDIA_REFUSED_VIEWS: &[C] = &[
     C::PreviewDocument,
 ];
 
-/// What the focused directory tree handles itself.
+/// What the focused directory tree handles itself. Steps that only apply a
+/// count do nothing there, so the rest of their binding decides.
 const TREE: &[C] = &[
+    C::ExtendByCount,
+    C::GotoCountedLine,
     C::ToggleDirectoryTree,
     C::FocusDirectoryTree,
     C::DirectoryTreeUp,
@@ -203,12 +245,14 @@ const TERMINAL: &[C] = &[
     C::CollapseSelection,
     C::CopySelectionDown,
     C::CopySelectionUp,
+    C::ExtendByCount,
     C::ExtendLineAbove,
     C::ExtendLineBelow,
     C::FindNextChar,
     C::FindPreviousChar,
     C::FindTillNextChar,
     C::FindTillPreviousChar,
+    C::GotoCountedLine,
     C::GotoFile,
     C::GotoNextParagraph,
     C::GotoPreviousParagraph,
@@ -227,24 +271,36 @@ const TERMINAL: &[C] = &[
     C::MoveDown,
     C::MoveFileEnd,
     C::MoveFileStart,
+    C::MoveFirstNonBlank,
     C::MoveFirstNonWhitespace,
     C::MoveLeft,
+    C::MoveLeftOnLine,
     C::MoveLineEnd,
+    C::MoveLineEndDown,
     C::MoveLineStart,
     C::MoveLongWordBackward,
     C::MoveLongWordEnd,
+    C::MoveLongWordEndForward,
     C::MoveLongWordForward,
+    C::MoveLongWordOrEmptyRowBackward,
+    C::MoveLongWordOrEmptyRowForward,
     C::MoveRight,
+    C::MoveRightOnLine,
     C::MoveUp,
     C::MoveWordBackward,
     C::MoveWordEnd,
+    C::MoveWordEndForward,
     C::MoveWordForward,
+    C::MoveWordOrEmptyRowBackward,
+    C::MoveWordOrEmptyRowForward,
     C::PageDown,
     C::PageUp,
     C::RecordDefaultMacro,
     C::RecordMacro,
     C::ReplayDefaultMacro,
     C::ReplayMacro,
+    C::ReplayMacroOrLast,
+    C::ReplayLastMacro,
     C::ScrollViewDown,
     C::ScrollViewUp,
     C::SelectAll,

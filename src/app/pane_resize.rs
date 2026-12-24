@@ -8,6 +8,7 @@ use std::{
 
 const FADE_DURATION: Duration = Duration::from_millis(160);
 
+use super::control_input::Surface;
 use super::{App, InputEvent, Layout, Mode, Rect};
 use crate::keymap::ui::{Action, Owner};
 use crate::snapshot::{PaneSnapshot, ResizePaneSnapshot, ResizeSnapshot};
@@ -238,6 +239,36 @@ impl ResizePreview {
         }
         self.feedback = "No valid extension in that direction".into();
     }
+
+    /// What a preview resizes or merges, apart from its draft: the pane or
+    /// the tree, the layout and screen it was opened over, and whether it
+    /// merges. A step changes none of it; a preview that no longer matches
+    /// the live layout closes (`validate_resize_preview`).
+    pub(super) fn identity(&self) -> String {
+        format!(
+            "{} {} {} {:?} {:?}",
+            self.pane, self.merge, self.tree_focused, self.editor, self.original
+        )
+    }
+
+    /// The layout the preview would apply, for tests.
+    #[cfg(test)]
+    pub(super) fn draft_layout(&self) -> Layout {
+        self.draft.layout.clone()
+    }
+
+    /// What the steps of a preview change, for tests.
+    #[cfg(test)]
+    pub(super) fn describe(&self) -> String {
+        format!(
+            "draft={:?} edge={:?} tree={} undo={} feedback={:?}",
+            self.draft.layout,
+            self.draft.edge,
+            self.draft.tree_width,
+            self.history.len(),
+            self.feedback
+        )
+    }
 }
 
 impl App {
@@ -330,7 +361,7 @@ impl App {
         self.reset_program_input();
         self.jump = None;
         self.set_editing_role(Mode::Normal);
-        self.pane_resize = Some(preview);
+        self.set_pane_resize(preview);
     }
 
     pub(super) fn validate_resize_preview(&mut self, editor: Option<Rect>) -> bool {
@@ -356,35 +387,83 @@ impl App {
         valid
     }
 
-    pub(super) fn handle_resize_input(&mut self, input: InputEvent) {
-        if !self.validate_resize_preview(None) {
-            return;
+    /// Pane geometry reads every input while a preview is open: the top of
+    /// the owner stack (`control_input`). A preview the layout or screen no
+    /// longer matches closes before the input is read; this is the one place
+    /// a key's preview is validated, for its every step. A step changes only
+    /// the preview, and the router stops the rest once it closes.
+    pub(super) fn handle_pane_geometry_input(&mut self, input: InputEvent) -> anyhow::Result<()> {
+        if !self.validate_pane_geometry() {
+            self.drop_pending_control();
+            return Ok(());
         }
         let InputEvent::Key(key) = input else {
-            return;
+            return Ok(());
         };
-        let merge = self.pane_resize.as_ref().is_some_and(|p| p.merge);
-        let owner = if merge {
+        if self.route_control_key(Surface::PaneGeometry, key)? {
+            return Ok(());
+        }
+        if let Some(owner) = self.pane_geometry_owner() {
+            self.pane_geometry_step(self.control_lookup(owner, key));
+        }
+        Ok(())
+    }
+
+    /// The table pane geometry reads its keys from now.
+    pub(super) fn pane_geometry_owner(&self) -> Option<Owner> {
+        if let Some(preview) = &self.placement_preview {
+            return Some(if preview.moving() {
+                Owner::PaneMove
+            } else {
+                Owner::PaneResize
+            });
+        }
+        let preview = self.pane_resize.as_ref()?;
+        Some(if preview.merge {
             Owner::PaneMerge
         } else {
             Owner::PaneResize
-        };
-        let Some(action) = self.keymap.ui().lookup(owner, key) else {
+        })
+    }
+
+    /// Closes a preview the layout or screen no longer matches, and says
+    /// whether one is still open.
+    pub(super) fn validate_pane_geometry(&mut self) -> bool {
+        if self.placement_preview.is_some() {
+            self.validate_placement_preview(self.floating.editor);
+            self.placement_preview.is_some()
+        } else {
+            self.validate_resize_preview(None)
+        }
+    }
+
+    /// Runs one action of the open pane geometry preview.
+    pub(super) fn pane_geometry_step(&mut self, action: Option<Action>) {
+        if self.placement_preview.is_some() {
+            self.placement_step(action);
+        } else {
+            self.resize_step(action);
+        }
+    }
+
+    /// Runs one action of the resize or merge preview. The preview's draft
+    /// changes with every step; it stays the same preview.
+    fn resize_step(&mut self, action: Option<Action>) {
+        let (Some(action), Some(merge)) = (action, self.pane_resize.as_ref().map(|p| p.merge))
+        else {
             return;
         };
-        let mut preview = self.pane_resize.take().expect("validated preview");
-        preview.feedback.clear();
-        preview.fade_started = None;
         match action {
             Action::Cancel => {
+                self.pane_resize = None;
                 self.status(if merge {
                     "Merge cancelled"
                 } else {
                     "Resize cancelled"
                 });
-                return;
             }
             Action::Accept => {
+                let preview = self.pane_resize.take().expect("an open preview");
                 let mut survivors = Vec::new();
                 preview.draft.layout.panes(&mut survivors);
                 let mut before = Vec::new();
@@ -406,41 +485,46 @@ impl App {
                 } else {
                     "Pane layout applied"
                 });
-                return;
             }
-            Action::Next | Action::Previous => {
-                let edges = preview.edges();
-                if !edges.is_empty() {
-                    let index = edges
-                        .iter()
-                        .position(|e| Some(*e) == preview.draft.edge)
-                        .unwrap_or(0);
-                    let step = if action == Action::Next {
-                        1
-                    } else {
-                        edges.len() - 1
-                    };
-                    preview.draft.edge = Some(edges[(index + step) % edges.len()]);
+            action => {
+                let preview = self.pane_resize.as_mut().expect("an open preview");
+                preview.feedback.clear();
+                preview.fade_started = None;
+                match action {
+                    Action::Next | Action::Previous => {
+                        let edges = preview.edges();
+                        if !edges.is_empty() {
+                            let index = edges
+                                .iter()
+                                .position(|e| Some(*e) == preview.draft.edge)
+                                .unwrap_or(0);
+                            let step = if action == Action::Next {
+                                1
+                            } else {
+                                edges.len() - 1
+                            };
+                            preview.draft.edge = Some(edges[(index + step) % edges.len()]);
+                        }
+                    }
+                    Action::Back => {
+                        if let Some(draft) = preview.history.pop() {
+                            preview.draft = draft;
+                        } else {
+                            preview.feedback = "Nothing to undo".into();
+                        }
+                    }
+                    Action::MoveLeft => preview.move_edge(ResizeEdge::Left),
+                    Action::MoveRight => preview.move_edge(ResizeEdge::Right),
+                    Action::MoveUp => preview.move_edge(ResizeEdge::Top),
+                    Action::MoveDown => preview.move_edge(ResizeEdge::Bottom),
+                    Action::ExtendLeft => preview.extend(ResizeEdge::Left),
+                    Action::ExtendRight => preview.extend(ResizeEdge::Right),
+                    Action::ExtendUp => preview.extend(ResizeEdge::Top),
+                    Action::ExtendDown => preview.extend(ResizeEdge::Bottom),
+                    _ => {}
                 }
             }
-            Action::Back => {
-                if let Some(draft) = preview.history.pop() {
-                    preview.draft = draft;
-                } else {
-                    preview.feedback = "Nothing to undo".into();
-                }
-            }
-            Action::MoveLeft => preview.move_edge(ResizeEdge::Left),
-            Action::MoveRight => preview.move_edge(ResizeEdge::Right),
-            Action::MoveUp => preview.move_edge(ResizeEdge::Top),
-            Action::MoveDown => preview.move_edge(ResizeEdge::Bottom),
-            Action::ExtendLeft => preview.extend(ResizeEdge::Left),
-            Action::ExtendRight => preview.extend(ResizeEdge::Right),
-            Action::ExtendUp => preview.extend(ResizeEdge::Top),
-            Action::ExtendDown => preview.extend(ResizeEdge::Bottom),
-            _ => {}
         }
-        self.pane_resize = Some(preview);
     }
 
     pub(crate) fn resize_snapshot(&self, panes: &[PaneSnapshot]) -> Option<ResizeSnapshot> {

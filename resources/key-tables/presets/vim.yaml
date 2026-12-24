@@ -1,0 +1,573 @@
+# SPDX-License-Identifier: MPL-2.0
+# The Vim-style preset, selected with `keys.preset: vim`.
+#
+# Vim-style, never Vim-compatible: docs/user-guide/vim-preset.md lists the
+# accepted differences, and tests/vim_prototype.rs checks these keys against
+# Vim's behaviour. This file is ordinary configuration. Its two sections
+# (buffer-types and key-tables) are layered under the person's own, so a property
+# or key they define replaces the preset's. Built-in keys stay on:
+# vim-nav inherits Runyte's shared modal table, so the Leader (Space) and
+# Window (Ctrl-w) menus, Alt-o/Alt-i, Ctrl-s and the multi-cursor keys keep
+# working. Runyte keys that Vim leaves free still work. This preset declares
+# no variables: Leader and Window are the Runyte preset's, and its own g, z,
+# i and a stay literal, as Vim spells them.
+#
+# Every buffer type uses the Vim keys. Text documents use text-normal and
+# text-select, which inherit vim-normal and visual. Each specialized buffer
+# type keeps its own preset mode (directory-normal, directory-tree-normal,
+# help-normal, the Git pages, terminal-normal, markdown-normal, ...), but
+# that mode now inherits vim-normal, and its Select mode inherits visual.
+# The Git lists do so through git-lists and git-lists-visual, which give them
+# one shared table. The buffer type's own keys, such as Enter or - in a
+# directory listing, take precedence over the Vim keys. Insert and Replace are
+# Runyte's own text-insert and text-replace. Every program enters modes by
+# role (normal, select, insert, replace), so a key returns to the current
+# buffer type's mode.
+
+# Normal and Visual share op-motions through use-bindings; Visual also
+# imports op-objects. Operator submodes import those two direct tables without
+# inheriting Runyte's modal keys or any properties from the tables.
+# Specialized buffer types retain their own direct bindings above these
+# Vim tables.
+
+buffer-types:
+  text: {normal: text-normal, select: text-select}
+
+key-tables:
+  # ── Motions. The mode's `motions` property decides whether they move the
+  #    cursor (Normal) or extend the selection (Visual, operators).
+  #
+  # Operators do not inherit Runyte's keys: a stray key cannot run inside d,
+  # and the load-time mode-flow analysis stays within its work bound.
+  op-motions:
+    bind:
+      '*': search-cursor-word-forward
+      '#': search-cursor-word-backward
+      /: search-cursor-forward
+      '?': search-cursor-backward
+      n: search-cursor-repeat
+      N: search-cursor-reverse
+      # h and l stay within the row.
+      h: move-left-on-line
+      j: move-down
+      k: move-up
+      l: move-right-on-line
+      Left: move-left-on-line
+      Down: move-down
+      Up: move-up
+      Right: move-right-on-line
+      # The word motions read words as Vim does and reach the same offset
+      # whether they move the cursor or extend. w, W, b and B stop on empty
+      # rows, which Vim counts as words.
+      w: move-word-or-empty-row-forward
+      W: move-long-word-or-empty-row-forward
+      b: move-word-or-empty-row-backward
+      B: move-long-word-or-empty-row-backward
+      e: move-word-end-forward
+      E: move-long-word-end-forward
+      g e: move-word-end-backward
+      g E: move-long-word-end-backward
+      '0': move-line-start
+      Home: move-line-start
+      ^: move-first-non-blank
+      $: move-line-end-down
+      End: move-line-end-down
+      g g: move-file-start # a count is a line number: 12gg
+      G: move-last-line
+      ";": repeat-find
+      ",": repeat-find-reverse
+      f: find-next-char-on-line
+      t: find-till-next-char-on-line
+      F: find-previous-char-on-line
+      T: find-till-previous-char-on-line
+      '%': match-pair
+      '{': goto-previous-paragraph-boundary
+      '}': goto-next-paragraph-boundary
+      H: goto-window-top
+      M: goto-window-center
+      L: goto-window-bottom
+      Ctrl-d: view-page-down-half
+      Ctrl-u: view-page-up-half
+      Ctrl-f: view-page-down
+      Ctrl-b: view-page-up
+
+  # ── Text objects, for Visual and the operators.
+  op-objects:
+    inherits: op-motions
+    bind:
+      i t: select-inside-tag
+      a t: select-around-tag
+      i w: select-inside-word
+      a w: select-around-word-keep-indent
+      i W: select-inside-long-word
+      a W: select-around-long-word-keep-indent
+      i p: select-inside-paragraph
+      a p: select-around-paragraph
+      i (: select-inside-parentheses
+      i ): select-inside-parentheses
+      i b: select-inside-parentheses
+      a (: select-around-parentheses
+      a ): select-around-parentheses
+      a b: select-around-parentheses
+      'i {': select-inside-braces
+      'i }': select-inside-braces
+      i B: select-inside-braces
+      'a {': select-around-braces
+      'a }': select-around-braces
+      a B: select-around-braces
+      i [: select-inside-square-brackets
+      i ]: select-inside-square-brackets
+      a [: select-around-square-brackets
+      a ]: select-around-square-brackets
+      i <: select-inside-angle-brackets
+      i >: select-inside-angle-brackets
+      a <: select-around-angle-brackets
+      a >: select-around-angle-brackets
+      'i "': select-inside-double-quotes
+      'a "': select-around-double-quotes
+      "i '": select-inside-single-quotes
+      "a '": select-around-single-quotes
+      i `: select-inside-backticks
+      a `: select-around-backticks
+
+  # ── Normal and Visual mode. A count is the row to go to.
+  #
+  # A final line break ends the last row; commands do not move past it.
+  vim-nav:
+    inherits: modal
+    use-bindings: [op-motions]
+    stop-at-final-line-break: true
+    bind:
+      z z: [goto-counted-line, view-align-center]
+      z t: [goto-counted-line, view-align-top]
+      z b: [goto-counted-line, view-align-bottom]
+  vim-visual-base:
+    inherits: vim-nav
+    bind:
+      i: null # Runyte's i and a would block the i- and a-prefixes
+      a: null
+  vim-visual-objects: {inherits: vim-visual-base, use-bindings: [op-objects]}
+
+  # ── Normal mode.
+  vim-normal:
+    inherits: vim-nav
+    motions: move
+    display-name: NORMAL
+    bind:
+      ":": open-command-palette
+      # Esc also drops extra cursors.
+      Esc: [selection-keep-primary, selection-collapse]
+      # C changes to line end; keep a paired key for adding a cursor below.
+      Alt-c: selection-copy-down
+
+      # Entering Insert and Replace
+      i: {action: insert-counted, arg: before}
+      a: {action: insert-counted, arg: after}
+      I: {action: insert-counted, arg: line-start}
+      A: {action: insert-counted, arg: line-end}
+      o: {action: insert-counted, arg: below}
+      O: {action: insert-counted, arg: above}
+      R: [{action: mode-enter, arg: replace}, selection-collapse-head]
+
+      # Operators: enter a pending submode and carry the count and register
+      # to the motion, so 2d3w deletes six words and "add cuts into a.
+      d: {action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}
+      c: {action: mode-enter, arg: change-pending, keep-count: true, keep-register: true}
+      y: {action: mode-enter, arg: yank-pending, keep-count: true, keep-register: true}
+      '=': {action: mode-enter, arg: reindent-pending, keep-count: true, keep-register: true}
+      '>': {action: mode-enter, arg: indent-pending, keep-count: true, keep-register: true}
+      '<': {action: mode-enter, arg: unindent-pending, keep-count: true, keep-register: true}
+      g ~: {action: mode-enter, arg: case-pending, keep-count: true, keep-register: true}
+      g u: {action: mode-enter, arg: lowercase-pending, keep-count: true}
+      g U: {action: mode-enter, arg: uppercase-pending, keep-count: true}
+
+      # Single-key edits
+      x: cut-characters
+      X: [{action: move-left-on-line, extend: true, exclusive: true}, {action: cut-selection, continue-on-failure: true}, selection-collapse]
+      s: [cut-characters-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+      S:
+        - select-lines-for-operator
+        - {action: cut-selection-or-lines-for-change, continue-on-failure: true}
+        - selection-collapse-start
+        - {action: mode-enter, arg: insert}
+      # The second step takes the row's last character, or nothing on an
+      # empty row. With a count, D may take whole rows.
+      D:
+        - {action: move-line-end-down, extend: true}
+        - {action: move-right-on-line, extend: true, exclusive: true, count: none}
+        - select-lines-for-delete
+        - if: selection-linewise
+          then: [{action: cut-selection, continue-on-failure: true}, selection-collapse-start, move-first-non-blank]
+          else: [{action: cut-selection, continue-on-failure: true}, selection-collapse-start]
+      C:
+        - {action: move-line-end-down, extend: true}
+        - {action: move-right-on-line, extend: true, exclusive: true, count: none}
+        - {action: cut-selection-for-change, continue-on-failure: true}
+        - selection-collapse-start
+        - {action: mode-enter, arg: insert}
+      Y: yank-lines
+      r: replace-characters
+      J: join-lines-down
+      '~': toggle-case-characters
+      p: [paste-after, selection-collapse, move-to-pasted-text]
+      P: [paste-before, selection-collapse, move-to-pasted-text]
+      u: [undo, move-to-undone-change]
+      Ctrl-r: [redo, move-to-undone-change]
+      '.': repeat-last-change-command
+      '"': {action: register-select, keep-count: true}
+      # Numbers: decimal, 0x hexadecimal and 0b binary, as nrformats=bin,hex.
+      Ctrl-a: number-increment
+      Ctrl-x: number-decrement
+
+      # Visual
+      v: [{action: mode-enter, arg: select}, extend-by-count]
+      V: [{action: mode-enter, arg: visual-line}, extend-by-count]
+      Ctrl-v: [{action: mode-enter, arg: visual-block}, extend-by-count]
+      g v: select-last-visual
+      g i: insert-at-last-insert
+
+      # Directional cursor search keeps the active editing mode.
+      /: search-cursor-forward
+      '?': search-cursor-backward
+      n: search-cursor-repeat
+      N: search-cursor-reverse
+      '*': search-cursor-word-forward
+      '#': search-cursor-word-backward
+
+      # Macros: q starts recording into a register, or stops a recording.
+      q:
+        if: recording-macro
+        then: [macro-stop-recording]
+        else: [macro-record]
+      '@': macro-replay-or-last
+
+      # Scrolling and jumps
+      Ctrl-e: view-scroll-down
+      Ctrl-y: view-scroll-up
+      Ctrl-o: jump-backward
+      g d: goto-definition
+      g r: goto-references
+      Z Z: write-quit
+      Z Q: quit
+
+  # ── Visual. Motions extend; the operators act at once.
+  #
+  # A selection that ends on an empty row takes its line break, as in Vim.
+  # Cancelling `:` or another prompt leaves a caret, so the next command cannot
+  # act on what was selected.
+  visual:
+    inherits: vim-visual-objects
+    motions: extend
+    include-empty-row-break: true
+    collapse-on-prompt-cancel: true
+    escape-runs-after-count: true
+    display-name: VISUAL
+    bind:
+      Esc: [selection-keep-primary, selection-collapse, {action: mode-enter, arg: normal}]
+      v: [selection-collapse, {action: mode-enter, arg: normal}]
+      V: {action: mode-enter, arg: visual-line}
+      Ctrl-v: {action: mode-enter, arg: visual-block}
+      o: selection-flip
+      d: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+      x: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse]
+      c: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+      s: [cut-selection-or-lines-for-change, {action: mode-enter, arg: insert}, selection-collapse-start]
+      y: [yank, {action: mode-enter, arg: normal}, selection-collapse-start]
+      '=': [{action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start, move-first-non-blank]
+      '>': [{action: indent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start, move-first-non-blank]
+      '<': [{action: unindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start, move-first-non-blank]
+      '~': [{action: toggle-case, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+      u: [{action: lowercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+      U: [{action: uppercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start]
+      J: [{action: join-lines-down, count: none}, {action: mode-enter, arg: normal}, selection-collapse]
+      r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start]
+      p: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse, move-to-pasted-text]
+      P: [replace-with-register, {action: mode-enter, arg: normal}, selection-collapse, move-to-pasted-text]
+      '"': {action: register-select, keep-count: true}
+      Ctrl-a: [number-increment, {action: mode-enter, arg: normal}, selection-collapse]
+      Ctrl-x: [number-decrement, {action: mode-enter, arg: normal}, selection-collapse]
+      g Ctrl-a: [number-increment-progressive, {action: mode-enter, arg: normal}, selection-collapse]
+      g Ctrl-x: [number-decrement-progressive, {action: mode-enter, arg: normal}, selection-collapse]
+  visual-line:
+    inherits: text-select
+    selection-extent: linewise
+    display-name: V-LINE
+    bind:
+      # Leave the mode first: while in it, even a caret selects its whole row.
+      Esc: [selection-keep-primary, {action: mode-enter, arg: normal}, selection-collapse]
+      v: {action: mode-enter, arg: select}
+      V: [{action: mode-enter, arg: normal}, selection-collapse]
+      Ctrl-\: [{action: mode-enter, arg: normal}, selection-collapse]
+      Ctrl-4: [{action: mode-enter, arg: normal}, selection-collapse]
+      d: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse, move-first-non-blank]
+      x: [{action: cut-selection, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse, move-first-non-blank]
+      # Vim leaves the cursor in the first row's first column, or in its own
+      # place when it is in a row above the one Visual started in. After the
+      # flip the head is where Visual started, and goes to that row's start.
+      y: [yank, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      Y: [yank, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      '~': [{action: toggle-case, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      u: [{action: lowercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      U: [{action: uppercase, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-flip, {action: move-line-start, extend: true}, selection-collapse-start]
+      # Here it is always the first column.
+      r: [replace-char, {action: mode-enter, arg: normal}, selection-collapse-start, move-line-start]
+
+  # ── Visual-block. Motions move the active corner of a rectangle of
+  #    display columns; the edits read that rectangle, including short rows,
+  #    straddled tabs and the ragged edge $ leaves.
+  visual-block:
+    inherits: text-select
+    selection-extent: block
+    display-name: V-BLOCK
+    bind:
+      Esc: [{action: mode-enter, arg: normal}, selection-collapse]
+      Ctrl-v: [{action: mode-enter, arg: normal}, selection-collapse]
+      v: {action: mode-enter, arg: select}
+      V: {action: mode-enter, arg: visual-line}
+      o: block-switch-corner
+      O: block-switch-corner-horizontal
+      d: block-cut
+      x: block-cut
+      D: [block-extend-line-end, block-cut]
+      c: block-change
+      s: block-change
+      C: [block-extend-line-end, block-change]
+      y: block-yank
+      p: block-put
+      P: block-put
+      r: block-replace
+      I: block-insert
+      A: block-append
+      '~': block-toggle-case
+      u: block-lowercase
+      U: block-uppercase
+      '>': block-indent
+      '<': block-unindent
+      J: [{action: mode-enter, arg: select}, {action: join-lines-down, count: none}, {action: mode-enter, arg: normal}, selection-collapse]
+      '=': [{action: mode-enter, arg: visual-line}, {action: reindent, continue-on-failure: true}, {action: mode-enter, arg: normal}, selection-collapse-start, move-first-non-blank]
+
+  # ── Operator-pending. j, k, G and gg are linewise under an operator, so
+  #    dj deletes two whole lines and dG deletes to the end of the file.
+  #
+  #    Exclusive motions omit the higher endpoint when extending for an
+  #    operator. Visual keeps its ordinary inclusive motion table.
+  #
+  # An operator whose edit is refused still goes back to Normal and collapses
+  # its operand: rows left selected would be taken by the next command. That is
+  # what continue-on-failure on an edit does, here and in Visual.
+  operator-pending:
+    use-bindings: [op-motions, op-objects]
+    motions: extend
+    leave-on-failure: true
+    stop-at-final-line-break: true
+    bind:
+      '*': {action: search-cursor-word-forward, exclusive: true}
+      '#': {action: search-cursor-word-backward, exclusive: true}
+      /: {action: search-cursor-forward, exclusive: true}
+      '?': {action: search-cursor-backward, exclusive: true}
+      n: {action: search-cursor-repeat, exclusive: true}
+      N: {action: search-cursor-reverse, exclusive: true}
+      # A j or k that cannot leave its row fails, and so does a doubled
+      # operator with a count on the last row.
+      j: select-lines-down-for-operator
+      k: select-lines-up-for-operator
+      Down: select-lines-down-for-operator
+      Up: select-lines-up-for-operator
+      # Here select-lines-for-operator only widens the motion's range to whole
+      # rows, as it does with no count.
+      G: [{action: move-last-line, extend: true}, {action: select-lines-for-operator, count: none}]
+      g g: [{action: move-file-start, extend: true}, {action: select-lines-for-operator, count: none}]
+      H: [{action: goto-window-top, extend: true}, {action: select-lines-for-operator, count: none}]
+      M: [{action: goto-window-center, extend: true}, {action: select-lines-for-operator, count: none}]
+      L: [{action: goto-window-bottom, extend: true}, {action: select-lines-for-operator, count: none}]
+      ";": {action: repeat-find, exclusive: backward}
+      ",": {action: repeat-find-reverse, exclusive: backward}
+      # An h or l that cannot move is an empty operand: dh at a row's first
+      # column deletes nothing, and ch there enters Insert.
+      h: {action: move-left-on-line, exclusive: true}
+      l: {action: move-right-on-line, exclusive: true}
+      Left: {action: move-left-on-line, exclusive: true}
+      Right: {action: move-right-on-line, exclusive: true}
+      b: {action: move-word-or-empty-row-backward, exclusive: true}
+      B: {action: move-long-word-or-empty-row-backward, exclusive: true}
+      # 0 and ^ are empty operands too when they cannot move. $ takes the
+      # row's last character, or nothing on an empty row.
+      '0': {action: move-line-start, exclusive: true}
+      Home: {action: move-line-start, exclusive: true}
+      ^: {action: move-first-non-blank, exclusive: true}
+      $: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}]
+      End: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}]
+      F: {action: find-previous-char-on-line, exclusive: true}
+      T: {action: find-till-previous-char-on-line, exclusive: true}
+      # An operator's last w stops at the end of its row, as in Vim.
+      w: select-word-for-operator
+      W: select-long-word-for-operator
+  delete-pending:
+    inherits: operator-pending
+    display-name: d
+    # A cut of whole rows leaves the cursor on the first non-blank of the row
+    # that takes their place.
+    after-each:
+      - if: selection-linewise
+        then: [{action: cut-selection, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}, move-first-non-blank]
+        else: [{action: cut-selection, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}]
+    bind:
+      d: select-lines-for-operator
+      # A count takes rows below, whole when only blanks would be left on them.
+      $: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}, select-lines-for-delete]
+      End: [move-line-end-down, {action: move-right-on-line, exclusive: true, count: none}, select-lines-for-delete]
+      # As above, and a delete from indentation that leaves only blanks
+      # after it deletes whole rows.
+      w: select-word-for-delete
+      W: select-long-word-for-delete
+  change-pending:
+    inherits: operator-pending
+    display-name: c
+    after-each: [{action: cut-selection-or-lines-for-change, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: insert}]
+    bind:
+      c: select-lines-for-operator
+      # On a word, include its end; on whitespace, stop before the next word.
+      w: select-word-for-change
+      W: select-long-word-for-change
+  yank-pending:
+    inherits: operator-pending
+    display-name: y
+    # Vim leaves the cursor at the start of what was yanked. For rows that is
+    # where the motion reached or began, not the first column.
+    after-each: [yank, selection-collapse-start, {action: mode-enter, arg: normal}]
+    bind:
+      y: select-lines-for-operator
+  reindent-pending:
+    inherits: operator-pending
+    display-name: =
+    after-each: [{action: reindent, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}, move-first-non-blank]
+    bind:
+      "=": select-lines-for-operator
+  # A count is the motion's or object's, so a shift by an operator is one level
+  # even when the operand ignores it: 2>ip. Visual's count is the levels: V2>.
+  indent-pending:
+    inherits: operator-pending
+    display-name: '>'
+    after-each: [{action: indent, count: none, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}, move-first-non-blank]
+    bind:
+      '>': select-lines-for-operator
+  unindent-pending:
+    inherits: operator-pending
+    display-name: '<'
+    after-each: [{action: unindent, count: none, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}, move-first-non-blank]
+    bind:
+      '<': select-lines-for-operator
+  # A doubled case change starts where Vim's _ motion does. That step fails as
+  # select-lines-for-operator would, before anything is selected.
+  lowercase-pending:
+    inherits: operator-pending
+    display-name: gu
+    after-each: [{action: lowercase, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}]
+    bind:
+      u: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+      g u: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+  uppercase-pending:
+    inherits: operator-pending
+    display-name: gU
+    after-each: [{action: uppercase, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}]
+    bind:
+      U: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+      g U: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+  case-pending:
+    inherits: operator-pending
+    display-name: g~
+    after-each: [{action: toggle-case, continue-on-failure: true}, selection-collapse-start, {action: mode-enter, arg: normal}]
+    bind:
+      '~': [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+      g ~: [move-first-non-blank-down, {action: select-lines-for-operator, count: none}]
+
+  # ── The text buffer type's Normal and Select modes add no keys: a key
+  #    bound in text-normal or text-select works in text and Markdown under
+  #    either preset. V-LINE and V-BLOCK inherit text-select, so a key bound
+  #    there works in every Visual mode. These two are layered over the
+  #    Runyte preset's tables of the same name, which therefore have no keys:
+  #    a key added there would reach Vim's text too.
+  text-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  text-select: {inherits: visual, display-name: VISUAL}
+
+  # ── The directory tree keeps its own d, v, hjkl, gg and G. It cannot
+  #    extend a selection or run an operator, so these Vim keys are removed.
+  directory-tree-normal:
+    inherits: vim-normal
+    motions: move
+    display-name: NORMAL
+    bind:
+      c: null
+      y: null
+      '>': null
+      '<': null
+      g ~: null
+      X: null
+      D: null
+      C: null
+      Y: null
+
+  # ── Insert. The local Ctrl-w leaf replaces the inherited window menu.
+  text-insert:
+    display-name: INSERT
+    insert-exit-previous: true
+    bind:
+      Ctrl-w: delete-word-backward
+      Ctrl-n: trigger-completion
+      Ctrl-r: insert-register
+      Ctrl-t: indent
+      Ctrl-d: unindent
+      Ctrl-o: {action: mode-enter, arg: normal, temporary: command}
+  text-replace: {display-name: REPLACE}
+
+  # A person's keys for every Git list go in git-lists, which has
+  # none here. Visual doesn't inherit Normal, so it borrows that one table.
+  git-lists: {inherits: vim-normal}
+  git-lists-visual: {inherits: visual, use-bindings: [git-lists]}
+
+  # Specialized buffer types: Vim keys underneath their own.
+  # Markdown inherits text, as in the Runyte preset.
+  markdown-normal: {inherits: text-normal, motions: move, display-name: NORMAL}
+  git-conflict-markdown-normal: {inherits: markdown-normal, motions: move, display-name: NORMAL}
+  directory-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  settings-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  git-status-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-branches-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-conflicts-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-conflict-file-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  git-worktrees-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-comparison-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-revision-diff-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  git-log-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-network-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-blame-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  git-stash-normal: {inherits: git-lists, motions: move, display-name: NORMAL}
+  workspace-search-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  help-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  commit-message-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  diff-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  terminal-normal: {inherits: vim-normal, motions: move, display-name: NORMAL}
+  markdown-select: {inherits: text-select, display-name: VISUAL}
+  directory-select: {inherits: visual, display-name: VISUAL}
+  directory-tree-select: {inherits: visual, display-name: VISUAL}
+  settings-select: {inherits: visual, display-name: VISUAL}
+  git-status-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-branches-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-conflicts-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-conflict-file-select: {inherits: visual, display-name: VISUAL}
+  git-worktrees-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-comparison-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-revision-diff-select: {inherits: visual, display-name: VISUAL}
+  git-log-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-network-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-blame-select: {inherits: git-lists-visual, display-name: VISUAL}
+  git-stash-select: {inherits: git-lists-visual, display-name: VISUAL}
+  workspace-search-select: {inherits: visual, display-name: VISUAL}
+  help-select: {inherits: visual, display-name: VISUAL}
+  commit-message-select: {inherits: visual, display-name: VISUAL}
+  diff-select: {inherits: visual, display-name: VISUAL}
+  terminal-select: {inherits: visual, display-name: VISUAL}
+  git-conflict-markdown-select: {inherits: text-select, display-name: VISUAL}
+
+# ── Accepted differences are listed in docs/user-guide/vim-preset.md. Named
+#    marks (m, ', `) are one of them; gv and gi use marks the buffer keeps.

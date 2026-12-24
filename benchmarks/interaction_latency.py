@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import platform
 from pathlib import Path
 import shutil
@@ -116,7 +117,35 @@ def drm_devices(pid):
     return sorted(fields)
 
 
-def measure_case(display, binary, mode, side, samples, spacing, paint_timing, full_width_text_rows=False):
+def refresh_offset(offsets, index):
+    """Milliseconds from a triggered terminal refresh to the keys of one pair.
+
+    Every other pair has no refresh, so both kinds of sample share one process
+    and whatever drifts in it.
+    """
+    if not offsets or index % 2:
+        return None
+    return offsets[index // 2 % len(offsets)]
+
+
+TICKER_FRAME = ("    sys.stdout.write('\\x1b[H' + ''.join("
+                "(f'{tick:08d} ' * 6) + '\\r\\n' for _ in range(30)))\n"
+                "    sys.stdout.flush()\n")
+TIMED_TICKER = ("import sys, time\n"
+                "for tick in range(3600):\n"
+                + TICKER_FRAME +
+                "    time.sleep(1)\n")
+# Draws one frame, then one more for each byte written to the fixture's FIFO.
+TRIGGERED_TICKER = ("import itertools, sys\n"
+                    "trigger = open('refresh', 'rb', buffering=0)\n"
+                    "for tick in itertools.count():\n"
+                    + TICKER_FRAME +
+                    "    if not trigger.read(1):\n"
+                    "        break\n")
+
+
+def measure_case(display, binary, mode, side, samples, spacing, paint_timing, full_width_text_rows=False,
+                 refresh_offsets=()):
     with tempfile.TemporaryDirectory(prefix='ri-') as temporary:
         root = Path(temporary)
         env = isolated_environment(root)
@@ -135,13 +164,12 @@ def measure_case(display, binary, mode, side, samples, spacing, paint_timing, fu
         if side == 'terminal':
             env['SHELL'] = '/bin/sh'
             env['PS1'] = ''
-            (project / 'ticker.py').write_text(
-                "import sys, time\n"
-                "for tick in range(3600):\n"
-                "    sys.stdout.write('\\x1b[H' + ''.join("
-                "(f'{tick:08d} ' * 6) + '\\r\\n' for _ in range(30)))\n"
-                "    sys.stdout.flush()\n"
-                "    time.sleep(1)\n")
+            (project / 'ticker.py').write_text(TRIGGERED_TICKER if refresh_offsets else TIMED_TICKER)
+        trigger = None
+        if side == 'terminal' and refresh_offsets:
+            os.mkfifo(project / 'refresh')
+            # Open for reading as well, so that opening never waits for the ticker.
+            trigger = os.open(project / 'refresh', os.O_RDWR)
         session = None
         result = {'mode': mode, 'side': side, 'samples': [], 'complete': False}
         try:
@@ -201,9 +229,17 @@ def measure_case(display, binary, mode, side, samples, spacing, paint_timing, fu
             paint_start = (session.root / 'window.log').stat().st_size
             for index in range(samples):
                 pair = {'index': index + 1}
+                offset = refresh_offset(refresh_offsets, index) if trigger is not None else None
+                if trigger is not None:
+                    pair['refresh_before_ms'] = offset
                 for name, key, reference in [('insert_ms', 'space', references[1]),
                                               ('delete_ms', 'BackSpace', references[0])]:
                     time.sleep(spacing)
+                    if offset is not None:
+                        due = time.perf_counter() + offset / 1000
+                        os.write(trigger, b'.')
+                        while time.perf_counter() < due:
+                            pass
                     started = time.perf_counter()
                     session.key(key)
                     wait_shape(session, band, reference)
@@ -216,7 +252,8 @@ def measure_case(display, binary, mode, side, samples, spacing, paint_timing, fu
                     for x in range(0, len(companion_before), 4))
                 if result['terminal_changed_pixels'] < 100:
                     raise ValueError('Companion terminal did not visibly update during measurement')
-                result['terminal_update_interval_seconds'] = 1
+                if trigger is None:
+                    result['terminal_update_interval_seconds'] = 1
             if paint_timing:
                 measured_log = (session.root / 'window.log').read_bytes()[paint_start:].decode(errors='replace')
                 result['native_paint_trace'] = [line for line in measured_log.splitlines()
@@ -253,6 +290,8 @@ def measure_case(display, binary, mode, side, samples, spacing, paint_timing, fu
         except (OSError, ValueError, RuntimeError, TimeoutError, subprocess.SubprocessError) as error:
             result['error'] = str(error).replace(str(root), '<fixture>')
         finally:
+            if trigger is not None:
+                os.close(trigger)
             if session is not None:
                 session.log.flush()
                 log = (session.root / 'window.log').read_text(errors='replace')
@@ -279,6 +318,9 @@ def main():
     parser.add_argument('--sides', default='text,pdf')
     parser.add_argument('--paint-timing', action='store_true', help='diagnostic timing adds stderr overhead')
     parser.add_argument('--full-width-text-rows', action='store_true', help='diagnostic A/B: whole-row scenes for media-free frames')
+    parser.add_argument('--refresh-before', default='', metavar='MS,...',
+                        help='collision run: refresh the terminal this long before the keys of every other pair, '
+                             'cycling through the values, and at no other time')
     parser.add_argument('--max-busy-cores', type=float, default=1.0)
     parser.add_argument('--quiet-timeout', type=float, default=60.0)
     parser.add_argument('--json', type=Path, required=True)
@@ -289,6 +331,12 @@ def main():
             or not math.isfinite(args.quiet_timeout) or args.quiet_timeout <= 0
             or set(modes) - {'ide', 'mux'} or set(sides) - {'text', 'pdf', 'terminal'}):
         parser.error('positive counts, spacing >= .05, modes ide/mux and sides text/pdf/terminal required')
+    try:
+        refresh_offsets = [float(value) for value in args.refresh_before.split(',') if value]
+    except ValueError:
+        parser.error('--refresh-before takes comma-separated milliseconds')
+    if any(not 0 <= value <= args.spacing * 1000 for value in refresh_offsets):
+        parser.error('--refresh-before values must be between 0 and the key spacing')
     binary = args.binary.resolve()
     if not binary.is_file():
         parser.error('Build the desktop release binary first')
@@ -296,7 +344,8 @@ def main():
     output = {'complete': False, 'metric': 'XSendEvent to calibrated glyphs observed by XGetImage; not physical scanout',
               'platform': platform.platform(),
               'geometry_cells': [120, 40], 'spacing_seconds': args.spacing,
-              'paint_timing': args.paint_timing, 'full_width_text_rows': args.full_width_text_rows, 'samples_per_case': args.samples,
+              'paint_timing': args.paint_timing, 'full_width_text_rows': args.full_width_text_rows,
+              'refresh_before_ms': refresh_offsets, 'samples_per_case': args.samples,
               'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'cases': []}
     try:
         with tempfile.TemporaryDirectory(prefix='ri-display-') as temporary:
@@ -311,7 +360,8 @@ def main():
                             raise RuntimeError(f'Machine did not become quiet: {quiet}')
                         print(f'Measuring {mode}/{side}, round {round_index + 1}', file=sys.stderr, flush=True)
                         result = measure_case(display, binary, mode, side, args.samples,
-                                              args.spacing, args.paint_timing, args.full_width_text_rows)
+                                              args.spacing, args.paint_timing, args.full_width_text_rows,
+                                              refresh_offsets)
                         output['cases'].append({'round': round_index + 1, 'quiet_before': quiet, **result})
                         args.json.write_text(json.dumps(output, indent=2) + '\n')
             finally:

@@ -46,6 +46,18 @@ class Calibration(unittest.TestCase):
                                             editions.mask(editions.region(after, band))))
 
 
+class Refreshes(unittest.TestCase):
+    def test_every_other_pair_has_no_refresh_and_the_rest_cycle(self):
+        offsets = [0.0, 8.0]
+        self.assertEqual([interaction.refresh_offset(offsets, index) for index in range(6)],
+                         [0.0, None, 8.0, None, 0.0, None])
+        self.assertIsNone(interaction.refresh_offset([], 0))
+
+    def test_tickers_are_valid_programs(self):
+        for program in (interaction.TIMED_TICKER, interaction.TRIGGERED_TICKER):
+            compile(program, 'ticker.py', 'exec')
+
+
 class Isolation(unittest.TestCase):
     def test_all_storage_is_fixture_owned_and_ambient_trace_removed(self):
         with tempfile.TemporaryDirectory() as temporary:

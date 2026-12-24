@@ -274,7 +274,10 @@ class IsolationTests(unittest.TestCase):
         for plugin, declared_range, host in (
                 ('ru-time-v1', '>=0.3.0, <0.4.0', '0.4.0'),
                 ('ru-time-v1', '>=0.3.0, <0.4.0', '0.5.0'),
-                ('ru-time-v1-04', '>=0.4.0, <0.5.0', '0.5.0')):
+                ('ru-time-v1-04', '>=0.4.0, <0.5.0', '0.5.0'),
+                ('ru-time-v1', '>=0.3.0, <0.4.0', '0.6.0'),
+                ('ru-time-v1-04', '>=0.4.0, <0.5.0', '0.6.0'),
+                ('ru-time-v1-05', '>=0.4.0, <0.6.0', '0.6.0')):
             with self.subTest(plugin=plugin, host=host):
                 self.assert_retained_rejection(plugin, declared_range, host)
 
@@ -300,22 +303,24 @@ class IsolationTests(unittest.TestCase):
                         check_frozen.reject_old_ru_time(root, root / 'runyte', row, host, profile, root)
 
 
-    def test_rejection_only_inventory_cannot_certify_the_05_host(self):
+    def test_rejection_only_inventory_cannot_certify_minor_hosts(self):
         import sys
-        inventory = check_inventory.load_inventory()
-        inventory['plugins'] = [row for row in inventory['plugins']
-                                if row['id'] in ('ru-time-v1', 'ru-time-v1-04')]
-        for plugin in ('ru-time-v1', 'ru-time-v1-04'):
-            arguments = ['check_frozen.py', '--plugin', plugin, '--checkout', '/unused',
-                         '--host-bin', '/unused/runyte', '--host-version', '0.5.0',
-                         '--probe-rejected-version', '0.5.0']
-            with self.subTest(plugin=plugin), patch.object(sys, 'argv', arguments), \
-                    patch.object(check_inventory, 'load_inventory', return_value=inventory), \
-                    patch.object(check_frozen, 'check_profiles'), \
-                    patch.object(check_frozen, 'reject_old_ru_time') as reject:
-                with self.assertRaisesRegex(ValueError, 'No frozen plugin profile accepts host 0.5.0'):
-                    check_frozen.main()
-                reject.assert_not_called()
+        for host, retained in (
+                ('0.5.0', ('ru-time-v1', 'ru-time-v1-04')),
+                ('0.6.0', ('ru-time-v1', 'ru-time-v1-04', 'ru-time-v1-05'))):
+            inventory = check_inventory.load_inventory()
+            inventory['plugins'] = [row for row in inventory['plugins'] if row['id'] in retained]
+            for plugin in retained:
+                arguments = ['check_frozen.py', '--plugin', plugin, '--checkout', '/unused',
+                             '--host-bin', '/unused/runyte', '--host-version', host,
+                             '--probe-rejected-version', host]
+                with self.subTest(plugin=plugin, host=host), patch.object(sys, 'argv', arguments), \
+                        patch.object(check_inventory, 'load_inventory', return_value=inventory), \
+                        patch.object(check_frozen, 'check_profiles'), \
+                        patch.object(check_frozen, 'reject_old_ru_time') as reject:
+                    with self.assertRaisesRegex(ValueError, 'No frozen plugin profile accepts host ' + host):
+                        check_frozen.main()
+                    reject.assert_not_called()
 
     def test_future_rejection_probe_requires_successful_native_acceptance(self):
         import sys

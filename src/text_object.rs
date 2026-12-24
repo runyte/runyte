@@ -12,7 +12,13 @@
 //! Knows nothing about syntax trees, buffers, panes, or selections. Every span
 //! is half-open, in character offsets.
 
-use crate::text::{Offset, Text};
+use crate::{
+    text::{Offset, Text},
+    word_class::{self, WordClass},
+};
+
+mod tag;
+pub use tag::{enclosing_tag, tag_scan_cost};
 
 /// How far a balanced-bracket scan reaches on each side of the selection.
 ///
@@ -49,26 +55,6 @@ impl Span {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum WordClass {
-    LineEnding,
-    Whitespace,
-    Word,
-    Punctuation,
-}
-
-fn word_class(character: char, long: bool) -> WordClass {
-    if matches!(character, '\n' | '\r') {
-        WordClass::LineEnding
-    } else if character.is_whitespace() {
-        WordClass::Whitespace
-    } else if long || character.is_alphanumeric() || character == '_' {
-        WordClass::Word
-    } else {
-        WordClass::Punctuation
-    }
-}
-
 /// The run of characters sharing `offset`'s class, never crossing a line.
 fn run(text: &Text, offset: Offset, long: bool) -> Span {
     let class = class_at(text, offset, long);
@@ -88,43 +74,65 @@ fn run(text: &Text, offset: Offset, long: bool) -> Span {
 /// or the parts of a joined emoji take the class of the character they
 /// continue, so a run never ends inside one.
 fn class_at(text: &Text, offset: Offset, long: bool) -> Option<WordClass> {
-    text.char_at(text.grapheme_floor(offset))
-        .map(|ch| word_class(ch, long))
+    word_class::at(text, offset).map(|class| class.long(long))
 }
 
 /// The word under `offset`, as Vim's `iw` and `aw` read it.
 ///
 /// Inside is the run of characters of one class: a word, a run of punctuation,
-/// or a run of whitespace. With `long`, punctuation joins words, so the run is
-/// everything between whitespace. Around adds the whitespace after a word, or
-/// the whitespace before it when nothing follows on the line; around a run of
-/// whitespace adds the word after it, or the one before it at a line's end.
+/// or a run of whitespace, as [`word_class`] tells them apart. With `long`,
+/// punctuation joins words, so the run is everything between whitespace. Around
+/// adds the whitespace after a word, or the whitespace before it when nothing
+/// follows on the line; around a run of whitespace adds the word after it, or
+/// the one before it at a line's end.
 /// Nothing crosses a line break, and a caret on one has no word.
-pub fn word(text: &Text, offset: Offset, long: bool, part: Part) -> Option<Span> {
-    let class = class_at(text, offset, long)?;
-    if class == WordClass::LineEnding {
-        return None;
-    }
-    let inner = run(text, offset, long);
-    if part == Part::Inside {
-        return Some(inner);
-    }
-    let after = class_at(text, inner.to, long);
-    let before = inner
-        .from
-        .checked_sub(1)
-        .and_then(|at| class_at(text, at, long));
-    let joins = |neighbour: Option<WordClass>| match neighbour {
-        None | Some(WordClass::LineEnding) => false,
-        Some(WordClass::Whitespace) => class != WordClass::Whitespace,
-        Some(_) => class == WordClass::Whitespace,
+///
+/// A `count` takes that many of these in a row. Inside, a run of whitespace
+/// counts as one. A count that goes past the line's end stops there.
+pub fn word(text: &Text, offset: Offset, long: bool, part: Part, count: usize) -> Option<Span> {
+    // The run at an offset, and whether it is whitespace.
+    let run_at = |at: Offset| {
+        let class = class_at(text, at, long).filter(|class| *class != WordClass::LineEnding)?;
+        Some((run(text, at, long), class == WordClass::Blank))
     };
-    Some(if joins(after) {
-        Span::new(inner.from, run(text, inner.to, long).to)
-    } else if joins(before) {
-        Span::new(run(text, inner.from - 1, long).from, inner.to)
-    } else {
-        inner
+    let (inner, blank) = run_at(offset)?;
+    let mut to = inner.to;
+    // Whether the last object taken has both its word and its whitespace.
+    let mut whole = false;
+    if let Some((next, next_blank)) = run_at(to)
+        && part == Part::Around
+        && next_blank != blank
+    {
+        to = next.to;
+        whole = true;
+    }
+    for _ in 1..count {
+        let Some((next, next_blank)) = run_at(to) else {
+            break;
+        };
+        to = next.to;
+        whole = false;
+        if let Some((after, after_blank)) = run_at(to)
+            && part == Part::Around
+            && after_blank != next_blank
+        {
+            to = after.to;
+            whole = true;
+        }
+    }
+    let before = inner.from.checked_sub(1).and_then(run_at);
+    Some(match before {
+        // Whitespace, with no word after it, takes the word before only when
+        // that is the whole of what was asked for.
+        Some((before, before_blank))
+            if part == Part::Around
+                && !whole
+                && before_blank != blank
+                && (!blank || to == inner.to) =>
+        {
+            Span::new(before.from, to)
+        }
+        _ => Span::new(inner.from, to),
     })
 }
 
@@ -277,9 +285,70 @@ pub fn enclosing_pair(
     best
 }
 
+/// Match the first bracket at or after the caret on this line. Both the line
+/// search and the balanced-pair scan are bounded; quotes are ordinary text.
+pub fn matching_pair(text: &Text, offset: Offset) -> Option<Offset> {
+    if offset >= text.len_chars() {
+        return None;
+    }
+    let end = (text.line_to_offset(text.offset_to_row(offset))
+        + text.line_len(text.offset_to_row(offset)))
+    .min(offset.saturating_add(PAIR_REACH));
+    let (at, open, close) = text
+        .rope()
+        .chars_at(offset)
+        .take(end.saturating_sub(offset))
+        .enumerate()
+        .find_map(|(relative, ch)| {
+            let (open, close) = match ch {
+                '(' | ')' => ('(', ')'),
+                '[' | ']' => ('[', ']'),
+                '{' | '}' => ('{', '}'),
+                _ => return None,
+            };
+            Some((offset + relative, open, close))
+        })?;
+    let caret = Span::new(at, at);
+    let pair = enclosing_pair(
+        text,
+        pair_bounds(text, caret, open, close),
+        caret,
+        (open, close),
+        Part::Around,
+    )?;
+    if pair.from == at {
+        Some(pair.to - 1)
+    } else if pair.to - 1 == at {
+        Some(pair.from)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matching_pairs_find_both_ends_and_scan_only_the_current_line() {
+        let source = Text::from_str("xx (a[b]c)\n{d}");
+        for (start, target) in [(0, 9), (3, 9), (9, 3), (5, 7), (7, 5), (11, 13)] {
+            assert_eq!(matching_pair(&source, start), Some(target));
+        }
+        assert_eq!(matching_pair(&source, 10), None);
+        assert_eq!(matching_pair(&source, source.len_chars()), None);
+        assert_eq!(matching_pair(&Text::from_str("a\n(b)"), 0), None);
+        assert_eq!(matching_pair(&Text::from_str("(abc"), 0), None);
+    }
+
+    #[test]
+    fn matching_pairs_bound_the_partner_and_candidate_searches() {
+        let source = Text::from_str(&format!("({})", "x".repeat(PAIR_REACH)));
+        assert_eq!(matching_pair(&source, 0), None);
+        assert_eq!(matching_pair(&source, source.len_chars() - 1), None);
+        let source = Text::from_str(&format!("{}()", "x".repeat(PAIR_REACH)));
+        assert_eq!(matching_pair(&source, 0), None);
+    }
 
     fn text(source: &str) -> Text {
         Text::from_str(source)
@@ -291,7 +360,7 @@ mod tests {
 
     fn word_at(source: &str, offset: Offset, long: bool, part: Part) -> Option<String> {
         let text = text(source);
-        word(&text, offset, long, part).map(|span| slice(&text, span))
+        word(&text, offset, long, part, 1).map(|span| slice(&text, span))
     }
 
     #[test]

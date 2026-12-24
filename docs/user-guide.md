@@ -73,7 +73,7 @@ Choose a topic below; existing fragment links remain as migration links.
 [the-tutorial](user-guide/the-screen.md#the-tutorial)
 
 <a id="editing-grammar"></a>
-[editing-grammar](user-guide/the-screen.md#editing-grammar)
+[editing-grammar](user-guide/configuration.md#editing-grammar)
 
 <a id="mouse"></a>
 [mouse](user-guide/the-screen.md#mouse)
@@ -661,7 +661,7 @@ Choose a topic below; existing fragment links remain as migration links.
 [what-the-file-looks-like](user-guide/configuration.md#what-the-file-looks-like)
 
 <a id="themes-and-key-bindings-in-their-own-files"></a>
-[themes-and-key-bindings-in-their-own-files](user-guide/configuration.md#themes-and-key-bindings-in-their-own-files)
+[themes-and-key-bindings-in-their-own-files](user-guide/configuration.md#themes-presets-and-macros-in-their-own-files)
 
 <a id="changing-settings-in-the-editor"></a>
 [changing-settings-in-the-editor](user-guide/configuration.md#changing-settings-in-the-editor)
@@ -712,34 +712,34 @@ Choose a topic below; existing fragment links remain as migration links.
 [custom-key-bindings](user-guide/custom-key-bindings.md#custom-key-bindings)
 
 <a id="quick-examples"></a>
-[quick-examples](user-guide/custom-key-bindings.md#quick-examples)
+[quick-examples](user-guide/key-binding-basics.md#bind)
 
 <a id="changing-the-leader-and-window-keys"></a>
-[changing-the-leader-and-window-keys](user-guide/custom-key-bindings.md#changing-the-leader-and-window-keys)
+[changing-the-leader-and-window-keys](user-guide/key-binding-basics.md#leaders)
 
 <a id="moving-default-bindings"></a>
-[moving-default-bindings](user-guide/custom-key-bindings.md#moving-default-bindings)
+[moving-default-bindings](user-guide/key-binding-basics.md#move-a-whole-menu)
 
 <a id="binding-actions"></a>
-[binding-actions](user-guide/custom-key-bindings.md#binding-actions)
+[binding-actions](user-guide/key-binding-syntax.md#specification)
 
 <a id="key-binding-recipes"></a>
-[key-binding-recipes](user-guide/custom-key-bindings.md#key-binding-recipes)
+[key-binding-recipes](user-guide/key-binding-basics.md#recipes)
 
 <a id="without-the-built-in-keys"></a>
-[without-the-built-in-keys](user-guide/custom-key-bindings.md#without-the-built-in-keys)
+[without-the-built-in-keys](user-guide/key-binding-advanced.md#without-the-built-in-keys)
 
 <a id="how-bindings-are-resolved"></a>
-[how-bindings-are-resolved](user-guide/custom-key-bindings.md#how-bindings-are-resolved)
+[how-bindings-are-resolved](user-guide/key-binding-syntax.md#from-the-preset-to-your-keys)
 
 <a id="action-sequences"></a>
-[action-sequences](user-guide/custom-key-bindings.md#action-sequences)
+[action-sequences](user-guide/key-binding-advanced.md#action-sequences)
 
 <a id="limits-and-errors"></a>
-[limits-and-errors](user-guide/custom-key-bindings.md#limits-and-errors)
+[limits-and-errors](user-guide/key-binding-reference.md#limits-and-errors)
 
 <a id="bindable-action-reference"></a>
-[bindable-action-reference](user-guide/actions-reference.md#bindable-action-reference)
+[bindable-action-reference](user-guide/actions-reference.md#action-reference)
 
 <a id="mode-and-page-actions"></a>
 [mode-and-page-actions](user-guide/actions-reference.md#mode-and-page-actions)

@@ -589,11 +589,12 @@ async fn wait_for_frame(
         assert!(
             Instant::now() < deadline,
             "asynchronous state timed out after {ASYNC_STATE_TIMEOUT:?} while {waiting_for}; \
-             last frame id: {:?}, mode: {:?}, active buffer: {:?}, revision: {:?}",
+             last frame id: {:?}, mode: {:?}, active buffer: {:?}, revision: {:?}, status: {:?}",
             frame.id,
             frame.editor.mode,
             frame.active_buffer,
             frame.active_revision,
+            frame.editor.status,
         );
         tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
     }
@@ -658,6 +659,152 @@ async fn persistent_cursor_movement_sends_rows_only_and_reattach_starts_with_ful
     for (width, height) in [(120, 40), (240, 80)] {
         persistent_cursor_case(width, height).await;
     }
+}
+
+/// Typing is the most frequent edit, and a key changes one row. Sending only
+/// that row keeps an attached editor close to a standalone one.
+#[tokio::test]
+async fn persistent_typing_sends_rows_only_and_matches_a_complete_frame() {
+    let root = project();
+    let lines = (0..120)
+        .map(|n| format!("{n:03} {}\n", "visible document text ".repeat(5)))
+        .collect::<String>();
+    fs::write(root.join("other.txt"), lines).unwrap();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host(&root, &endpoint).await else {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    let mut client = LocalClient::connect(&endpoint, tui_geometry(), true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut client).await,
+        HostResponse::Welcome { .. }
+    ));
+    let initial = resynchronized_frame(&mut client, "starting the typing test").await;
+    invoke_when_current(&mut client, "vsplit", initial).await;
+    client
+        .send(&ClientRequest::Input {
+            presented_frame: None,
+            event: InputEvent::Key(KeyStroke::char('i')).into(),
+            repeated: false,
+        })
+        .await
+        .unwrap();
+    let mut frame = wait_for_frame(&mut client, "entering Insert mode", |frame| {
+        format!("{:?}", frame.editor.mode) == "Insert"
+    })
+    .await;
+    assert_eq!(frame.editor.panes.len(), 2);
+    assert!(!frame.editor.status.dirty);
+
+    let mut typed_as_damage = 0;
+    for character in ['x', 'y', 'z'] {
+        let (next, damage) =
+            type_until_edited(&mut client, frame, KeyStroke::char(character)).await;
+        frame = next;
+        assert!(frame.editor.status.dirty);
+        assert!(frame.editor.panes.iter().all(|pane| pane.title.dirty));
+        let Some(damage) = damage else { continue };
+        typed_as_damage += 1;
+        assert_eq!(
+            damage.panes.iter().all(|pane| pane.title.is_some()),
+            character == 'x',
+            "only the first edit changes the panes' unsaved marker"
+        );
+        let bytes = serde_json::to_vec(&HostResponse::EditorDamage { damage })
+            .unwrap()
+            .len();
+        let full_bytes = serde_json::to_vec(&HostResponse::Frame {
+            frame: Box::new(frame.clone()),
+        })
+        .unwrap()
+        .len();
+        assert!(
+            bytes * 2 < full_bytes,
+            "typed damage {bytes} bytes, full frame {full_bytes} bytes"
+        );
+    }
+    // A background publication still in the visual slot turns one key's update
+    // into a complete frame, so not every key is required to use damage.
+    assert!(typed_as_damage > 0, "typing never produced editor damage");
+
+    // A new line at the top moves every row below it.
+    let (next, damage) =
+        type_until_edited(&mut client, frame, KeyStroke::plain(KeyCode::Enter)).await;
+    frame = next;
+    assert!(
+        damage.is_none(),
+        "a broad repaint must use a complete frame"
+    );
+    let (next, _) = type_until_edited(&mut client, frame, KeyStroke::char('w')).await;
+    frame = next;
+
+    while let Ok(Ok(Some(visual))) =
+        tokio::time::timeout(Duration::from_millis(100), client.recv()).await
+    {
+        match visual {
+            HostResponse::Frame { frame: next } => frame = *next,
+            HostResponse::EditorDamage { damage } => assert!(damage.apply(&mut frame)),
+            other => panic!("unexpected response after typing: {other:?}"),
+        }
+    }
+    let complete = resynchronized_frame(&mut client, "checking the typed document").await;
+    assert_eq!(complete.active_buffer, frame.active_buffer);
+    assert_eq!(complete.active_revision, frame.active_revision);
+    assert_eq!(complete.editor.panes, frame.editor.panes);
+
+    client.send(&ClientRequest::ForceShutdown).await.unwrap();
+    assert!(matches!(
+        semantic_response(&mut client).await,
+        HostResponse::ShuttingDown
+    ));
+    let _ = host.0.take().unwrap().wait();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Sends one key and applies visual updates until the document revision moves,
+/// returning that frame and the damage that carried it, if it was not complete.
+async fn type_until_edited(
+    client: &mut LocalClient,
+    mut frame: runyte::protocol::HostFrame,
+    key: KeyStroke,
+) -> (
+    runyte::protocol::HostFrame,
+    Option<Box<runyte::protocol::EditorDamageFrame>>,
+) {
+    let before = frame.active_revision;
+    client
+        .send(&ClientRequest::Input {
+            presented_frame: Some(frame.id),
+            event: InputEvent::Key(key).into(),
+            repeated: false,
+        })
+        .await
+        .unwrap();
+    for _ in 0..16 {
+        let damage = match receive_response(client, "typing in an attached editor").await {
+            HostResponse::Frame { frame: next } => {
+                frame = *next;
+                None
+            }
+            HostResponse::EditorDamage { damage } => {
+                assert!(damage.apply(&mut frame));
+                Some(damage)
+            }
+            other => panic!("unexpected response while typing: {other:?}"),
+        };
+        if frame.active_revision != before {
+            return (frame, damage);
+        }
+    }
+    panic!("typing did not edit the document after 16 visual updates");
 }
 
 async fn persistent_cursor_case(width: u16, height: u16) {
@@ -1909,6 +2056,14 @@ fn type_colon_command(terminal: &mut File, command: &str) {
     std::io::Write::flush(terminal).unwrap();
 }
 
+/// Keys that put the cursor on the linked worktree in `[git worktrees]`.
+///
+/// The list is one text line per worktree with the source checkout first, so
+/// the linked worktree is line 2. `j` would move by screen row under the
+/// default soft wrap, and a long temporary directory wraps each row of an
+/// 80-column pane, so the row is addressed by line number instead.
+const SELECT_LINKED_WORKTREE: &str = "2gg";
+
 async fn start_host(root: &Path, endpoint: &LocalEndpoint) -> Option<ChildGuard> {
     start_host_opening(root, endpoint, Some("other.txt")).await
 }
@@ -2113,6 +2268,68 @@ async fn wait_for_host_start(child: Child, endpoint: &LocalEndpoint) -> Option<C
         }
         tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL.min(remaining)).await;
     }
+}
+
+/// A host without descriptors to spare goes on, and is reached again once it
+/// has some.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_host_that_cannot_accept_a_connection_goes_on_until_it_can() {
+    fn set_descriptor_limit(pid: u32, new: u64) -> u64 {
+        let mut limit = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        let pid = pid as libc::pid_t;
+        // SAFETY: `limit` outlives the calls, and `pid` names a process this
+        // test started and has not reaped.
+        unsafe {
+            let read = libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &mut limit);
+            assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+            let previous = limit.rlim_cur;
+            limit.rlim_cur = new;
+            let set = libc::prlimit(pid, libc::RLIMIT_NOFILE, &limit, std::ptr::null_mut());
+            assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+            previous
+        }
+    }
+
+    let root = project();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host_opening(&root, &endpoint, None).await else {
+        return;
+    };
+    let pid = host.0.as_ref().unwrap().id();
+    // With nothing attached, a host whose listener stops ends at once.
+    let previous = set_descriptor_limit(pid, 3);
+    let mut client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+        .await
+        .unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), client.recv())
+            .await
+            .is_err(),
+        "the host accepted a connection, or ended"
+    );
+    assert_eq!(host.0.as_mut().unwrap().try_wait().unwrap(), None);
+    let log = fs::read_to_string(root.join(".runyte/host.log")).unwrap();
+    assert_eq!(
+        log.matches("cannot accept a connection").count(),
+        1,
+        "{log}"
+    );
+
+    set_descriptor_limit(pid, previous);
+    let welcome = receive_response(&mut client, "reaching the host again").await;
+    assert!(matches!(welcome, HostResponse::Welcome { .. }));
+    client.send(&ClientRequest::Shutdown).await.unwrap();
+    assert!(wait_child(host.0.as_mut().unwrap()).await.success());
+    fs::remove_dir_all(root).unwrap();
 }
 
 /// Every process-group signal a host sends names a group it still owns.
@@ -3313,14 +3530,16 @@ async fn persistent_worktree_switch_detaches_to_a_new_root_without_retargeting_t
         },
     )
     .await;
-    interactive
-        .send(&ClientRequest::Input {
-            presented_frame: None,
-            event: InputEvent::Key(KeyStroke::char('j')).into(),
-            repeated: false,
-        })
-        .await
-        .unwrap();
+    for key in SELECT_LINKED_WORKTREE.chars() {
+        interactive
+            .send(&ClientRequest::Input {
+                presented_frame: None,
+                event: InputEvent::Key(KeyStroke::char(key)).into(),
+                repeated: false,
+            })
+            .await
+            .unwrap();
+    }
     let _selected = wait_for_frame(
         &mut interactive,
         "confirming the linked-worktree selection input was applied",
@@ -3366,7 +3585,9 @@ async fn persistent_worktree_switch_detaches_to_a_new_root_without_retargeting_t
                 };
                 break decode_path(selector_bytes).unwrap();
             }
-            HostResponse::Frame { .. } => {}
+            HostResponse::Frame { .. }
+            | HostResponse::TerminalDamage { .. }
+            | HostResponse::EditorDamage { .. } => {}
             response => panic!("expected workspace switch, got {response:?}"),
         }
     };
@@ -3495,7 +3716,9 @@ async fn worktree_switch_reuses_the_destination_host_through_the_real_tui_launch
         &linked_display,
     )
     .await;
-    terminal.write_all(b"j\r").unwrap();
+    terminal
+        .write_all(format!("{SELECT_LINKED_WORKTREE}\r").as_bytes())
+        .unwrap();
     terminal.flush().unwrap();
 
     wait_for_interactive_attachment(
@@ -3591,7 +3814,9 @@ async fn incompatible_worktree_host_returns_the_tui_to_its_source() {
         &linked_display,
     )
     .await;
-    terminal.write_all(b"j\r").unwrap();
+    terminal
+        .write_all(format!("{SELECT_LINKED_WORKTREE}\r").as_bytes())
+        .unwrap();
     terminal.flush().unwrap();
 
     wait_for_interactive_attachment(
@@ -5482,12 +5707,26 @@ async fn integrated_parent_wait_survives_explicit_frontend_handoff() {
     }
 }
 
+#[tokio::test]
+async fn integrated_parent_wait_outlasts_a_host_that_stops_answering() {
+    exercise_parent_wait_route("suspended-host").await;
+}
+
+/// Such as a host that is saving to a slow disk when a commit asks for its message.
+#[tokio::test]
+async fn integrated_parent_wait_outlasts_a_host_that_is_busy_when_it_starts() {
+    exercise_parent_wait_route("busy-host").await;
+}
+
 async fn exercise_parent_wait_route(route: &str) {
     let root = project();
     let outside = project();
     let prompt = outside.join("prompt.txt");
     fs::write(&prompt, "original\n").unwrap();
     let result_path = root.join("parent-result");
+    let error_path = root.join("parent-error");
+    let started_path = root.join("parent-started");
+    let go_path = root.join("parent-go");
     let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
         &root.join(".runyte"),
         &root,
@@ -5531,11 +5770,21 @@ async fn exercise_parent_wait_route(route: &str) {
             parent_shell_quote(Path::new(env!("CARGO_BIN_EXE_runyte")))
         ),
     };
+    let before = if route == "busy-host" {
+        format!(
+            ": > {}; until [ -e {} ]; do sleep 0.1; done; ",
+            parent_shell_quote(&started_path),
+            parent_shell_quote(&go_path)
+        )
+    } else {
+        String::new()
+    };
     let script = format!(
-        "cd {}; {} {}; printf '%s' $? > {}; exec /bin/cat",
+        "cd {}; {before}{} {} 2> {}; printf '%s' $? > {}; exec /bin/cat",
         parent_shell_quote(&outside),
         editor,
         parent_shell_quote(&prompt),
+        parent_shell_quote(&error_path),
         parent_shell_quote(&result_path)
     );
     invoke_parent_test_command(
@@ -5547,6 +5796,19 @@ async fn exercise_parent_wait_route(route: &str) {
         )),
     )
     .await;
+    if route == "busy-host" {
+        let deadline = Instant::now() + ASYNC_STATE_TIMEOUT;
+        while !started_path.exists() {
+            assert!(Instant::now() < deadline, "the terminal never started");
+            tokio::time::sleep(ASYNC_STATE_POLL_INTERVAL).await;
+        }
+        let suspended = host_wait::Suspended::new(host.0.as_ref().unwrap().id());
+        fs::write(&go_path, []).unwrap();
+        host_wait::wait_for_command_line_notice(&error_path).await;
+        // A wait that gives its connection and its request three seconds fails.
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        drop(suspended);
+    }
     let mut control = connect_control(&endpoint).await;
     parent_wait_pending(&mut control).await;
     assert!(
@@ -5592,7 +5854,13 @@ async fn exercise_parent_wait_route(route: &str) {
             HostResponse::TransactionApplied { .. }
         ));
     }
-    if matches!(route, "detach-handoff" | "window-close") {
+    if route == "suspended-host" {
+        let suspended = host_wait::Suspended::new(host.0.as_ref().unwrap().id());
+        // Long enough for a wait that gives every answer three seconds to fail.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        drop(suspended);
+        invoke_parent_test_command(&mut interactive, "wq", None).await;
+    } else if matches!(route, "detach-handoff" | "window-close") {
         if route == "detach-handoff" {
             invoke_parent_test_command(&mut interactive, "detach", None).await;
         } else {
@@ -5629,7 +5897,8 @@ async fn exercise_parent_wait_route(route: &str) {
         );
         invoke_parent_test_command(&mut interactive, "q", None).await;
     } else {
-        invoke_parent_test_command(&mut interactive, route, None).await;
+        let command = if route == "busy-host" { "wq" } else { route };
+        invoke_parent_test_command(&mut interactive, command, None).await;
     }
     control.send(&ClientRequest::Health).await.unwrap();
     let completed_health = response(&mut control).await;
@@ -5645,7 +5914,12 @@ async fn exercise_parent_wait_route(route: &str) {
     );
     let _ = resynchronized_frame(&mut interactive, "draining parent completion frame").await;
     let result = parent_shell_result(&result_path).await;
-    assert_eq!(result == "0", route != "q!", "route {route}: {result}");
+    let error = fs::read_to_string(&error_path).unwrap_or_default();
+    assert_eq!(
+        result == "0",
+        route != "q!",
+        "route {route}: {result}: {error}"
+    );
     assert_eq!(
         fs::read_to_string(&prompt).unwrap(),
         if matches!(route, "q" | "q!") {
@@ -5991,35 +6265,37 @@ async fn native_media_capability_and_projection_survive_frontend_handoff() {
         .as_ref()
         .unwrap();
     assert_eq!(media.pages, 4);
+    // Escape undoes what the window reports: a page zoomed by the pointer is
+    // fitted first, and only a fitted one is left.
+    let escape = ClientRequest::Input {
+        event: InputEvent::Key(KeyStroke::plain(KeyCode::Escape)).into(),
+        repeated: false,
+        presented_frame: None,
+    };
     window
-        .send(&ClientRequest::MediaBack {
-            pane: pane_id,
-            path: encode_path(&pdf),
-            page: 2,
-        })
-        .await
-        .unwrap();
-    let frame = resynchronized_frame(&mut window, "rejecting stale media back").await;
-    assert!(
-        !frame
-            .editor
-            .panes
-            .iter()
-            .find(|pane| pane.active)
-            .unwrap()
-            .media
-            .as_ref()
-            .unwrap()
-            .page_buffer
-    );
-    window
-        .send(&ClientRequest::MediaBack {
+        .send(&ClientRequest::MediaView {
             pane: pane_id,
             path: encode_path(&pdf),
             page: 3,
+            revision: 0,
+            zoom: 2.,
+            actual_zoom: Some(0.5),
+            selected: false,
         })
         .await
         .unwrap();
+    window.send(&escape).await.unwrap();
+    assert!(matches!(
+        semantic_response(&mut window).await,
+        HostResponse::MediaAction {
+            pane,
+            page: 3,
+            action,
+            revision: 1,
+            ..
+        } if pane == pane_id && format!("{action:?}") == "Fit"
+    ));
+    window.send(&escape).await.unwrap();
     let _ = wait_for_frame(&mut window, "opening PDF page buffer", |frame| {
         frame
             .editor
@@ -6242,6 +6518,22 @@ fn media_protocol_bounds_and_page_changes_require_complete_frames() {
         media.pages = pages;
         assert!(runyte::workspace::HostFrame::try_from(invalid).is_err());
     }
+    let media_view = |path, page, zoom, actual_zoom| ClientRequest::MediaView {
+        pane: 1,
+        path,
+        page,
+        revision: 0,
+        zoom,
+        actual_zoom,
+        selected: true,
+    };
+    let valid = media_view(encode_path(&path), 10_000, 64., Some(0.015_625));
+    assert!(valid.validate().is_ok());
+    let encoded = serde_json::to_vec(&valid).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<ClientRequest>(&encoded).unwrap(),
+        valid
+    );
     for request in [
         ClientRequest::MediaPages {
             path: encode_path(&path),
@@ -6251,16 +6543,14 @@ fn media_protocol_bounds_and_page_changes_require_complete_frames() {
             path: encode_path(&path),
             pages: 10_001,
         },
-        ClientRequest::MediaBack {
-            pane: 1,
-            path: Vec::new(),
-            page: 1,
-        },
-        ClientRequest::MediaBack {
-            pane: 1,
-            path: encode_path(&path),
-            page: 0,
-        },
+        media_view(Vec::new(), 1, 1., None),
+        media_view(encode_path(&path), 0, 1., None),
+        media_view(encode_path(&path), 10_001, 1., None),
+        media_view(encode_path(&path), 1, 0., None),
+        media_view(encode_path(&path), 1, f32::NAN, None),
+        media_view(encode_path(&path), 1, f32::INFINITY, None),
+        media_view(encode_path(&path), 1, 1., Some(f32::INFINITY)),
+        media_view(encode_path(&path), 1, 1., Some(-1.)),
         ClientRequest::MediaNavigate {
             pane: 1,
             path: encode_path(&path),
@@ -6676,3 +6966,452 @@ async fn graphical_launch_targets_require_first_native_request_and_are_not_repla
     wait_child(host.0.as_mut().unwrap()).await;
     fs::remove_dir_all(root).unwrap();
 }
+
+fn non_git_workspace(prefix: &str) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!(
+        "runyte-non-git-{prefix}-{}-{unique}-{sequence}",
+        std::process::id()
+    ));
+    fs::create_dir_all(root.join(".runyte")).unwrap();
+    fs::write(root.join("note.txt"), "base\n").unwrap();
+    fs::write(root.join("other.txt"), "other\n").unwrap();
+    root.canonicalize().unwrap()
+}
+
+fn init_git_repository(root: &Path) {
+    git(
+        root,
+        &[
+            "-c",
+            "init.defaultBranch=fixture-default",
+            "init",
+            "--quiet",
+        ],
+    );
+    git(root, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    git(root, &["config", "user.name", "Runyte Test"]);
+    git(root, &["config", "user.email", "runyte@example.invalid"]);
+}
+
+#[tokio::test]
+async fn mux_session_picks_up_external_git_init_without_restarting() {
+    let root = non_git_workspace("external-init");
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host(&root, &endpoint).await else {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    let mut interactive = LocalClient::connect(&endpoint, tui_geometry(), true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut interactive).await,
+        HostResponse::Welcome { .. }
+    ));
+    let _ = next_idle_frame(&mut interactive).await;
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for initial non-Git discovery to complete",
+        |frame| frame.editor.status.git_summary.is_none(),
+    )
+    .await;
+    assert_eq!(frame.editor.status.git_summary, None);
+
+    // Before `git init`, `Space g g` reports that the project is not in Git.
+    for key in [' ', 'g', 'g'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for initial non-Git rejection on Space g g",
+        |frame| {
+            frame
+                .editor
+                .status
+                .interaction_line
+                .contains("this project is not in a Git repository")
+        },
+    )
+    .await;
+    assert!(
+        frame
+            .editor
+            .status
+            .interaction_line
+            .contains(":git-refresh"),
+        "{}",
+        frame.editor.status.interaction_line
+    );
+    assert_eq!(frame.editor.status.git_summary, None);
+    for key in [' ', 'g', 'b'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    // The line names the keys it answers, so this cannot match the line the
+    // Space g g refusal left behind.
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for initial non-Git rejection on Space g b",
+        |frame| {
+            let line = &frame.editor.status.interaction_line;
+            line.contains("Space g b") && line.contains("not in a Git repository")
+        },
+    )
+    .await;
+
+    // External `git init` is detected automatically without reopening the host.
+    init_git_repository(&root);
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for status-line branch summary after external git init",
+        |frame| {
+            frame
+                .editor
+                .status
+                .git_summary
+                .as_deref()
+                .is_some_and(|summary| summary.contains("main"))
+        },
+    )
+    .await;
+    assert!(frame.editor.status.git_summary.is_some());
+
+    // `Space g g` opens the changed-file list and `:git-refresh` / `:git-branches`
+    // / `:git-log` all work in the same persistent session.
+    for key in [' ', 'g', 'g'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for [git status] after external git init",
+        |frame| {
+            frame
+                .editor
+                .panes
+                .iter()
+                .any(|pane| pane.active && pane.title.name == "[git status]")
+        },
+    )
+    .await;
+    let status_text = read_open_buffer_text(&mut interactive, "[git status]")
+        .await
+        .expect("[git status] buffer exists");
+    assert!(status_text.contains("note.txt"), "{status_text}");
+
+    invoke_when_current(&mut interactive, "git-refresh", frame).await;
+    let frame = resynchronized_frame(&mut interactive, "resynchronizing after git-refresh").await;
+    invoke_when_current(&mut interactive, "git-branches", frame).await;
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for [git branches] after external git init",
+        |frame| {
+            frame
+                .editor
+                .panes
+                .iter()
+                .any(|pane| pane.active && pane.title.name == "[git branches]")
+        },
+    )
+    .await;
+    let branches_text = read_open_buffer_text(&mut interactive, "[git branches]")
+        .await
+        .expect("[git branches] buffer exists");
+    assert!(branches_text.contains("main"), "{branches_text}");
+
+    git(&root, &["add", "note.txt"]);
+    git(&root, &["commit", "--quiet", "-m", "initial commit"]);
+    invoke_when_current(&mut interactive, "git-log", frame).await;
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for [git log] after external commit",
+        |frame| {
+            frame
+                .editor
+                .panes
+                .iter()
+                .any(|pane| pane.active && pane.title.name == "[git log]")
+        },
+    )
+    .await;
+    let log_text = read_open_buffer_text(&mut interactive, "[git log]")
+        .await
+        .expect("[git log] buffer exists");
+    assert!(log_text.contains("initial commit"), "{log_text}");
+
+    interactive.send(&ClientRequest::Shutdown).await.unwrap();
+    assert_eq!(
+        semantic_response(&mut interactive).await,
+        HostResponse::ShuttingDown
+    );
+    let status = wait_child(host.0.as_mut().unwrap()).await;
+    assert!(status.success());
+    let _ = host.0.take();
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn mux_session_with_disabled_monitor_rediscovers_via_git_refresh() {
+    let root = non_git_workspace("disabled-monitor");
+    let _ = test_runtime_dir();
+    let config_dir = TEST_RUNTIME
+        .get()
+        .unwrap()
+        .create_private_dir("disabled-monitor-config")
+        .unwrap();
+    let config_path = config_dir.join("config.yaml");
+    fs::write(
+        &config_path,
+        "lsp:\n  enable: false\ngit:\n  refresh_interval_seconds: 0\n",
+    )
+    .unwrap();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let child = bundled_runyte()
+        .args(["--serve", "--config"])
+        .arg(&config_path)
+        .arg("other.txt")
+        .current_dir(&root)
+        .env("XDG_RUNTIME_DIR", test_runtime_dir())
+        .env("XDG_CACHE_HOME", test_cache_dir())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let Some(mut host) = wait_for_host_start(child, &endpoint).await else {
+        fs::remove_dir_all(root).unwrap();
+        return;
+    };
+    let mut interactive = LocalClient::connect(&endpoint, tui_geometry(), true)
+        .await
+        .unwrap();
+    assert!(matches!(
+        response(&mut interactive).await,
+        HostResponse::Welcome { .. }
+    ));
+    let _ = next_idle_frame(&mut interactive).await;
+    let frame = wait_for_frame(
+        &mut interactive,
+        "waiting for initial non-Git discovery to complete with monitor disabled",
+        |frame| frame.editor.status.git_summary.is_none(),
+    )
+    .await;
+    assert_eq!(frame.editor.status.git_summary, None);
+
+    // Reject before `git init`.
+    for key in [' ', 'g', 'g'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for non-Git rejection with automatic refresh disabled",
+        |frame| {
+            frame
+                .editor
+                .status
+                .interaction_line
+                .contains("this project is not in a Git repository")
+        },
+    )
+    .await;
+
+    // With automatic refresh off nothing watches for `git init`, and Git
+    // commands keep refusing with the hint until `:git-refresh` looks again.
+    init_git_repository(&root);
+    // Longer than the monitor's debounce, so a watch that should not exist
+    // would have had time to report.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let frame = resynchronized_frame(&mut interactive, "resynchronizing after git init").await;
+    assert_eq!(frame.editor.status.git_summary, None);
+    invoke_when_current(&mut interactive, "git-refresh", frame).await;
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for branch display after git-refresh with monitor disabled",
+        |frame| {
+            frame
+                .editor
+                .status
+                .git_summary
+                .as_deref()
+                .is_some_and(|summary| summary.contains("main"))
+        },
+    )
+    .await;
+    for key in [' ', 'g', 'g'] {
+        send_input_expect_frame(&mut interactive, InputEvent::Key(KeyStroke::char(key))).await;
+    }
+    let _ = wait_for_frame(
+        &mut interactive,
+        "waiting for [git status] after git-refresh with monitor disabled",
+        |frame| {
+            frame
+                .editor
+                .panes
+                .iter()
+                .any(|pane| pane.active && pane.title.name == "[git status]")
+                && frame
+                    .editor
+                    .status
+                    .git_summary
+                    .as_deref()
+                    .is_some_and(|summary| summary.contains("main"))
+        },
+    )
+    .await;
+
+    interactive.send(&ClientRequest::Shutdown).await.unwrap();
+    assert_eq!(
+        semantic_response(&mut interactive).await,
+        HostResponse::ShuttingDown
+    );
+    let status = wait_child(host.0.as_mut().unwrap()).await;
+    assert!(status.success());
+    let _ = host.0.take();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// The attachment this host reports to `client`.
+async fn reported_attachment(
+    client: &mut LocalClient,
+) -> Option<runyte::protocol::AttachmentHealth> {
+    client.send(&ClientRequest::Health).await.unwrap();
+    let HostResponse::Health {
+        interactive_attached,
+        attachment,
+        ..
+    } = semantic_response(client).await
+    else {
+        panic!("expected host health")
+    };
+    assert_eq!(interactive_attached, attachment.is_some());
+    attachment.map(|attachment| *attachment)
+}
+
+#[tokio::test]
+async fn health_reports_only_a_frame_the_current_attachment_drew() {
+    let root = project();
+    let endpoint = LocalEndpoint::discover_in_tree_with_runtime(
+        &root.join(".runyte"),
+        &root,
+        Some(test_runtime_dir()),
+    )
+    .unwrap();
+    let Some(mut host) = start_host(&root, &endpoint).await else {
+        return;
+    };
+    async fn attach(
+        endpoint: &LocalEndpoint,
+        window: bool,
+    ) -> (LocalClient, runyte::protocol::FrameId) {
+        let mut client =
+            LocalClient::connect_with_media(endpoint, tui_geometry(), true, false, window)
+                .await
+                .unwrap();
+        assert!(matches!(
+            response(&mut client).await,
+            HostResponse::Welcome { .. }
+        ));
+        let frame = next_idle_frame(&mut client).await.id;
+        (client, frame)
+    }
+    async fn detach(mut client: LocalClient) {
+        client.send(&ClientRequest::Detach).await.unwrap();
+        assert!(matches!(
+            semantic_response(&mut client).await,
+            HostResponse::Detached { .. }
+        ));
+    }
+    let mut control = connect_control(&endpoint).await;
+    assert_eq!(reported_attachment(&mut control).await, None);
+
+    let (mut window, frame) = attach(&endpoint, true).await;
+    let first = reported_attachment(&mut window).await.unwrap();
+    assert!(first.window);
+    assert_eq!(first.drawn, Some(false), "published, but not drawn yet");
+
+    control
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    assert!(
+        matches!(semantic_response(&mut control).await, HostResponse::Error { message } if message.contains("connection role"))
+    );
+    window
+        .send(&ClientRequest::FrameDrawn {
+            frame: runyte::protocol::FrameId::from_raw(frame.get() + 1_000),
+        })
+        .await
+        .unwrap();
+    assert_eq!(reported_attachment(&mut window).await, Some(first));
+
+    // Requests on one connection are answered in order, so the window's own
+    // reply proves that its confirmation has been handled.
+    window
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    let drawn = runyte::protocol::AttachmentHealth {
+        drawn: Some(true),
+        ..first
+    };
+    assert_eq!(reported_attachment(&mut window).await, Some(drawn));
+    assert_eq!(reported_attachment(&mut control).await, Some(drawn));
+    detach(window).await;
+    assert_eq!(reported_attachment(&mut control).await, None);
+
+    // Reattaching starts over, and the earlier attachment's frame is no
+    // evidence about this one.
+    let (mut window, next) = attach(&endpoint, true).await;
+    let second = reported_attachment(&mut window).await.unwrap();
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.drawn, Some(false));
+    window
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    assert_eq!(reported_attachment(&mut window).await, Some(second));
+    window
+        .send(&ClientRequest::FrameDrawn { frame: next })
+        .await
+        .unwrap();
+    assert_eq!(
+        reported_attachment(&mut window).await.unwrap().drawn,
+        Some(true)
+    );
+    detach(window).await;
+
+    let (mut terminal, frame) = attach(&endpoint, false).await;
+    terminal
+        .send(&ClientRequest::FrameDrawn { frame })
+        .await
+        .unwrap();
+    let terminal_attachment = reported_attachment(&mut terminal).await.unwrap();
+    assert!(!terminal_attachment.window);
+    assert_eq!(terminal_attachment.drawn, None, "not a window");
+    detach(terminal).await;
+
+    control.send(&ClientRequest::ForceShutdown).await.unwrap();
+    assert!(matches!(
+        response(&mut control).await,
+        HostResponse::ShuttingDown
+    ));
+    wait_child(host.0.as_mut().unwrap()).await;
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[path = "local_protocol/host_wait.rs"]
+mod host_wait;

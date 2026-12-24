@@ -15,6 +15,16 @@ pub(crate) struct MergeReviewLayout {
     pub stacked_footer: bool,
 }
 
+/// The smallest popup that shows what a review is about beside its actions.
+const MINIMUM_WIDTH: u16 = 28;
+const MINIMUM_HEIGHT: u16 = 8;
+
+/// Whether the editor area has room for a review that can be read. A smaller
+/// one clips the popup, and a review there cannot be approved.
+pub(crate) fn merge_review_fits(editor: Rect) -> bool {
+    editor.width >= MINIMUM_WIDTH && editor.height >= MINIMUM_HEIGHT
+}
+
 /// Reserve the actions first, then acknowledgment input, and leave at least
 /// one body row whenever the terminal has room. Summary text yields space to
 /// those interactive surfaces on a small terminal.
@@ -24,10 +34,10 @@ pub(crate) fn merge_review_layout(
     shows_query: bool,
 ) -> MergeReviewLayout {
     let width = (u32::from(editor.width) * 90 / 100)
-        .max(28)
+        .max(u32::from(MINIMUM_WIDTH))
         .min(u32::from(editor.width)) as u16;
     let height = (u32::from(editor.height) * 85 / 100)
-        .max(8)
+        .max(u32::from(MINIMUM_HEIGHT))
         .min(u32::from(editor.height)) as u16;
     let area = Rect {
         x: editor.x + editor.width.saturating_sub(width) / 2,

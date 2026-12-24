@@ -2,29 +2,37 @@
 
 //! Selection-first movement, transactional edits, registers, and syntax actions.
 
+use std::borrow::Cow;
+
 use crate::command::EditorCommand;
 use crate::selection::SelectionExtent;
+use crate::text::LineEnding;
+use crate::word_class::{self, WordClass};
 
 // Application-module dependencies:
+use crate::buffer::EditStart;
+
 use super::{
     App, Assoc, BTreeMap, Buffer, Change, DelimiterPair, DirectoryRegister, HashMap, HashSet,
     HistoryReset, Jump, JumpLabels, KeyCode, KeyStroke, LanguageId, ListAction, ListPicker, Mode,
-    Modifiers, Motion, Offset, Outline, Pane, PickerItem, Press, Range, Regex, Register, Result,
-    SearchSelectionPresentation, Selection, SelectionSemantics, ShrinkResult, SyntaxError,
-    SyntaxObject, SyntaxObjectPart, SyntaxSelectionRange, SyntaxSelectionTransform, TerminalId,
-    TextObjectPart, Transaction, TransferMode, WordTarget, buffer_language,
-    column_at_visual_column, fold_degradation_suffix, insert_word_back, insert_word_forward,
-    is_single_cell, is_word, merged_line_spans, move_offset, move_offset_projected,
-    navigate_text_object, outline_item_detail, outline_status, project_visible_rows,
+    Modifiers, Motion, Offset, OperandRows, Outline, Pane, PickerItem, Position, Press, Range,
+    Regex, Register, Result, SearchSelectionPresentation, Selection, SelectionSemantics,
+    ShrinkResult, SyntaxError, SyntaxObject, SyntaxObjectPart, SyntaxSelectionRange,
+    SyntaxSelectionTransform, TerminalId, TextObjectPart, Transaction, TransferMode, VerticalGoal,
+    VerticalGoals, WordMotionEnd, WordTarget, buffer_language, column_at_visual_column,
+    fold_degradation_suffix, insert_word_back, insert_word_forward, is_single_cell,
+    merged_line_spans, move_offset, move_offset_projected, navigate_text_object, next_visible_row,
+    outline_item_detail, outline_status, previous_visible_row, project_visible_rows,
     select_delimiter, select_text_object, select_word_motion, syntax_object_label,
     syntax_object_part_label, text_object, trailing_whitespace_changes, transform_selection,
-    visual_column, without_trailing_line_terminator,
+    visual_column, without_trailing_line_terminator, word_end, word_end_forward, word_forward_kind,
+    word_or_empty_row_forward,
 };
 
 /// Which edit a register paste makes at each range.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Paste {
-    /// Before every range; never replaces. `P`.
+    /// Before every range; never replaces.
     Before,
     /// After every range, a range that holds text included; never replaces.
     After,
@@ -32,6 +40,15 @@ pub(super) enum Paste {
     Replace,
     /// Over a range that holds text, otherwise after the caret. `p`.
     AfterOrReplace,
+    /// Over a range that holds text, otherwise before the caret. `P`.
+    BeforeOrReplace,
+}
+
+impl Paste {
+    /// Whether text that replaces nothing goes before rather than after.
+    fn before(self) -> bool {
+        matches!(self, Self::Before | Self::BeforeOrReplace)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -618,6 +635,9 @@ impl App {
             self.refresh_markdown_page(target.buffer);
         }
         self.set_editing_role(Mode::Normal);
+        if terminal.is_none() {
+            self.keep_carets_on_text_rows(self.active().buffer, &[pane_id]);
+        }
         self.status(if backward {
             "jumped back"
         } else {
@@ -630,8 +650,160 @@ impl App {
             .unwrap_or(self.motion_policy() == crate::keymap::mode_graph::Motions::Extend)
     }
 
+    /// The operand of `cw`/`cW`, independently evaluated for each caret.
+    pub(super) fn select_words_for_change(&mut self, long: bool, count: usize) {
+        self.counted_insert = None;
+        let buffer = self.active_buffer();
+        let selection = self
+            .active()
+            .selection
+            .transform(|range| super::movement::words_for_change(buffer, range.head, long, count));
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::HalfOpen);
+        pane.preserve_scroll = false;
+        self.reveal_active_selection_from_folds();
+        // Changing an empty row is still a successful operand: enter Insert.
+        self.grammar.note_binding_effect();
+    }
+
+    /// The operand of an operator's `w`/`W` other than `cw`/`cW`, evaluated
+    /// independently for each caret. The selection is linewise only when
+    /// every caret's operand is; otherwise a linewise operand keeps its whole
+    /// rows as characters.
+    pub(super) fn select_words_for_operator(&mut self, long: bool, count: usize, delete: bool) {
+        self.counted_insert = None;
+        let buffer = self.active_buffer();
+        let mut linewise = true;
+        let selection = self.active().selection.transform(|range| {
+            let operand =
+                super::movement::words_for_operator(buffer, range.head, long, count, delete);
+            linewise &= operand.linewise;
+            operand.range
+        });
+        // An empty operand (an empty last row) leaves the operator without
+        // running it, as Vim does nothing there.
+        if selection.ranges().iter().all(Range::is_empty) {
+            return;
+        }
+        let extent = if linewise {
+            SelectionExtent::Linewise
+        } else {
+            SelectionExtent::Characterwise
+        };
+        let pane = self.active_mut();
+        pane.replace_selection(selection.with_extent(extent));
+        pane.mark_selection_semantics(SelectionSemantics::HalfOpen);
+        pane.preserve_scroll = false;
+        self.reveal_active_selection_from_folds();
+        self.grammar.note_binding_effect();
+    }
+
     pub(super) fn motion(&mut self, motion: Motion) {
+        self.counted_insert = None;
         self.motion_with_extension(motion, self.motion_extends());
+    }
+
+    /// Moves to the end of the row, or with a count to the end of the row
+    /// that many rows down, this one included. Vertical motions after it stay
+    /// at row ends.
+    pub(super) fn move_line_end_down(&mut self, count: usize) {
+        if count <= 1 {
+            self.motion(Motion::LineEnd);
+        } else if !self.move_rows_down(count, |buffer, row| buffer.row_end_offset(row, false)) {
+            return;
+        }
+        self.keep_row_ends();
+    }
+
+    /// Vim's `_`: as `move_line_end_down`, to the row's first non-blank.
+    pub(super) fn move_first_non_blank_down(&mut self, count: usize) {
+        if count <= 1 {
+            self.motion(Motion::FirstNonBlank);
+        } else {
+            self.move_rows_down(count, super::movement::first_non_blank);
+        }
+    }
+
+    /// Moves to the place `at` names in the row a count of rows down, this one
+    /// included. A caret on the last row cannot go down: it stays, or is
+    /// dropped when the motion would extend it. When no caret can go down, the
+    /// motion fails, as in Vim.
+    fn move_rows_down(&mut self, count: usize, at: impl Fn(&Buffer, usize) -> Offset) -> bool {
+        self.counted_insert = None;
+        let extend = self.motion_extends();
+        let buffer = self.active_buffer();
+        let folds = self.resolved_folds(self.active_pane);
+        let last_caret_row = self
+            .last_caret_row(buffer)
+            .max(self.block_motion_last_row().unwrap_or(0));
+        let selection = &self.active().selection;
+        let mut ranges = Vec::with_capacity(selection.ranges().len());
+        let mut primary = 0;
+        let mut moved = false;
+        for (index, range) in selection.ranges().iter().enumerate() {
+            let last = last_caret_row.max(buffer.offset_to_row(range.to()));
+            let row = buffer.offset_to_row(range.head);
+            if next_visible_row(&folds, row, last) != row {
+                let mut target = row;
+                for _ in 1..count {
+                    let next = next_visible_row(&folds, target, last);
+                    if next == target {
+                        break;
+                    }
+                    target = next;
+                }
+                let head = at(buffer, target);
+                ranges.push(if extend {
+                    range.extend_to(head)
+                } else {
+                    Range::point(head)
+                });
+                moved = true;
+            } else if !extend || !range.is_empty() {
+                ranges.push(*range);
+            }
+            if index <= selection.primary_index() {
+                primary = ranges.len().saturating_sub(1);
+            }
+        }
+        if !moved {
+            self.fail_without_row(false);
+            return false;
+        }
+        let pane = self.active_mut();
+        pane.preserve_scroll = false;
+        pane.replace_selection(Selection::new(ranges, primary));
+        self.reveal_active_selection_from_folds();
+        true
+    }
+
+    /// Vim's rule for a characterwise delete over several rows: when it starts
+    /// in its first row's indentation and leaves only blanks on its last, it
+    /// deletes those rows whole. Any other selection stays as it is.
+    pub(super) fn select_lines_for_delete(&mut self) {
+        let buffer = self.active_buffer();
+        let blank = |offset: Offset| matches!(buffer.char_at(offset), Some(' ' | '\t'));
+        let rows: Option<Vec<Range>> = self
+            .operative_spans()
+            .into_iter()
+            .map(|(from, to)| {
+                let (first, last) = (buffer.offset_to_row(from), buffer.offset_to_row(to));
+                let start = buffer.line_to_offset(first);
+                let end = buffer.row_end_offset(last, true);
+                (last > first && (start..from).all(blank) && (to..end).all(blank))
+                    .then(|| Range::new(start, buffer.row_end_offset(last, false)))
+            })
+            .collect();
+        let Some(rows) = rows else {
+            return;
+        };
+        let primary = self.active().selection.primary_index();
+        let pane = self.active_mut();
+        pane.replace_selection(
+            Selection::new(rows, primary).with_extent(SelectionExtent::Linewise),
+        );
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
     /// Whether a word or find motion should select what it crosses rather
@@ -656,6 +828,10 @@ impl App {
     /// The walk reads inclusive ranges, so a half-open one, such as a syntax
     /// expansion leaves, is converted first and the result is inclusive.
     pub(super) fn word_motion(&mut self, motion: Motion, command: EditorCommand) {
+        if self.step_exclusive && self.motion_extends() {
+            self.exclusive_word_motion(motion);
+            return;
+        }
         let (target, long) = match motion {
             Motion::WordForward => (WordTarget::NextStart, false),
             Motion::WordEnd => (WordTarget::NextEnd, false),
@@ -692,6 +868,95 @@ impl App {
         self.reveal_active_selection_from_folds();
     }
 
+    /// Runs one of Vim's forward word motions, which stop on a word start or
+    /// an empty row, or on a word end. It moves a caret or extends a selection
+    /// to the same offset in every mode; only an exclusive step changes where
+    /// a motion that runs out of words ends.
+    ///
+    /// In a submode with a hook, such as an operator's, `e` and `E` select
+    /// each caret's operand instead, so one that cannot move still takes the
+    /// character under the caret, as Vim's inclusive motion does.
+    pub(super) fn vim_forward_word_motion(&mut self, motion: Motion) {
+        let word_end = match motion {
+            Motion::WordEndForward => Some(false),
+            Motion::LongWordEndForward => Some(true),
+            _ => None,
+        };
+        if self.step_exclusive && self.motion_extends() {
+            self.exclusive_word_motion(motion);
+        } else if let Some(long) = word_end.filter(|_| {
+            self.motion_extends()
+                && self.grammar.has_pending_hook()
+                && self.active_terminal().is_none()
+        }) {
+            self.select_word_end_for_operator(long);
+        } else {
+            self.motion(motion);
+        }
+    }
+
+    /// The operand of an operator's `e`/`E`, evaluated independently for
+    /// each caret. An empty operand (an empty last row) takes nothing; when
+    /// every caret's operand is empty the operator does not run, as Vim
+    /// deletes nothing there.
+    fn select_word_end_for_operator(&mut self, long: bool) {
+        self.counted_insert = None;
+        let mut selection = self.active().selection.clone();
+        // A count runs the motion again from the end the last step reached.
+        if self.active().selection_semantics().is_half_open() {
+            selection = self.half_open_to_inclusive(selection);
+        }
+        let buffer = self.active_buffer();
+        let selection = selection
+            .transform(|range| super::movement::word_end_for_operator(buffer, range, long));
+        if selection.ranges().iter().all(Range::is_empty) {
+            return;
+        }
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::HalfOpen);
+        pane.preserve_scroll = false;
+        self.reveal_active_selection_from_folds();
+        self.grammar.note_binding_effect();
+    }
+
+    /// An exclusive extend by a word motion, as an exclusive operator step
+    /// configures. A forward motion that runs out of words ends just past the
+    /// last character rather than on it, so the operand still takes it.
+    fn exclusive_word_motion(&mut self, motion: Motion) {
+        let scan: fn(&Buffer, Offset, bool, WordMotionEnd) -> Offset = match motion {
+            Motion::WordForward | Motion::LongWordForward => word_forward_kind,
+            Motion::WordEnd | Motion::LongWordEnd => word_end,
+            Motion::WordOrEmptyRowForward | Motion::LongWordOrEmptyRowForward => {
+                word_or_empty_row_forward
+            }
+            Motion::WordEndForward | Motion::LongWordEndForward => word_end_forward,
+            _ => {
+                self.motion(motion);
+                return;
+            }
+        };
+        let long = matches!(
+            motion,
+            Motion::LongWordForward
+                | Motion::LongWordEnd
+                | Motion::LongWordOrEmptyRowForward
+                | Motion::LongWordEndForward
+        );
+        self.counted_insert = None;
+        let buffer = self.active_buffer();
+        let selection = self.active().selection.transform(|range| {
+            let head = scan(buffer, range.head, long, WordMotionEnd::Exclusive);
+            // The scans read code points; the head rests on a character,
+            // as `move_offset` leaves it.
+            range.extend_to(buffer.grapheme_floor(head))
+        });
+        let pane = self.active_mut();
+        pane.preserve_scroll = false;
+        pane.replace_selection(selection);
+        self.reveal_active_selection_from_folds();
+    }
+
     pub(super) fn motion_with_extension(&mut self, motion: Motion, extend: bool) {
         let pane_id = self.active_pane;
         self.panes.get_mut(&pane_id).unwrap().preserve_scroll = false;
@@ -705,32 +970,71 @@ impl App {
         let buffer = &self.buffers[buffer_id];
         let folds = self.resolved_folds(pane_id);
         let diff = self.diff_projection(pane_id);
-        let selection = self.panes[&pane_id].selection.transform(|range| {
-            let head = if matches!(
+        // A selection that started on the row after a final line break can
+        // return there.
+        let last_caret_row = self
+            .last_caret_row(buffer)
+            .max(self.block_motion_last_row().unwrap_or(0));
+        let vertical = matches!(
+            motion,
+            Motion::Up
+                | Motion::Down
+                | Motion::PageUp
+                | Motion::PageDown
+                | Motion::HalfPageUp
+                | Motion::HalfPageDown
+        );
+        let column = |offset| {
+            super::movement::vertical_column(buffer, offset, wrap_width, tab_width, soft_wrap)
+        };
+        let projected = |offset, column, last_row| {
+            move_offset_projected(
+                buffer,
+                offset,
                 motion,
-                Motion::Up
-                    | Motion::Down
-                    | Motion::PageUp
-                    | Motion::PageDown
-                    | Motion::HalfPageUp
-                    | Motion::HalfPageDown
-                    | Motion::WindowTop
-                    | Motion::WindowCenter
-                    | Motion::WindowBottom
+                (viewport_height, scroll_row, scroll_wrap),
+                wrap_width,
+                tab_width,
+                soft_wrap,
+                &folds,
+                diff,
+                last_row,
+                column,
+            )
+        };
+        let row_end = |row| buffer.row_end_offset(row, false);
+        let mut goals = Vec::new();
+        let selection = self.panes[&pane_id].selection.transform(|range| {
+            let last_row = last_caret_row.max(buffer.offset_to_row(range.to()));
+            let head = if vertical {
+                let goal = self.vertical_goal(range.head);
+                let row = buffer.offset_to_row(range.head);
+                let head = match (goal, motion) {
+                    (VerticalGoal::Column(column), _) => projected(range.head, column, last_row),
+                    (VerticalGoal::RowEnd, Motion::Up) => {
+                        row_end(previous_visible_row(&folds, row))
+                    }
+                    (VerticalGoal::RowEnd, Motion::Down) => {
+                        row_end(next_visible_row(&folds, row, last_row))
+                    }
+                    (VerticalGoal::RowEnd, _) => {
+                        row_end(buffer.offset_to_row(projected(range.head, 0, last_row)))
+                    }
+                };
+                goals.push((head, goal));
+                head
+            } else if matches!(
+                motion,
+                Motion::WindowTop | Motion::WindowCenter | Motion::WindowBottom
             ) {
-                move_offset_projected(
-                    buffer,
-                    range.head,
-                    motion,
-                    (viewport_height, scroll_row, scroll_wrap),
-                    wrap_width,
-                    tab_width,
-                    soft_wrap,
-                    &folds,
-                    diff,
-                )
+                projected(range.head, column(range.head), last_row)
             } else {
-                move_offset(buffer, range.head, motion, viewport_height, scroll_row)
+                let head = move_offset(buffer, range.head, motion, viewport_height, scroll_row);
+                if buffer.offset_to_row(head) > last_row {
+                    buffer.row_end_offset(last_row, false)
+                } else {
+                    head
+                }
             };
             if extend {
                 range.extend_to(head)
@@ -738,16 +1042,213 @@ impl App {
                 Range::point(head)
             }
         });
-        self.panes
-            .get_mut(&pane_id)
-            .unwrap()
-            .replace_selection(selection);
+        let pane = self.panes.get_mut(&pane_id).unwrap();
+        pane.replace_selection(selection);
+        pane.vertical_goals = None;
+        if vertical {
+            self.keep_vertical_goals(goals);
+        }
         self.reveal_active_selection_from_folds();
+    }
+
+    /// Makes the next vertical motions follow the row ends the carets are on.
+    fn keep_row_ends(&mut self) {
+        let ranges = self.active().selection.ranges().iter();
+        let goals = ranges
+            .map(|range| (range.head, VerticalGoal::RowEnd))
+            .collect();
+        self.keep_vertical_goals(goals);
+    }
+
+    /// Records the columns the next vertical motions go to, until the text or
+    /// the selection changes.
+    fn keep_vertical_goals(&mut self, mut goals: Vec<(Offset, VerticalGoal)>) {
+        goals.sort_unstable_by_key(|(head, _)| *head);
+        let buffer_revision = self.active_buffer().revision();
+        let pane = self.active_mut();
+        pane.vertical_goals = Some(VerticalGoals {
+            buffer_revision,
+            selection_revision: pane.selection_revision,
+            goals,
+        });
+    }
+
+    /// The columns recorded for the active pane's carets, by offset.
+    pub(super) fn kept_vertical_goals(&self) -> &[(Offset, VerticalGoal)] {
+        let pane = self.active();
+        pane.vertical_goals
+            .as_ref()
+            .filter(|kept| {
+                kept.buffer_revision == self.active_buffer().revision()
+                    && kept.selection_revision == pane.selection_revision
+            })
+            .map_or(&[], |kept| &kept.goals)
+    }
+
+    /// Where a vertical motion from the caret at `head` would go in a row.
+    fn vertical_goal(&self, head: Offset) -> VerticalGoal {
+        let kept = self.kept_vertical_goals();
+        match kept.binary_search_by_key(&head, |(head, _)| *head) {
+            Ok(index) => kept[index].1,
+            Err(_) => VerticalGoal::Column(super::movement::vertical_column(
+                self.active_buffer(),
+                head,
+                self.active().wrap_width.max(1),
+                self.active_indentation().tab_width,
+                self.pane_soft_wrap(self.active_pane),
+            )),
+        }
+    }
+
+    /// The column in `row` that the vertical motion goes to from `head`, in
+    /// the same segment of a wrapped row.
+    fn vertical_goal_column(&self, head: Offset, row: usize) -> usize {
+        let buffer = self.active_buffer();
+        let len = buffer.line_len(row);
+        let column = match self.vertical_goal(head) {
+            VerticalGoal::RowEnd => return len,
+            VerticalGoal::Column(column) => column,
+        };
+        if !self.pane_soft_wrap(self.active_pane) {
+            return column.min(len);
+        }
+        let width = self.active().wrap_width.max(1);
+        let tab = self.active_indentation().tab_width;
+        let from = buffer.position_of(head);
+        let segments = crate::wrap::movable_segments(buffer, row, width, tab);
+        let segment = crate::wrap::line_segment_index(buffer, from.row, from.col, width, tab)
+            .min(segments.saturating_sub(1));
+        crate::wrap::line_column_for_screen(buffer, row, segment, column, width, tab)
+    }
+
+    pub(super) fn goto_document_line(&mut self, one_based: Option<usize>) {
+        let buffer = self.active_buffer();
+        let extends = self.motion_extends() || self.block_motion;
+        let last = super::movement::last_document_row(buffer);
+        let last = if extends && self.last_caret_row(buffer) == last {
+            last.max(self.last_selected_row(buffer))
+        } else {
+            last
+        };
+        let row = one_based.unwrap_or(last + 1).saturating_sub(1).min(last);
+        let head = super::movement::first_non_blank(buffer, row);
+        let selection = if self.motion_extends() {
+            self.active()
+                .selection
+                .transform(|range| range.extend_to(head))
+        } else {
+            Selection::point(head)
+        };
+        self.push_jump();
+        self.active_mut().replace_selection(selection);
+        self.reveal_active_selection_from_folds();
+    }
+
+    /// Moves to the row a count names, keeping the column, as a count does
+    /// before Vim's `zz`. Vertical motions after it return to the column they
+    /// were in. Without a count it does nothing.
+    pub(super) fn goto_counted_line(&mut self, one_based: Option<usize>) {
+        let Some(one_based) = one_based.filter(|_| self.text_selection_surface()) else {
+            return;
+        };
+        let buffer = self.active_buffer();
+        let last = self
+            .last_caret_row(buffer)
+            .max(self.last_selected_row(buffer));
+        let row = one_based.saturating_sub(1).min(last);
+        let extend = self.motion_extends();
+        let mut goals = Vec::new();
+        let mut target = |range: Range| {
+            let column = buffer.position_of(range.head).col;
+            let head = buffer.clamp_offset(
+                buffer.offset_of(Position::new(row, column.min(buffer.line_len(row)))),
+                false,
+            );
+            goals.push((head, self.vertical_goal(range.head)));
+            if extend {
+                range.extend_to(head)
+            } else {
+                Range::point(head)
+            }
+        };
+        let selection = &self.active().selection;
+        let same_row = buffer.offset_to_row(selection.primary().head) == row;
+        let selection = if extend {
+            selection.transform(&mut target)
+        } else {
+            Selection::single(target(selection.primary()))
+        };
+        if !same_row {
+            self.push_jump();
+        }
+        self.active_mut().replace_selection(selection);
+        self.keep_vertical_goals(goals);
+        self.reveal_active_selection_from_folds();
+    }
+
+    /// The count of Vim's `v` and `V`: extends each selection by one less
+    /// characters than the count, or in a linewise mode rows, so a caret
+    /// becomes as many as the count. It stops at the row's or the text's end,
+    /// and rows keep the column of the vertical motions.
+    pub(super) fn extend_by_count(&mut self, count: usize) {
+        if count <= 1 || !self.text_selection_surface() {
+            return;
+        }
+        let buffer = self.active_buffer();
+        let rows = self.mode_forces_linewise_extent();
+        let folds = self.resolved_folds(self.active_pane);
+        let last_row = self.last_caret_row(buffer);
+        let mut goals = Vec::new();
+        let selection = self.active().selection.transform(|range| {
+            let start = buffer.offset_to_row(range.head);
+            let mut head = range.head;
+            if rows {
+                let mut row = start;
+                for _ in 1..count {
+                    let next = next_visible_row(&folds, row, last_row.max(start));
+                    if next == row {
+                        break;
+                    }
+                    row = next;
+                }
+                let column = self.vertical_goal_column(head, row);
+                head = buffer.clamp_offset(buffer.offset_of(Position::new(row, column)), false);
+                goals.push((head, self.vertical_goal(range.head)));
+            } else {
+                for _ in 1..count {
+                    let next = buffer.next_grapheme(head);
+                    if next == head || next >= buffer.row_end_offset(start, true) {
+                        break;
+                    }
+                    head = next;
+                }
+            }
+            range.extend_to(head)
+        });
+        self.active_mut().replace_selection(selection);
+        if rows {
+            self.keep_vertical_goals(goals);
+        }
+        self.reveal_active_selection_from_folds();
+    }
+
+    /// The last row the selection or a moving block covers. A motion can go
+    /// as far, even when that is the row after a final line break.
+    fn last_selected_row(&self, buffer: &Buffer) -> usize {
+        let ranges = self.active().selection.ranges().iter();
+        ranges
+            .map(|range| buffer.offset_to_row(range.to()))
+            .chain(self.block_motion_last_row())
+            .max()
+            .unwrap_or(0)
     }
 
     pub(super) fn goto_line(&mut self, one_based: usize) {
         let buffer = self.active_buffer();
-        let row = one_based.saturating_sub(1).min(buffer.last_row());
+        let last = self
+            .last_caret_row(buffer)
+            .max(self.last_selected_row(buffer));
+        let row = one_based.saturating_sub(1).min(last);
         let head = buffer.clamp_offset(buffer.line_to_offset(row), false);
         let selection = if self.motion_extends() {
             self.active()
@@ -876,73 +1377,69 @@ impl App {
             let line: Vec<char> = line_string.chars().collect();
             // A label replaces the two characters it covers, so neither may
             // carry a mark or joiner that would be left behind.
-            let starts = crate::grapheme::clusters(line.iter().copied())
-                .flat_map(|cluster| {
-                    std::iter::once(true).chain(std::iter::repeat_n(false, cluster.chars - 1))
-                })
-                .collect::<Vec<_>>();
-            let mut word_start = None;
-            // One past the end closes a word that runs to the end of the row.
-            for column in 0..=line.len() {
-                match (line.get(column).copied().is_some_and(is_word), word_start) {
-                    (true, None) => word_start = Some(column),
-                    (false, Some(begin)) => {
-                        if column - begin >= 2
-                            && columns.contains(&begin)
-                            && visual.segment.is_none_or(|segment| {
-                                crate::wrap::segment_contains(
-                                    buffer, row, segment, begin, wrap_width, tab_width,
-                                )
-                            })
-                            && line[begin..begin + 2].iter().copied().all(is_single_cell)
-                            && starts[begin + 1]
-                            && starts.get(begin + 2).is_none_or(|start| *start)
-                        {
-                            let screen_col = visual.segment.map_or_else(
-                                || {
-                                    crate::wrap::cells_from_column(
-                                        &line_string,
-                                        scroll_col,
-                                        begin,
-                                        tab_width,
-                                    )
-                                },
-                                |_| {
-                                    crate::wrap::visible_screen_column(
-                                        buffer, row, begin, wrap_width, tab_width, scroll_col,
-                                    )
-                                    .unwrap_or(usize::MAX)
-                                },
+            let mut starts = Vec::with_capacity(line.len());
+            let mut classes = Vec::with_capacity(line.len());
+            for cluster in crate::grapheme::clusters(line.iter().copied()) {
+                let class = word_class::classify(starts.len(), |at| line.get(at).copied())
+                    .unwrap_or(WordClass::Blank);
+                for part in 0..cluster.chars {
+                    starts.push(part == 0);
+                    classes.push(class);
+                }
+            }
+            for (begin, column) in word_class::words(&classes) {
+                if column - begin >= 2
+                    && columns.contains(&begin)
+                    && visual.segment.is_none_or(|segment| {
+                        crate::wrap::segment_contains(
+                            buffer, row, segment, begin, wrap_width, tab_width,
+                        )
+                    })
+                    && line[begin..begin + 2].iter().copied().all(is_single_cell)
+                    && starts[begin + 1]
+                    && starts.get(begin + 2).is_none_or(|start| *start)
+                {
+                    let screen_col = visual.segment.map_or_else(
+                        || {
+                            crate::wrap::cells_from_column(
+                                &line_string,
+                                scroll_col,
+                                begin,
+                                tab_width,
+                            )
+                        },
+                        |_| {
+                            crate::wrap::visible_screen_column(
+                                buffer, row, begin, wrap_width, tab_width, scroll_col,
+                            )
+                            .unwrap_or(usize::MAX)
+                        },
+                    );
+                    let visible_label_cells = visual.segment.map_or_else(
+                        || wrap_width.saturating_sub(screen_col).min(2),
+                        |segment| {
+                            let second = crate::wrap::segment_contains(
+                                buffer,
+                                row,
+                                segment,
+                                begin + 1,
+                                wrap_width,
+                                tab_width,
                             );
-                            let visible_label_cells = visual.segment.map_or_else(
-                                || wrap_width.saturating_sub(screen_col).min(2),
-                                |segment| {
-                                    let second = crate::wrap::segment_contains(
-                                        buffer,
-                                        row,
-                                        segment,
-                                        begin + 1,
-                                        wrap_width,
-                                        tab_width,
-                                    );
-                                    usize::from(second) + 1
-                                },
-                            );
-                            let visible_label_cells =
-                                visible_label_cells.min(wrap_width.saturating_sub(screen_col));
-                            if visible_label_cells > 0 && screen_col < wrap_width {
-                                candidates.push(Candidate {
-                                    offset: start + begin,
-                                    screen_row,
-                                    screen_col,
-                                    visible_label_cells,
-                                    order: candidates.len(),
-                                });
-                            }
-                        }
-                        word_start = None;
+                            usize::from(second) + 1
+                        },
+                    );
+                    let visible_label_cells =
+                        visible_label_cells.min(wrap_width.saturating_sub(screen_col));
+                    if visible_label_cells > 0 && screen_col < wrap_width {
+                        candidates.push(Candidate {
+                            offset: start + begin,
+                            screen_row,
+                            screen_col,
+                            visible_label_cells,
+                            order: candidates.len(),
+                        });
                     }
-                    _ => {}
                 }
             }
         }
@@ -1077,6 +1574,9 @@ impl App {
     /// text consistent — the syntax tree, the servers, and every pane's
     /// selection — happens here and nowhere else.
     pub(crate) fn apply_to_buffer(&mut self, buffer_id: usize, transaction: &Transaction) -> bool {
+        if !self.admit_counted_insert_edit(buffer_id, transaction) {
+            return false;
+        }
         if !transaction.is_empty() && !self.buffers[buffer_id].is_read_only() {
             self.prepare_program_edit(buffer_id);
         }
@@ -1101,9 +1601,12 @@ impl App {
                     .get_slice(change.from..change.to)
                     .is_none_or(|before| !before.chars().eq(change.text.chars()))
             });
+        let start = self.edit_start(buffer_id);
+        self.buffers[buffer_id].note_edit_start(start);
         if !self.buffers[buffer_id].apply(transaction) {
             return false;
         }
+        self.map_counted_insert_edit(buffer_id, transaction);
         self.note_change_edit(repeat_changed);
         if let Some(before) = before.as_ref() {
             let after = self.buffers[buffer_id].text();
@@ -1124,6 +1627,45 @@ impl App {
             transaction,
         );
         true
+    }
+
+    /// Where an edit made now to a buffer starts, for a later undo to return
+    /// to: the start of each selection in the active pane.
+    fn edit_start(&self, buffer_id: usize) -> Option<EditStart> {
+        let pane = self.active();
+        if pane.buffer != buffer_id || self.active_terminal().is_some() {
+            return None;
+        }
+        let buffer = &self.buffers[buffer_id];
+        if self.block_extent_mode() {
+            let corner = pane.selection.ranges()[0].from();
+            return Some(EditStart {
+                positions: vec![buffer.position_of(corner)],
+                primary: 0,
+            });
+        }
+        let operand = self.operand_rows(&pane.operand_rows, true);
+        let positions = pane
+            .selection
+            .ranges()
+            .iter()
+            .enumerate()
+            .map(|(index, range)| {
+                let mut start = buffer.position_of(range.from());
+                if let Some(rows) = operand {
+                    start.col = rows[index].column;
+                } else if pane.selection.mode_imposed_linewise()
+                    && buffer.offset_to_row(range.head) >= buffer.offset_to_row(range.anchor)
+                {
+                    start.col = 0;
+                }
+                start
+            })
+            .collect();
+        Some(EditStart {
+            positions,
+            primary: pane.selection.primary_index(),
+        })
     }
 
     pub(super) fn reconcile_applied_transaction(
@@ -1170,6 +1712,12 @@ impl App {
     }
 
     pub(super) fn operative_range(&self, range: &Range) -> (Offset, Offset) {
+        if range.is_empty() && self.takes_empty_row_breaks() {
+            return super::movement::operative_span_with_empty_row_break(
+                self.active_buffer(),
+                range,
+            );
+        }
         super::movement::selection_span(
             self.active_buffer(),
             range,
@@ -1198,6 +1746,32 @@ impl App {
         merge_operative_spans(spans)
     }
 
+    /// The spans a cut, change or yank takes, and a paste replaces.
+    fn text_spans(&self) -> Vec<(Offset, Offset)> {
+        if self.takes_empty_row_breaks() {
+            let buffer = self.active_buffer();
+            self.active()
+                .selection
+                .ranges()
+                .iter()
+                .map(|range| super::movement::operative_span_with_empty_row_break(buffer, range))
+                .collect()
+        } else {
+            self.operative_edit_spans()
+        }
+    }
+
+    /// Whether those spans take the line break of an empty row a range ends
+    /// on. Only inclusive characterwise selections do: half-open ranges name
+    /// their end, linewise ones own their breaks, and a directory listing
+    /// transfers entries rather than text.
+    fn takes_empty_row_breaks(&self) -> bool {
+        self.mode_includes_empty_row_break()
+            && !self.active().selection.is_linewise()
+            && !self.active().selection_semantics().is_half_open()
+            && !self.active_buffer().is_directory()
+    }
+
     pub(super) fn insert_char(&mut self, ch: char) {
         let selection = self.active().selection.clone();
         let transaction = selection.change_by(|_| Some(ch.to_string()));
@@ -1205,6 +1779,17 @@ impl App {
     }
 
     pub(super) fn insert_typed_character(&mut self, ch: char) {
+        if self.counted_insert.is_none() {
+            self.insert_typed_character_unrecorded(ch);
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::Character(ch),
+            |app| app.insert_typed_character_unrecorded(ch),
+        );
+    }
+
+    fn insert_typed_character_unrecorded(&mut self, ch: char) {
         if !self.config.editor.auto_close
             || self.unbound_key_policy() != crate::keymap::mode_graph::UnboundKeys::PassToBuffer
         {
@@ -1271,6 +1856,17 @@ impl App {
     }
 
     pub(super) fn insert_literal_at_carets(&mut self, text: &str) {
+        if self.counted_insert.is_none() {
+            self.insert_literal_at_carets_unrecorded(text);
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::Literal(text.to_owned()),
+            |app| app.insert_literal_at_carets_unrecorded(text),
+        );
+    }
+
+    fn insert_literal_at_carets_unrecorded(&mut self, text: &str) {
         let selection = self.active().selection.clone();
         let transaction = Transaction::new(
             selection
@@ -1289,10 +1885,22 @@ impl App {
                 .replace_selection(Selection::new(ranges, selection.primary_index()));
             self.active_mut()
                 .mark_selection_semantics(SelectionSemantics::Runyte);
+            self.normalize_buffer(self.active().buffer);
         }
     }
 
     pub(super) fn insert_text(&mut self, text: &str) {
+        if self.counted_insert.is_none() {
+            self.insert_text_unrecorded(text);
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::Text(text.to_owned()),
+            |app| app.insert_text_unrecorded(text),
+        );
+    }
+
+    fn insert_text_unrecorded(&mut self, text: &str) {
         let selection = self.active().selection.clone();
         let transaction = selection.change_by(|_| Some(text.to_owned()));
         self.edit(transaction);
@@ -1302,9 +1910,10 @@ impl App {
     /// Line terminators are structural: a typed newline inserts one, while no
     /// other character is allowed to consume LF or either half of CRLF.
     pub(super) fn replace_mode_text(&mut self, text: &str) {
+        let pairs = self.active_buffer().text().pairs_returns();
         let mut characters = text.chars().peekable();
         while let Some(character) = characters.next() {
-            if character == '\r' && characters.peek() == Some(&'\n') {
+            if pairs && character == '\r' && characters.peek() == Some(&'\n') {
                 characters.next();
                 self.replace_mode_character('\n');
             } else {
@@ -1335,8 +1944,7 @@ impl App {
                 let character = character_at(index)?;
                 let head = range.head;
                 if character == '\n' {
-                    let row = buffer.offset_to_row(head);
-                    Some(Change::new(head, head, preferred_line_ending(buffer, row)))
+                    Some(Change::new(head, head, buffer.text().line_break()))
                 } else {
                     let row = buffer.offset_to_row(head);
                     let row_end = buffer.line_to_offset(row) + buffer.line_len(row);
@@ -1362,10 +1970,7 @@ impl App {
                 let character = character_at(index);
                 let start = transaction.map_offset(range.head, crate::text::Assoc::Before);
                 let inserted = if character == Some('\n') {
-                    let row = self.active_buffer().offset_to_row(range.head);
-                    preferred_line_ending(self.active_buffer(), row)
-                        .chars()
-                        .count()
+                    self.active_buffer().text().line_break().chars().count()
                 } else if character.is_some() {
                     1
                 } else {
@@ -1494,6 +2099,16 @@ impl App {
     }
 
     pub(super) fn edit_newline(&mut self) {
+        if self.counted_insert.is_none() {
+            self.edit_newline_unrecorded();
+            return;
+        }
+        self.with_counted_insert_operation(super::counted_insert::Operation::Newline, |app| {
+            app.edit_newline_unrecorded()
+        });
+    }
+
+    fn edit_newline_unrecorded(&mut self) {
         let buffer_id = self.active().buffer;
         let selection = self.active().selection.clone();
         let buffer = &self.buffers[buffer_id];
@@ -1529,9 +2144,7 @@ impl App {
                     .take_while(|character| matches!(character, ' ' | '\t'))
                     .collect::<String>();
                 let existing_terminator = line_terminator(buffer, row);
-                let terminator = existing_terminator
-                    .map(|(terminator, _)| terminator)
-                    .unwrap_or_else(|| preferred_line_ending(buffer, row));
+                let terminator = buffer.text().line_break();
                 if !smart_newline {
                     return Change::new(range.from(), range.to(), format!("{terminator}{prefix}"));
                 }
@@ -1625,6 +2238,16 @@ impl App {
     }
 
     pub(super) fn edit_backspace(&mut self) {
+        if self.counted_insert.is_none() {
+            self.edit_backspace_unrecorded();
+            return;
+        }
+        self.with_counted_insert_operation(super::counted_insert::Operation::Backspace, |app| {
+            app.edit_backspace_unrecorded()
+        });
+    }
+
+    fn edit_backspace_unrecorded(&mut self) {
         let buffer_id = self.active().buffer;
         let pending_alignments = std::mem::take(&mut self.list_alignments);
         let buffer = &self.buffers[buffer_id];
@@ -1760,7 +2383,11 @@ impl App {
             }
             changes.extend(renumbering.changes(buffer, &unmarked.into_iter().collect()));
         }
-        self.edit(Transaction::new(changes));
+        let changed = self.edit(Transaction::new(changes));
+        if !changed && self.counted_insert_replay_refused() {
+            self.list_alignments = pending_alignments;
+            return;
+        }
         self.normalize_buffer(buffer_id);
         let revision = self.active_buffer().revision();
         if self.active().selection.len() == selection_count {
@@ -1788,6 +2415,17 @@ impl App {
     }
 
     pub(super) fn edit_delete(&mut self) {
+        if self.counted_insert.is_none() {
+            self.edit_delete_unrecorded();
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::DeleteForward,
+            |app| app.edit_delete_unrecorded(),
+        );
+    }
+
+    fn edit_delete_unrecorded(&mut self) {
         let buffer_id = self.active().buffer;
         let buffer = self.active_buffer();
         let len = buffer.len_chars();
@@ -1809,6 +2447,16 @@ impl App {
     }
 
     pub(super) fn delete_word_backward(&mut self) {
+        if self.counted_insert.is_none() {
+            self.delete_word_backward_unrecorded();
+            return;
+        }
+        self.with_counted_insert_operation(super::counted_insert::Operation::DeleteWord, |app| {
+            app.delete_word_backward_unrecorded()
+        });
+    }
+
+    fn delete_word_backward_unrecorded(&mut self) {
         let buffer_id = self.active().buffer;
         let buffer = &self.buffers[buffer_id];
         let spans = self
@@ -1886,6 +2534,16 @@ impl App {
     }
 
     pub(super) fn insert_indentation(&mut self, style: crate::config::IndentStyle) {
+        if self.counted_insert.is_none() {
+            self.insert_indentation_unrecorded(style);
+            return;
+        }
+        self.with_counted_insert_operation(super::counted_insert::Operation::Tab(style), |app| {
+            app.insert_indentation_unrecorded(style)
+        });
+    }
+
+    fn insert_indentation_unrecorded(&mut self, style: crate::config::IndentStyle) {
         let width = self.active_indentation().tab_width.max(1);
         // Shift-Tab requests the other style explicitly and stays literal.
         let markdown = style == self.active_indentation().style
@@ -1962,7 +2620,7 @@ impl App {
                     .chars()
                     .take_while(|character| matches!(character, ' ' | '\t'))
                     .collect();
-                let terminator = preferred_line_ending(buffer, *row);
+                let terminator = buffer.text().line_break();
                 let text = if above {
                     format!("{indent}{terminator}")
                 } else {
@@ -2004,7 +2662,7 @@ impl App {
     /// Every press after that moves the head row up by one. `x` and `X` do not
     /// use this: they grow the outer edges through `extend_line`.
     pub(super) fn select_line_up(&mut self) {
-        let original = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+        let original = if self.active().selection_semantics().is_half_open() {
             self.half_open_to_inclusive(self.active().selection.clone())
         } else {
             self.active().selection.clone()
@@ -2037,15 +2695,96 @@ impl App {
             .mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
+    /// The operand of a doubled operator or of an operator's `j` or `k`: each
+    /// caret's row with `above` rows over it and `below` rows under it. A
+    /// caret with no such row is dropped. When none has one, the operator
+    /// fails, as in Vim.
+    pub(super) fn select_rows_for_operator(&mut self, above: usize, below: usize) {
+        self.counted_insert = None;
+        let original = if self.active().selection_semantics().is_half_open() {
+            self.half_open_to_inclusive(self.active().selection.clone())
+        } else {
+            self.active().selection.clone()
+        };
+        let buffer = self.active_buffer();
+        let Some((spans, primary)) = super::movement::grow_row_spans(
+            original.ranges().iter().map(|range| {
+                (
+                    buffer.offset_to_row(range.from()),
+                    buffer.offset_to_row(range.to()),
+                )
+            }),
+            original.primary_index(),
+            above,
+            below,
+            self.last_caret_row(buffer),
+        ) else {
+            self.fail_without_row(above > 0);
+            return;
+        };
+        let ranges = spans
+            .into_iter()
+            .map(|(first, last)| {
+                let start = buffer.line_to_offset(first);
+                let end = buffer.row_end_offset(last, false);
+                if above > 0 {
+                    Range::new(end, start)
+                } else {
+                    Range::new(start, end)
+                }
+            })
+            .collect();
+        let selection = Selection::new(ranges, primary).with_extent(SelectionExtent::Linewise);
+        // Vim's operator starts where its motion or its caret does.
+        let operand_rows = selection
+            .ranges()
+            .iter()
+            .map(|rows| {
+                let first = buffer.offset_to_row(rows.from());
+                let start = original
+                    .ranges()
+                    .iter()
+                    .map(|range| range.from())
+                    .find(|from| buffer.offset_to_row(*from) >= first);
+                OperandRows {
+                    first,
+                    last: buffer.offset_to_row(rows.to()),
+                    column: match start {
+                        Some(start) if above > 0 => self.vertical_goal_column(start, first),
+                        Some(start) => buffer.position_of(start).col,
+                        None => 0,
+                    },
+                }
+            })
+            .collect();
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
+        pane.operand_rows = operand_rows;
+        self.grammar.note_binding_effect();
+    }
+
+    /// Fails a command that needs a row above or below the caret, so that the
+    /// rest of its binding does not run.
+    pub(super) fn fail_without_row(&mut self, above: bool) {
+        self.status(if above {
+            "no line above"
+        } else {
+            "no line below"
+        });
+        self.sequence_halted = true;
+    }
+
     /// Grow at an outer line boundary, never retract the existing selection.
     pub(super) fn extend_line(&mut self, down: bool) {
-        let original = if self.active().selection_semantics() == SelectionSemantics::HalfOpen {
+        let original = if self.active().selection_semantics().is_half_open() {
             self.half_open_to_inclusive(self.active().selection.clone())
         } else {
             self.active().selection.clone()
         };
         let buffer = self.active_buffer();
         let live = self.active().selection.is_linewise();
+        let last_caret_row = self.last_caret_row(buffer);
         let selection = original.transform(|range| {
             let mut first = buffer.offset_to_row(range.from());
             let mut last = buffer.offset_to_row(range.to());
@@ -2054,7 +2793,7 @@ impl App {
                 && range.to() == buffer.row_end_offset(last, false);
             if full {
                 if down {
-                    last = (last + 1).min(buffer.last_row());
+                    last = (last + 1).min(last_caret_row.max(last));
                 } else {
                     first = first.saturating_sub(1);
                 }
@@ -2080,12 +2819,43 @@ impl App {
             .replace_selection(Selection::single(Range::new(0, end)));
     }
 
+    /// `operand` if it still describes the selection.
+    fn operand_rows<'a>(
+        &self,
+        operand: &'a [OperandRows],
+        wanted: bool,
+    ) -> Option<&'a [OperandRows]> {
+        let buffer = self.active_buffer();
+        let selection = &self.active().selection;
+        let ranges = selection.ranges();
+        let matches = wanted
+            && selection.is_linewise()
+            && operand.len() == ranges.len()
+            && operand.iter().zip(ranges).all(|(rows, range)| {
+                rows.first == buffer.offset_to_row(range.from())
+                    && rows.last == buffer.offset_to_row(range.to())
+            });
+        matches.then_some(operand)
+    }
+
     pub(super) fn collapse_selection_raw(&mut self, start: bool) {
         self.line_select = None;
-        let selection = self
-            .active()
-            .selection
-            .transform(|range| Range::point(if start { range.from() } else { range.head }));
+        let operand = std::mem::take(&mut self.active_mut().operand_rows);
+        let pane = self.active();
+        let buffer = self.active_buffer();
+        let operand = self.operand_rows(&operand, start);
+        let mut columns = operand.iter().copied().flatten().map(|rows| rows.column);
+        let selection = pane.selection.transform(|range| {
+            Range::point(match columns.next() {
+                Some(column) => {
+                    let row = buffer.offset_to_row(range.from());
+                    let column = column.min(buffer.line_len(row));
+                    buffer.clamp_offset(buffer.line_to_offset(row) + column, false)
+                }
+                None if start => range.from(),
+                None => range.head,
+            })
+        });
         self.active_mut().replace_selection(selection);
         self.active_mut()
             .mark_selection_semantics(SelectionSemantics::Runyte);
@@ -2093,10 +2863,7 @@ impl App {
 
     pub(super) fn collapse_selection(&mut self) {
         // Half-open endpoints sit beyond the last selected grapheme.
-        let selection = if matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        ) {
+        let selection = if self.active().selection_semantics().is_half_open() {
             self.half_open_to_inclusive(self.active().selection.clone())
         } else {
             self.active().selection.clone()
@@ -2181,12 +2948,12 @@ impl App {
                 self.active_mut().mark_selection_semantics(semantics);
                 self.restore_binding_mode(mode, binding_mode.as_deref());
             }
-            ShrinkResult::Empty => self.status("no syntax expansion to shrink"),
+            ShrinkResult::Empty => self.status("no extended syntax selection to shrink"),
             ShrinkResult::Reset(HistoryReset::Stale) => {
-                self.status("syntax expansion history reset after syntax changed")
+                self.status("syntax selection history reset after syntax changed")
             }
             ShrinkResult::Reset(HistoryReset::Mismatch) => {
-                self.status("syntax expansion history reset after selection changed")
+                self.status("syntax selection history reset after selection changed")
             }
         }
         Ok(())
@@ -2290,10 +3057,97 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn select_tag_object(&mut self, part: TextObjectPart, count: usize) {
+        let text = self.active_buffer().text();
+        let visual = self.mode == Mode::Select;
+        let source = self.active().selection.clone();
+        let requests: Vec<_> = source
+            .ranges()
+            .iter()
+            .map(|&range| {
+                if visual && source.is_linewise() {
+                    Range::point(range.head)
+                } else if visual && range.is_empty() {
+                    Range::new(range.head, text.next_grapheme(range.head))
+                } else {
+                    self.half_open_object_range(range)
+                }
+            })
+            .collect();
+        // A shared budget prevents many carets multiplying the bounded scan
+        // into unbounded input latency. Refuse before installing any result.
+        let work = requests.iter().try_fold(0usize, |work, range| {
+            let span = text_object::Span::new(range.from(), range.to());
+            let cost = text_object::tag_scan_cost(text, span)?;
+            work.checked_add(cost)
+                .filter(|work| *work <= 3 * text_object::PAIR_REACH)
+        });
+        if work.is_none() {
+            self.action_failed("tag selection exceeds the scan budget");
+            return;
+        }
+        let mut found = false;
+        let mut requests = requests.into_iter();
+        let selection = source.transform(|original| {
+            let range = requests.next().unwrap();
+            match text_object::enclosing_tag(
+                text,
+                text_object::Span::new(range.from(), range.to()),
+                part,
+                count,
+            ) {
+                Some(span) => {
+                    found = true;
+                    if range.anchor > range.head {
+                        Range::new(span.to, span.from)
+                    } else {
+                        Range::new(span.from, span.to)
+                    }
+                }
+                None => {
+                    let (from, to) = self.operative_range(&original);
+                    if original.anchor > original.head {
+                        Range::new(to, from)
+                    } else {
+                        Range::new(from, to)
+                    }
+                }
+            }
+        });
+        if !found {
+            self.action_failed("no enclosing tag pair");
+            return;
+        }
+        if visual {
+            self.enter_mode_preserving_selection(Mode::Select);
+        }
+        self.install_inclusive_syntax_selection(selection);
+    }
+
     /// Selects the word under each caret, read from the text alone, so it
     /// works in every buffer whether or not a grammar covers it.
-    pub(super) fn select_word_object(&mut self, long: bool, part: TextObjectPart) {
+    ///
+    /// With `keep_indent` it leaves the whitespace a row starts with, unless
+    /// the caret is in it.
+    pub(super) fn select_word_object(
+        &mut self,
+        long: bool,
+        part: TextObjectPart,
+        count: usize,
+        keep_indent: bool,
+    ) {
         let text = self.active_buffer().text();
+        let word = |head: Offset| {
+            let mut span = text_object::word(text, head, long, part, count)?;
+            let row = text.offset_to_row(head);
+            if keep_indent && span.from == text.line_to_offset(row) {
+                let word = super::movement::first_non_blank(self.active_buffer(), row);
+                if head >= word {
+                    span.from = word;
+                }
+            }
+            Some(span)
+        };
         let mut found = false;
         // The word is looked up under the caret the person sees, which for a
         // range holding text is its last character rather than the offset one
@@ -2301,17 +3155,19 @@ impl App {
         // would make asking again step onto the run after the word. A range
         // with no word under its caret is kept in its half-open reading so it
         // survives the conversion back to Runyte's inclusive ranges.
-        let selection = self.active().selection.transform(|range| {
-            match text_object::word(text, range.head, long, part) {
+        let selection = self
+            .active()
+            .selection
+            .transform(|range| match word(range.head) {
                 Some(span) => {
                     found = true;
                     Range::new(span.from, span.to)
                 }
                 None => self.half_open_object_range(range),
-            }
-        });
+            });
         if !found {
             self.status("no word under the cursor");
+            self.sequence_halted = true;
             return;
         }
         self.install_inclusive_syntax_selection(selection);
@@ -2698,6 +3554,32 @@ impl App {
         pane.preserve_scroll = false;
     }
 
+    /// Text-only bracket motion, available even without a syntax tree.
+    pub(super) fn match_pair(&mut self) {
+        let text = self.buffers[self.active().buffer].text();
+        let extend = self.motion_extends();
+        let mut matched = false;
+        let selection = self.active().selection.transform(|range| {
+            let Some(target) = crate::text_object::matching_pair(text, range.head) else {
+                return range;
+            };
+            let target = text.grapheme_floor(target);
+            matched = true;
+            if extend {
+                range.extend_to(target)
+            } else {
+                Range::point(target)
+            }
+        });
+        if !matched {
+            self.action_failed("no matching delimiter");
+            return;
+        }
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.preserve_scroll = false;
+    }
+
     // -- Multi-selection commands -----------------------------------------
 
     pub(super) fn keep_primary_selection(&mut self) {
@@ -2964,10 +3846,7 @@ impl App {
     /// nothing but whitespace is emptied outright.
     pub(super) fn trim_trailing_whitespace_in_selection(&mut self) {
         let buffer = self.active_buffer();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let mut rows: Vec<usize> = self
             .active()
             .selection
@@ -2998,12 +3877,13 @@ impl App {
 
     pub(super) fn hard_wrap_selections(&mut self, width: usize) {
         let buffer = self.active_buffer();
+        let ending = buffer.text().line_ending().unwrap_or(LineEnding::Lf);
         let changes = self
             .operative_edit_spans()
             .into_iter()
             .filter_map(|(from, to)| {
                 let original = buffer.slice(from, to);
-                let wrapped = crate::wrap::hard_wrap(&original, width);
+                let wrapped = crate::wrap::hard_wrap(&original, width, ending);
                 (wrapped != original).then(|| Change::new(from, to, wrapped))
             })
             .collect();
@@ -3030,12 +3910,13 @@ impl App {
             None => crate::wrap::ReflowKind::Plain,
         };
         let buffer = self.active_buffer();
+        let ending = buffer.text().line_ending().unwrap_or(LineEnding::Lf);
         let changes = self
             .operative_edit_spans()
             .into_iter()
             .filter_map(|(from, to)| {
                 let original = buffer.slice(from, to);
-                let reflowed = crate::wrap::reflow(&original, width, kind);
+                let reflowed = crate::wrap::reflow(&original, width, kind, ending);
                 (reflowed != original).then(|| Change::new(from, to, reflowed))
             })
             .collect();
@@ -3066,10 +3947,7 @@ impl App {
     ///   out of the change.
     pub(super) fn join_selections(&mut self, delimiter: &str) {
         let buffer = self.active_buffer();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         // `operative_spans` maps the ranges one for one and in order, so the two
         // stay aligned.
         let spans = self
@@ -3095,7 +3973,7 @@ impl App {
                     to
                 };
                 let original = buffer.slice(from, to);
-                let joined = crate::wrap::join_lines(&original, delimiter);
+                let joined = crate::wrap::join_lines(&unpaired(buffer, &original), delimiter);
                 (joined != original).then(|| Change::new(from, to, joined))
             })
             .collect();
@@ -3121,15 +3999,76 @@ impl App {
     /// nothing in the result, since only the whitespace against a removed break
     /// is touched; it is what lets overlapping row runs from several cursors be
     /// merged into one change instead of conflicting.
+    pub(super) fn join_lines(&mut self) {
+        let buffer = self.active_buffer();
+        let changes = self
+            .joined_rows(1)
+            .into_iter()
+            .filter_map(|(first, last)| {
+                let from = buffer.line_to_offset(first);
+                let to = buffer.line_to_offset(last) + buffer.line_len(last);
+                let original = buffer.slice(from, to);
+                let joined = crate::wrap::join_lines_with_space(&unpaired(buffer, &original));
+                (joined != original).then(|| Change::new(from, to, joined))
+            })
+            .collect();
+        if self.edit(Transaction::new(changes)) {
+            self.status("joined the lines");
+        } else {
+            self.note_change_refused();
+            self.status("no line below to join");
+        }
+    }
+
+    /// Vim's `J`: as `join_lines`, with a count as the number of rows to join
+    /// where the selection is within one row, blanks at the end of a row kept,
+    /// and each caret left where the last row was joined.
+    pub(super) fn join_lines_down(&mut self, count: usize) {
+        let buffer = self.active_buffer();
+        let runs = self.joined_rows(count);
+        let joins: Vec<Vec<Change>> = runs
+            .iter()
+            .map(|&(first, last)| vim_join(buffer, first, last))
+            .collect();
+        let transaction = Transaction::new(joins.iter().flatten().cloned().collect());
+        let selection = self.active().selection.transform(|range| {
+            let row = buffer.offset_to_row(range.from());
+            let run = runs.partition_point(|(_, last)| *last < row);
+            let joined = runs.get(run).is_some_and(|(first, _)| *first <= row);
+            match joined.then(|| joins[run].last()).flatten() {
+                Some(join) => Range::point(transaction.map_offset(join.from, Assoc::Before)),
+                None => range.map(&transaction),
+            }
+        });
+        if !self.edit(transaction) {
+            self.note_change_refused();
+            self.status("no line below to join");
+            return;
+        }
+        let buffer = self.active_buffer();
+        let selection = selection.transform(|range| {
+            if range.is_empty() {
+                Range::point(buffer.clamp_offset(range.head, false))
+            } else {
+                range
+            }
+        });
+        let pane = self.active_mut();
+        pane.replace_selection(selection);
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
+        self.status("joined the lines");
+    }
+
+    /// The runs of rows a join takes: those each selection touches, or where
+    /// that is one row, `count` rows from it, two at least. Runs that share a
+    /// row are one run.
     ///
     /// The empty row after a final line terminator is not a row to pull up:
     /// joining it would take the file's last newline away.
-    pub(super) fn join_lines(&mut self) {
+    fn joined_rows(&self, count: usize) -> Vec<(usize, usize)> {
+        let below = count.max(2) - 1;
         let buffer = self.active_buffer();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let last_row = buffer.last_row();
         let last_joinable_row = if last_row > 0 && buffer.line_len(last_row) == 0 {
             last_row - 1
@@ -3158,7 +4097,8 @@ impl App {
                 if first < last {
                     Some((first, last))
                 } else {
-                    (first < last_joinable_row).then_some((first, first + 1))
+                    (first < last_joinable_row)
+                        .then_some((first, first.saturating_add(below).min(last_joinable_row)))
                 }
             })
             .collect();
@@ -3172,21 +4112,7 @@ impl App {
                 _ => merged.push((first, last)),
             }
         }
-        let changes = merged
-            .into_iter()
-            .filter_map(|(first, last)| {
-                let from = buffer.line_to_offset(first);
-                let to = buffer.line_to_offset(last) + buffer.line_len(last);
-                let original = buffer.slice(from, to);
-                let joined = crate::wrap::join_lines_with_space(&original);
-                (joined != original).then(|| Change::new(from, to, joined))
-            })
-            .collect();
-        if self.edit(Transaction::new(changes)) {
-            self.status("joined the lines");
-        } else {
-            self.status("no line below to join");
-        }
+        merged
     }
 
     /// Aligns the columns of the table each selection covers.
@@ -3272,15 +4198,22 @@ impl App {
         self.edit(Transaction::new(changes));
     }
 
-    /// Concatenated text of every operative span, newline-separated when there
-    /// is more than one selection.
-    pub(super) fn selection_text(&self) -> String {
+    /// Concatenated text of every operative span, with `separator` between
+    /// them when there is more than one selection.
+    pub(super) fn selection_text(&self, separator: &str) -> String {
         let buffer = self.active_buffer();
-        self.operative_edit_spans()
+        self.text_spans()
             .into_iter()
             .map(|(from, to)| buffer.slice(from, to))
             .collect::<Vec<_>>()
-            .join("\n")
+            .join(separator)
+    }
+
+    /// The selections as a register holds them. The line break between two is
+    /// the buffer's own, so that a return one of them ends with stays apart
+    /// from it.
+    fn yanked_text(&self) -> String {
+        self.selection_text(self.active_buffer().text().line_break())
     }
 
     fn directory_register(
@@ -3324,17 +4257,28 @@ impl App {
 
     /// Delete without writing a register, retaining delete/change caret semantics.
     pub(super) fn delete_selection_or_char(&mut self, for_change: bool, linewise_extent: bool) {
-        self.delete_selection_inner(for_change, linewise_extent && !for_change, false);
+        self.delete_selection_inner(for_change, linewise_extent, false);
     }
 
     pub(super) fn cut_selection(&mut self, for_change: bool, linewise_extent: bool) {
-        self.delete_selection_inner(for_change, linewise_extent && !for_change, true);
+        self.delete_selection_inner(for_change, linewise_extent, true);
     }
 
+    /// With `linewise_extent` a delete takes the selected rows whole, while a
+    /// change empties them and keeps the last one's line break. A motion that
+    /// turned linewise is changed that way whichever change runs.
     fn delete_selection_inner(&mut self, for_change: bool, linewise_extent: bool, yank: bool) {
         let buffer_id = self.active().buffer;
-        let linewise = linewise_extent;
-        if yank {
+        let linewise_extent = linewise_extent
+            || for_change
+                && self.active().selection.is_linewise()
+                && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion;
+        // In Visual mode a caret on an empty last row holds nothing to delete,
+        // and the register keeps what it held, as in Vim.
+        let holds_nothing = !linewise_extent
+            && self.takes_empty_row_breaks()
+            && self.text_spans().iter().all(|(from, to)| from == to);
+        if yank && !holds_nothing && !self.empty_exclusive_selection(linewise_extent) {
             // This is not `[yank, delete-selection]`, and the difference is
             // what a directory buffer does with the register. `yank` records
             // its entries as a copy, so pasting them elsewhere reviews as a
@@ -3344,10 +4288,10 @@ impl App {
             // Recording a move instead makes the paste one move owned by the
             // destination, and `pending_move_sources` keeps the source
             // listing from saving its deletion first.
-            let text = if linewise {
+            let text = if linewise_extent {
                 self.line_register().text
             } else {
-                self.selection_text()
+                self.yanked_text()
             };
             let directory = match self.directory_register(TransferMode::Move, false) {
                 Ok(directory) => directory,
@@ -3357,15 +4301,17 @@ impl App {
                 }
             };
             self.write_selected_register(Register {
+                literal_returns: Register::literal_returns_in(self.active_buffer()),
                 text,
-                linewise,
+                linewise: linewise_extent,
                 directory,
+                block: None,
             });
         }
         let buffer = self.active_buffer();
         if !linewise_extent {
             let changes = self
-                .operative_edit_spans()
+                .text_spans()
                 .into_iter()
                 .filter(|(from, to)| from < to)
                 .map(|(from, to)| Change::new(from, to, ""))
@@ -3378,10 +4324,7 @@ impl App {
         // row: that row holds no character, so the span stops at the break
         // before it and the row would be left behind while the register
         // still recorded it.
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let mut runs: Vec<(usize, usize)> = self
             .active()
             .selection
@@ -3409,9 +4352,30 @@ impl App {
                 _ => merged.push((first, last)),
             }
         }
+        if for_change {
+            let changes = merged
+                .into_iter()
+                .map(|(first_row, last_row)| {
+                    Change::new(
+                        buffer.line_to_offset(first_row),
+                        buffer.row_end_offset(last_row, true),
+                        "",
+                    )
+                })
+                .filter(|change| change.from < change.to)
+                .collect();
+            // Insert begins where each range's rows did, not after the line
+            // break that stays.
+            let selection = self.active().selection.transform(|range| {
+                Range::point(buffer.line_to_offset(buffer.offset_to_row(range.from())))
+            });
+            self.active_mut().replace_selection(selection);
+            self.finish_delete(buffer_id, changes, true);
+            return;
+        }
         let changes = merged
-            .into_iter()
-            .map(|(first_row, last_row)| {
+            .iter()
+            .map(|&(first_row, last_row)| {
                 if last_row < buffer.last_row() {
                     Change::new(
                         buffer.line_to_offset(first_row),
@@ -3429,7 +4393,24 @@ impl App {
                 }
             })
             .collect();
+        let ended = merged
+            .last()
+            .filter(|(first, last)| {
+                *first > 0 && *last >= super::movement::last_document_row(buffer)
+            })
+            .map(|(first, _)| buffer.line_to_offset(*first));
+        let visual_deleted = ended.is_some_and(|start| {
+            buffer
+                .visual_mark()
+                .is_some_and(|mark| mark.anchor.min(mark.head) >= start)
+        });
+        let revision = buffer.revision();
+        let panes = self.panes_on_text_rows(buffer_id);
         self.finish_delete(buffer_id, changes, for_change);
+        self.keep_carets_on_text_rows(buffer_id, &panes);
+        if visual_deleted && self.buffers[buffer_id].revision() != revision {
+            self.buffers[buffer_id].visual_mark_deleted();
+        }
     }
 
     fn finish_delete(&mut self, buffer_id: usize, changes: Vec<Change>, for_change: bool) {
@@ -3439,43 +4420,112 @@ impl App {
         self.normalize_buffer_for_insert(buffer_id, for_change);
     }
 
-    pub(super) fn replace_with_char(&mut self, replacement: char) {
-        let buffer_id = self.active().buffer;
+    /// A count is a forward grapheme extent on each caret's logical line.
+    /// Build it once so a cut writes the whole extent to its register and a
+    /// case conversion cannot revisit a character it has already changed.
+    fn counted_character_selection(&self, count: usize, complete: bool) -> Option<Selection> {
         let buffer = self.active_buffer();
-        let changes = self
-            .operative_edit_spans()
-            .into_iter()
-            .filter(|(from, to)| from < to)
-            .map(|(from, to)| {
-                // Replace characters one for one, leaving line structure alone.
-                let source = buffer.slice(from, to);
-                let mut text = String::with_capacity(source.len());
-                for (index, character) in source.chars().enumerate() {
-                    if character == '\n'
-                        || character == '\r' && buffer.char_at(from + index + 1) == Some('\n')
-                    {
-                        text.push(character);
-                    } else {
-                        text.push(replacement);
-                    }
-                }
-                Change::new(from, to, text)
-            })
-            .collect();
-        self.edit(Transaction::new(changes));
-        self.normalize_buffer(buffer_id);
+        let mut ranges = Vec::new();
+        for range in self.active().selection.ranges() {
+            let from = range.head;
+            let row = buffer.offset_to_row(from);
+            let end = buffer.line_to_offset(row) + buffer.line_len(row);
+            let mut to = from.min(end);
+            let mut remaining = count.max(1);
+            while remaining > 0 && to < end {
+                to = buffer.next_grapheme(to).min(end);
+                remaining -= 1;
+            }
+            if complete && remaining != 0 {
+                return None;
+            }
+            ranges.push(Range::new(from.min(end), to));
+        }
+        Some(Selection::new(
+            ranges,
+            self.active().selection.primary_index(),
+        ))
     }
 
-    pub(super) fn toggle_case(&mut self) {
-        let buffer_id = self.active().buffer;
+    pub(super) fn cut_characters(&mut self, count: usize, for_change: bool) {
+        let selection = self.counted_character_selection(count, false).unwrap();
         let buffer = self.active_buffer();
-        let changes = self
-            .operative_edit_spans()
-            .into_iter()
-            .filter(|(from, to)| from < to)
-            .map(|(from, to)| {
+        let spans: Vec<_> = selection
+            .ranges()
+            .iter()
+            .filter(|r| !r.is_empty())
+            .collect();
+        if spans.is_empty() {
+            self.sequence_halted = !for_change;
+            return;
+        }
+        let text = spans
+            .iter()
+            .map(|r| buffer.slice(r.from(), r.to()))
+            .collect::<Vec<_>>()
+            .join(buffer.text().line_break());
+        let changes = spans
+            .iter()
+            .map(|r| Change::new(r.from(), r.to(), ""))
+            .collect();
+        self.write_selected_register(Register {
+            literal_returns: Register::literal_returns_in(buffer),
+            text,
+            linewise: false,
+            directory: None,
+            block: None,
+        });
+        self.finish_delete(self.active().buffer, changes, for_change);
+        self.active_mut()
+            .mark_selection_semantics(SelectionSemantics::Runyte);
+    }
+
+    pub(super) fn replace_characters(&mut self, count: usize, replacement: char) {
+        let Some(selection) = self.counted_character_selection(count, true) else {
+            self.action_failed("not enough characters on the line");
+            return;
+        };
+        let buffer = self.active_buffer();
+        let changes = selection
+            .ranges()
+            .iter()
+            .map(|range| {
+                let mut at = range.from();
+                let mut text = String::new();
+                while at < range.to() {
+                    text.push(replacement);
+                    at = buffer.next_grapheme(at);
+                }
+                Change::new(range.from(), range.to(), text)
+            })
+            .collect();
+        let transaction = Transaction::new(changes);
+        let ends = selection
+            .transform(|range| Range::point(transaction.map_offset(range.to(), Assoc::After)));
+        if self.edit(transaction) {
+            let buffer = self.active_buffer();
+            let selection =
+                ends.transform(|range| Range::point(buffer.previous_grapheme(range.head)));
+            self.active_mut().replace_selection(selection);
+            self.active_mut()
+                .mark_selection_semantics(SelectionSemantics::Runyte);
+            self.normalize_buffer(self.active().buffer);
+        }
+    }
+
+    pub(super) fn toggle_case_characters(&mut self, count: usize) {
+        let selection = self.counted_character_selection(count, false).unwrap();
+        if selection.ranges().iter().all(Range::is_empty) {
+            self.note_change_refused();
+        }
+        let buffer = self.active_buffer();
+        let changes = selection
+            .ranges()
+            .iter()
+            .filter(|range| !range.is_empty())
+            .map(|range| {
                 let text = buffer
-                    .slice(from, to)
+                    .slice(range.from(), range.to())
                     .chars()
                     .flat_map(|ch| {
                         if ch.is_lowercase() {
@@ -3485,20 +4535,266 @@ impl App {
                         }
                     })
                     .collect::<String>();
-                Change::new(from, to, text)
+                Change::new(range.from(), range.to(), text)
             })
             .collect();
+        let transaction = Transaction::new(changes);
+        let carets = selection
+            .transform(|range| Range::point(transaction.map_offset(range.to(), Assoc::After)));
+        self.edit(transaction);
+        self.active_mut().replace_selection(carets);
+        self.active_mut()
+            .mark_selection_semantics(SelectionSemantics::Runyte);
+        self.normalize_buffer(self.active().buffer);
+    }
+
+    /// Yank a counted run of lines from each caret without changing selection.
+    /// With a count above one, a caret on the last line yanks nothing, and the
+    /// command fails when every caret is there, as in Vim.
+    pub(super) fn yank_lines(&mut self, count: usize) {
+        let buffer = self.active_buffer();
+        let last = super::movement::last_document_row(buffer);
+        let selection = &self.active().selection;
+        let carets = selection.ranges().iter().map(|range| {
+            let row = buffer.offset_to_row(range.head).min(last);
+            (row, row)
+        });
+        let Some((spans, _)) = super::movement::grow_row_spans(
+            carets,
+            selection.primary_index(),
+            0,
+            count.saturating_sub(1),
+            last,
+        ) else {
+            self.fail_without_row(false);
+            return;
+        };
+        let rows = spans
+            .into_iter()
+            .flat_map(|(first, last)| first..=last)
+            .collect::<Vec<_>>();
+        let directory = if buffer.is_directory() {
+            let entries = rows
+                .iter()
+                .map(|&row| buffer.directory_transfer_at(row))
+                .collect::<Result<Vec<_>>>();
+            match entries {
+                Ok(entries) => {
+                    let entries = entries.into_iter().flatten().collect::<Vec<_>>();
+                    (!entries.is_empty()).then_some(DirectoryRegister {
+                        entries,
+                        mode: TransferMode::Copy,
+                    })
+                }
+                Err(error) => {
+                    self.action_failed(error.to_string());
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let text: String = rows
+            .into_iter()
+            .map(|row| {
+                format!(
+                    "{}{}",
+                    buffer.line_string(row),
+                    line_terminator(buffer, row)
+                        .map(|(terminator, _)| terminator)
+                        .unwrap_or_else(|| buffer.text().line_break())
+                )
+            })
+            .collect();
+        self.write_selected_register(Register {
+            literal_returns: Register::literal_returns_in(buffer),
+            text,
+            linewise: true,
+            directory,
+            block: None,
+        });
+        self.status("yanked");
+    }
+
+    pub(super) fn replace_with_char(&mut self, replacement: char) {
+        // Replace characters one for one, leaving line structure alone.
+        self.rewrite_selected_characters(|buffer, offset, character, text| {
+            let line_break = character == '\n'
+                || character == '\r'
+                    && buffer.text().pairs_returns()
+                    && buffer.char_at(offset + 1) == Some('\n');
+            text.push(if line_break { character } else { replacement });
+        });
+    }
+
+    pub(super) fn toggle_case(&mut self) {
+        self.change_case(None);
+    }
+
+    pub(super) fn change_case(&mut self, uppercase: Option<bool>) {
+        self.rewrite_selected_characters(|_, _, character, text| {
+            if uppercase.unwrap_or_else(|| character.is_lowercase()) {
+                text.extend(character.to_uppercase());
+            } else {
+                text.extend(character.to_lowercase());
+            }
+        });
+    }
+
+    /// Rewrites each selected character where it stands. `rewrite` appends
+    /// what becomes of the character at an offset.
+    ///
+    /// An inclusive range ends on its last character, inside the rewritten
+    /// span, and a position inside a change moves to the change's end. Each
+    /// span is therefore split into changes at the positions this buffer's
+    /// panes hold in it, so that selections, the last Visual area and undo
+    /// keep covering the same characters.
+    fn rewrite_selected_characters(
+        &mut self,
+        rewrite: impl Fn(&Buffer, Offset, char, &mut String),
+    ) {
+        let buffer_id = self.active().buffer;
+        let buffer = self.active_buffer();
+        let positions: std::collections::BTreeSet<Offset> = self
+            .panes
+            .values()
+            .filter(|pane| pane.buffer == buffer_id)
+            .flat_map(|pane| pane.selection.ranges())
+            .flat_map(|range| [range.anchor, range.head])
+            .collect();
+        let mut spans = self.operative_edit_spans();
+        spans.sort_unstable();
+        let mut changes = Vec::new();
+        let mut covered = 0;
+        for (from, to) in spans {
+            // A transaction drops a change that overlaps an earlier one. Drop
+            // the whole span here, or some of its pieces would be kept.
+            if from >= to || from < covered {
+                continue;
+            }
+            covered = to;
+            let mut stops = positions.range(from + 1..to).copied().peekable();
+            let mut cuts: Vec<(Offset, usize)> = Vec::new();
+            let mut text = String::new();
+            for (offset, character) in (from..).zip(buffer.slice(from, to).chars()) {
+                if let Some(stop) = stops.next_if_eq(&offset) {
+                    cuts.push((stop, text.len()));
+                }
+                rewrite(buffer, offset, character, &mut text);
+            }
+            // The last character may become several, as ß becomes SS. A range
+            // ending on it has to end on the last of them.
+            if let Some((stop, cut)) = cuts.last_mut()
+                && *stop == buffer.previous_grapheme(to)
+            {
+                *cut += last_cluster(&text[*cut..]);
+            }
+            changes.extend(split_change(from, to, &text, &cuts));
+        }
         self.edit(Transaction::new(changes));
         self.normalize_buffer(buffer_id);
     }
 
-    pub(super) fn indent(&mut self, unindent: bool) {
+    /// Replace only leading whitespace, using one pre-edit syntax snapshot.
+    pub(super) fn reindent(&mut self) {
+        const MAX_OUTPUT: usize = 1_048_576;
         let buffer_id = self.active().buffer;
-        let width = self.active_indentation().tab_width.max(1);
-        let unit = match self.active_indentation().style {
-            crate::config::IndentStyle::Spaces => " ".repeat(width),
-            crate::config::IndentStyle::Tabs => "\t".to_owned(),
+        let buffer = self.active_buffer();
+        let Some(syntax) = self.syntax[buffer_id].as_ref() else {
+            self.action_failed("reindentation needs supported syntax");
+            return;
         };
+        let mut rows = std::collections::BTreeSet::new();
+        for (from, to) in self.operative_edit_spans() {
+            for row in
+                buffer.offset_to_row(from)..=buffer.offset_to_row(to.saturating_sub(1).max(from))
+            {
+                rows.insert(row);
+                if rows.len() > crate::syntax::MAX_REINDENT_ROWS {
+                    self.action_failed("reindentation exceeds its row bound");
+                    return;
+                }
+            }
+        }
+        let answer = match syntax.line_indents(
+            buffer.text(),
+            &self.registry,
+            &rows.into_iter().collect::<Vec<_>>(),
+        ) {
+            Ok(answer) => answer,
+            Err(error) => {
+                self.action_failed(error.to_string());
+                return;
+            }
+        };
+        let rows = syntax
+            .resolve_line_indents(&answer)
+            .expect("same synchronous syntax revision");
+        let indentation = self.active_indentation();
+        let width = match indentation.style {
+            crate::config::IndentStyle::Spaces => indentation.tab_width.max(1),
+            crate::config::IndentStyle::Tabs => 1,
+        };
+        let mut output = 0usize;
+        let mut changes = Vec::new();
+        for &(row, level) in rows {
+            let Some(level) = level else { continue };
+            let Some(size) = width.checked_mul(level as usize) else {
+                self.action_failed("reindentation exceeds its output bound");
+                return;
+            };
+            output = output.saturating_add(size);
+            if output > MAX_OUTPUT {
+                self.action_failed("reindentation exceeds its output bound");
+                return;
+            }
+            let desired = match indentation.style {
+                crate::config::IndentStyle::Spaces => " ".repeat(size),
+                crate::config::IndentStyle::Tabs => "\t".repeat(size),
+            };
+            let start = buffer.line_to_offset(row);
+            let length = buffer
+                .text()
+                .line(row)
+                .chars()
+                .take_while(|ch| matches!(ch, ' ' | '\t'))
+                .count();
+            if buffer.slice(start, start + length) != desired {
+                changes.push(Change::new(start, start + length, desired));
+            }
+        }
+        if changes.is_empty() {
+            return;
+        }
+        self.edit(Transaction::new(changes));
+        self.normalize_buffer(buffer_id);
+    }
+
+    /// Shifts the selected rows by `count` levels. In Insert the count is
+    /// ignored: a shift there goes to the next indentation boundary.
+    pub(super) fn indent(&mut self, unindent: bool, count: usize) {
+        if self.counted_insert.is_none() {
+            self.indent_unrecorded(unindent, count);
+            return;
+        }
+        self.with_counted_insert_operation(
+            super::counted_insert::Operation::Indent(unindent),
+            |app| app.indent_unrecorded(unindent, count),
+        );
+    }
+
+    fn indent_unrecorded(&mut self, unindent: bool, count: usize) {
+        /// The most columns a count may add to one row, and to all of them.
+        const MAX_ROW_COLUMNS: usize = 1 << 16;
+        const MAX_COLUMNS: usize = 64 << 20;
+        let levels = if self.mode == Mode::Insert {
+            1
+        } else {
+            count.max(1)
+        };
+        let buffer_id = self.active().buffer;
+        let indentation = self.active_indentation();
+        let width = indentation.tab_width.max(1);
         let buffer = &self.buffers[buffer_id];
 
         let mut rows: Vec<usize> = self
@@ -3510,30 +4806,179 @@ impl App {
             .collect();
         rows.sort_unstable();
         rows.dedup();
+        // Checked before building: a large count must not allocate first. One
+        // level is never refused, however many rows it shifts.
+        let added = indentation.shift_columns(levels);
+        if !unindent
+            && levels > 1
+            && (added > MAX_ROW_COLUMNS || added.saturating_mul(rows.len()) > MAX_COLUMNS)
+        {
+            self.action_failed("indent exceeds its output bound");
+            return;
+        }
 
+        let mut row_endpoints: std::collections::BTreeMap<usize, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        if self.mode == Mode::Insert
+            && self.active_indentation().style == crate::config::IndentStyle::Tabs
+        {
+            for offset in self
+                .active()
+                .selection
+                .ranges()
+                .iter()
+                .flat_map(|range| [range.anchor, range.head])
+            {
+                let row = buffer.offset_to_row(offset);
+                row_endpoints
+                    .entry(row)
+                    .or_default()
+                    .push(offset - buffer.line_to_offset(row));
+            }
+        }
+        // Each shifted row's old length, old and new columns, and new blanks.
+        let mut rewritten = std::collections::BTreeMap::new();
         let changes: Vec<Change> = rows
             .into_iter()
             .filter_map(|row| {
                 let start = buffer.line_to_offset(row);
-                if unindent {
+                if self.mode == Mode::Insert {
                     let line = buffer.line_string(row);
-                    let removed = if line.starts_with('\t') {
-                        1
+                    let leading = line
+                        .chars()
+                        .take_while(|ch| matches!(ch, ' ' | '\t'))
+                        .count();
+                    let columns = visual_column(&line, leading, width);
+                    let target = if unindent {
+                        columns.saturating_sub(1) / width * width
                     } else {
-                        line.chars().take(width).take_while(|ch| *ch == ' ').count()
+                        (columns / width + 1) * width
                     };
-                    (removed > 0).then(|| Change::new(start, start + removed, ""))
-                } else if buffer.line_len(row) > 0 {
-                    Some(Change::new(start, start, unit.clone()))
-                } else {
-                    None
+                    let replacement = match self.active_indentation().style {
+                        crate::config::IndentStyle::Spaces => " ".repeat(target),
+                        crate::config::IndentStyle::Tabs => {
+                            // Preserve representable insertion seams inside a tab
+                            // by spelling that segment with spaces before the tab.
+                            let seams: std::collections::BTreeSet<_> = row_endpoints
+                                .get(&row)
+                                .into_iter()
+                                .flatten()
+                                .copied()
+                                .filter(|&col| col <= leading)
+                                .map(|col| {
+                                    (visual_column(&line, col, width) + target)
+                                        .saturating_sub(columns)
+                                })
+                                .collect();
+                            let mut result = String::new();
+                            let mut column = 0;
+                            while column < target {
+                                let next = (column / width + 1) * width;
+                                if seams
+                                    .range((
+                                        std::ops::Bound::Excluded(column),
+                                        std::ops::Bound::Excluded(next),
+                                    ))
+                                    .next()
+                                    .is_none()
+                                {
+                                    result.push('\t');
+                                    column = next;
+                                } else {
+                                    result.push(' ');
+                                    column += 1;
+                                }
+                            }
+                            result
+                        }
+                    };
+                    rewritten.insert(row, (leading, columns, target, replacement.clone()));
+                    let old: String = line.chars().take(leading).collect();
+                    return (replacement != old)
+                        .then(|| Change::new(start, start + leading, replacement));
                 }
+                // An empty row stays empty, as in Vim; a row of blanks shifts.
+                if !unindent && buffer.line_len(row) == 0 && !self.accepts_text_input() {
+                    return None;
+                }
+                let old: String = buffer
+                    .text()
+                    .line(row)
+                    .chars()
+                    .take_while(|ch| matches!(ch, ' ' | '\t'))
+                    .collect();
+                let new = indentation.shifted(&old, unindent, levels);
+                if new == old {
+                    return None;
+                }
+                // Blanks are ASCII, so bytes are characters. Leaving the tail
+                // both spellings share keeps positions there from collapsing.
+                let kept = old
+                    .bytes()
+                    .rev()
+                    .zip(new.bytes().rev())
+                    .take_while(|(old, new)| old == new)
+                    .count();
+                let change = Change::new(start, start + old.len() - kept, &new[..new.len() - kept]);
+                rewritten.insert(
+                    row,
+                    (
+                        old.len(),
+                        indentation.columns(&old),
+                        indentation.columns(&new),
+                        new,
+                    ),
+                );
+                Some(change)
             })
             .collect();
         if changes.is_empty() {
             return;
         }
-        self.edit(Transaction::new(changes));
+        let transaction = Transaction::new(changes);
+        let selection = self.active().selection.clone();
+        // A caret inside replaced indentation follows the change in visual
+        // width; ordinary transaction mapping would put it at the prefix end.
+        let positions: Vec<_> = selection
+            .ranges()
+            .iter()
+            .map(|range| {
+                let position = |offset| {
+                    let row = buffer.offset_to_row(offset);
+                    let col = offset - buffer.line_to_offset(row);
+                    let override_col =
+                        rewritten
+                            .get(&row)
+                            .and_then(|(leading, old, new, replacement)| {
+                                (col <= *leading).then(|| {
+                                    let visual =
+                                        visual_column(&buffer.line_string(row), col, width);
+                                    let target = (visual + *new).saturating_sub(*old);
+                                    let column = if target == *new {
+                                        replacement.chars().count()
+                                    } else {
+                                        column_at_visual_column(replacement, target, width)
+                                    };
+                                    (row, column)
+                                })
+                            });
+                    (transaction.map_offset(offset, Assoc::After), override_col)
+                };
+                (position(range.anchor), position(range.head))
+            })
+            .collect();
+        if self.edit(transaction) {
+            let buffer = self.active_buffer();
+            let mut positions = positions.into_iter();
+            let selection = selection.transform_coordinates(|_| {
+                let (anchor, head) = positions.next().expect("one position per range");
+                let resolve = |(offset, position): (usize, Option<(usize, usize)>)| {
+                    position.map_or(offset, |(row, col)| buffer.line_to_offset(row) + col)
+                };
+                Range::new(resolve(anchor), resolve(head))
+            });
+            self.active_mut().replace_selection(selection);
+        }
         self.normalize_buffer(buffer_id);
     }
 
@@ -3654,11 +5099,21 @@ impl App {
         self.normalize_buffer(buffer_id);
     }
 
+    fn empty_exclusive_selection(&self, linewise_extent: bool) -> bool {
+        !linewise_extent
+            && self.active().selection_semantics() == SelectionSemantics::ExclusiveMotion
+            && self.active().selection.ranges().iter().all(Range::is_empty)
+    }
+
     /// Writes the selection, or the character under each caret, to the
     /// selected register and leaves the selection and mode as they were, so
     /// a bound sequence can act on what it just copied. Reports whether the
-    /// register was written.
+    /// register was written: a motion that could not move leaves nothing to
+    /// copy, and the register keeps what it held.
     pub(super) fn yank(&mut self, linewise_extent: bool) -> bool {
+        if self.grammar.has_empty_operand() && self.empty_exclusive_selection(linewise_extent) {
+            return false;
+        }
         let register = self.yank_value(linewise_extent);
         self.write_yank(register)
     }
@@ -3698,10 +5153,13 @@ impl App {
         if linewise {
             return self.line_register();
         }
+        let text = self.yanked_text();
         Register {
-            text: self.selection_text(),
+            literal_returns: Register::literal_returns_in(self.active_buffer()),
+            text,
             linewise: false,
             directory: None,
+            block: None,
         }
     }
 
@@ -3709,10 +5167,7 @@ impl App {
     /// pastes as whole lines.
     fn line_register(&self) -> Register {
         let buffer = self.active_buffer();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let mut rows: Vec<usize> = self
             .active()
             .selection
@@ -3729,29 +5184,29 @@ impl App {
             .collect();
         rows.sort_unstable();
         rows.dedup();
+        let text: String = rows
+            .into_iter()
+            .map(|row| {
+                format!(
+                    "{}{}",
+                    buffer.line_string(row),
+                    line_terminator(buffer, row)
+                        .map(|(terminator, _)| terminator)
+                        .unwrap_or_else(|| buffer.text().line_break())
+                )
+            })
+            .collect();
         Register {
-            text: rows
-                .into_iter()
-                .map(|row| {
-                    format!(
-                        "{}{}",
-                        buffer.line_string(row),
-                        line_terminator(buffer, row)
-                            .map(|(terminator, _)| terminator)
-                            .unwrap_or_else(|| preferred_line_ending(buffer, row))
-                    )
-                })
-                .collect(),
+            literal_returns: Register::literal_returns_in(buffer),
+            text,
             linewise: true,
             directory: None,
+            block: None,
         }
     }
 
-    pub(super) fn paste(&mut self, paste: Paste, linewise_extent: bool) {
-        self.paste_count(paste, linewise_extent, 1);
-    }
-
     pub(super) fn paste_count(&mut self, paste: Paste, linewise_extent: bool, count: usize) {
+        self.last_paste = None;
         let register = self.read_selected_register();
         if register.text.is_empty() {
             self.sequence_halted = true;
@@ -3763,6 +5218,29 @@ impl App {
         {
             self.action_failed("use directory-paste to stage directory entries");
             return;
+        }
+        // A blockwise register pastes as a rectangle beside a lone caret.
+        if register.block.is_some()
+            && paste != Paste::Replace
+            && self.active_terminal().is_none()
+            && !self.active_buffer().is_directory()
+            && self.active().selection.len() == 1
+            && (self.active().selection.primary().is_empty()
+                || self.motion_policy() != crate::keymap::mode_graph::Motions::Extend)
+            && self.paste_block(&register, paste.before(), count)
+        {
+            return;
+        }
+        // Copies of text within a row that replace rows are rows themselves.
+        let mut register = register;
+        if paste == Paste::Replace
+            && linewise_extent
+            && count > 1
+            && !register.linewise
+            && register.directory.is_none()
+        {
+            register.text.push('\n');
+            register.linewise = true;
         }
         let Some(register) = self.counted_register(register, count) else {
             return;
@@ -3784,6 +5262,40 @@ impl App {
             return;
         };
         self.paste_register(&register, Paste::AfterOrReplace, linewise_extent);
+    }
+
+    /// Moves each caret to where Vim's `p` leaves it: the first non-blank of
+    /// the first row for rows, the last character for text within a row, and
+    /// the first one for other text.
+    pub(super) fn move_to_pasted_text(&mut self) {
+        let paste = self.last_paste.take();
+        let buffer = self.active_buffer();
+        let Some(paste) = paste.filter(|paste| {
+            paste.pane == self.active_pane
+                && paste.buffer == self.active().buffer
+                && paste.revision == buffer.revision()
+        }) else {
+            return;
+        };
+        let last = buffer.len_chars();
+        let ranges = paste
+            .puts
+            .iter()
+            .map(|put| {
+                let from = (put.from + put.lead).min(last);
+                Range::point(if put.rows {
+                    super::movement::first_non_blank(buffer, buffer.offset_to_row(from))
+                } else if put.several_rows || put.len == 0 {
+                    buffer.clamp_offset(from, false)
+                } else {
+                    buffer.grapheme_floor((from + put.len - 1).min(last))
+                })
+            })
+            .collect();
+        let primary = self.active().selection.primary_index();
+        let pane = self.active_mut();
+        pane.replace_selection(Selection::new(ranges, primary));
+        pane.mark_selection_semantics(SelectionSemantics::Runyte);
     }
 
     /// Counted paste expands once, before choosing each range's insertion or
@@ -3826,6 +5338,11 @@ impl App {
             });
             return None;
         }
+        if !terminal {
+            // Before the copies meet: a return ending one is not part of a
+            // line break that starts the next.
+            register = register.for_buffer(self.active_buffer());
+        }
         register.text = register.text.repeat(count);
         if let Some(directory) = &mut register.directory {
             directory.entries = directory
@@ -3842,21 +5359,20 @@ impl App {
     /// Pastes the register beside every caret, over every selection, or both,
     /// as `paste` says.
     ///
-    /// `p` on a range that holds text replaces it, because with something
+    /// `p` and `P` on a range that holds text replace it, because with something
     /// selected "paste here" means "put this there instead"; the register is
     /// left alone, so the same content can be pasted over one range after
-    /// another. `P` never replaces, which is how text still reaches the edge
-    /// of a selection without consuming it. [`Paste::After`] and
-    /// [`Paste::Replace`] are the two halves of `p` on their own: each makes
-    /// one kind of edit whatever is selected, and leaves the mode alone so a
-    /// bound sequence can go on from where it left the selection.
+    /// another. They differ at a caret. [`Paste::After`], [`Paste::Before`] and
+    /// [`Paste::Replace`] are their parts on their own: each makes one kind of
+    /// edit whatever is selected, and leaves the mode alone so a bound sequence
+    /// can go on from where it left the selection.
     pub(super) fn paste_register(
         &mut self,
         register: &Register,
         paste: Paste,
         linewise_extent: bool,
     ) {
-        let before = paste == Paste::Before;
+        let before = paste.before();
         if self.active_buffer().is_directory()
             && let Some(directory) = &register.directory
         {
@@ -3873,12 +5389,12 @@ impl App {
         }
         let buffer_id = self.active().buffer;
         let buffer = &self.buffers[buffer_id];
+        let ending = register.line_ending_in(buffer);
+        let register = &register.for_buffer(buffer);
         let clipboard = register.text.clone();
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let line_selection = linewise_extent;
+        let empty_row_breaks = self.takes_empty_row_breaks();
         // In Runyte's inclusive grammar a selected single character and a
         // Normal-mode caret both have equal endpoints. Select mode is what
         // distinguishes the former, including one-character search matches.
@@ -3896,7 +5412,7 @@ impl App {
                 let replace = match paste {
                     Paste::Before | Paste::After => false,
                     Paste::Replace => true,
-                    Paste::AfterOrReplace => {
+                    Paste::AfterOrReplace | Paste::BeforeOrReplace => {
                         !range.is_empty()
                             || replace_point_ranges
                             || (line_selection && register.linewise)
@@ -3904,7 +5420,7 @@ impl App {
                     }
                 };
                 if replace {
-                    let (from, to, text) = replaced_span(
+                    let (mut from, mut to, text) = replaced_span(
                         buffer,
                         range,
                         register,
@@ -3912,6 +5428,10 @@ impl App {
                         line_selection,
                         self.active().selection.mode_imposed_linewise(),
                     );
+                    if empty_row_breaks {
+                        (from, to) =
+                            super::movement::operative_span_with_empty_row_break(buffer, range);
+                    }
                     return (from, to, text, true);
                 }
                 let mut text = clipboard.clone();
@@ -3932,12 +5452,7 @@ impl App {
                     } else {
                         let line_end = buffer.line_to_offset(row) + buffer.line_len(row);
                         if line_end == buffer.len_chars() && line_end > 0 {
-                            let terminator = if text.ends_with("\r\n") {
-                                "\r\n"
-                            } else {
-                                preferred_line_ending(buffer, row)
-                            };
-                            text.insert_str(0, terminator);
+                            text.insert_str(0, ending.unwrap_or(LineEnding::Lf).as_str());
                         }
                         if row < buffer.last_row() {
                             buffer.line_to_offset(row + 1)
@@ -3972,6 +5487,24 @@ impl App {
             })
             .collect();
 
+        let pasted_len = clipboard.chars().count();
+        let puts: Vec<Put> = spans
+            .iter()
+            .map(|(from, _, text, replace)| {
+                let len = text.chars().count();
+                Put {
+                    from: *from,
+                    lead: if *replace { 0 } else { len - pasted_len },
+                    len,
+                    rows: if *replace {
+                        line_selection
+                    } else {
+                        register.linewise
+                    },
+                    several_rows: text.contains('\n'),
+                }
+            })
+            .collect();
         // An empty final line has no text to span, so keep the replacement
         // decision separately from the transaction's offsets.
         let replaced: Vec<Option<Offset>> = spans
@@ -4054,7 +5587,30 @@ impl App {
                 })
             })
             .collect();
+        // A line of text that replaces part of a row brings no line break.
+        if let Some(ending) = ending
+            && transaction
+                .changes()
+                .iter()
+                .any(|change| change.text.contains('\n'))
+        {
+            self.buffers[buffer_id].decide_line_ending(ending);
+        }
+        let panes = self.panes_on_text_rows(buffer_id);
+        let puts: Vec<Put> = puts
+            .into_iter()
+            .map(|put| Put {
+                from: transaction.map_offset(put.from, Assoc::Before),
+                ..put
+            })
+            .collect();
         if self.edit(transaction) {
+            self.last_paste = Some(LastPaste {
+                pane: self.active_pane,
+                buffer: buffer_id,
+                revision: self.buffers[buffer_id].revision(),
+                puts,
+            });
             let buffer = &self.buffers[buffer_id];
             let ranges = pasted
                 .into_iter()
@@ -4066,6 +5622,7 @@ impl App {
                 .collect();
             self.active_mut()
                 .replace_selection(Selection::new(ranges, primary));
+            self.keep_carets_on_text_rows(buffer_id, &panes);
         }
         self.normalize_buffer(buffer_id);
     }
@@ -4075,13 +5632,10 @@ impl App {
         register: &DirectoryRegister,
         paste: Paste,
     ) -> Result<()> {
-        let before = paste == Paste::Before;
+        let before = paste.before();
         let buffer_id = self.active().buffer;
         let buffer = &self.buffers[buffer_id];
-        let half_open = matches!(
-            self.active().selection_semantics(),
-            SelectionSemantics::HalfOpen
-        );
+        let half_open = self.active().selection_semantics().is_half_open();
         let mut clipboard = register
             .entries
             .iter()
@@ -4145,6 +5699,39 @@ impl App {
         Ok(())
     }
 
+    /// Lets a register about to be put in the active buffer bring it its first
+    /// line break, and with it the ending the buffer keeps.
+    pub(super) fn decide_line_ending(&mut self, register: &Register) {
+        let buffer = self.active().buffer;
+        if let Some(ending) = register.line_ending_in(&self.buffers[buffer]) {
+            self.buffers[buffer].decide_line_ending(ending);
+        }
+    }
+
+    pub(super) fn insert_register(&mut self, name: char) {
+        if !crate::keymap::admission::admits_command(
+            self.key_binding_scope(),
+            crate::command::EditorCommand::InsertRegister,
+        ) {
+            self.action_failed("register insertion needs a text buffer");
+            return;
+        }
+        if name.is_control() {
+            self.action_failed("register name must be printable");
+            return;
+        }
+        let Some(register) = self.registers.get(&name.to_ascii_lowercase()) else {
+            self.action_failed(format!("register {name} is empty"));
+            return;
+        };
+        let register = register.clone();
+        self.decide_line_ending(&register);
+        let text = register.for_buffer(self.active_buffer()).text;
+        if !text.is_empty() {
+            self.insert_literal_at_carets(&text);
+        }
+    }
+
     pub(super) fn select_register(&mut self, name: char) {
         if name.is_control() {
             self.action_failed("register name must be printable");
@@ -4152,11 +5739,20 @@ impl App {
         }
         self.selected_register = name;
         self.change_register_prefix = Some(name);
+        // The register, and a count kept with it, belong to this pane and buffer.
+        self.carried_prefix_owner = Some(self.temporary_mode_origin());
         self.grammar.set_pending_register(name);
         self.status(format!("register {name} selected"));
     }
 
-    pub(super) fn write_selected_register(&mut self, value: Register) {
+    /// Forgets the register chosen for the next command. It lasts as long as a
+    /// count typed for that command would.
+    pub(super) fn drop_register_prefix(&mut self) {
+        self.selected_register = '"';
+        self.change_register_prefix = None;
+    }
+
+    pub(super) fn write_selected_register(&mut self, mut value: Register) {
         let selected = std::mem::replace(&mut self.selected_register, '"');
         if selected == '_' {
             return;
@@ -4168,8 +5764,17 @@ impl App {
         if selected.is_ascii_uppercase() {
             let name = selected.to_ascii_lowercase();
             let target = self.registers.entry(name).or_default();
+            if target.literal_returns != value.literal_returns
+                || target.text.ends_with('\r') && value.text.starts_with('\n')
+            {
+                target.make_returns_literal();
+                value.make_returns_literal();
+            }
             target.text.push_str(&value.text);
             target.linewise |= value.linewise;
+            // Appending makes the register characterwise; its rows no longer
+            // describe one rectangle.
+            target.block = None;
             match (&mut target.directory, value.directory) {
                 (Some(target), Some(value)) if target.mode == value.mode => {
                     target.entries.extend(value.entries);
@@ -4222,7 +5827,7 @@ fn replaced_span(
             );
         }
         let mut text = register.text.clone();
-        trim_final_line_terminator(&mut text);
+        trim_final_line_terminator(&mut text, register.literal_returns);
         return (start, buffer.len_chars(), text);
     }
     let (from, to) = super::movement::selection_span(
@@ -4239,17 +5844,72 @@ fn replaced_span(
         return (from, to, register.text.clone());
     }
     let mut text = register.text.clone();
-    trim_final_line_terminator(&mut text);
+    trim_final_line_terminator(&mut text, register.literal_returns);
     (from, to, text)
 }
 
-fn trim_final_line_terminator(text: &mut String) {
+fn trim_final_line_terminator(text: &mut String, literal_returns: bool) {
     if text.ends_with('\n') {
         text.pop();
-        if text.ends_with('\r') {
+        if !literal_returns && text.ends_with('\r') {
             text.pop();
         }
     }
+}
+
+/// The changes that join rows `first` to `last` as Vim's `J` does.
+///
+/// A row keeps the blanks it ends with, and the one below loses those it starts
+/// with. A space goes between them unless the first is empty or ends in a
+/// blank, or the second is empty or starts with `)`.
+fn vim_join(buffer: &Buffer, first: usize, last: usize) -> Vec<Change> {
+    let blank = |offset: Offset| matches!(buffer.char_at(offset), Some(' ' | '\t'));
+    let mut changes: Vec<Change> = Vec::new();
+    let mut spaced = false;
+    for row in first..=last {
+        let mut start = buffer.line_to_offset(row);
+        let end = buffer.row_end_offset(row, true);
+        if row > first {
+            let from = buffer.row_end_offset(row - 1, true);
+            while start < end && blank(start) {
+                start += 1;
+            }
+            let space = spaced && start < end && buffer.char_at(start) != Some(')');
+            let text = if space { " " } else { "" };
+            match changes.last_mut() {
+                // The row above added no text.
+                Some(previous) if previous.to == from => {
+                    *previous = Change::new(previous.from, start, text);
+                }
+                _ => changes.push(Change::new(from, start, text)),
+            }
+        }
+        if start < end {
+            spaced = !blank(end - 1);
+        }
+    }
+    changes
+}
+
+/// What the last paste put in, for `move-to-pasted-text`.
+#[derive(Clone, Debug)]
+pub(super) struct LastPaste {
+    pane: usize,
+    buffer: usize,
+    revision: u64,
+    puts: Vec<Put>,
+}
+
+/// One paste's text in the buffer.
+#[derive(Clone, Copy, Debug)]
+struct Put {
+    from: Offset,
+    /// Characters before the pasted rows: the break that ends the row above.
+    lead: usize,
+    len: usize,
+    /// It was pasted as whole rows.
+    rows: bool,
+    several_rows: bool,
 }
 
 /// The range covering `len` characters just pasted at `start`.
@@ -4272,6 +5932,15 @@ fn pasted_range(buffer: &Buffer, start: Offset, len: usize, half_open: bool) -> 
     Range::new(start, end.saturating_sub(1).max(start))
 }
 
+/// `text` from `buffer` with each of its line endings a line feed alone.
+fn unpaired<'a>(buffer: &Buffer, text: &'a str) -> Cow<'a, str> {
+    if buffer.text().pairs_returns() {
+        Cow::Owned(LineEnding::Lf.convert(text, false))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 fn line_terminator(buffer: &Buffer, row: usize) -> Option<(&'static str, Offset)> {
     let end = buffer.line_to_offset(row) + buffer.line_len(row);
     if buffer.char_at(end) == Some('\r') && buffer.char_at(end + 1) == Some('\n') {
@@ -4283,31 +5952,21 @@ fn line_terminator(buffer: &Buffer, row: usize) -> Option<(&'static str, Offset)
     }
 }
 
-/// Line ending to use for a newly inserted row near `row`.
-fn preferred_line_ending(buffer: &Buffer, row: usize) -> &'static str {
-    line_terminator(buffer, row)
-        .or_else(|| {
-            (0..row)
-                .rev()
-                .find_map(|candidate| line_terminator(buffer, candidate))
-        })
-        .or_else(|| {
-            (row + 1..buffer.len_lines()).find_map(|candidate| line_terminator(buffer, candidate))
-        })
-        .map_or("\n", |(terminator, _)| terminator)
-}
-
-/// Expands deletions at either side of CRLF and unions any expansions that
-/// now overlap. A selection or insert caret must never leave half a line
+/// Expands deletions at either side of a CRLF ending and unions any expansions
+/// that now overlap. A selection or insert caret must never leave half a line
 /// terminator behind.
 fn crlf_safe_deletions(
     buffer: &Buffer,
     spans: impl IntoIterator<Item = (Offset, Offset)>,
 ) -> Vec<Change> {
+    let pairs = buffer.text().pairs_returns();
     let mut spans = spans
         .into_iter()
         .filter(|(from, to)| from < to)
         .map(|(mut from, mut to)| {
+            if !pairs {
+                return (from, to);
+            }
             if from > 0
                 && buffer.char_at(from) == Some('\n')
                 && buffer.char_at(from - 1) == Some('\r')
@@ -4358,6 +6017,33 @@ fn pair_quote_escaped(buffer: &Buffer, offset: Offset) -> bool {
         slashes += 1;
     }
     slashes == 64 || slashes % 2 == 1
+}
+
+/// The byte index where the last user-perceived character of `text` starts.
+pub(super) fn last_cluster(text: &str) -> usize {
+    let start = crate::grapheme::str_previous(text, text.chars().count());
+    text.char_indices().nth(start).map_or(0, |(index, _)| index)
+}
+
+/// The replacement of `[from, to)` with `text`, as adjacent changes. Each cut
+/// pairs an offset inside the span with the byte index in `text` that a
+/// position there moves to. Cuts are in ascending order.
+pub(super) fn split_change(
+    from: Offset,
+    to: Offset,
+    text: &str,
+    cuts: &[(Offset, usize)],
+) -> Vec<Change> {
+    let mut start = (from, 0);
+    cuts.iter()
+        .copied()
+        .chain([(to, text.len())])
+        .map(|end| {
+            let change = Change::new(start.0, end.0, &text[start.1..end.1]);
+            start = end;
+            change
+        })
+        .collect()
 }
 
 /// Merge overlapping projections without joining distinct adjacent selections.

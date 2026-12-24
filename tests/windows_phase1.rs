@@ -64,7 +64,7 @@ fn native_explorer_opening_agrees_with_keys_hints_and_help() {
         app.handle_input(InputEvent::Key(Key::char('z'))).unwrap();
         app.handle_input(InputEvent::Key(Key::char((b'a' + index as u8) as char)))
             .unwrap();
-        assert!(app.status.contains("not a directory buffer"));
+        assert!(app.status.contains("not showing a directory buffer"));
     }
     let explorer = help::render(
         HelpTopic::Explorer,

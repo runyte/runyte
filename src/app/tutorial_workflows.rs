@@ -486,6 +486,8 @@ impl App {
     }
 
     pub fn note_frontend_attached(&mut self) {
+        // A prefix typed at another frontend is not this one's.
+        self.drop_pending_control();
         #[cfg(unix)]
         self.refresh_sessions_on_attachment();
         let Some(state) = self.tutorial.as_mut() else {

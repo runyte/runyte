@@ -8,10 +8,10 @@
 //! value, but the file should carry the choice that was made, or writing it
 //! back over the loaded file would quietly undo that choice.
 //!
-//! Custom themes and the `keys` section are written as files of their own
-//! beside the configuration file, in `themes.d` and `keybinds.d`. The keys are
-//! explicit assignments under `bind`, one file per mode, with unchanged
-//! built-in bindings shown as commented examples.
+//! The `keys` section is written inline, as the explicit assignments the
+//! configuration has; built-in keys are not repeated. Custom themes are
+//! written as files of their own beside the configuration file, in
+//! `themes.d`, and the preset `keys.preset` names in `presets.d`.
 
 use std::path::PathBuf;
 
@@ -60,13 +60,28 @@ impl App {
         match write_config(&target, &self.persisted_config, replace) {
             Ok(written) => {
                 let beside = written.len().saturating_sub(1);
-                self.status(format!(
-                    "wrote configuration to {} and {beside} file{} beside it in {} and {}",
-                    target.display(),
-                    if beside == 1 { "" } else { "s" },
+                let directories = [
                     crate::config::THEMES_DIRECTORY,
-                    crate::config::KEYBINDS_DIRECTORY,
-                ))
+                    crate::config::PRESETS_DIRECTORY,
+                ]
+                .into_iter()
+                .filter(|directory| {
+                    written.iter().any(|path| {
+                        path.parent()
+                            .is_some_and(|parent| parent.ends_with(directory))
+                    })
+                })
+                .collect::<Vec<_>>();
+                self.status(if beside == 0 {
+                    format!("wrote configuration to {}", target.display())
+                } else {
+                    format!(
+                        "wrote configuration to {} and {beside} file{} beside it in {}",
+                        target.display(),
+                        if beside == 1 { "" } else { "s" },
+                        directories.join(" and "),
+                    )
+                })
             }
             Err(SettingError::AlreadyExists(path)) => self.action_warning(
                 "Configuration not written",

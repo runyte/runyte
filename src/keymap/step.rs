@@ -60,10 +60,31 @@ pub(super) enum StepDef {
     Conditional(Conditional),
 }
 #[derive(Debug, PartialEq)]
+pub(super) enum TemporaryDef {
+    Flag(bool),
+    /// `temporary: command`: one command, then back.
+    Command,
+}
+
+impl<'de> Deserialize<'de> for TemporaryDef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // Decided here rather than at compilation, so the direct and value
+        // decoders refuse the same documents.
+        match serde_yaml::Value::deserialize(deserializer)? {
+            serde_yaml::Value::Bool(flag) => Ok(Self::Flag(flag)),
+            serde_yaml::Value::String(duration) if duration == "command" => Ok(Self::Command),
+            _ => Err(serde::de::Error::custom(
+                "temporary must be true, false, or command",
+            )),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
 pub(super) struct ActionDef {
     pub action: String,
     pub arg: Option<String>,
-    pub temporary: Option<bool>,
+    pub temporary: Option<TemporaryDef>,
     pub options: program::StepOptions,
 }
 #[derive(Debug, PartialEq)]
@@ -96,12 +117,16 @@ pub(super) struct BufferTypeCondition {
 pub(super) enum ConditionName {
     SelectionHasText,
     MultipleSelections,
+    SelectionLinewise,
     RegisterEmpty,
     ReadOnly,
     RecordingMacro,
+    ListFilterEmpty,
     TreeEntryExpanded,
     TreeEntryIsDirectory,
     TreeEntryIsRoot,
+    MediaAtFit,
+    MediaHasSelection,
 }
 
 #[derive(Deserialize, Default)]
@@ -112,11 +137,13 @@ pub(super) struct StepRecord {
     #[serde(default, deserialize_with = "present_string")]
     pub arg: Option<String>,
     #[serde(default, deserialize_with = "present")]
-    pub temporary: Option<bool>,
+    pub temporary: Option<TemporaryDef>,
     #[serde(rename = "keep-count", default, deserialize_with = "present")]
     pub keep_count: Option<bool>,
     #[serde(rename = "keep-register", default, deserialize_with = "present")]
     pub keep_register: Option<bool>,
+    #[serde(rename = "continue-on-failure", default, deserialize_with = "present")]
+    pub continue_on_failure: Option<bool>,
     #[serde(default, deserialize_with = "present")]
     pub command: Option<serde_yaml::Value>,
     #[serde(default, deserialize_with = "present")]
@@ -127,6 +154,8 @@ pub(super) struct StepRecord {
     pub register: Option<serde_yaml::Value>,
     #[serde(default, deserialize_with = "present")]
     pub extend: Option<serde_yaml::Value>,
+    #[serde(default, deserialize_with = "present")]
+    pub exclusive: Option<serde_yaml::Value>,
     #[serde(rename = "if", default, deserialize_with = "present")]
     pub condition: Option<ConditionDef>,
     #[serde(default, deserialize_with = "present")]
@@ -139,13 +168,18 @@ impl StepRecord {
         if self.command.is_some() || self.argument.is_some() {
             return Err(E::custom(SYNTAX_HINT));
         }
-        let has_options = self.count.is_some() || self.register.is_some() || self.extend.is_some();
+        let has_options = self.count.is_some()
+            || self.register.is_some()
+            || self.extend.is_some()
+            || self.exclusive.is_some()
+            || self.continue_on_failure.is_some();
         if has_options && self.action.is_none() {
             return Err(E::custom("step options require an action"));
         }
         let options = program::StepOptions {
             keep_count: self.keep_count.unwrap_or(false),
             keep_register: self.keep_register.unwrap_or(false),
+            continue_on_failure: self.continue_on_failure.unwrap_or(false),
             count: parse_prefix(self.count, |v| {
                 v.as_u64()
                     .filter(|n| (1..=999_999).contains(n))
@@ -160,6 +194,15 @@ impl StepRecord {
                 })
             })
             .map_err(E::custom)?,
+            exclusive: self
+                .exclusive
+                .map(|v| match (v.as_bool(), v.as_str()) {
+                    (Some(true), _) => Ok(program::Exclusivity::Exclusive),
+                    (Some(false), _) => Ok(program::Exclusivity::Inclusive),
+                    (_, Some("backward")) => Ok(program::Exclusivity::Backward),
+                    _ => Err(E::custom("exclusive must be a boolean or backward")),
+                })
+                .transpose()?,
             extend: self
                 .extend
                 .map(|v| {
@@ -168,10 +211,18 @@ impl StepRecord {
                 })
                 .transpose()?,
         };
-        if (self.keep_count.is_some() || self.keep_register.is_some())
-            && self.action.as_deref() != Some("mode-enter")
+        if self.keep_count.is_some()
+            && !matches!(
+                self.action.as_deref(),
+                Some("mode-enter" | "register-select")
+            )
         {
-            return Err(E::custom("keep-count and keep-register require mode-enter"));
+            return Err(E::custom(
+                "keep-count requires mode-enter or register-select",
+            ));
+        }
+        if self.keep_register.is_some() && self.action.as_deref() != Some("mode-enter") {
+            return Err(E::custom("keep-register requires mode-enter"));
         }
         if self.temporary.is_some() && self.action.as_deref() != Some("mode-enter") {
             return Err(E::custom("temporary requires mode-enter"));
@@ -285,12 +336,20 @@ pub(super) fn compile(
                                 crate::command::CommandId::Editor(
                                     crate::command::EditorCommand::ModeEnter,
                                 ),
-                                if temporary.unwrap_or(false) {
-                                    crate::command::InvocationParameters::TemporaryMode(arg.clone())
-                                } else {
-                                    crate::command::InvocationParameters::OptionalText(Some(
+                                match temporary {
+                                    Some(TemporaryDef::Flag(true)) => {
+                                        crate::command::InvocationParameters::TemporaryMode(
+                                            arg.clone(),
+                                        )
+                                    }
+                                    Some(TemporaryDef::Command) => {
+                                        crate::command::InvocationParameters::OneCommandMode(
+                                            arg.clone(),
+                                        )
+                                    }
+                                    _ => crate::command::InvocationParameters::OptionalText(Some(
                                         arg.clone(),
-                                    ))
+                                    )),
                                 },
                                 crate::command::CommandExecutionContext::default(),
                             )
@@ -334,12 +393,16 @@ pub(super) fn compile(
                         ConditionDef::Name(n) => match n {
                             ConditionName::SelectionHasText => C::SelectionHasText,
                             ConditionName::MultipleSelections => C::MultipleSelections,
+                            ConditionName::SelectionLinewise => C::SelectionLinewise,
                             ConditionName::RegisterEmpty => C::RegisterEmpty,
                             ConditionName::ReadOnly => C::ReadOnly,
                             ConditionName::RecordingMacro => C::RecordingMacro,
+                            ConditionName::ListFilterEmpty => C::ListFilterEmpty,
                             ConditionName::TreeEntryExpanded => C::TreeEntryExpanded,
                             ConditionName::TreeEntryIsDirectory => C::TreeEntryIsDirectory,
                             ConditionName::TreeEntryIsRoot => C::TreeEntryIsRoot,
+                            ConditionName::MediaAtFit => C::MediaAtFit,
+                            ConditionName::MediaHasSelection => C::MediaHasSelection,
                         },
                     },
                     then: Box::new(compile(&c.then, depth + 1, embedded)?),
@@ -380,7 +443,9 @@ pub(super) fn description(program: &program::Program) -> String {
                     text
                 }),
                 P::Path(path) | P::OptionalPath(Some(path)) => Some(path.display().to_string()),
-                P::OptionalText(Some(text)) | P::TemporaryMode(text) => Some(text.clone()),
+                P::OptionalText(Some(text)) | P::TemporaryMode(text) | P::OneCommandMode(text) => {
+                    Some(text.clone())
+                }
                 P::SessionRename { workspace, name } => {
                     Some(format!("{} {name}", workspace.display()))
                 }
@@ -485,6 +550,19 @@ pub(super) fn yaml(program: &program::Program) -> Result<serde_yaml::Value, Stri
                 if options.keep_count {
                     map.insert("keep-count".into(), true.into());
                 }
+                if options.continue_on_failure {
+                    map.insert("continue-on-failure".into(), true.into());
+                }
+                if let Some(v) = options.exclusive {
+                    map.insert(
+                        "exclusive".into(),
+                        match v {
+                            program::Exclusivity::Inclusive => false.into(),
+                            program::Exclusivity::Exclusive => true.into(),
+                            program::Exclusivity::Backward => "backward".into(),
+                        },
+                    );
+                }
                 if let Some(v) = options.extend {
                     map.insert("extend".into(), v.into());
                 }
@@ -512,6 +590,10 @@ pub(super) fn yaml(program: &program::Program) -> Result<serde_yaml::Value, Stri
                             }
                             P::OptionalText(Some(arg)) => {
                                 map.insert("arg".into(), arg.clone().into());
+                            }
+                            P::OneCommandMode(arg) => {
+                                map.insert("arg".into(), arg.clone().into());
+                                map.insert("temporary".into(), "command".into());
                             }
                             P::TemporaryMode(arg) => {
                                 map.insert("arg".into(), arg.clone().into());
@@ -646,10 +728,14 @@ mod tests {
         for source in [
             "[{action: mode-enter, arg: delete-pending, keep-count: true, keep-register: true}]",
             "[{action: mode-enter, arg: normal, keep-count: false}]",
+            "[{action: register-select, keep-count: true}]",
             "[{action: mode-enter, arg: select, temporary: true}, {if: {mode: select}, then: [yank], else: []}]",
+            "[{action: mode-enter, arg: review, temporary: command}, move-right]",
             "[{action: mode-enter, arg: review, temporary: false}, {if: {mode: review}, then: [move-right], else: [move-left]}]",
             "[{if: recording-macro, then: [macro-stop-recording], else: []}]",
             "[{if: {buffer-type: text}, then: [yank], else: []}, {if: selection-has-text, then: [yank], else: []}, {if: multiple-selections, then: [yank], else: []}, {if: register-empty, then: [yank], else: []}, {if: read-only, then: [yank], else: []}]",
+            "[{action: repeat-find, exclusive: backward}, {action: move-right, exclusive: false}]",
+            "[{action: reindent, continue-on-failure: true}, {action: yank, continue-on-failure: false}]",
             "[{action: find-next-char, arg: λ}, {action: surround-replace, arg: '(]'}]",
             "[{action: search, arg: abc}, {action: join-selections, arg: ''}]",
             "[{action: move-right, count: 3, extend: true}, {action: yank, register: a}]",
@@ -697,12 +783,17 @@ mod tests {
             "{action: yank, register: null}",
             "{action: yank, extend: null}",
             "{action: yank, temporary: false}",
+            "{action: mode-enter, arg: normal, temporary: forever}",
             "{action: yank, keep-count: false}",
             "{action: yank, keep-register: false}",
+            "{action: register-select, keep-register: true}",
             "{action: mode-enter, arg: normal, keep-register: null}",
             "{action: mode-enter, arg: normal, keep-register: 1}",
             "{action: mode-enter, arg: normal, keep-count: null}",
             "{action: mode-enter, arg: normal, keep-count: 1}",
+            "{action: yank, continue-on-failure: null}",
+            "{action: yank, continue-on-failure: 1}",
+            "{if: read-only, then: [], else: [], continue-on-failure: true}",
             "{action: yank, extra: true}",
         ] {
             cases.push((source.into(), false));

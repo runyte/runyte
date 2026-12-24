@@ -3689,7 +3689,7 @@ fn configurable_path_menu(keys: &str) -> App {
 #[test]
 fn configurable_path_actions_preserve_nested_ownership_and_structural_choices() {
     let mut app = configurable_path_menu(
-        "ui: {path: {open-actions: [F9], cancel: [F7]}, path-actions: {next: [F8], previous: [F6], accept: [F5], cancel: [F7]}}",
+        "control-tables: {path: {Any-Tab: null, F9: open-actions, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F7: cancel}, path-actions: {j: null, Any-Down: null, Any-Ctrl-n: null, F8: next, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F6: previous, Any-Enter: null, F5: accept, Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F7: cancel}}",
     );
     for code in [KeyCode::Tab, KeyCode::Escape, KeyCode::Char(' ')] {
         key(&mut app, code, Modifiers::NONE);
@@ -3766,7 +3766,7 @@ fn simple_context_menu() -> ContextActionMenu {
 #[test]
 fn configurable_context_actions_keep_choices_and_do_not_leak_removed_keys() {
     let mut app = configurable_path_menu(
-        "ui: {context-actions: {next: [F9], previous: [F8], accept: [F7], cancel: []}}",
+        "control-tables: {context-actions: {j: null, Any-Down: null, Any-Ctrl-n: null, F9: next, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F8: previous, Any-Enter: null, F7: accept, Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null}}",
     );
     app.config.editor.soft_wrap = false;
     app.path_popup = None;
@@ -3803,7 +3803,9 @@ fn configurable_context_actions_keep_choices_and_do_not_leak_removed_keys() {
 
 #[test]
 fn configured_leader_is_an_inherited_menu_cancel_without_rewriting_other_owners() {
-    let mut app = configurable_path_menu("leader: F12\nui: {path-actions: {cancel: []}}");
+    let mut app = configurable_path_menu(
+        "variables: {Leader: F12}\ncontrol-tables: {path-actions: {Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null}}",
+    );
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
     key(&mut app, KeyCode::Function(12), Modifiers::NONE);
     assert!(
@@ -3822,7 +3824,7 @@ fn configured_leader_is_an_inherited_menu_cancel_without_rewriting_other_owners(
 }
 
 #[test]
-fn macro_replay_cancel_preserves_raw_modifiers_and_ignores_other_input() {
+fn macro_replay_cancel_preserves_modifiers_and_ignores_other_input() {
     for bits in 0..64 {
         let modifiers = Modifiers::from_bits(bits).unwrap();
         for code in [KeyCode::Escape, KeyCode::Char('c'), KeyCode::Char(' ')] {
@@ -3834,7 +3836,8 @@ fn macro_replay_cancel_preserves_raw_modifiers_and_ignores_other_input() {
             app.handle_key(key).unwrap();
             assert_eq!(
                 app.macro_replay_pending(),
-                !(code == KeyCode::Escape || key == KeyStroke::ctrl('c')),
+                // D25: Shift is ignored on `Ctrl-c` as on any letter.
+                !(code == KeyCode::Escape || key.canonical_for_binding() == KeyStroke::ctrl('c')),
                 "{key:?}"
             );
         }
@@ -3843,9 +3846,11 @@ fn macro_replay_cancel_preserves_raw_modifiers_and_ignores_other_input() {
 
 #[test]
 fn macro_replay_cancel_remaps_removes_and_reports_effective_aliases() {
-    for aliases in ["[F8]", "[]"] {
+    for aliases in [", F8: cancel", ""] {
         let mut app = App::new(Config::default(), None).unwrap();
-        let source = format!("leader: F8\nui: {{macro-replay: {{cancel: {aliases}}}}}");
+        let source = format!(
+            "variables: {{Leader: F8}}\ncontrol-tables: {{macro-running: {{Any-Esc: null, Ctrl-c: null{aliases}}}}}"
+        );
         let result = crate::keymap::configured::compile(
             &serde_yaml::from_str(&source).unwrap(),
             crate::keymap::default_keymap(),
@@ -3855,7 +3860,7 @@ fn macro_replay_cancel_remaps_removes_and_reports_effective_aliases() {
         app.macros
             .insert('a', vec![InputEvent::Key(KeyStroke::char('l'))]);
         app.replay_macro('a', 999_999).unwrap();
-        let label = if aliases == "[]" { "unbound" } else { "F8" };
+        let label = if aliases.is_empty() { "unbound" } else { "F8" };
         assert!(
             app.status.ends_with(&format!("{label} cancels")),
             "{}",
@@ -3873,7 +3878,7 @@ fn macro_replay_cancel_remaps_removes_and_reports_effective_aliases() {
         assert!(app.macro_replay_pending());
         app.handle_key(KeyStroke::plain(KeyCode::Function(8)))
             .unwrap();
-        assert_eq!(app.macro_replay_pending(), aliases == "[]");
+        assert_eq!(app.macro_replay_pending(), aliases.is_empty());
     }
 }
 
@@ -3895,12 +3900,12 @@ fn configured_hover(source: &str, rows: usize) -> App {
 
 #[test]
 fn hover_acceptance_remaps_and_unbound_input_dismisses_then_continues() {
-    for binding in ["[F8]", "[]"] {
-        let source = format!("ui: {{hover: {{accept: {binding}}}}}");
+    for binding in [", F8: accept", ""] {
+        let source = format!("control-tables: {{hover: {{Enter: null{binding}}}}}");
         let mut app = configured_hover(&source, 20);
         assert_eq!(
             app.hover_accept_label(),
-            if binding == "[]" { "unbound" } else { "F8" }
+            if binding.is_empty() { "unbound" } else { "F8" }
         );
         app.handle_key(KeyStroke::plain(KeyCode::Enter)).unwrap();
         assert!(app.hover.is_none());
@@ -3910,16 +3915,16 @@ fn hover_acceptance_remaps_and_unbound_input_dismisses_then_continues() {
             .unwrap();
         assert_eq!(
             app.active_buffer().display_name() == "[documentation]",
-            binding != "[]"
+            !binding.is_empty()
         );
     }
-    let mut app = configured_hover("ui: {hover: {accept: [F8]}}", 2);
+    let mut app = configured_hover("control-tables: {hover: {Enter: null, F8: accept}}", 2);
     assert_eq!(app.hover_accept_label(), "unbound");
     app.handle_key(KeyStroke::plain(KeyCode::Function(8)))
         .unwrap();
     assert_ne!(app.active_buffer().display_name(), "[documentation]");
 
-    let mut app = configured_hover("ui: {hover: {accept: [F8]}}", 20);
+    let mut app = configured_hover("control-tables: {hover: {Enter: null, F8: accept}}", 20);
     app.mode = Mode::Insert;
     app.handle_key(KeyStroke::char('x')).unwrap();
     assert_eq!(text(&app), "x");
@@ -3929,8 +3934,8 @@ fn hover_acceptance_remaps_and_unbound_input_dismisses_then_continues() {
 #[test]
 fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
     for source in [
-        "ui: {hover: {accept: [F8]}}",
-        "leader: F8\nui: {hover: {accept: [F8]}}",
+        "control-tables: {hover: {Enter: null, F8: accept}}",
+        "variables: {Leader: F8}\ncontrol-tables: {hover: {Enter: null, F8: accept}}",
     ] {
         let mut app = configured_hover(source, 20);
         press(&mut app, 'g');
@@ -3942,7 +3947,10 @@ fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
             .unwrap();
         assert_ne!(app.active_buffer().display_name(), "[documentation]");
     }
-    let mut app = configured_hover("ui: {hover: {accept: [x, Ctrl-x]}}", 20);
+    let mut app = configured_hover(
+        "control-tables: {hover: {Enter: null, x: accept, Ctrl-x: accept}}",
+        20,
+    );
     seed(&mut app, "abcx");
     press(&mut app, 'f');
     assert!(app.grammar.awaiting_character().is_some());
@@ -3954,7 +3962,10 @@ fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
     assert_ne!(app.active_buffer().display_name(), "[documentation]");
     assert_eq!(app.active().selection.primary().head, 3);
 
-    let mut app = configured_hover("leader: F8\nui: {hover: {accept: [F8]}}", 20);
+    let mut app = configured_hover(
+        "variables: {Leader: F8}\ncontrol-tables: {hover: {Enter: null, F8: accept}}",
+        20,
+    );
     assert_eq!(app.hover_accept_label(), "F8");
     app.handle_key(KeyStroke::plain(KeyCode::Function(8)))
         .unwrap();
@@ -3964,7 +3975,7 @@ fn hover_acceptance_respects_pending_sequences_operands_and_leader() {
 #[test]
 fn hover_acceptance_reserves_counts_and_preserves_default_modifiers() {
     let result = crate::keymap::configured::compile(
-        &serde_yaml::from_str("ui: {hover: {accept: ['2']}}").unwrap(),
+        &serde_yaml::from_str("control-tables: {hover: {Enter: null, '2': accept}}").unwrap(),
         crate::keymap::default_keymap(),
     );
     assert_eq!(result.errors.len(), 1);
@@ -3985,7 +3996,10 @@ fn hover_acceptance_reserves_counts_and_preserves_default_modifiers() {
 fn hover_char_aliases_do_not_take_literal_input_and_covered_hints_are_inert() {
     for mode in [Mode::Insert, Mode::Replace] {
         for alias in ["x", "Meta-x", "Hyper-x"] {
-            let mut app = configured_hover(&format!("ui: {{hover: {{accept: [{alias}]}}}}"), 20);
+            let mut app = configured_hover(
+                &format!("control-tables: {{hover: {{Enter: null, {alias}: accept}}}}"),
+                20,
+            );
             app.mode = mode;
             assert_eq!(app.hover_accept_label(), "unbound");
             app.handle_key(KeyStroke::parse(alias).unwrap()).unwrap();
@@ -3993,7 +4007,7 @@ fn hover_char_aliases_do_not_take_literal_input_and_covered_hints_are_inert() {
             assert_ne!(app.active_buffer().display_name(), "[documentation]");
         }
     }
-    let mut app = configured_hover("ui: {hover: {accept: [F8]}}", 20);
+    let mut app = configured_hover("control-tables: {hover: {Enter: null, F8: accept}}", 20);
     app.path_popup = Some(PathPopup {
         path: "example.txt".into(),
     });
@@ -4019,7 +4033,7 @@ fn replayed_hover_acceptance_preserves_legacy_opening_without_advertising_physic
     for (source, key) in [
         ("{}", KeyStroke::plain(KeyCode::Enter)),
         (
-            "ui: {hover: {accept: [F8]}}",
+            "control-tables: {hover: {Enter: null, F8: accept}}",
             KeyStroke::plain(KeyCode::Function(8)),
         ),
     ] {
@@ -4036,7 +4050,7 @@ fn replayed_hover_acceptance_preserves_legacy_opening_without_advertising_physic
 }
 
 fn launcher_map(source: &str) -> std::sync::Arc<crate::keymap::Keymap> {
-    let result = crate::keymap::configured::compile(
+    let result = crate::keymap::configured::compile_configuration(
         &serde_yaml::from_str(source).unwrap(),
         crate::keymap::default_keymap(),
     );
@@ -4050,7 +4064,7 @@ fn context_launcher_remaps_releases_tab_and_keeps_native_choices() {
     let mut app = App::new(Config::default(), None).unwrap();
     seed(&mut app, "abc");
     let map = launcher_map(
-        "ui: {context-launcher: {open-actions: [F8]}}\nbind: {normal: {Tab: move-right}}",
+        "key-tables: {context-launcher: {bind: {Tab: null, F8: open-actions}}, text-normal: {bind: {Tab: move-right}}}",
     );
     let map = (*map)
         .clone()
@@ -4076,7 +4090,7 @@ fn context_launcher_preserves_actual_key_fallback_and_count_with_a_server() {
     let (mut app, _, _queue) = super::language::rust_app("abcde");
     super::language::ready_language(&mut app, "rust", crate::lsp::Encoding::Utf16);
     app.set_keymap(launcher_map(
-        "ui: {context-launcher: {open-actions: [F8]}}\nbind: {normal: {F8: move-right}}",
+        "key-tables: {context-launcher: {bind: {Tab: null, F8: open-actions}}, text-normal: {bind: {F8: move-right}}}",
     ));
     assert!(app.has_language_server());
     press(&mut app, '2');
@@ -4090,7 +4104,7 @@ fn context_launcher_preserves_actual_key_fallback_and_count_with_a_server() {
 fn context_launcher_removal_and_operand_ownership_do_not_invent_fallback_keys() {
     let mut app = App::new(Config::default(), None).unwrap();
     app.set_keymap(launcher_map(
-        "ui: {context-launcher: {open-actions: [F8]}}\nbind: {normal: {F8: move-right}}",
+        "key-tables: {context-launcher: {bind: {Tab: null, F8: open-actions}}, text-normal: {bind: {F8: move-right}}}",
     ));
     seed(&mut app, "abc");
     key(&mut app, KeyCode::Function(8), Modifiers::NONE);
@@ -4101,7 +4115,7 @@ fn context_launcher_removal_and_operand_ownership_do_not_invent_fallback_keys() 
     assert_eq!(app.status, "expected a character");
     assert!(app.awaiting_character_command().is_none());
     app.set_keymap(launcher_map(
-        "ui: {context-launcher: {open-actions: []}}\nbind: {normal: {Tab: move-right}}",
+        "key-tables: {context-launcher: {bind: {Tab: null}}, text-normal: {bind: {Tab: move-right}}}",
     ));
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
     assert_eq!(app.active().selection.primary().head, 1);
@@ -4119,7 +4133,7 @@ fn context_launcher_defaults_keep_exact_tab_modifiers_and_counts_structural() {
         );
     }
     let result = crate::keymap::configured::compile(
-        &serde_yaml::from_str("ui: {context-launcher: {open-actions: ['2']}}").unwrap(),
+        &serde_yaml::from_str("control-tables: {context-launcher: {'2': open-actions}}").unwrap(),
         crate::keymap::default_keymap(),
     );
     assert_eq!(result.errors.len(), 1);
@@ -4137,7 +4151,7 @@ fn authored_window_chords_yield_to_structural_operands_but_factory_aliases_remai
     use crate::keymap::native_window::Action;
     let mut app = App::new(Config::default(), None).unwrap();
     app.set_keymap(launcher_map(
-        "ui: {native-window: {font-increase: [Ctrl-x]}}",
+        "key-tables: {native-window: {bind: {Ctrl-+: null, 'Ctrl-=': null, Ctrl-x: font-increase}}}",
     ));
     let key = KeyStroke::ctrl('x');
     assert_eq!(
@@ -4170,7 +4184,7 @@ fn authored_window_chords_yield_to_structural_operands_but_factory_aliases_remai
 fn authored_window_chords_yield_to_menu_mnemonics_and_prompt_text() {
     let mut app = App::new(Config::default(), None).unwrap();
     app.set_keymap(launcher_map(
-        "ui: {native-window: {font-increase: [Ctrl-r], font-decrease: [Super-x]}}",
+        "key-tables: {native-window: {bind: {Ctrl-+: null, 'Ctrl-=': null, Ctrl-r: font-increase, Ctrl--: null, Super-x: font-decrease}}}",
     ));
     app.path_popup = Some(PathPopup {
         path: "example.txt".into(),
@@ -4190,9 +4204,13 @@ fn authored_window_chords_yield_to_menu_mnemonics_and_prompt_text() {
             .is_some()
     );
     press(&mut app, ':');
+    // A key with Super types nothing in a prompt (the text rule), so the
+    // window keeps its chord there.
     let super_x = KeyStroke::parse("Super-x").unwrap();
-    assert!(app.native_window_bindings().lookup(super_x).is_none());
+    assert!(app.native_window_bindings().lookup(super_x).is_some());
     app.handle_key(super_x).unwrap();
+    assert_eq!(app.command, "");
+    press(&mut app, 'x');
     assert_eq!(app.command, "x");
 }
 
@@ -4277,4 +4295,363 @@ fn clipboard_empty_error_and_refusal_preserve_mode_without_image_storage() {
             }
         }
     }
+}
+
+#[test]
+fn counted_edits_restore_ordinary_caret_semantics() {
+    for semantics in [
+        SelectionSemantics::HalfOpen,
+        SelectionSemantics::ExclusiveMotion,
+    ] {
+        for (command, character, expected) in [
+            (EditorCommand::CutCharacters, None, "a\n"),
+            (EditorCommand::ReplaceCharacters, Some('X'), "aXd\n"),
+            (EditorCommand::ToggleCaseCharacters, None, "aBC\n"),
+        ] {
+            let mut app = App::new(Config::default(), None).unwrap();
+            seed(&mut app, "abcd\n");
+            app.active_mut().replace_selection(Selection::point(1));
+            app.active_mut().mark_selection_semantics(semantics);
+            let execution = crate::command::CommandExecutionContext::resolved(
+                std::num::NonZeroUsize::new(2).unwrap(),
+                character,
+            );
+            app.execute(CommandInvocation::editor(command, execution).unwrap())
+                .unwrap();
+            assert_eq!(
+                app.active().selection_semantics(),
+                SelectionSemantics::Runyte
+            );
+            app.execute(
+                CommandInvocation::editor(EditorCommand::CutSelection, Default::default()).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                app.active_buffer().to_string(),
+                expected,
+                "{command:?} {semantics:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn counted_actions_end_temporary_selection_without_changing_mode() {
+    for command in [
+        EditorCommand::YankLine,
+        EditorCommand::YankLines,
+        EditorCommand::ReplaceChar,
+        EditorCommand::ReplaceCharacters,
+        EditorCommand::CutCharacters,
+        EditorCommand::CutCharactersForChange,
+        EditorCommand::ToggleCaseCharacters,
+    ] {
+        let mut app = App::new(Config::default(), None).unwrap();
+        seed(&mut app, "abcdef\n");
+        press(&mut app, 'x');
+        assert_eq!(app.mode, Mode::Select);
+        assert!(app.line_select.is_some());
+        let before = app.active().selection.clone();
+        let character = matches!(
+            command,
+            EditorCommand::ReplaceChar | EditorCommand::ReplaceCharacters
+        )
+        .then_some('X');
+        let execution = crate::command::CommandExecutionContext::resolved(
+            std::num::NonZeroUsize::MIN,
+            character,
+        );
+        app.execute(CommandInvocation::editor(command, execution).unwrap())
+            .unwrap();
+        assert_eq!(app.mode, Mode::Select, "{command:?}");
+        assert!(app.line_select.is_none(), "{command:?}");
+        if matches!(command, EditorCommand::YankLine | EditorCommand::YankLines) {
+            assert_eq!(app.active().selection, before, "{command:?}");
+        }
+    }
+}
+
+#[test]
+fn last_replayed_macro_tracks_admitted_registers_and_ignores_recordings() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.replay_last_macro(1).unwrap();
+    assert!(app.status_error);
+    assert!(app.last_replayed_macro.is_none());
+    seed(&mut app, "abcdef");
+    app.macros
+        .insert('a', vec![InputEvent::Key(KeyStroke::char('l'))]);
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.start_macro_recording('b');
+    app.stop_macro_recording();
+    assert_eq!(app.last_recorded_macro, Some('b'));
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.replay_macro('z', 1).unwrap();
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.macros.insert(
+        'c',
+        vec![InputEvent::Text("x".repeat(MAX_MACRO_REPLAY_WORK + 1))],
+    );
+    app.replay_macro('c', 1).unwrap();
+    assert_eq!(app.last_replayed_macro, Some('a'));
+    app.replay_last_macro(2).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(cursor(&app).col, 3);
+    app.macros.insert(
+        DEFAULT_MACRO_REGISTER,
+        vec![InputEvent::Key(KeyStroke::char('h'))],
+    );
+    app.replay_macro(DEFAULT_MACRO_REGISTER, 1).unwrap();
+    finish_macro_replay(&mut app);
+    app.replay_last_macro(1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some(DEFAULT_MACRO_REGISTER));
+    assert_eq!(cursor(&app).col, 1);
+}
+
+#[test]
+fn last_replayed_macro_tracks_nested_calls_without_overwriting_on_recursion() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.macros.insert('a', replay_inputs('b'));
+    app.macros.insert('b', replay_inputs('a'));
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
+    assert_eq!(app.last_replayed_macro, Some('b'));
+    assert!(app.status.contains("@a -> @b -> @a"));
+}
+
+#[test]
+fn tag_objects_preserve_failed_ranges_direction_and_primary_selection() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "<a>xy</a> plain");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::new(4, 3), Range::point(11)], 1));
+    app.select_tag_object(TextObjectPart::Around, 1);
+    assert_eq!(
+        app.active().selection.ranges(),
+        &[Range::new(8, 0), Range::point(11)]
+    );
+    assert_eq!(app.active().selection.primary_index(), 1);
+    assert_eq!(text(&app), "<a>xy</a> plain");
+}
+
+#[test]
+fn tag_objects_refuse_total_scan_work_without_partial_selection() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(
+        &mut app,
+        &format!("<a>{}</a>", "x".repeat(3 * text_object::PAIR_REACH)),
+    );
+    let selection = Selection::new(vec![Range::point(70_000), Range::point(80_000)], 0);
+    app.active_mut().replace_selection(selection.clone());
+    app.select_tag_object(TextObjectPart::Inside, 1);
+    assert_eq!(app.active().selection, selection);
+    assert!(app.status.contains("scan budget"));
+}
+
+#[test]
+fn tag_objects_select_read_only_text_and_refuse_hidden_media_text() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_virtual_page(
+        GeneratedViewIdentity::Named("tag-object-test".into()),
+        "[tags]".into(),
+        "<a>xy</a>",
+        ContentAlignment::default(),
+    );
+    assert!(app.active_buffer().is_read_only());
+    app.active_mut().replace_selection(Selection::point(3));
+    app.execute(
+        CommandInvocation::editor(EditorCommand::SelectInsideTag, Default::default()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(app.active().selection.primary(), Range::new(3, 4));
+    for scope in [
+        crate::keymap::BindingScope::Media,
+        crate::keymap::BindingScope::DirectoryTree,
+        crate::keymap::BindingScope::Terminal,
+    ] {
+        assert!(!crate::keymap::admission::admits(
+            scope,
+            EditorCommand::SelectInsideTag.into()
+        ));
+        assert!(!crate::keymap::admission::admits(
+            scope,
+            EditorCommand::SelectAroundTag.into()
+        ));
+    }
+}
+
+#[test]
+fn tag_objects_preserve_failed_empty_line_carets_when_another_range_succeeds() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "<a>x</a>\n\n");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::point(3), Range::point(9)], 1));
+    app.select_tag_object(TextObjectPart::Inside, 1);
+    assert_eq!(app.operative_spans(), vec![(3, 4), (9, 10)]);
+    app.execute(
+        CommandInvocation::editor(EditorCommand::CutSelection, Default::default()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(text(&app), "<a></a>\n");
+}
+
+#[test]
+fn absolute_reindent_uses_tab_policy_crlf_and_deduplicated_rows() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("indent.rs");
+    let original = "fn f() {\r\n     a(); b();\r\n}\r\n";
+    fs::write(&path, original).unwrap();
+    let mut config = Config::default();
+    config.editor.indent = crate::config::IndentStyle::Tabs;
+    let mut app = App::new(config, Some(path)).unwrap();
+    app.replace_active_selection(Selection::new(vec![Range::point(15), Range::point(20)], 1));
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), "fn f() {\r\n\ta(); b();\r\n}\r\n");
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), "fn f() {\r\n\ta(); b();\r\n}\r\n", "idempotent");
+    app.undo();
+    assert_eq!(text(&app), original);
+}
+
+#[test]
+fn absolute_reindent_output_refusal_leaves_every_row_unchanged() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("indent.rs");
+    let original = "fn f() {\nif ready {\nwork();\n}\n}\n";
+    fs::write(&path, original).unwrap();
+    let mut app = App::new(Config::default(), Some(path)).unwrap();
+    app.config.editor.tab_width = usize::MAX;
+    app.replace_active_selection(Selection::new(vec![Range::new(0, original.len() - 1)], 0));
+    app.execute_editor_command(EditorCommand::Reindent).unwrap();
+    assert_eq!(text(&app), original);
+    assert!(app.status.contains("output bound"));
+}
+
+#[test]
+fn insert_register_literal_preserves_registers_and_grapheme_boundaries() {
+    for physical in [false, true] {
+        for (initial, caret, value, expected, final_caret) in [
+            ("a", 0, "\u{600}", "\u{600}a", 0),
+            ("a", 1, "\u{301}", "a\u{301}", 2),
+            ("a", 0, "(\n", "(\na", 2),
+        ] {
+            let config: Config = serde_yaml::from_str(
+                "key-tables: {text-insert: {bind: {Ctrl-r: insert-register}}}",
+            )
+            .unwrap();
+            let mut app = App::new(config, None).unwrap();
+            seed(&mut app, initial);
+            app.enter_named_binding_mode("insert");
+            app.active_mut().replace_selection(Selection::point(caret));
+            app.registers.insert(
+                'a',
+                Register {
+                    text: value.into(),
+                    linewise: false,
+                    directory: None,
+                    block: None,
+                    literal_returns: false,
+                },
+            );
+            app.selected_register = 'b';
+            if physical {
+                key(&mut app, KeyCode::Char('r'), Modifiers::CONTROL);
+                press(&mut app, 'a');
+            } else {
+                app.execute(
+                    CommandInvocation::editor(
+                        EditorCommand::InsertRegister,
+                        crate::command::CommandExecutionContext::resolved(
+                            std::num::NonZeroUsize::MIN,
+                            Some('a'),
+                        ),
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+            }
+            assert_eq!(text(&app), expected, "physical={physical}");
+            assert_eq!(app.active().selection.primary(), Range::point(final_caret));
+            assert_eq!(app.registers.get(&'a').unwrap().text, value);
+            assert_eq!(app.mode, Mode::Insert);
+            if !physical {
+                assert_eq!(app.selected_register, 'b');
+            }
+        }
+    }
+}
+
+#[test]
+fn insert_register_refuses_hidden_text_and_read_only_documents() {
+    for scope in [
+        crate::keymap::BindingScope::Media,
+        crate::keymap::BindingScope::DirectoryTree,
+        crate::keymap::BindingScope::Terminal,
+    ] {
+        assert!(!crate::keymap::admission::admits_command(
+            scope,
+            EditorCommand::InsertRegister
+        ));
+    }
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.open_virtual_page(
+        GeneratedViewIdentity::Named("register-test".into()),
+        "[register]".into(),
+        "abc",
+        ContentAlignment::default(),
+    );
+    app.registers.insert(
+        'a',
+        Register {
+            text: "X".into(),
+            linewise: false,
+            directory: None,
+            block: None,
+            literal_returns: false,
+        },
+    );
+    app.mode = Mode::Insert;
+    let outcome = app
+        .execute(
+            CommandInvocation::editor(
+                EditorCommand::InsertRegister,
+                crate::command::CommandExecutionContext::resolved(
+                    std::num::NonZeroUsize::MIN,
+                    Some('a'),
+                ),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        CommandOutcome::Unavailable(_) | CommandOutcome::UserError(_)
+    ));
+    assert_eq!(text(&app), "abc");
+}
+
+#[test]
+fn insert_indentation_preserves_seams_between_tab_stops_on_each_row() {
+    let mut config: Config = serde_yaml::from_str(
+        "key-tables: {text-insert: {bind: {Ctrl-t: indent, Ctrl-d: unindent}}}",
+    )
+    .unwrap();
+    config.editor.tab_width = 2;
+    config.editor.indent = crate::config::IndentStyle::Tabs;
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, " abc\n abc");
+    app.enter_named_binding_mode("insert");
+    app.active_mut()
+        .replace_selection(Selection::new(vec![Range::point(0), Range::point(5)], 1));
+    key(&mut app, KeyCode::Char('t'), Modifiers::CONTROL);
+    assert_eq!(text(&app), " \tabc\n \tabc");
+    assert_eq!(
+        app.active().selection.ranges(),
+        &[Range::point(1), Range::point(7)]
+    );
+    assert_eq!(app.active().selection.primary_index(), 1);
+    press(&mut app, 'Z');
+    assert_eq!(text(&app), " Z\tabc\n Z\tabc");
 }

@@ -404,3 +404,56 @@ fn selection_history_search_from_lines_is_one_step_and_restores_line_behavior() 
     undo_selection(&mut app);
     assert_eq!(app.active().selection, Selection::point(0));
 }
+
+#[test]
+fn last_document_line_retires_temporary_selection() {
+    for count in [None, std::num::NonZeroUsize::new(2)] {
+        let mut app = document();
+        press(&mut app, 'x');
+        assert_eq!(app.mode, Mode::Select);
+        let execution = match count {
+            Some(count) => crate::command::CommandExecutionContext::resolved(count, None),
+            None => Default::default(),
+        };
+        app.execute(CommandInvocation::editor(EditorCommand::MoveLastLine, execution).unwrap())
+            .unwrap();
+        assert_eq!(app.mode, Mode::Normal);
+        assert!(app.line_select.is_none());
+        assert_eq!(app.active().selection.len(), 1);
+        assert_eq!(app.active().selection.primary().anchor, app.active().head());
+        assert_eq!(
+            app.active_buffer().offset_to_row(app.active().head()),
+            if count.is_some() { 1 } else { 2 }
+        );
+    }
+}
+
+#[test]
+fn motion_exclusivity_survives_history_without_changing_pointer_ranges() {
+    for semantics in [
+        SelectionSemantics::HalfOpen,
+        SelectionSemantics::ExclusiveMotion,
+    ] {
+        let mut app = document();
+        app.set_editing_role(Mode::Select);
+        app.active_mut()
+            .replace_selection(Selection::single(Range::new(0, 1)));
+        app.active_mut().mark_selection_semantics(semantics);
+        app.execute(
+            CommandInvocation::editor(EditorCommand::MoveRight, Default::default()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(app.active().head(), 2);
+        assert_eq!(
+            app.active().selection_semantics(),
+            if semantics == SelectionSemantics::ExclusiveMotion {
+                SelectionSemantics::Runyte
+            } else {
+                semantics
+            }
+        );
+        undo_selection(&mut app);
+        assert_eq!(app.active().selection.primary(), Range::new(0, 1));
+        assert_eq!(app.active().selection_semantics(), semantics);
+    }
+}

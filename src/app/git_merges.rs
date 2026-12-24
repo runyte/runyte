@@ -7,7 +7,10 @@ use crate::git::{
     self, BufferRevisionGuard, ConflictEntry, ConflictInventory, GitMutation, GitOperation,
     GitRequestId, MergeCompletionPlan, MergePlan, Repository, ResolutionChoice, ResolutionPlan,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+const COMMIT_VIEW_CHANGED: &str =
+    "the commit message did not open because the view changed; ask for it again";
 
 #[derive(Default)]
 pub(super) struct MergeUi {
@@ -24,33 +27,66 @@ pub(super) struct MergeUi {
     pub commit_request: Option<GitRequestId>,
     pub guards: Vec<BufferRevisionGuard>,
     pub details_request: Option<GitRequestId>,
-    pub details_origin: Option<ReviewOrigin>,
+    pub details_origin: Option<RequestOrigin>,
     pub details_inventory: Option<ConflictInventory>,
     pub detail_append_result: bool,
-    pub conflict_read: Option<(GitRequestId, ReviewOrigin, bool)>,
-    pub mutation_origin: Option<ReviewOrigin>,
-    pub commit_preflight: Option<(GitRequestId, ReviewOrigin)>,
+    pub conflict_read: Option<(GitRequestId, RequestOrigin, bool)>,
+    pub mutation_origin: Option<RequestOrigin>,
+    pub commit_preflight: Option<(GitRequestId, RequestOrigin)>,
 }
 
-#[derive(Clone)]
-pub(super) struct ReviewOrigin {
+/// Where someone was when they asked Git for something that takes the focus.
+#[derive(Clone, Debug)]
+pub(super) struct RequestOrigin {
     buffer: usize,
     pane: usize,
     revision: u64,
     selection: Selection,
+    /// A terminal or a focused directory tree reads the keys instead of the
+    /// buffer.
+    terminal: Option<crate::terminal::TerminalId>,
+    tree_focused: bool,
+    mode: (Mode, Option<String>),
+    /// The action that asked.
+    action: Option<u64>,
 }
-impl ReviewOrigin {
+impl RequestOrigin {
     pub(super) fn matches(&self, app: &App) -> bool {
-        self.buffer == app.active().buffer
-            && self.pane == app.active_pane
+        self.same_view(app)
             && self.revision == app.active_buffer().revision()
             && self.selection == app.active().selection
+    }
+
+    fn same_view(&self, app: &App) -> bool {
+        self.buffer == app.active().buffer
+            && self.pane == app.active_pane
+            && self.terminal == app.active_terminal()
+            && self.tree_focused == app.directory_tree.focused
+    }
+
+    /// Whether the pointer or something else has left the view, when no key
+    /// could. A list of changed files may have been refreshed under the cursor,
+    /// which is not the same.
+    fn left_without_keys(&self, app: &App) -> bool {
+        !self.same_view(app)
+            || self.revision == app.active_buffer().revision()
+                && self.selection != app.active().selection
+    }
+
+    /// Whether it was asked for from one of these buffers.
+    pub(super) fn is_in(&self, app: &App, matches: impl Fn(&Buffer) -> bool) -> bool {
+        app.buffers.get(self.buffer).is_some_and(matches)
+    }
+
+    /// Whether there has been no input since the request.
+    fn is_latest_input(&self, app: &App) -> bool {
+        self.action.is_some_and(|id| app.is_latest_action(id))
     }
 }
 
 pub(super) struct PendingReview {
     pub id: GitRequestId,
-    pub origin: ReviewOrigin,
+    pub origin: RequestOrigin,
     pub guard: BufferRevisionGuard,
     pub intent: ReviewIntent,
 }
@@ -61,6 +97,14 @@ pub(super) enum ReviewIntent {
     Resolution,
     Continue,
     Abort,
+}
+
+impl ReviewIntent {
+    /// Whether the review is about the repository and not about what the view
+    /// it was asked for from shows.
+    fn ends_merge(self) -> bool {
+        matches!(self, Self::Continue | Self::Abort)
+    }
 }
 
 pub(super) enum ReviewPlan {
@@ -109,6 +153,18 @@ impl App {
             }
             self.merge_ui.commit_buffer = None;
         }
+    }
+    /// Drops what was known about a merge in a repository that is no longer
+    /// attached: an unsubmitted review or completion plan, and the conflict
+    /// inventory that would otherwise route `Space g c` and refuse ordinary
+    /// commits in the repository attached now. A merge commit already running
+    /// keeps its plan until it reports.
+    pub(super) fn forget_repository_merge(&mut self) {
+        self.invalidate_unsubmitted_merge_review();
+        self.merge_ui.inventory = None;
+        self.merge_ui.rows.clear();
+        self.merge_ui.conflict_buffer = None;
+        self.merge_ui.file = None;
     }
     pub(super) fn merge_commit_running(&self, buffer: usize) -> bool {
         self.merge_ui.commit_buffer == Some(buffer) && self.merge_ui.commit_request.is_some()
@@ -167,9 +223,8 @@ impl App {
         if self.merge_ui.details_request == Some(id) {
             self.merge_ui.details_request = None;
             if let Some(review) = self.merge_ui.review.as_mut() {
-                review.detail = Some(vec![
-                    "The reviewed detail could not be read. Back returns to the review.".into(),
-                ]);
+                let failed = "The reviewed detail could not be read. Back returns to the review.";
+                review.show_detail(None, vec![failed.into()]);
             }
         }
         if self
@@ -182,10 +237,13 @@ impl App {
         }
     }
     pub(super) fn request_commit_operation_preflight(&mut self) {
+        // Asking again replaces a commit that has not opened yet.
+        self.forget_commit_open_request();
+        self.forget_page_request();
         if let Some(repository) = self.git.repository().cloned()
             && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
         {
-            self.merge_ui.commit_preflight = Some((id, self.review_origin()));
+            self.merge_ui.commit_preflight = Some((id, self.request_origin()));
             self.status("checking the repository operation before commit…");
         }
     }
@@ -196,10 +254,21 @@ impl App {
         }) {
             return;
         }
+        // Only someone waiting for the list to open gets to hear of a failure.
+        let waiting = match &self.merge_ui.conflict_read {
+            Some((id, _, true)) => self.git_state.action_origin(*id),
+            _ => None,
+        };
         if let Some(repository) = self.git.repository().cloned()
-            && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
+            && let Some(id) =
+                self.request_git_for_action(GitOperation::Conflicts { repository }, waiting)
         {
-            self.merge_ui.conflict_read = Some((id, self.review_origin(), false));
+            // The newer answer opens the list for them too.
+            let (origin, activate) = match self.merge_ui.conflict_read.take() {
+                Some((_, origin, true)) => (origin, true),
+                _ => (self.request_origin(), false),
+            };
+            self.merge_ui.conflict_read = Some((id, origin, activate));
         }
     }
     pub(super) fn receive_conflict_inventory(
@@ -214,7 +283,8 @@ impl App {
             .is_some_and(|(id, _)| Some(*id) == request)
         {
             let (_, origin) = self.merge_ui.commit_preflight.take().unwrap();
-            if !origin.matches(self) {
+            if self.left_view(&origin) {
+                self.report_unopened_commit(&origin, COMMIT_VIEW_CHANGED);
                 return;
             }
             let active_merge =
@@ -222,9 +292,9 @@ impl App {
             let ordinary_commit = matches!(inventory.operation, git::RepositoryOperation::Idle);
             self.merge_ui.inventory = Some(inventory);
             if active_merge {
-                self.request_merge_completion(ReviewIntent::Continue);
+                self.request_merge_completion_from(ReviewIntent::Continue, origin);
             } else if ordinary_commit {
-                self.request_commit_open_refresh();
+                self.request_commit_open_refresh(origin);
             } else {
                 self.action_failed(
                     "this non-merge Git operation must be continued or aborted with Git",
@@ -242,22 +312,203 @@ impl App {
             return;
         }
         let (_, origin, activate) = self.merge_ui.conflict_read.take().unwrap();
-        if !origin.matches(self) {
-            return;
+        // Having moved on since the request only keeps the list from taking
+        // the focus. What it says is still the newest answer.
+        let activate = activate && self.page_may_open(Some(&origin), Buffer::is_git_conflicts);
+        let listed = self
+            .merge_ui
+            .conflict_buffer
+            .is_some_and(|buffer| !self.closed_buffers.contains(&buffer));
+        if activate || listed {
+            self.show_git_conflicts(inventory, activate);
+        } else {
+            self.merge_ui.inventory = Some(inventory);
         }
-        self.show_git_conflicts(inventory, activate);
     }
 }
 
+/// What the conflict list says about the repository, above its rows.
+fn conflict_list_heading(inventory: &ConflictInventory) -> String {
+    use git::RepositoryOperation as Operation;
+    let operation = match inventory.operation {
+        Operation::Idle if inventory.entries.is_empty() => return "# No merge in progress".into(),
+        // Applying a stash leaves conflicts without an operation to finish.
+        Operation::Idle => return "# Unresolved conflicts".into(),
+        Operation::Merge { .. } => "Merge",
+        Operation::Rebase => "Rebase",
+        Operation::CherryPick => "Cherry-pick",
+        Operation::Revert => "Revert",
+        Operation::Bisect => "Bisect",
+        Operation::Other => "Git operation",
+    };
+    // Outside a merge the sides only explain the files listed below them.
+    if inventory.entries.is_empty() && !matches!(inventory.operation, Operation::Merge { .. }) {
+        return format!("# {operation} in progress");
+    }
+    format!(
+        "# {operation} in progress · Current: {} · Other: {}",
+        inventory.current_identity, inventory.other_identity
+    )
+}
+
 impl App {
-    pub(super) fn review_origin(&self) -> ReviewOrigin {
-        ReviewOrigin {
+    pub(super) fn request_origin(&self) -> RequestOrigin {
+        RequestOrigin {
             buffer: self.active().buffer,
             pane: self.active_pane,
             revision: self.active_buffer().revision(),
             selection: self.active().selection.clone(),
+            terminal: self.active_terminal(),
+            tree_focused: self.directory_tree.focused,
+            mode: self.entered_mode(),
+            action: self.active_action_id,
         }
     }
+
+    /// The mode, and its name unless it is the buffer type's own for the role.
+    /// That name changes with the buffer type, such as when a file stops being
+    /// a conflict file, without anyone entering another mode.
+    fn entered_mode(&self) -> (Mode, Option<String>) {
+        let own = self
+            .keymap
+            .named_mode_for(self.mode, self.key_binding_scope());
+        let name = (self.current_binding_mode() != own)
+            .then(|| self.binding_mode_name())
+            .flatten();
+        (self.mode, name)
+    }
+
+    /// Whether what Git's answer opens would take a key meant for something
+    /// else. The key could approve a review or end up in a commit message.
+    ///
+    /// Without input since the request, the person is still where they asked
+    /// from, whatever that mode does with a key. Later, a mode entered since
+    /// or one that types text has a use of its own for it.
+    pub(super) fn answer_would_take_keys(&self, origin: &RequestOrigin) -> bool {
+        !self.editor_reads_keys()
+            || self.macro_replay.is_some()
+            || self.grammar.command_in_progress()
+            || self.change_register_prefix.is_some()
+            || !origin.is_latest_input(self)
+                && (self.command_mode.is_some()
+                    // Its name is gone when the buffer type changed since.
+                    || self.submode_return.is_some()
+                    || self.entered_mode() != origin.mode
+                    || self.accepts_text_input())
+    }
+
+    pub(super) fn report_unopened_review(&mut self, origin: &RequestOrigin) {
+        self.report_unopened(
+            origin,
+            "Merge review did not open",
+            "the review did not open while keys went elsewhere; ask for it again",
+        );
+    }
+
+    /// Whether the person has left the place they asked for a commit from, or
+    /// for the end of a merge.
+    fn left_view(&self, origin: &RequestOrigin) -> bool {
+        if origin.is_latest_input(self) {
+            origin.left_without_keys(self)
+        } else {
+            !origin.matches(self)
+        }
+    }
+
+    /// Why a commit message asked for at `origin` must not open now.
+    pub(super) fn commit_message_refusal(&self, origin: &RequestOrigin) -> Option<&'static str> {
+        if self.left_view(origin) {
+            Some(COMMIT_VIEW_CHANGED)
+        } else if self.answer_would_take_keys(origin) {
+            Some("the commit message did not open while keys went elsewhere; ask for it again")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn report_unopened_commit(&mut self, origin: &RequestOrigin, reason: &str) {
+        self.report_unopened(origin, "Commit message did not open", reason);
+    }
+
+    /// Why a read-only page asked for at `origin` must not open now. No key can
+    /// change such a page, so having moved the cursor is no reason.
+    pub(super) fn page_refusal(&self, origin: &RequestOrigin) -> Option<&'static str> {
+        if !origin.same_view(self) {
+            Some("because the view changed")
+        } else if self.answer_would_take_keys(origin) {
+            Some("while keys went elsewhere")
+        } else {
+            None
+        }
+    }
+
+    /// Whether the page that Git has answered with may take the focus. If not,
+    /// says so, unless it was asked for from the page itself or the person has
+    /// gone there since: `is_page` knows the page, which is only brought up to
+    /// date then.
+    ///
+    /// Without an origin nobody waits for the page, or not any more.
+    pub(super) fn page_may_open(
+        &mut self,
+        origin: Option<&RequestOrigin>,
+        is_page: impl Fn(&Buffer) -> bool,
+    ) -> bool {
+        let Some(origin) = origin else {
+            return false;
+        };
+        let Some(reason) = self.page_refusal(origin) else {
+            return true;
+        };
+        let in_front = self.active_terminal().is_none() && is_page(self.active_buffer());
+        if !in_front && !origin.is_in(self, is_page) {
+            let reason = format!("the Git page did not open {reason}; ask for it again");
+            self.report_unopened(origin, "Git page did not open", &reason);
+        }
+        false
+    }
+
+    /// Says that a merge has stopped without showing its conflicts.
+    pub(super) fn report_unopened_conflicts(&mut self, origin: &RequestOrigin, reason: &str) {
+        let reason = format!(
+            "the merge has conflicts; their list did not open {reason}; open it with :git-conflicts"
+        );
+        self.report_unopened(origin, "Conflict list did not open", &reason);
+    }
+
+    /// Asks Git for a page to open. The newest request is the one that counts:
+    /// the page of an earlier one would only be in its way.
+    pub(super) fn request_git_page(&mut self, operation: GitOperation) -> Option<GitRequestId> {
+        self.request_git_page_from(operation, Some(self.request_origin()))
+    }
+
+    pub(super) fn request_git_page_from(
+        &mut self,
+        operation: GitOperation,
+        origin: Option<RequestOrigin>,
+    ) -> Option<GitRequestId> {
+        let id = self.request_git(operation)?;
+        if let Some(origin) = origin {
+            self.forget_page_request();
+            self.git_state.page_request = Some((id, origin));
+        }
+        Some(id)
+    }
+
+    /// Lets a page that was asked for and has not opened yet stay closed.
+    fn forget_page_request(&mut self) {
+        self.git_state.page_request = None;
+        if let Some((_, _, activate)) = self.merge_ui.conflict_read.as_mut() {
+            *activate = false;
+        }
+    }
+
+    /// Says that an answer was dropped. Whatever has the keys has put its own
+    /// echo on the message line, which would hide the reason.
+    fn report_unopened(&mut self, origin: &RequestOrigin, title: &str, reason: &str) {
+        self.action_warning(title, reason);
+        self.show_failure_over_echo(origin.action, reason);
+    }
+
     pub(super) fn merge_scope(&self) -> Option<crate::keymap::BindingScope> {
         use crate::keymap::BindingScope as Scope;
         if let Some(review) = &self.merge_ui.review {
@@ -288,7 +539,7 @@ impl App {
     fn merge_repository(&mut self) -> Option<Repository> {
         let repository = self.git.repository().cloned();
         if repository.is_none() {
-            self.action_failed("this project is not in a Git repository");
+            self.action_failed(self.git_project_refusal());
         }
         repository
     }
@@ -332,7 +583,23 @@ impl App {
         }
     }
 
+    /// Close the open review and say so. Looking at the sides of a conflict
+    /// submits nothing, so closing that cancels nothing.
     pub(super) fn cancel_merge_review(&mut self) {
+        let reviewed = self
+            .merge_ui
+            .review
+            .as_ref()
+            .is_some_and(|review| !matches!(review.plan, ReviewPlan::Sides));
+        self.dismiss_merge_review();
+        if reviewed {
+            self.status("Git review cancelled; no reviewed mutation was submitted");
+        }
+    }
+
+    /// Drop an open or requested review without a message, to make room for
+    /// the next one or for the reason it cannot go on.
+    fn dismiss_merge_review(&mut self) {
         if let Some(pending) = self.merge_ui.pending.take() {
             pending.guard.invalidate();
         }
@@ -343,7 +610,6 @@ impl App {
         self.merge_ui.details_origin = None;
         self.merge_ui.details_inventory = None;
         self.merge_ui.keys.clear();
-        self.status("Git review cancelled; no reviewed mutation was submitted");
     }
 
     pub(super) fn prepare_branch_merge(&mut self) {
@@ -362,7 +628,7 @@ impl App {
             self.action_failed("save repository file buffers before reviewing a merge");
             return;
         }
-        self.cancel_merge_review();
+        self.dismiss_merge_review();
         let guard = self.merge_guard(&repository);
         if let Some(id) = self.request_git(GitOperation::PrepareMerge {
             repository,
@@ -371,7 +637,7 @@ impl App {
         }) {
             self.merge_ui.pending = Some(PendingReview {
                 id,
-                origin: self.review_origin(),
+                origin: self.request_origin(),
                 guard,
                 intent: ReviewIntent::Merge,
             });
@@ -379,6 +645,10 @@ impl App {
     }
 
     pub(super) fn request_merge_completion(&mut self, intent: ReviewIntent) {
+        self.request_merge_completion_from(intent, self.request_origin());
+    }
+
+    fn request_merge_completion_from(&mut self, intent: ReviewIntent, origin: RequestOrigin) {
         let capabilities = self.command_capabilities();
         let availability = if intent == ReviewIntent::Continue {
             capabilities.git_merge_continue
@@ -398,7 +668,7 @@ impl App {
             );
             return;
         }
-        self.cancel_merge_review();
+        self.dismiss_merge_review();
         let guard = self.merge_guard(&repository);
         if let Some(id) = self.request_git(GitOperation::PrepareMergeCompletion {
             repository,
@@ -406,7 +676,7 @@ impl App {
         }) {
             self.merge_ui.pending = Some(PendingReview {
                 id,
-                origin: self.review_origin(),
+                origin,
                 guard,
                 intent,
             });
@@ -427,13 +697,28 @@ impl App {
             plan.invalidate();
             return;
         };
-        if request != Some(pending.id)
-            || !pending.origin.matches(self)
-            || !pending.guard.is_valid()
-            || !plan.valid()
-        {
+        let left = if pending.intent.ends_merge() {
+            self.left_view(&pending.origin)
+        } else {
+            !pending.origin.matches(self)
+        };
+        let refusal = if left {
+            Some("the originating view changed before the review was ready; ask for it again")
+        } else if !pending.guard.is_valid() || !plan.valid() {
+            Some("a file changed before the review was ready; ask for it again")
+        } else {
+            None
+        };
+        if let Some(refusal) = refusal {
             plan.invalidate();
             pending.guard.invalidate();
+            self.action_failed(refusal);
+            return;
+        }
+        if self.answer_would_take_keys(&pending.origin) {
+            plan.invalidate();
+            pending.guard.invalidate();
+            self.report_unopened_review(&pending.origin);
             return;
         }
         if let ReviewPlan::Completion(p, _) = &plan
@@ -457,24 +742,21 @@ impl App {
         if let Some(repository) = self.merge_repository()
             && let Some(id) = self.request_git(GitOperation::Conflicts { repository })
         {
-            self.merge_ui.conflict_read = Some((id, self.review_origin(), true));
+            self.forget_page_request();
+            self.merge_ui.conflict_read = Some((id, self.request_origin(), true));
         }
     }
 
     pub(super) fn show_git_conflicts(&mut self, inventory: ConflictInventory, activate: bool) {
+        let opened = self.merge_ui.file.as_deref().and_then(|file| {
+            let workdir = self.git.repository()?.workdir();
+            file.strip_prefix(workdir).ok().map(Path::to_path_buf)
+        });
         let selected = self
             .selected_conflict()
-            .and_then(|e| {
-                self.git
-                    .repository()
-                    .map(|repo| repo.workdir().join(e.path))
-            })
-            .or_else(|| self.merge_ui.file.clone());
-        let header = format!(
-            "# {:?} · Current: {} · Other: {}",
-            inventory.operation, inventory.current_identity, inventory.other_identity
-        );
-        let mut lines = vec![header, String::new()];
+            .map(|entry| entry.path)
+            .or_else(|| opened.clone());
+        let mut lines = vec![conflict_list_heading(&inventory), String::new()];
         let mut rows = vec![None, None];
         if inventory.entries.is_empty() {
             lines.push(
@@ -512,8 +794,19 @@ impl App {
             .merge_ui
             .conflict_buffer
             .filter(|b| !self.closed_buffers.contains(b));
+        // A caret follows its file rather than the number of its row.
+        let mut carets = Vec::new();
         let buffer = if let Some(b) = existing {
-            self.buffers[b].replace_virtual_text(&text);
+            // A requested review belongs to this exact text and caret, so an
+            // answer that says nothing new must not touch either.
+            if self.buffers[b].to_string() != text {
+                for (pane, view) in self.panes.iter().filter(|(_, view)| view.buffer == b) {
+                    let row = self.buffers[b].offset_to_row(view.head());
+                    let path = self.merge_ui.rows.get(row).cloned().flatten();
+                    carets.push((*pane, path.or_else(|| opened.clone())));
+                }
+                self.buffers[b].replace_virtual_text(&text);
+            }
             b
         } else {
             self.buffers.push(Buffer::git_conflicts(&text));
@@ -524,27 +817,26 @@ impl App {
         self.merge_ui.inventory = Some(inventory);
         self.merge_ui.conflict_buffer = Some(buffer);
         if activate {
+            if self.active().buffer != buffer {
+                carets.push((self.active_pane, selected));
+            }
             self.push_jump();
             self.active_mut().retarget(buffer);
             self.set_editing_role(Mode::Normal);
         }
-        if self.active().buffer == buffer {
-            let row = selected
-                .and_then(|p| {
-                    self.git
-                        .repository()
-                        .and_then(|repo| p.strip_prefix(repo.workdir()).ok().map(PathBuf::from))
-                })
-                .and_then(|p| {
+        for (pane, path) in carets {
+            let row = path
+                .and_then(|path| {
                     self.merge_ui
                         .rows
                         .iter()
-                        .position(|row| row.as_ref() == Some(&p))
+                        .position(|row| row.as_ref() == Some(&path))
                 })
                 .unwrap_or(2);
             let offset = self.buffers[buffer].line_to_offset(row);
-            self.active_mut()
-                .replace_selection(Selection::point(offset));
+            if let Some(pane) = self.panes.get_mut(&pane) {
+                pane.replace_selection(Selection::point(offset));
+            }
         }
     }
 
@@ -700,7 +992,7 @@ impl App {
                 return;
             }
         }
-        self.cancel_merge_review();
+        self.dismiss_merge_review();
         let guard = self.merge_guard(&repository);
         if let Some(id) = self.request_git(GitOperation::PrepareResolution {
             repository,
@@ -710,7 +1002,7 @@ impl App {
         }) {
             self.merge_ui.pending = Some(PendingReview {
                 id,
-                origin: self.review_origin(),
+                origin: self.request_origin(),
                 guard,
                 intent: ReviewIntent::Resolution,
             });
@@ -723,7 +1015,7 @@ impl App {
             return;
         };
         if let Some(repository) = self.merge_repository() {
-            self.merge_ui.details_origin = Some(self.review_origin());
+            self.merge_ui.details_origin = Some(self.request_origin());
             self.merge_ui.details_inventory = self.merge_ui.inventory.clone();
             self.merge_ui.details_request = self.request_git(GitOperation::ConflictSides {
                 repository,
@@ -755,13 +1047,26 @@ impl App {
         let Some(review) = self.merge_ui.review.as_ref() else {
             return;
         };
-        if review
-            .origin
-            .as_ref()
-            .is_none_or(|origin| !origin.matches(self))
-        {
-            self.cancel_merge_review();
+        let ends_merge =
+            matches!(&review.plan, ReviewPlan::Completion(_, intent) if intent.ends_merge());
+        // The keys since have gone to the review.
+        if review.origin.as_ref().is_none_or(|origin| {
+            if ends_merge {
+                origin.left_without_keys(self)
+            } else {
+                !origin.matches(self)
+            }
+        }) {
+            self.dismiss_merge_review();
             self.action_failed("the originating view changed; review again");
+            return;
+        }
+        if self
+            .merge_ui
+            .editor_area
+            .is_some_and(|area| !crate::merge_review_layout::merge_review_fits(area))
+        {
+            self.action_failed("make the window larger to approve this review");
             return;
         }
         if review.detail.is_some() || !review.approval_available() {
@@ -783,15 +1088,22 @@ impl App {
                 self.merge_ui.commit_buffer = Some(buffer);
                 self.active_mut().retarget(buffer);
                 self.set_editing_role(Mode::Insert);
+                self.status("saving this message creates the merge commit");
             }
             plan => {
-                let mutation = match plan {
+                let (mutation, started) = match plan {
                     ReviewPlan::Sides => return,
-                    ReviewPlan::Merge(p) => GitMutation::Merge(p),
-                    ReviewPlan::Resolution(p) => GitMutation::ResolveConflict(p),
-                    ReviewPlan::Completion(p, _) => GitMutation::AbortMerge(p),
+                    ReviewPlan::Merge(p) => (GitMutation::Merge(p), "merging…"),
+                    ReviewPlan::Resolution(p) => (
+                        GitMutation::ResolveConflict(p),
+                        "staging the reviewed resolution…",
+                    ),
+                    ReviewPlan::Completion(p, _) => {
+                        (GitMutation::AbortMerge(p), "aborting the merge…")
+                    }
                 };
-                self.merge_ui.mutation_origin = Some(self.review_origin());
+                self.status(started);
+                self.merge_ui.mutation_origin = Some(self.request_origin());
                 let refresh = self.git_refresh_spec(&repository);
                 let _ = self.request_git(GitOperation::Mutate {
                     repository,

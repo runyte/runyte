@@ -294,8 +294,13 @@ fn serve(root: &Path, extra: &[&str]) -> ChildGuard {
     ChildGuard(Some(command.spawn().unwrap()))
 }
 
+/// Polls, 25 ms apart, before a wait for a host gives up. They bound a hang,
+/// not how fast the host has to be: a busy CI disk can hold up what it syncs
+/// for ten seconds.
+const POLLS: u32 = 1200;
+
 async fn wait_for_endpoint(child: &mut ChildGuard, endpoint: &LocalEndpoint) -> bool {
-    for _ in 0..200 {
+    for _ in 0..POLLS {
         if endpoint.metadata().exists() {
             return true;
         }
@@ -313,7 +318,7 @@ async fn wait_for_endpoint(child: &mut ChildGuard, endpoint: &LocalEndpoint) -> 
 }
 
 async fn wait_until(mut ready: impl FnMut() -> bool) -> bool {
-    for _ in 0..200 {
+    for _ in 0..POLLS {
         if ready() {
             return true;
         }

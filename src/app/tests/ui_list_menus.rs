@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 use super::*;
 
-fn configure(app: &mut App, owner: &str, accept: &str) {
+/// Gives the list menus `accept`, `F6`, `F5`, `F7` and `F10` for accept,
+/// next, previous, back and cancel, in place of their built-in keys. The
+/// buffer, terminal and session menus share the table `list-actions`.
+fn configure(app: &mut App, accept: &str) {
     let source = format!(
-        "ui: {{{owner}: {{accept: [{accept}], next: [F6], previous: [F5], back: [F7], cancel: [F10]}}}}"
+        "control-tables: {{list-actions: {{Any-Enter: null, j: null, Any-Down: null, Any-Ctrl-n: null, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, {accept}: accept, F6: next, F5: previous, F7: back, F10: cancel}}}}"
     );
     let compiled =
         crate::keymap::configured::compile(&serde_yaml::from_str(&source).unwrap(), &app.keymap);
@@ -18,7 +21,7 @@ fn configured_buffer_menu_actions_preserve_target_and_stale_back_cancel_distinct
     app.insert_text("retained target");
     app.open_scratch_buffer();
     assert_ne!(app.active().buffer, target);
-    configure(&mut app, "buffer-actions", "F8");
+    configure(&mut app, "F8");
     app.open_navigator();
     app.buffer_action_menu = Some(BufferActionMenu {
         buffer: target,
@@ -76,7 +79,7 @@ fn configured_terminal_menu_arming_disarming_and_stale_target_follow_actions() {
         app.open_terminal(Some(terminal_fixture_command()));
         let id = app.active_terminal().unwrap();
         app.open_terminal_list();
-        configure(&mut app, "terminal-actions", accept);
+        configure(&mut app, accept);
         app.terminal_action_menu = Some(TerminalActionMenu {
             id,
             actions: vec![TerminalAction::ForceKill, TerminalAction::Rename],
@@ -99,7 +102,7 @@ fn configured_terminal_menu_arming_disarming_and_stale_target_follow_actions() {
             .find(|s| s.kind == crate::snapshot::OverlayKind::Confirmation)
             .unwrap();
         assert!(confirmation.actions.iter().any(|a| a.key_hint == accept));
-        let compiled = crate::keymap::configured::compile(&serde_yaml::from_str(&format!("ui: {{terminal-actions: {{accept: [{accept}], next: [F6], previous: [F5], back: [F7], cancel: []}}}}" )).unwrap(), &app.keymap);
+        let compiled = crate::keymap::configured::compile(&serde_yaml::from_str(&format!("control-tables: {{list-actions: {{Any-Enter: null, j: null, Any-Down: null, Any-Ctrl-n: null, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, Any-Tab: null, Any-Esc: null, Any-Ctrl-c: null, Leader: null, {accept}: accept, F6: next, F5: previous, F7: back}}}}")).unwrap(), &app.keymap);
         assert!(compiled.errors.is_empty());
         app.keymap = compiled.keymap;
         let confirmation = app
@@ -166,7 +169,7 @@ fn configured_hidden_terminal_menu_close_arms_and_accepts_only_effective_key() {
     app.open_scratch_buffer();
     assert_ne!(app.active_terminal(), Some(id));
     app.open_terminal_list();
-    configure(&mut app, "terminal-actions", "F8");
+    configure(&mut app, "F8");
     app.terminal_action_menu = Some(TerminalActionMenu {
         id,
         actions: vec![TerminalAction::Close],
@@ -176,7 +179,8 @@ fn configured_hidden_terminal_menu_close_arms_and_accepts_only_effective_key() {
     key(&mut app, KeyCode::Function(8), Modifiers::NONE);
     assert!(app.terminal_action_menu.is_none());
     assert_eq!(app.list_close.as_ref().unwrap().selected, 0);
-    let source = serde_yaml::from_str("ui: {list-close: {accept: [F8]}}").unwrap();
+    let source =
+        serde_yaml::from_str("control-tables: {question: {Any-Enter: null, F8: accept}}").unwrap();
     let compiled = crate::keymap::configured::compile(&source, &app.keymap);
     assert!(compiled.errors.is_empty());
     app.keymap = compiled.keymap;

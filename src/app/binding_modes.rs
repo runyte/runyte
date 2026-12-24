@@ -20,11 +20,22 @@ pub(super) struct ActiveMode {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct TemporaryMode {
-    mode: Mode,
+    pub(super) mode: Mode,
     name: Option<String>,
     pane: usize,
     destination: super::OpenDestination,
     scope: BindingScope,
+}
+
+/// A mode excursion that survives prefixes, operators and prompts until one
+/// complete command has finished. Independent of selection-gesture lifetime.
+#[derive(Clone, Debug)]
+pub(super) struct OneCommandMode {
+    origin: TemporaryMode,
+    entry: Option<String>,
+    started: bool,
+    replay_generation: Option<u64>,
+    replay_depth: usize,
 }
 
 /// Observable editor effects for hook completion, separate from lossy selection history.
@@ -106,7 +117,109 @@ impl App {
         }
     }
 
+    pub(super) fn enter_one_command_mode(&mut self, name: &str) {
+        self.counted_insert = None;
+        self.block_insert = None;
+        let from_text = self.accepts_text_input();
+        let origin = self
+            .command_mode
+            .as_ref()
+            .map(|frame| frame.origin.clone())
+            .unwrap_or_else(|| self.temporary_mode_origin());
+        self.enter_named_binding_mode(name);
+        if !self.status_error && !self.sequence_halted {
+            if from_text && self.mode == Mode::Normal && self.active_terminal().is_none() {
+                let buffer = self.active_buffer();
+                let selection = self.active().selection.transform(|range| {
+                    crate::selection::Range::point(buffer.clamp_offset(range.head, false))
+                });
+                self.active_mut().replace_selection(selection);
+            }
+            self.submode_return = None;
+            self.command_mode = Some(OneCommandMode {
+                origin,
+                entry: self.binding_mode_name(),
+                started: false,
+                replay_generation: None,
+                replay_depth: 0,
+            });
+        }
+    }
+
+    pub(super) fn begin_one_command_input(&mut self) {
+        self.discard_departed_temporary_mode();
+        if let Some(frame) = self.command_mode.as_mut()
+            && !frame.started
+        {
+            frame.started = true;
+            frame.replay_generation = self
+                .macro_replay
+                .as_ref()
+                .map(|_| self.macro_replay_generation);
+            frame.replay_depth = self
+                .macro_replay
+                .as_ref()
+                .map_or(0, |replay| replay.frames.len());
+        }
+    }
+
+    pub(super) fn settle_one_command_mode(&mut self) {
+        self.discard_departed_temporary_mode();
+        let Some(frame) = self.command_mode.as_ref() else {
+            return;
+        };
+        if !frame.started {
+            return;
+        }
+        if self.macro_replay.is_some()
+            && frame
+                .replay_generation
+                .is_some_and(|generation| generation != self.macro_replay_generation)
+        {
+            self.command_mode = None;
+            return;
+        }
+        if matches!(self.mode, Mode::Command | Mode::Select)
+            || self.jump.is_some()
+            || self.has_input_overlay()
+            || self.grammar.command_in_progress()
+            || self.change_register_prefix.is_some()
+            || self.macro_replay.as_ref().is_some_and(|replay| {
+                !replay.commands.is_empty() || replay.frames.len() > frame.replay_depth
+            })
+        {
+            return;
+        }
+        let at_entry = self.binding_mode_name() == frame.entry;
+        let at_root = self.current_binding_mode()
+            == self
+                .keymap
+                .named_mode_for(self.mode, self.key_binding_scope());
+        if !at_entry && !at_root && !matches!(self.mode, Mode::Insert | Mode::Replace) {
+            return;
+        }
+        self.submode_return = None;
+        self.finish_one_command_mode();
+    }
+
+    pub(super) fn finish_one_command_mode(&mut self) {
+        self.discard_departed_temporary_mode();
+        if let Some(frame) = self.command_mode.take()
+            && !matches!(self.mode, Mode::Insert | Mode::Replace)
+        {
+            self.restore_binding_mode(frame.origin.mode, frame.origin.name.as_deref());
+        }
+    }
+
     pub(super) fn discard_departed_temporary_mode(&mut self) {
+        if self.command_mode.as_ref().is_some_and(|frame| {
+            frame.origin.pane != self.active_pane
+                || frame.origin.destination != self.active().destination()
+                || frame.origin.scope != self.key_binding_scope()
+        }) {
+            self.command_mode = None;
+        }
+
         if self.carried_prefix_owner.as_ref().is_some_and(|origin| {
             origin.pane != self.active_pane
                 || origin.destination != self.active().destination()
@@ -114,6 +227,7 @@ impl App {
         }) {
             self.carried_prefix_owner = None;
             self.grammar.clear_carried_prefixes();
+            self.drop_register_prefix();
         }
 
         if self.submode_return.as_ref().is_some_and(|origin| {
@@ -203,6 +317,21 @@ impl App {
         self.reenter_carried_mode(mode, name);
     }
 
+    pub(super) fn leave_failed_submode(&mut self) {
+        self.discard_departed_temporary_mode();
+        if !self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.leave_on_failure(id))
+        }) {
+            return;
+        }
+        if let Some(origin) = self.submode_return.take() {
+            self.reset_program_input();
+            self.restore_binding_mode(origin.mode, origin.name.as_deref());
+        }
+    }
+
     pub(super) fn cancel_submode(&mut self, key: crate::input::KeyStroke) -> bool {
         if key != crate::input::KeyStroke::plain(crate::input::KeyCode::Escape)
             || !self.grammar.pending_sequence().is_empty()
@@ -222,7 +351,6 @@ impl App {
             return false;
         };
         self.reset_program_input();
-        self.selected_register = '"';
         self.restore_binding_mode(origin.mode, origin.name.as_deref());
         true
     }
@@ -279,6 +407,7 @@ impl App {
 
     /// Explicit role entry, including Normal→Normal when leaving a submode.
     pub(super) fn set_editing_role(&mut self, mode: Mode) {
+        let from_text = self.accepts_text_input();
         if self.panes.contains_key(&self.active_pane) {
             self.discard_departed_temporary_mode();
         }
@@ -286,6 +415,9 @@ impl App {
             return;
         }
         self.mode = mode;
+        if mode != Mode::Command {
+            self.prompt_selection = None;
+        }
         if crate::keymap::mode_graph::EditingRole::ALL
             .into_iter()
             .any(|role| role.editing_mode() == mode)
@@ -297,6 +429,13 @@ impl App {
             && let Some(id) = self.keymap.named_mode_for(mode, self.key_binding_scope())
         {
             self.remember_binding_mode(id);
+        }
+        // Paths that leave Insert without finishing it drop the copies, so a
+        // later, unrelated Insert on the same row cannot replicate.
+        if !self.accepts_text_input() {
+            self.block_insert = None;
+        } else if !from_text {
+            self.insert_mark_pending = true;
         }
     }
 
@@ -341,6 +480,22 @@ impl App {
             self.append_insert = None;
             self.dismiss_popups();
         }
+    }
+
+    /// Whether `enter_named_binding_mode` would find a mode called `name`
+    /// for the active buffer type.
+    pub(super) fn named_mode_available(&self, name: &str) -> bool {
+        let scope = self.key_binding_scope();
+        let kind = if scope == BindingScope::Global || matches!(scope, BindingScope::Plugin(_)) {
+            "text"
+        } else {
+            scope.name()
+        };
+        self.keymap.mode_graph().is_some_and(|graph| {
+            graph
+                .entry_mode(kind, name)
+                .is_some_and(|id| graph.editing_role(kind, id).is_some())
+        })
     }
 
     pub(super) fn enter_named_binding_mode(&mut self, argument: &str) {
@@ -401,14 +556,111 @@ impl App {
         })
     }
 
+    /// Whether the mode's selections take an empty row's line break.
+    pub(super) fn mode_includes_empty_row_break(&self) -> bool {
+        self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.include_empty_row_break(id))
+        })
+    }
+
+    /// The last row a command may move a caret to. The row shown after a
+    /// final line break is left out when the mode stops there.
+    pub(super) fn last_caret_row(&self, buffer: &crate::buffer::Buffer) -> usize {
+        let stops = self.current_binding_mode().is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.stop_at_final_line_break(id))
+        });
+        if stops {
+            super::movement::last_document_row(buffer)
+        } else {
+            buffer.last_row()
+        }
+    }
+
+    /// The panes showing a buffer whose carets an edit must keep off the row
+    /// after a final line break, read before the edit. A pane with a caret
+    /// there already is left alone, and so is a text whose last row holds no
+    /// break: a break that becomes its last one still starts that row.
+    pub(super) fn panes_on_text_rows(&self, buffer_id: usize) -> Vec<usize> {
+        let buffer = &self.buffers[buffer_id];
+        let last = super::movement::last_document_row(buffer);
+        if !buffer.text().is_empty() && last == buffer.last_row() {
+            return Vec::new();
+        }
+        self.panes
+            .iter()
+            .filter(|(_, pane)| {
+                pane.buffer == buffer_id
+                    && pane
+                        .selection
+                        .ranges()
+                        .iter()
+                        .all(|range| !range.is_empty() || buffer.offset_to_row(range.head) <= last)
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Moves those panes' carets to the last row when the edit left them on
+    /// the one after it.
+    pub(super) fn keep_carets_on_text_rows(&mut self, buffer_id: usize, panes: &[usize]) {
+        let buffer = &self.buffers[buffer_id];
+        let last = self.last_caret_row(buffer);
+        for id in panes {
+            let Some(pane) = self.panes.get(id).filter(|pane| pane.buffer == buffer_id) else {
+                continue;
+            };
+            let past = |range: &crate::selection::Range| {
+                range.is_empty() && buffer.offset_to_row(range.head) > last
+            };
+            if !pane.selection.ranges().iter().any(past) {
+                continue;
+            }
+            let selection = pane.selection.transform(|range| {
+                if past(&range) {
+                    crate::selection::Range::point(super::movement::first_non_blank(buffer, last))
+                } else {
+                    range
+                }
+            });
+            if let Some(pane) = self.panes.get_mut(id) {
+                pane.replace_selection(selection);
+            }
+        }
+    }
+
     pub(super) fn apply_mode_selection_extent(&mut self) {
+        self.apply_block_extent();
         if self.mode_forces_linewise_extent()
             && self.active_terminal().is_none()
             && !self.directory_tree.focused
             && !self.active().selection.mode_imposed_linewise()
         {
             let selection = self.active().selection.clone().with_mode_linewise();
-            self.active_mut().replace_selection(selection);
+            self.active_mut().replace_selection_extent(selection);
+        }
+    }
+
+    /// Ends the whole-row extent of a linewise mode that has been left, and
+    /// keeps its range, as `apply_block_extent` does for a block. Explicit
+    /// line selections stay.
+    ///
+    /// Leaving is settled between inputs and steps rather than on mode entry:
+    /// a prompt, the palette or an overlay, and the command it runs, still
+    /// read the rows of the mode it was opened from.
+    pub(super) fn settle_mode_selection_extent(&mut self) {
+        if self.active().selection.mode_imposed_linewise()
+            && !matches!(self.mode, Mode::Command | Mode::List)
+            && !self.mode_forces_linewise_extent()
+            && self.active_terminal().is_none()
+            && !self.directory_tree.focused
+            && !self.has_input_overlay()
+        {
+            let selection = self.active().selection.clone().without_mode_linewise();
+            self.active_mut().replace_selection_extent(selection);
         }
     }
 
@@ -458,7 +710,7 @@ impl App {
             .unwrap_or_else(|| self.mode.label())
     }
 
-    pub(super) fn source_unbound_key_policy(&self, mode: Mode, name: Option<&str>) -> UnboundKeys {
+    pub(super) fn source_binding_mode(&self, mode: Mode, name: Option<&str>) -> Option<ModeId> {
         name.and_then(|name| self.keymap.mode_graph()?.id(name))
             .or_else(|| {
                 if mode == self.mode {
@@ -467,6 +719,10 @@ impl App {
                     self.keymap.named_mode_for(mode, self.key_binding_scope())
                 }
             })
+    }
+
+    pub(super) fn source_unbound_key_policy(&self, mode: Mode, name: Option<&str>) -> UnboundKeys {
+        self.source_binding_mode(mode, name)
             .and_then(|id| self.keymap.mode_graph()?.get(id))
             .map(|mode| mode.unbound_keys())
             .unwrap_or_else(|| {
@@ -492,6 +748,9 @@ impl App {
 
     /// Re-resolve by name after reload; old graph IDs cannot be reused.
     pub(super) fn rebind_named_mode(&mut self) {
+        self.counted_insert = None;
+        self.block_insert = None;
+        self.command_mode = None;
         self.grammar.clear_carried_prefixes();
         self.settle_carried_binding_mode();
         let retained = self
@@ -539,7 +798,7 @@ mod tests {
     };
 
     fn app() -> App {
-        let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  first: {inherits: normal}\n  second: {inherits: normal}\nbuffer-types:\n  text: first\nkeys:\n  bind:\n    first: {'F6 Down': move-right}\n    second: {'F6 x': move-left}\n").unwrap();
+        let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables:\n  first: {inherits: text-normal, bind: {'F6 Down': move-right}}\n  second: {inherits: text-normal, bind: {'F6 x': move-left}}\nbuffer-types:\n  text: first\n").unwrap();
         let mut app = App::new(config, None).unwrap();
         app.insert_text("abc");
         app.active_mut()
@@ -550,7 +809,7 @@ mod tests {
     #[test]
     fn inactive_pane_preserves_mode_linewise_projection() {
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise}\n",
+            "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {selection-extent: linewise}\n",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -585,7 +844,7 @@ mod tests {
     #[test]
     fn linewise_mode_property_applies_at_role_restore_and_reload_boundaries() {
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nmodes:\n  normal: {selection-extent: linewise}\n",
+            "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal: {selection-extent: linewise}\n",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -614,19 +873,138 @@ mod tests {
         );
     }
 
+    /// Two rows selected from offset 1 to 5 in a linewise mode.
+    fn linewise_app() -> App {
+        let config: Config = serde_yaml::from_str(
+            r#"
+editor: {scratch_markdown: false}
+key-tables:
+  text-normal:
+    bind:
+      F6: {action: mode-enter, arg: rows}
+  rows:
+    inherits: text-select
+    selection-extent: linewise
+    bind:
+      F7: {action: mode-enter, arg: select}
+      F8: [{action: mode-enter, arg: normal}, yank]
+      F9: [yank, {action: mode-enter, arg: normal}]
+"#,
+        )
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        app.insert_text("one\ntwo\nthree\n");
+        press(&mut app, "F6");
+        app.replace_active_selection(crate::selection::Selection::single(
+            crate::selection::Range::new(1, 5),
+        ));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("rows"));
+        assert!(app.active().selection.mode_imposed_linewise());
+        app
+    }
+
+    fn press(app: &mut App, keys: &str) {
+        for key in KeySequence::parse(keys).unwrap().as_slice() {
+            app.handle_input(InputEvent::Key(*key)).unwrap();
+        }
+    }
+
+    #[test]
+    fn leaving_a_linewise_mode_keeps_its_range_and_drops_its_rows() {
+        // Escape cancels the submode, which has no binding of its own for it.
+        for (keys, mode) in [("F7", Mode::Select), ("Esc", Mode::Normal)] {
+            let mut app = linewise_app();
+            press(&mut app, keys);
+            assert_eq!(app.mode, mode, "{keys}");
+            let selection = &app.active().selection;
+            assert!(!selection.is_linewise(), "{keys}");
+            assert_eq!(selection.primary(), crate::selection::Range::new(1, 5));
+            press(&mut app, "d");
+            assert_eq!(
+                app.active_buffer()
+                    .slice(0, app.active_buffer().len_chars()),
+                "oo\nthree\n",
+                "{keys}"
+            );
+        }
+    }
+
+    #[test]
+    fn steps_see_the_rows_until_the_program_leaves_the_linewise_mode() {
+        for (keys, text, linewise) in [("F8", "ne\ntw", false), ("F9", "one\ntwo\n", true)] {
+            let mut app = linewise_app();
+            press(&mut app, keys);
+            assert_eq!(app.mode, Mode::Normal, "{keys}");
+            let register = &app.registers[&'"'];
+            assert_eq!(register.text, text, "{keys}");
+            assert_eq!(register.linewise, linewise, "{keys}");
+        }
+    }
+
+    #[test]
+    fn leaving_a_linewise_mode_keeps_an_explicit_line_selection() {
+        let mut app = linewise_app();
+        app.execute_editor_command(crate::command::EditorCommand::SelectLine)
+            .unwrap();
+        press(&mut app, "F7");
+        assert_eq!(app.mode, Mode::Select);
+        let selection = &app.active().selection;
+        assert!(selection.is_linewise());
+        assert!(!selection.mode_imposed_linewise());
+    }
+
+    #[test]
+    fn a_prompt_and_its_command_still_get_the_rows() {
+        let mut app = linewise_app();
+        press(&mut app, ":");
+        assert_eq!(app.mode, Mode::Command);
+        assert!(app.active().selection.mode_imposed_linewise());
+        press(&mut app, "p i p e Space c a t Enter");
+        let request = app.pipe.request.as_ref().expect("a pipe request");
+        assert_eq!(request.inputs, ["one\ntwo"]);
+        press(&mut app, "F12");
+        assert_eq!(app.mode, Mode::Normal);
+        assert!(!app.active().selection.is_linewise());
+
+        // An overlay leaves the mode alone, and the rows with it.
+        let mut app = linewise_app();
+        press(&mut app, "Space b b");
+        assert!(app.has_input_overlay());
+        assert!(app.active().selection.mode_imposed_linewise());
+        press(&mut app, "Esc");
+        assert!(!app.has_input_overlay());
+        assert_eq!(app.binding_mode_name().as_deref(), Some("rows"));
+        assert!(app.active().selection.mode_imposed_linewise());
+    }
+
+    #[test]
+    fn rows_follow_the_mode_across_panes() {
+        let mut app = linewise_app();
+        let source = app.active_pane;
+        app.split(crate::layout::Axis::Vertical, None).unwrap();
+        for pane in [app.active_pane, source] {
+            app.activate_pane(pane);
+            press(&mut app, "F12");
+            assert_eq!(
+                app.active().selection.mode_imposed_linewise(),
+                app.mode_forces_linewise_extent(),
+            );
+        }
+        assert_eq!(
+            app.active().selection.primary(),
+            crate::selection::Range::new(1, 5)
+        );
+    }
+
     #[test]
     fn public_named_conditions_and_temporary_programs_execute() {
         let config: Config = serde_yaml::from_str(
             r#"
 editor: {scratch_markdown: false}
-modes:
-  custom-normal: {inherits: normal}
-  custom-select: {inherits: select}
-buffer-types:
-  text: {normal: custom-normal, select: select, insert: insert, replace: replace}
-keys:
-  bind:
-    custom-normal:
+key-tables:
+  custom-normal:
+    inherits: text-normal
+    bind:
       F6:
         - {action: mode-enter, arg: custom-select}
         - {if: {mode: select}, then: [move-right], else: [move-left]}
@@ -635,6 +1013,9 @@ keys:
         - {action: mode-enter, arg: select, temporary: true}
         - {if: {mode: select}, then: [yank], else: []}
       F8: [{action: mode-enter, arg: insert}, insert-newline]
+  custom-select: {inherits: text-select}
+buffer-types:
+  text: {normal: custom-normal, select: text-select, insert: text-insert, replace: text-replace}
 "#,
         )
         .unwrap();
@@ -783,7 +1164,7 @@ keys:
         assert_ne!(previous, app.current_binding_mode());
         assert_eq!(app.binding_mode_name().as_deref(), Some("second"));
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F5: open-command-palette}\n",
+            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-normal: {bind: {F5: open-command-palette}}\n",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -794,7 +1175,7 @@ keys:
     #[test]
     fn missing_roles_reject_bindings_and_refuse_direct_entry_before_editing() {
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: normal}\nkeys:\n  defaults: false\n  bind:\n    normal:\n      F5: open-command-palette\n      i: {action: mode-enter, arg: insert}\n      R: {action: mode-enter, arg: replace}\n      v: {action: mode-enter, arg: select}\n      o: open-line-below\n      F6: open-line-below\n      F7: append-after\n",
+            "editor: {scratch_markdown: false}\nbuffer-types:\n  text: {normal: text-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-normal:\n    bind:\n      F5: open-command-palette\n      i: {action: mode-enter, arg: insert}\n      R: {action: mode-enter, arg: replace}\n      v: {action: mode-enter, arg: select}\n      o: open-line-below\n      F6: open-line-below\n      F7: append-after\n",
         ).unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
             &config,
@@ -859,7 +1240,7 @@ keys:
         let mut app = app();
         app.enter_named_binding_mode("second");
         let config: Config = serde_yaml::from_str(
-            "modes:\n  first: {inherits: normal}\n  second: {inherits: insert}\nbuffer-types:\n  text: first\n",
+            "key-tables:\n  first: {inherits: text-normal}\n  second: {inherits: text-insert}\nbuffer-types:\n  text: first\n",
         ).unwrap();
         let rebuilt = crate::keymap::configured::compile_configuration(
             &config,
@@ -879,7 +1260,7 @@ keys:
         ] {
             for paste in [false, true] {
                 let config: Config = serde_yaml::from_str(&format!(
-                    "editor: {{scratch_markdown: false}}\nmodes:\n  typing: {{unbound-keys: {policy}}}\nbuffer-types:\n  text: typing\nkeys: {{bind: {{typing: {{':': open-command-palette}}}}}}\n",
+                    "editor: {{scratch_markdown: false}}\nkey-tables:\n  scribe: {{unbound-keys: {policy}, bind: {{':': open-command-palette}}}}\nbuffer-types:\n  text: scribe\n",
                 )).unwrap();
                 let mut app = App::new(config, None).unwrap();
                 app.insert_text("abc");
@@ -906,7 +1287,7 @@ keys:
         let path =
             std::env::temp_dir().join(format!("runyte-mode-theme-{}.yaml", std::process::id()));
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nkeys:\n  bind:\n    normal:\n      F6: [{action: theme, arg: dark}, move-right]\n",
+            "editor: {scratch_markdown: false}\nkey-tables:\n  text-normal:\n    bind:\n      F6: [{action: theme, arg: dark}, move-right]\n",
         ).unwrap();
         let mut app = App::new(config, None).unwrap();
         app.note_loaded_config(&path);
@@ -927,18 +1308,18 @@ keys:
         app.enter_named_binding_mode("insert");
         assert_eq!(app.mode, Mode::Insert);
         let config: Config =
-            serde_yaml::from_str("buffer-types: {text: {normal: normal}}\nkeys: {defaults: false, bind: {normal: {F5: open-command-palette}}}").unwrap();
+            serde_yaml::from_str("buffer-types: {text: {normal: text-normal, insert: null, replace: null}}\nkeys: {preset: null}\nkey-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, text-normal: {bind: {F5: open-command-palette}}}").unwrap();
         let compiled = crate::keymap::configured::compile_configuration(
             &config,
             crate::keymap::default_keymap(),
         );
         app.set_keymap(compiled.keymap);
         assert_eq!(app.mode, Mode::Normal);
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
         app.set_editing_role(Mode::Command);
-        app.restore_binding_mode(Mode::Insert, Some("insert"));
+        app.restore_binding_mode(Mode::Insert, Some("text-insert"));
         assert_eq!(app.mode, Mode::Normal);
-        assert_eq!(app.binding_mode_name().as_deref(), Some("normal"));
+        assert_eq!(app.binding_mode_name().as_deref(), Some("text-normal"));
     }
 
     #[test]
@@ -947,7 +1328,7 @@ keys:
             std::env::temp_dir().join(format!("runyte-mode-focus-{}.md", std::process::id()));
         std::fs::write(&path, "markdown").unwrap();
         let config: Config = serde_yaml::from_str(
-            "editor: {scratch_markdown: false}\nmodes: {review-markdown: {}}\nbuffer-types: {markdown: {normal: review-markdown}}\nkeys: {bind: {review-markdown: {\":\": open-command-palette}}}",
+            "editor: {scratch_markdown: false}\nkey-tables: {review-markdown: {bind: {\":\": open-command-palette}}}\nbuffer-types: {markdown: {normal: review-markdown, insert: null, replace: null}}",
         )
         .unwrap();
         let mut app = App::new(config, None).unwrap();

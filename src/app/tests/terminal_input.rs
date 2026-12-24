@@ -2,8 +2,7 @@
 use super::*;
 
 fn terminal_app(source: &str) -> (App, TerminalId) {
-    let mut config = Config::default();
-    config.merge_keys_source(source).unwrap();
+    let config: Config = serde_yaml::from_str(source).unwrap();
     let mut app = App::new(config, None).unwrap();
     let terminal = app.terminals.insert_test_session(80, 24);
     app.panes.get_mut(&app.active_pane).unwrap().terminal = Some(terminal);
@@ -18,7 +17,7 @@ fn send(app: &mut App, spelling: &str) {
 #[test]
 fn scoped_escape_removal_forwards_old_keys_and_remapped_escape_changes_mode() {
     let (mut app, terminal) = terminal_app(
-        "bind:\n  terminal-insert:\n    F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n    Ctrl-4: null\n    Ctrl-\\: null\n",
+        "key-tables:\n  terminal-insert:\n    bind:\n      F6: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n      Ctrl-4: null\n      Ctrl-\\: null\n",
     );
     for spelling in ["Ctrl-4", "Ctrl-\\", "Esc", "a", "Shift-F6"] {
         let before = app.terminals.get(terminal).unwrap().input_generation();
@@ -41,7 +40,8 @@ fn scoped_escape_removal_forwards_old_keys_and_remapped_escape_changes_mode() {
 
 #[test]
 fn scoped_terminal_prefix_executes_and_cancels_without_leaking_suffixes() {
-    let (mut app, terminal) = terminal_app("bind:\n  terminal-insert:\n    F7 z: toggle-zen\n");
+    let (mut app, terminal) =
+        terminal_app("key-tables:\n  terminal-insert:\n    bind:\n      F7 z: toggle-zen\n");
     let before = app.terminals.get(terminal).unwrap().input_generation();
     send(&mut app, "F7");
     assert!(!app.grammar.pending_sequence().is_empty());
@@ -70,8 +70,9 @@ fn scoped_terminal_prefix_executes_and_cancels_without_leaking_suffixes() {
 #[test]
 #[cfg(any(unix, windows))]
 fn explicit_session_action_in_standalone_reports_unavailable_without_child_input() {
-    let (mut app, terminal) =
-        terminal_app("bind:\n  terminal-insert:\n    F8: session-next-running\n");
+    let (mut app, terminal) = terminal_app(
+        "key-tables:\n  terminal-insert:\n    bind:\n      F8: session-next-running\n",
+    );
     let before = app.terminals.get(terminal).unwrap().input_generation();
     send(&mut app, "F8");
     assert_eq!(app.status, "session navigation needs mux mode");
@@ -80,6 +81,27 @@ fn explicit_session_action_in_standalone_reports_unavailable_without_child_input
         app.terminals.get(terminal).unwrap().input_generation(),
         before
     );
+}
+
+/// `Shift-Left` and `Shift-Right` are entries only in a persistent session:
+/// outside one, text Insert does nothing with them and a terminal's program
+/// gets them, rather than either reporting that there is no session.
+#[test]
+#[cfg(any(unix, windows))]
+fn session_keys_are_entries_only_in_a_persistent_session() {
+    let (mut app, terminal) = terminal_app("{}");
+    let before = app.terminals.get(terminal).unwrap().input_generation();
+    send(&mut app, "Shift-Left");
+    assert_ne!(app.status, "session navigation needs mux mode");
+    assert_eq!(
+        app.terminals.get(terminal).unwrap().input_generation(),
+        before + 1
+    );
+    app.panes.get_mut(&app.active_pane).unwrap().terminal = None;
+    app.status.clear();
+    send(&mut app, "Shift-Right");
+    assert_eq!(app.mode, Mode::Insert);
+    assert!(app.status.is_empty(), "{}", app.status);
 }
 
 /// What help leaves out of the terminal page is exactly what review refuses
@@ -463,6 +485,8 @@ fn terminal_yank_and_failed_counted_paste_preserve_review_and_modes() {
             text: "x".into(),
             linewise: false,
             directory: None,
+            block: None,
+            literal_returns: false,
         },
     );
     for key in ["p", "P"] {
@@ -486,11 +510,12 @@ fn terminal_yank_and_failed_counted_paste_preserve_review_and_modes() {
 fn configured_modal_terminal_binding_replaces_the_default() {
     for mode in ["normal", "select"] {
         let owner = if mode == "normal" {
-            "terminal"
+            "terminal-normal"
         } else {
             "terminal-select"
         };
-        let (mut app, terminal) = terminal_app(&format!("bind: {{{owner}: {{p: yank}}}}"));
+        let (mut app, terminal) =
+            terminal_app(&format!("key-tables: {{{owner}: {{bind: {{p: yank}}}}}}"));
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
             bytes: b"foo".to_vec(),
@@ -592,9 +617,11 @@ fn every_terminal_dispatch_branch_has_a_reviewed_meaning() {
         C::CollapseSelection,
         C::CopySelectionDown,
         C::CopySelectionUp,
+        C::ExtendByCount,
         C::ExtendLineAbove,
         C::ExtendLineBelow,
         C::FitSelectionForNormalMode,
+        C::GotoCountedLine,
         C::GotoFile,
         C::GotoNextParagraph,
         C::GotoPreviousParagraph,
@@ -612,18 +639,28 @@ fn every_terminal_dispatch_branch_has_a_reviewed_meaning() {
         C::MoveDown,
         C::MoveFileEnd,
         C::MoveFileStart,
+        C::MoveFirstNonBlank,
         C::MoveFirstNonWhitespace,
         C::MoveLeft,
+        C::MoveLeftOnLine,
         C::MoveLineEnd,
+        C::MoveLineEndDown,
         C::MoveLineStart,
         C::MoveLongWordBackward,
         C::MoveLongWordEnd,
+        C::MoveLongWordEndForward,
         C::MoveLongWordForward,
+        C::MoveLongWordOrEmptyRowBackward,
+        C::MoveLongWordOrEmptyRowForward,
         C::MoveRight,
+        C::MoveRightOnLine,
         C::MoveUp,
         C::MoveWordBackward,
         C::MoveWordEnd,
+        C::MoveWordEndForward,
         C::MoveWordForward,
+        C::MoveWordOrEmptyRowBackward,
+        C::MoveWordOrEmptyRowForward,
         C::PageDown,
         C::PageUp,
         C::ScrollViewDown,
@@ -873,7 +910,7 @@ fn counted_terminal_undo_consumes_line_gesture_without_restoring_mode() {
 #[test]
 fn terminal_input_refuses_missing_insert_role_before_discarding_review() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n    select: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    insert: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    replace: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    terminal: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
+        "buffer-types:\n  terminal: {normal: terminal-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal: {bind: {p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}}\n",
     ).unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
@@ -941,10 +978,10 @@ fn terminal_configuration_rejects_document_editing_identities() {
         "open-line-below",
         "enter-replace-mode",
     ] {
-        let mut config = Config::default();
-        config
-            .merge_keys_source(&format!("bind:\n  terminal:\n    F6: {name}\n"))
-            .unwrap();
+        let config: Config = serde_yaml::from_str(&format!(
+            "key-tables:\n  terminal-normal:\n    bind:\n      F6: {name}\n"
+        ))
+        .unwrap();
         let result = crate::keymap::configured::compile_configuration(
             &config,
             crate::keymap::default_keymap(),
@@ -956,10 +993,10 @@ fn terminal_configuration_rejects_document_editing_identities() {
 #[cfg(unix)]
 #[test]
 fn terminal_undo_refusal_stops_its_program_before_leaving_the_terminal() {
-    let mut config = Config::default();
-    config
-        .merge_keys_source("bind: {terminal: {F6: [terminal-undo-paste, terminal-leave]}}")
-        .unwrap();
+    let config: Config = serde_yaml::from_str(
+        "key-tables: {terminal-normal: {bind: {F6: [terminal-undo-paste, terminal-leave]}}}",
+    )
+    .unwrap();
     let mut app = App::new(config, None).unwrap();
     app.open_terminal(Some("/bin/cat".into()));
     let terminal = app.active_terminal().unwrap();
@@ -992,7 +1029,7 @@ fn switching_terminal_sessions_discards_a_temporary_mode() {
 fn supplied_terminal_search_continues_only_after_a_match() {
     for (pattern, found) in [("foo", true), ("absent", false), ("[", false)] {
         let (mut app, terminal) = terminal_app(&format!(
-            "bind: {{terminal: {{F6: [{{action: terminal-search-regex, arg: '{pattern}'}}, toggle-zen]}}}}"
+            "key-tables: {{terminal-normal: {{bind: {{F6: [{{action: terminal-search-regex, arg: '{pattern}'}}, toggle-zen]}}}}}}"
         ));
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
@@ -1008,9 +1045,93 @@ fn supplied_terminal_search_continues_only_after_a_match() {
 }
 
 #[test]
+fn a_typed_terminal_search_runs_the_steps_after_it() {
+    let (mut app, terminal) = terminal_app(
+        "key-tables: {terminal-normal: {bind: {F6: [terminal-search, yank], F7: [terminal-search-regex, yank], F8: terminal-search}}}",
+    );
+    app.apply_terminal_output(TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"foo bar foo".to_vec(),
+    });
+    app.search.pattern = "document query".into();
+    app.set_editing_role(Mode::Normal);
+    for (opener, typed, yanked, message) in [
+        ("F6", "BAR", Some("bar"), "yanked"),
+        ("F7", "b.r", Some("bar"), "yanked"),
+        ("F6", "absent", None, "no terminal review matches"),
+        ("F7", "[", None, "invalid terminal search"),
+        ("F6", "", None, "terminal search pattern is empty"),
+    ] {
+        for live in [false, true] {
+            let label = format!("{opener} {typed:?} {live}");
+            app.registers.clear();
+            app.terminals.get_mut(terminal).unwrap().scroll_to_live();
+            if !live {
+                app.terminals.get_mut(terminal).unwrap().begin_review();
+            }
+            send(&mut app, opener);
+            assert!(app.prompt_continuation.is_some(), "{label}");
+            // Neither the program's output nor the buffer behind the terminal
+            // belongs to the prompt.
+            app.apply_terminal_output(TerminalOutput::Bytes {
+                id: terminal,
+                bytes: b".".to_vec(),
+            });
+            let buffer = app.active().buffer;
+            app.apply_to_buffer(buffer, &Transaction::insert(0, "x"));
+            assert!(app.prompt_continuation.is_some(), "{label}");
+            app.handle_input(InputEvent::Text(typed.into())).unwrap();
+            send(&mut app, "Enter");
+            assert!(app.status.contains(message), "{label}: {}", app.status);
+            assert_eq!(
+                app.registers
+                    .get(&'"')
+                    .map(|register| register.text.as_str()),
+                yanked,
+                "{label}"
+            );
+            assert_eq!(app.mode, Mode::Normal, "{label}");
+            assert!(app.prompt_continuation.is_none(), "{label}");
+            assert_eq!(app.search.pattern, "document query");
+        }
+    }
+    send(&mut app, "F8");
+    assert!(app.prompt_continuation.is_none());
+    send(&mut app, "Esc");
+}
+
+#[test]
+fn a_terminal_search_prompt_ends_its_binding_when_cancelled_or_overtaken() {
+    for change in ["cancel", "review", "left"] {
+        let (mut app, terminal) = terminal_app(
+            "key-tables: {terminal-normal: {bind: {F6: [terminal-search, toggle-zen]}}}",
+        );
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: b"foo bar foo".to_vec(),
+        });
+        app.set_editing_role(Mode::Normal);
+        app.terminals.get_mut(terminal).unwrap().begin_review();
+        send(&mut app, "F6");
+        app.handle_input(InputEvent::Text("foo".into())).unwrap();
+        match change {
+            "review" => app.terminals.get_mut(terminal).unwrap().select_all_review(),
+            "left" => app.panes.get_mut(&app.active_pane).unwrap().terminal = None,
+            _ => {}
+        }
+        send(&mut app, if change == "cancel" { "Esc" } else { "Enter" });
+        assert!(app.maximized.is_none(), "{change}: {}", app.status);
+        assert_eq!(app.status_error, change != "cancel", "{change}");
+        assert_eq!(app.mode, Mode::Normal, "{change}");
+        assert!(app.prompt_continuation.is_none(), "{change}");
+        assert!(app.grammar.program_description().is_none(), "{change}");
+    }
+}
+
+#[test]
 fn step_extension_and_register_overrides_apply_to_terminal_review() {
     let (mut app, terminal) = terminal_app(
-        "bind: {terminal: {F6: [{action: move-right, count: 2, extend: true}, {action: yank, register: a}], F7: {action: move-right, extend: false}}}",
+        "key-tables: {terminal-normal: {bind: {F6: [{action: move-right, count: 2, extend: true}, {action: yank, register: a}], F7: {action: move-right, extend: false}}}}",
     );
     app.apply_terminal_output(TerminalOutput::Bytes {
         id: terminal,
@@ -1051,7 +1172,7 @@ fn conditions_read_terminal_review_instead_of_the_backing_buffer() {
         ("{buffer-type: terminal}", vec![Range::point(0)], true),
     ] {
         let (mut app, terminal) = terminal_app(&format!(
-            "bind: {{terminal: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}"
+            "key-tables: {{terminal-normal: {{bind: {{F6: {{if: {condition}, then: [yank], else: []}}}}}}}}"
         ));
         app.apply_terminal_output(TerminalOutput::Bytes {
             id: terminal,
@@ -1120,7 +1241,7 @@ fn mode_entry_captures_and_focuses_terminal_review_without_editing_hidden_buffer
 #[test]
 fn configured_terminal_macro_replays_into_the_live_pty_route() {
     let (mut app, terminal) =
-        terminal_app("bind: {terminal-insert: {F6: {macro-keys: 'hello<Enter>'}}}");
+        terminal_app("key-tables: {terminal-insert: {bind: {F6: {macro-keys: 'hello<Enter>'}}}}");
     let before = app.terminals.get(terminal).unwrap().input_generation();
     send(&mut app, "F6");
     finish_macro_replay(&mut app);
@@ -1129,4 +1250,229 @@ fn configured_terminal_macro_replays_into_the_live_pty_route() {
         before + 6
     );
     assert_eq!(app.mode, Mode::Insert);
+}
+
+#[test]
+fn text_boundary_actions_do_not_touch_the_buffer_behind_terminal_review() {
+    for command in [
+        EditorCommand::MoveLastLine,
+        EditorCommand::GotoNextParagraphBoundary,
+        EditorCommand::GotoPreviousParagraphBoundary,
+    ] {
+        for count in [None, std::num::NonZeroUsize::new(2)] {
+            let (mut app, _) = terminal_app("");
+            seed(&mut app, "first\n\nlast\n");
+            app.set_editing_role(Mode::Normal);
+            let before = app.active().selection.clone();
+            let execution = match count {
+                Some(count) => crate::command::CommandExecutionContext::resolved(count, None),
+                None => Default::default(),
+            };
+            app.execute(CommandInvocation::editor(command, execution).unwrap())
+                .unwrap();
+            assert_eq!(app.active().selection, before, "{command:?}, {count:?}");
+        }
+    }
+}
+
+#[test]
+fn shared_exclusive_motion_is_admitted_per_buffer_without_running_a_refused_tail() {
+    let source = r#"
+key-tables:
+  shared:
+    bind:
+      F6: [{action: move-right, extend: true, exclusive: true}, toggle-zen]
+  text-normal: {use-bindings: [shared]}
+  terminal-normal: {use-bindings: [shared], after-each: [toggle-zen]}
+  media-normal: {use-bindings: [shared]}
+"#;
+    let config: Config = serde_yaml::from_str(source).unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
+    assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+    let sequence = crate::keymap::KeySequence::parse("F6").unwrap();
+    for scope in [
+        BindingScope::Global,
+        BindingScope::Terminal,
+        BindingScope::Media,
+    ] {
+        let crate::keymap::Lookup::Exact(binding) =
+            compiled.keymap.lookup_in(Mode::Normal, scope, &sequence)
+        else {
+            panic!("{scope:?}")
+        };
+        assert_eq!(binding.admitted_in(scope), scope == BindingScope::Global);
+    }
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "abcd\n");
+    send(&mut app, "F6");
+    assert_eq!(app.active().head(), 1);
+    assert!(app.maximized.is_some());
+    app.maximized = None;
+    let terminal = app.terminals.insert_test_session(80, 24);
+    app.active_mut().terminal = Some(terminal);
+    app.set_editing_role(Mode::Normal);
+    let before = app.active().selection.clone();
+    send(&mut app, "F6");
+    assert_eq!(app.active().selection, before);
+    assert!(app.maximized.is_none());
+    assert!(
+        app.status.contains("exclusive is unavailable"),
+        "{}",
+        app.status
+    );
+}
+
+/// In the directory tree these steps leave the rest of their binding to say
+/// what it says without them.
+#[test]
+fn vim_preset_counts_do_nothing_in_the_directory_tree() {
+    for (keys, status) in [
+        ("V", ""),
+        ("Ctrl-v", ""),
+        (
+            "z z",
+            "center the cursor line in the view does not apply to the directory tree",
+        ),
+    ] {
+        let config: Config = serde_yaml::from_str("keys: {preset: vim}").unwrap();
+        let mut app = App::new(config, None).unwrap();
+        app.directory_tree.focused = true;
+        app.status.clear();
+        for key in keys.split(' ') {
+            send(&mut app, key);
+        }
+        assert_eq!(app.status, status, "{keys}");
+    }
+}
+
+/// The Vim preset's `v`, `V`, `Ctrl-v`, `zz`, `zt` and `zb` have a step that
+/// only applies their count.
+#[test]
+fn vim_preset_counts_work_in_terminal_review() {
+    let run = |keys: &str| {
+        let config: Config = serde_yaml::from_str("keys: {preset: vim}").unwrap();
+        let mut app = App::new(config, None).unwrap();
+        let terminal = app.terminals.insert_test_session(80, 24);
+        app.panes.get_mut(&app.active_pane).unwrap().terminal = Some(terminal);
+        app.apply_terminal_output(TerminalOutput::Bytes {
+            id: terminal,
+            bytes: b"abcd\r\nefgh\r\nijkl".to_vec(),
+        });
+        app.mode = Mode::Insert;
+        for key in std::iter::once("Ctrl-\\").chain("g g".split(' ')) {
+            send(&mut app, key);
+        }
+        let hidden = app.active().selection.clone();
+        for key in keys.split(' ') {
+            send(&mut app, key);
+        }
+        assert!(!app.status_error, "{keys}: {}", app.status);
+        assert_eq!(app.active().selection, hidden, "{keys}");
+        let mode = app.mode_display_name().to_owned();
+        let session = app.terminals.get_mut(terminal).unwrap();
+        (mode, session.review_selection_text())
+    };
+    for (keys, mode, text) in [
+        ("v", "VISUAL", "a"),
+        ("3 v", "VISUAL", "abc"),
+        ("9 v", "VISUAL", "abcd"),
+        ("l 2 v", "VISUAL", "bc"),
+        ("z z", "NORMAL", "a"),
+        ("z t", "NORMAL", "a"),
+        ("z b", "NORMAL", "a"),
+        ("2 z z", "NORMAL", "e"),
+        ("3 z b", "NORMAL", "i"),
+        ("v 2 z t", "VISUAL", "abcd\ne"),
+    ] {
+        assert_eq!(run(keys), (mode.to_owned(), text.to_owned()), "{keys}");
+    }
+    assert_eq!(run("V").0, "V-LINE");
+    assert!(run("2 V").1.contains("abcd\ne"));
+    assert!(run("2 V").1.len() < 11);
+    run("Ctrl-v");
+}
+
+/// While typing, a pending prefix shows the key hints, as in Normal: in text
+/// Insert and in a terminal alike, and for a prefix of the person's own.
+#[test]
+fn a_pending_prefix_shows_the_hints_while_typing() {
+    let (mut app, _) = terminal_app("key-tables: {typing: {bind: {F5 a: save}}}");
+    for (prefix, terminal) in [("Ctrl-w", true), ("F5", true), ("Ctrl-w", false)] {
+        if !terminal {
+            app.panes.get_mut(&app.active_pane).unwrap().terminal = None;
+        }
+        assert_eq!(app.key_hint_mode(), None, "{prefix}");
+        let key = KeyStroke::parse(prefix).unwrap();
+        assert_eq!(
+            app.key_hint_mode_for_key(key),
+            Some(Mode::Insert),
+            "{prefix}"
+        );
+        app.handle_key(key).unwrap();
+        assert_eq!(app.key_hint_mode(), Some(Mode::Insert), "{prefix}");
+        send(&mut app, "F12");
+        assert_eq!(app.key_hint_mode(), None, "{prefix}");
+    }
+}
+
+/// The window key twice sends it to the program, wherever the window key
+/// is; a key of your own can send any key; and outside a terminal the action
+/// says it needs one.
+#[test]
+fn terminal_send_key_sends_one_key_to_the_program() {
+    // A window key of several keys is sent whole.
+    for (source, keys, sent) in [
+        ("{}", &["Ctrl-w", "Ctrl-w"][..], 1),
+        (
+            "keys: {variables: {Window: Ctrl-a}}",
+            &["Ctrl-a", "Ctrl-a"],
+            1,
+        ),
+        (
+            "keys: {variables: {Window: 'Ctrl-a b'}}",
+            &["Ctrl-a", "b", "Ctrl-a", "b"],
+            2,
+        ),
+    ] {
+        let (mut app, terminal) = terminal_app(source);
+        let before = app.terminals.get(terminal).unwrap().input_generation();
+        for key in keys {
+            send(&mut app, key);
+        }
+        assert_eq!(
+            app.terminals.get(terminal).unwrap().input_generation(),
+            before + sent,
+            "{source}: {}",
+            app.status
+        );
+        assert_eq!(app.mode, Mode::Insert);
+    }
+    let (mut app, terminal) = terminal_app(
+        "key-tables: {typing: {bind: {F8: {action: terminal-send-key, arg: Ctrl-x}}}}",
+    );
+    let before = app.terminals.get(terminal).unwrap().input_generation();
+    send(&mut app, "F8");
+    assert_eq!(
+        app.terminals.get(terminal).unwrap().input_generation(),
+        before + 1
+    );
+    app.panes.get_mut(&app.active_pane).unwrap().terminal = None;
+    send(&mut app, "F8");
+    assert_eq!(app.status, "terminal-send-key needs a terminal");
+}
+
+/// Describing `Ctrl-w Ctrl-w` in a terminal shows the entry as written,
+/// without the key it sends filled in, so a copy of it follows a moved
+/// window key.
+#[test]
+fn describing_the_send_key_shows_no_filled_in_arg() {
+    let (mut app, _) = terminal_app("keys: {variables: {Window: Ctrl-a}}");
+    app.execute_command(crate::command::discovery::DESCRIBE_KEY)
+        .unwrap();
+    send(&mut app, "Ctrl-a");
+    send(&mut app, "Ctrl-a");
+    let described = app.described_binding.clone().unwrap_or_default();
+    assert!(described.contains("terminal-send-key"), "{described}");
+    assert!(!described.contains("arg"), "{described}");
 }

@@ -8,7 +8,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::buffer::{Buffer, Position};
+use crate::{
+    buffer::{Buffer, Position},
+    text::LineEnding,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReflowKind {
@@ -297,7 +300,10 @@ pub fn segments(line: &str, width: usize, tab_width: usize) -> Vec<Segment> {
 /// legal boundary. Existing newlines remain paragraph boundaries. A word
 /// longer than `width` is split only because no word boundary can satisfy the
 /// requested limit.
-pub fn hard_wrap(text: &str, width: usize) -> String {
+///
+/// `ending` is the document's: in a CRLF one the breaks inserted into a row
+/// ending that way end the same way.
+pub fn hard_wrap(text: &str, width: usize, ending: LineEnding) -> String {
     let width = width.max(1);
     let mut output = String::with_capacity(text.len());
     for part in text.split_inclusive('\n') {
@@ -306,7 +312,7 @@ pub fn hard_wrap(text: &str, width: usize) -> String {
                 .map_or((line, "\n"), |line| (line, "\r\n"))
         });
         let wrapped = hard_wrap_line(line, width);
-        if newline == "\r\n" {
+        if newline == "\r\n" && ending == LineEnding::Crlf {
             output.push_str(&wrapped.replace('\n', "\r\n"));
         } else {
             output.push_str(&wrapped);
@@ -413,6 +419,12 @@ pub fn join_lines_with_space(text: &str) -> String {
     output
 }
 
+/// Whitespace a join removes beside a break. Breaks reach a join as line feeds
+/// alone, so a carriage return is a character of the text and stays.
+fn joins_away(character: char) -> bool {
+    character.is_whitespace() && character != '\r'
+}
+
 /// The lines of `text` with the whitespace against each break trimmed away,
 /// or `None` when `text` holds no break.
 fn join_pieces(text: &str) -> Option<Vec<&str>> {
@@ -426,9 +438,9 @@ fn join_pieces(text: &str) -> Option<Vec<&str>> {
             .into_iter()
             .enumerate()
             .map(|(index, line)| match index {
-                0 => line.trim_end(),
-                index if index == last => line.trim_start(),
-                _ => line.trim(),
+                0 => line.trim_end_matches(joins_away),
+                index if index == last => line.trim_start_matches(joins_away),
+                _ => line.trim_matches(joins_away),
             })
             .collect(),
     )
@@ -441,14 +453,18 @@ fn join_pieces(text: &str) -> Option<Vec<&str>> {
 /// syntax-only lines such as headings and fences are left alone. Outside
 /// Markdown, consecutive `#` and `//` line comments are refilled while
 /// repeating their leader on every output line.
-pub fn reflow(text: &str, width: usize, kind: ReflowKind) -> String {
-    let crlf = text
-        .char_indices()
-        .filter(|(_, character)| *character == '\n')
-        .try_fold(false, |_, (index, _)| {
-            (index > 0 && text.as_bytes()[index - 1] == b'\r').then_some(true)
-        })
-        .unwrap_or(false);
+///
+/// `ending` is the document's. Where it is LF, a carriage return is whitespace
+/// to refill rather than part of a break to repeat.
+pub fn reflow(text: &str, width: usize, kind: ReflowKind, ending: LineEnding) -> String {
+    let crlf = ending == LineEnding::Crlf
+        && text
+            .char_indices()
+            .filter(|(_, character)| *character == '\n')
+            .try_fold(false, |_, (index, _)| {
+                (index > 0 && text.as_bytes()[index - 1] == b'\r').then_some(true)
+            })
+            .unwrap_or(false);
     if crlf {
         return reflow_lf(&text.replace("\r\n", "\n"), width, kind).replace('\n', "\r\n");
     }
@@ -1209,6 +1225,19 @@ mod tests {
     use super::*;
     use crate::{buffer::Buffer, text::Transaction};
 
+    fn hard_wrap(text: &str, width: usize) -> String {
+        super::hard_wrap(text, width, LineEnding::of(text).unwrap_or(LineEnding::Lf))
+    }
+
+    fn reflow(text: &str, width: usize, kind: ReflowKind) -> String {
+        super::reflow(
+            text,
+            width,
+            kind,
+            LineEnding::of(text).unwrap_or(LineEnding::Lf),
+        )
+    }
+
     #[test]
     fn segments_respect_unicode_width_and_tab_stops() {
         assert_eq!(
@@ -1282,6 +1311,9 @@ mod tests {
         assert_eq!(hard_wrap("abcdefghij", 4), "abcd\nefgh\nij");
         assert_eq!(hard_wrap("zażółć gęślą", 6), "zażółć\ngęślą");
         assert_eq!(hard_wrap("abcd\r\nnext\r\n", 3), "abc\r\nd\r\nnex\r\nt\r\n");
+        // In an LF document the return is the row's last character, so a break
+        // inside the row does not repeat it.
+        assert_eq!(hard_wrap("abcd\r\nx\ny\n", 3), "abc\nd\r\nx\ny\n");
     }
 
     #[test]
@@ -1302,7 +1334,8 @@ mod tests {
         // Leading indentation and trailing whitespace do not adjoin a removed
         // break, so they stay.
         assert_eq!(join_lines("  alpha\nbeta  ", " "), "  alpha beta  ");
-        assert_eq!(join_lines("alpha\r\nbeta", " "), "alpha beta");
+        // Breaks arrive as line feeds, so a return is a character to keep.
+        assert_eq!(join_lines("alpha \r\n\rbeta", " "), "alpha \r \rbeta");
         // Every break goes, including one ending the text: the caller hands
         // over exactly the span it means to join.
         assert_eq!(join_lines("alpha\nbeta\n", " "), "alpha beta ");
@@ -1319,7 +1352,7 @@ mod tests {
         assert_eq!(join_lines_with_space("alpha\n   \n"), "alpha");
         assert_eq!(join_lines_with_space("\n  beta"), "beta");
         assert_eq!(join_lines_with_space("alpha\n\nbeta"), "alpha beta");
-        assert_eq!(join_lines_with_space("  alpha  \r\n  beta"), "  alpha beta");
+        assert_eq!(join_lines_with_space("alpha\r\n  beta"), "alpha\r beta");
         assert_eq!(join_lines_with_space("  alpha  "), "  alpha  ");
     }
 
@@ -1384,6 +1417,15 @@ mod tests {
             reflow(source, 24, ReflowKind::Plain),
             "    // alpha beta gamma\n    // delta epsilon\n    //\n    // - first list item\n    //   has words\n    // - second stays\n    //   separate\ncode();\n# shell comments can\n# also be filled"
         );
+    }
+
+    #[test]
+    fn reflow_of_an_lf_document_repeats_no_return() {
+        let source = "alpha\r\nbeta\r\n";
+        let lf = super::reflow(source, 20, ReflowKind::Plain, LineEnding::Lf);
+        assert_eq!(lf, "alpha beta\n");
+        let crlf = super::reflow(source, 20, ReflowKind::Plain, LineEnding::Crlf);
+        assert_eq!(crlf, "alpha beta\r\n");
     }
 
     #[test]

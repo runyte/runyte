@@ -2,7 +2,7 @@
 
 use super::{App, CommandOutcome, Mode};
 use crate::{
-    command::{CommandId, CommandInvocation, InvocationParameters},
+    command::{CommandId, CommandInvocation, InvocationParameters, PluginCommandName},
     keymap::{Binding, BindingTarget, KeySequence, Keymap},
     plugin::{self, HostMessage, PluginConfig},
 };
@@ -25,7 +25,12 @@ pub(crate) struct RuntimeCommand {
     pub usage: String,
     pub local: String,
     pub description: String,
+    /// The key `plugins[].bindings` gives the command.
     pub binding: Option<KeySequence>,
+    /// The negotiated default key, or `Enter` for a primary command. It
+    /// applies only while neither `plugins[].bindings` nor a key table binds
+    /// the command, so a configuration reload can turn it off and on again.
+    pub default_binding: Option<KeySequence>,
     pub context: plugin::application::CommandContext,
 }
 
@@ -114,6 +119,16 @@ pub(crate) struct Plugins {
     pub viewport_cache: BTreeMap<(usize, String, usize), plugin::observation::Snapshot>,
 }
 
+impl crate::help::LiveBindings for App {
+    fn description(&self, target: BindingTarget) -> Option<String> {
+        self.plugin_binding_description(target).map(str::to_owned)
+    }
+
+    fn plugin_unavailable(&self, name: PluginCommandName) -> Option<String> {
+        self.plugin_command_unavailable(name)
+    }
+}
+
 impl App {
     pub(crate) fn plugin_command_presentation<'a>(
         &'a self,
@@ -152,6 +167,13 @@ impl App {
 
     pub(crate) fn present_plugin_key_hints(&self, rows: &mut [crate::key_hints::KeyHintRow]) {
         for row in rows {
+            if let Some(reason) = row
+                .plugin_commands
+                .iter()
+                .find_map(|&name| self.plugin_command_unavailable(name))
+            {
+                row.unavailable_reason = Some(reason);
+            }
             if let Some(description) = row
                 .target
                 .and_then(|target| self.plugin_binding_description(target))
@@ -208,14 +230,139 @@ impl App {
             .find(|command| command.name == name || command.alias_name.as_deref() == Some(name))
     }
 
+    /// The registered command a key table names, by its full name alone:
+    /// a table never reaches a command through its alias.
+    pub(crate) fn plugin_command_by_full_name(
+        &self,
+        name: PluginCommandName,
+    ) -> Option<&RuntimeCommand> {
+        self.plugins
+            .commands
+            .values()
+            .find(|command| command.name == name.as_str())
+    }
+
+    /// Why the plugin command a key table names cannot run now, or `None`
+    /// while its plugin has registered it. Whether the command then accepts
+    /// the pane it is pressed in is its own preflight's answer.
+    pub(crate) fn plugin_command_unavailable(&self, name: PluginCommandName) -> Option<String> {
+        // Editor mode runs no plugins at all, whatever the configuration says.
+        if self.editor_mode {
+            return Some(crate::service_health::EDITOR_MODE_REASON.to_owned());
+        }
+        if self.plugin_command_by_full_name(name).is_some() {
+            return None;
+        }
+        let id = name.plugin();
+        let state = if let Some(instance) = self
+            .plugins
+            .instances
+            .values()
+            .find(|instance| instance.config.id == id)
+        {
+            if instance.registered {
+                format!("has no command {}", name.local())
+            } else {
+                "is starting".to_owned()
+            }
+        } else {
+            use plugin::manager::Phase;
+            match self
+                .plugins
+                .manager_entries
+                .iter()
+                .find(|entry| entry.configured_id == id)
+            {
+                None => "is not configured".to_owned(),
+                Some(entry) => match entry.phase {
+                    Phase::Disabled => "is disabled".to_owned(),
+                    Phase::Starting | Phase::Running => "is starting".to_owned(),
+                    Phase::Stopping => "is stopping".to_owned(),
+                    Phase::RestartPending => "is restarting".to_owned(),
+                    Phase::Stopped => "is not running".to_owned(),
+                    // A message shows the start of the diagnostic, without
+                    // control characters, as the plugin manager does.
+                    Phase::Failed => match entry.diagnostic.as_deref() {
+                        Some(diagnostic) => {
+                            let mut shown = diagnostic.chars().filter(|c| !c.is_control());
+                            let mut text = shown.by_ref().take(159).collect::<String>();
+                            if shown.next().is_some() {
+                                text.push('…');
+                            }
+                            format!("is not running: {text}")
+                        }
+                        None => "is not running".to_owned(),
+                    },
+                },
+            }
+        };
+        Some(format!("plugin {id} {state}"))
+    }
+
+    /// Why a binding that names a plugin command cannot run now: the first of
+    /// its plugin commands that is unavailable. The key then runs none of its
+    /// steps.
+    pub(crate) fn binding_plugin_unavailable(&self, binding: &Binding) -> Option<String> {
+        binding.plugin_commands().find_map(|name| {
+            self.plugin_command_unavailable(name)
+                .map(|reason| self.plugin_unavailable_message(name, &reason))
+        })
+    }
+
+    /// What a key that names `name` says while it cannot run.
+    fn plugin_unavailable_message(&self, name: PluginCommandName, reason: &str) -> String {
+        if self.editor_mode {
+            format!("{name} is {reason}")
+        } else {
+            format!("{name} is unavailable: {reason}; see :plugins")
+        }
+    }
+
+    /// Runs the plugin command a key table names, through the same captured
+    /// invocation as the palette, or says why it cannot.
+    pub(crate) fn invoke_named_plugin(
+        &mut self,
+        name: PluginCommandName,
+        arguments: &str,
+    ) -> Result<CommandOutcome> {
+        match self
+            .plugin_command_by_full_name(name)
+            .map(|command| command.id)
+        {
+            Some(id) => self.invoke_plugin_arguments(id, arguments),
+            None => {
+                let reason = self
+                    .plugin_command_unavailable(name)
+                    .unwrap_or_else(|| "it is not registered".to_owned());
+                self.action_failed(self.plugin_unavailable_message(name, &reason));
+                Ok(CommandOutcome::UserError(self.status.clone()))
+            }
+        }
+    }
+
     pub(crate) fn plugin_keymaps(
         &self,
         commands: &BTreeMap<u64, RuntimeCommand>,
     ) -> Result<[Arc<Keymap>; 2]> {
-        let bindings = commands
-            .values()
-            .filter_map(|command| {
-                command.binding.clone().map(|sequence| {
+        let bindings = |base: &Keymap| {
+            // A command a key table names keeps no default key: the table
+            // entry is where the person put it.
+            let named = base.table_plugin_commands();
+            commands
+                .values()
+                .filter_map(|command| {
+                    command
+                        .binding
+                        .clone()
+                        .or_else(|| {
+                            command
+                                .default_binding
+                                .clone()
+                                .filter(|_| !named.contains(command.name.as_str()))
+                        })
+                        .map(|sequence| (command, sequence))
+                })
+                .map(|(command, sequence)| {
                     let mut binding = Binding::implemented(
                         &[Mode::Normal, Mode::Select],
                         sequence,
@@ -232,17 +379,17 @@ impl App {
                             |presentation| presentation.label.clone(),
                         )
                         .into();
-                    binding
+                    (binding, command.name.clone())
                 })
-            })
-            .collect::<Vec<_>>();
+                .collect::<Vec<_>>()
+        };
         let build = |fast: bool| {
             let base = self
                 .configured_keymaps
                 .as_ref()
                 .map(|maps| Arc::clone(&maps[usize::from(fast)]))
                 .unwrap_or_else(|| crate::keymap::keymap_for(fast));
-            base.with_plugin_bindings(bindings.clone()).map(Arc::new)
+            base.with_plugin_keys(bindings(&base)).map(Arc::new)
         };
         Ok([build(false)?, build(true)?])
     }
@@ -348,6 +495,9 @@ impl App {
         self.plugin_command_preflight(&command)?;
         let arguments = plugin::arguments::parse(&command.arguments, arguments)
             .map_err(|error| anyhow::anyhow!(error.message))?;
+        #[cfg(test)]
+        self.plugin_submission_physical
+            .push(self.plugin_physical_input);
         let capture = plugin::application::CapturedContext {
             foreground_allowed: true,
             native_handoff_allowed: !cfg!(windows) || self.plugin_physical_input,

@@ -203,6 +203,7 @@ fn activity_health_session_status_and_preview_keep_protected_owners_visible() {
         terminal_bell: Some(false),
         interactive_attached: Some(false),
         git: None,
+        attachment: None,
         missing_directory: false,
     };
     assert_eq!(terminal_output_status(&row, 1000), "ACTIVE");

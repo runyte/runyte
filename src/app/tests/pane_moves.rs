@@ -6,8 +6,7 @@ const WIDTH: u16 = 80;
 const HEIGHT: u16 = 30;
 
 fn configure_pointer(app: &mut App, source: &str) {
-    let section = serde_yaml::from_str(source).unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(source);
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
 }
@@ -15,7 +14,10 @@ fn configure_pointer(app: &mut App, source: &str) {
 #[test]
 fn remapped_pane_extension_latches_action_across_modifier_release_and_reload() {
     let mut app = wide_top_over_two_columns();
-    configure_pointer(&mut app, "pointer: {pane-extend: [Ctrl-Alt-LeftDrag]}");
+    configure_pointer(
+        &mut app,
+        "pointer: {pane: {Alt-Shift-LeftDrag: null, Ctrl-Alt-LeftDrag: pane-extend}}",
+    );
     let start = area(&mut app, 2);
     let selection = app.panes[&2].selection.clone();
     pointer(
@@ -25,7 +27,7 @@ fn remapped_pane_extension_latches_action_across_modifier_release_and_reload() {
         start.y + start.height / 2,
         Modifiers::CONTROL | Modifiers::ALT,
     );
-    configure_pointer(&mut app, "pointer: {pane-extend: []}");
+    configure_pointer(&mut app, "pointer: {pane: {Alt-Shift-LeftDrag: null}}");
     pointer(
         &mut app,
         PointerEventKind::Drag(PointerButton::Left),
@@ -49,8 +51,8 @@ fn remapped_pane_extension_latches_action_across_modifier_release_and_reload() {
 #[test]
 fn replaced_and_removed_pane_gestures_do_not_start_pane_drags() {
     for source in [
-        "pointer: {pane-extend: [Ctrl-Alt-LeftDrag]}",
-        "pointer: {pane-move: [], pane-extend: []}",
+        "pointer: {pane: {Alt-Shift-LeftDrag: null, Ctrl-Alt-LeftDrag: pane-extend}}",
+        "pointer: {pane: {Alt-LeftDrag: null, Alt-Shift-LeftDrag: null}}",
     ] {
         for modifiers in [
             Modifiers::ALT | Modifiers::SHIFT,
@@ -84,7 +86,7 @@ fn swapped_pane_gestures_choose_action_instead_of_inferring_shift() {
     let mut app = wide_top_over_two_columns();
     configure_pointer(
         &mut app,
-        "pointer: {pane-move: [Shift-Alt-LeftDrag], pane-extend: [Alt-LeftDrag]}",
+        "pointer: {pane: {Alt-LeftDrag: pane-extend, Alt-Shift-LeftDrag: pane-move}}",
     );
     alt_drag(&mut app, 2, 60, 5);
     release(&mut app, 60, 5);
@@ -107,7 +109,9 @@ fn configured_native_pane_gesture_precedes_link_click() {
     };
     configure_pointer(
         &mut app,
-        &format!("pointer: {{pane-extend: [{spelling}-LeftDrag]}}"),
+        &format!(
+            "pointer: {{pane: {{Alt-Shift-LeftDrag: null, {spelling}-LeftDrag: pane-extend}}}}"
+        ),
     );
     pointer(
         &mut app,
@@ -884,7 +888,9 @@ fn remapped_buttons_capture_pane_action_and_only_matching_motion_moves_it() {
         let mut app = wide_top_over_two_columns();
         configure_pointer(
             &mut app,
-            &format!("pointer: {{pane-extend: [Ctrl-{spelling}]}}"),
+            &format!(
+                "pointer: {{pane: {{Alt-Shift-LeftDrag: null, Ctrl-{spelling}: pane-extend}}}}"
+            ),
         );
         pointer(
             &mut app,
@@ -894,7 +900,7 @@ fn remapped_buttons_capture_pane_action_and_only_matching_motion_moves_it() {
             Modifiers::CONTROL,
         );
         assert!(app.pointer_pane_drag_active());
-        configure_pointer(&mut app, "pointer: {pane-extend: []}");
+        configure_pointer(&mut app, "pointer: {pane: {Alt-Shift-LeftDrag: null}}");
         pointer(
             &mut app,
             PointerEventKind::Drag(PointerButton::Left),
@@ -926,7 +932,10 @@ fn remapped_buttons_capture_pane_action_and_only_matching_motion_moves_it() {
 #[test]
 fn unmatched_release_cancels_remapped_button_without_committing_drop() {
     let mut app = wide_top_over_two_columns();
-    configure_pointer(&mut app, "pointer: {pane-extend: [RightDrag]}");
+    configure_pointer(
+        &mut app,
+        "pointer: {pane: {Alt-Shift-LeftDrag: null, RightDrag: pane-extend}}",
+    );
     pointer(
         &mut app,
         PointerEventKind::Down(PointerButton::Right),
@@ -957,7 +966,10 @@ fn unmatched_release_cancels_remapped_button_without_committing_drop() {
 #[test]
 fn cancelled_nonleft_pane_tails_never_reach_live_terminal_mouse_reporting() {
     let mut app = wide_top_over_two_columns();
-    configure_pointer(&mut app, "pointer: {pane-extend: [RightDrag]}");
+    configure_pointer(
+        &mut app,
+        "pointer: {pane: {Alt-Shift-LeftDrag: null, RightDrag: pane-extend}}",
+    );
     let terminal = app.terminals.insert_test_session(78, 28);
     app.panes.get_mut(&1).unwrap().terminal = Some(terminal);
     app.apply_terminal_output(TerminalOutput::Bytes {
@@ -989,7 +1001,7 @@ fn remapped_border_resize_precedes_pane_move_and_keeps_its_button() {
     let mut app = wide_top_over_two_columns();
     configure_pointer(
         &mut app,
-        "pointer: {pane-resize: [MiddleDrag], pane-move: [MiddleDrag]}",
+        "pointer: {border: {Any-LeftDrag: null, MiddleDrag: pane-resize}, pane: {Alt-LeftDrag: null, MiddleDrag: pane-move}}",
     );
     let left = area(&mut app, 1);
     let boundary = left.x + left.width;
@@ -1001,7 +1013,7 @@ fn remapped_border_resize_precedes_pane_move_and_keeps_its_button() {
         Modifiers::NONE,
     );
     assert!(matches!(app.pointer_drag, Some(PointerDrag::Resize { .. })));
-    configure_pointer(&mut app, "pointer: {pane-resize: []}");
+    configure_pointer(&mut app, "pointer: {border: {Any-LeftDrag: null}}");
     pointer(
         &mut app,
         PointerEventKind::Drag(PointerButton::Left),

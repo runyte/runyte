@@ -508,6 +508,48 @@ fn frontend_repeat_cannot_approve_confirmation_presented_after_invocation() {
 }
 
 #[test]
+fn shift_enter_confirms_only_through_the_enter_gates() {
+    let (_root, mut host) = host();
+    let mut output = setup(&mut host, 0, &["interaction"]);
+    next(&mut output);
+    host.app.note_plugin_frontend(true);
+    invoke(&mut host, "plugin.app-0.open");
+    let api::HostMessage::Request { id, .. } = next(&mut output) else {
+        panic!()
+    };
+    request(
+        &mut host,
+        0,
+        1,
+        api::Request::UiConfirm {
+            invocation: id,
+            title: "Review".into(),
+            message: "Continue operation?".into(),
+        },
+    );
+    next(&mut output);
+    // D25: the confirmation inherits Any-Enter, so a modified Enter needs a
+    // presented frame like plain Enter.
+    let shift_enter = InputEvent::Key(KeyStroke::parse("Shift-Enter").unwrap());
+    assert!(host.app.input_requires_presented_approval(&shift_enter));
+    // A held key never confirms.
+    for _ in 0..3 {
+        host.execute_frontend_input(shift_enter.clone(), true)
+            .unwrap();
+    }
+    assert!(host.app.plugins.input.is_some());
+    assert!(host.app.plugins.input_finished.is_empty());
+    // A fresh press confirms, with the same physical status as Enter.
+    host.execute_frontend_input(shift_enter, false).unwrap();
+    assert!(host.app.plugins.input_finished[0].1.native_handoff_allowed);
+    host.sync_plugin_observers();
+    let api::HostMessage::InputRequest { params, .. } = next(&mut output) else {
+        panic!()
+    };
+    assert!(params.accepted);
+}
+
+#[test]
 fn frontend_repeat_edits_plugin_form_but_waits_for_fresh_enter_to_submit() {
     let (_root, mut host) = host();
     let mut output = setup(&mut host, 0, &["interaction"]);

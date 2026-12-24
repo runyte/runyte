@@ -49,6 +49,9 @@ impl WindowFrontend for Window {
     fn update_media(&self, app: &mut runyte::app::App) {
         update_media(app);
     }
+    fn update_media_views(&self, app: &mut runyte::app::App) {
+        update_media_views(app);
+    }
     fn capture_media(
         &self,
         snapshot: &runyte::workspace::HostFrame,

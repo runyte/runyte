@@ -1,22 +1,33 @@
 ## Migrating to 0.5
 
-0.5 changes custom key configuration and action names. The built-in Runyte
-preset keeps its editing keys, with new discovery and repeat commands. Runyte
-is still selection-first; the Vim-style and no-Select presets are acceptance
-fixtures, not additional shipped presets or a Vim compatibility promise.
+Runyte 0.5 changes how custom key bindings are written and renames many
+actions. The Runyte preset keeps its editing keys and adds new help and repeat
+keys. Runyte is still selection-first.
+0.5 also adds an optional [Vim-style preset](vim-preset.md). It is Vim-style,
+not a promise of Vim compatibility.
 
-Back up your configuration, update the affected sections below, then run
-`:config-reload`. Key-binding errors are non-fatal: rejected rules retain the
-reported fallback. A successful startup alone does not prove your custom keys
-loaded. Read the `Key bindings` notification and inspect important bindings
-with `Space h k` (`:describe-key`). YAML syntax errors still prevent loading.
+The examples on this page are in the 0.5 format, with `keys.bind` and `modes`. Runyte
+0.6 doesn't read that format: once your file works with 0.5, go on to [Migrating to
+0.6](migrating-to-0.6.md).
+
+If you never changed `keys`, your configuration needs no changes. Otherwise:
+
+1. Back up your configuration.
+2. Go through the sections below and change what applies to you.
+3. Run `:config-reload`.
+4. Read the `Key bindings` notification, and check the keys you care about
+   with `Space h k` (`:describe-key`).
+
+Note that a clean start does not prove your keys loaded. A problem in `keys`
+never stops Runyte from starting - the rule is dropped, the built-in key stays,
+and the notification says why. Only a YAML syntax error stops startup.
 
 ### Buffer types and named modes
 
-Before 0.5, `keys.scopes` supplied a second table keyed by buffer type. Replace
-it with named modes and `keys.bind.<mode>`; `buffer-types` assigns their editing
-roles. The built-in directory mode, for example, is already assigned to the
-directory buffer type:
+`keys.scopes` is gone. Before 0.5 it held a second table for each buffer type.
+Now every buffer type has named modes, and you bind keys in
+`keys.bind.<mode>`. For example, the directory buffer type already uses the
+built-in `directory` mode:
 
 ```yaml
 # 0.4
@@ -35,8 +46,11 @@ keys:
       F6: save
 ```
 
-The diagnostic is `keys.scopes was removed in 0.5; use keys.bind.<mode> and
-buffer-types role maps`. For a new mode, declare its parent and role explicitly:
+For an old `keys.scopes` section, 0.5 reported `keys.scopes was removed in
+0.5; use keys.bind.<mode> and buffer-types role maps`.
+
+To use a mode of your own for a buffer type, declare it and map the buffer
+type's roles to it:
 
 ```yaml
 modes:
@@ -54,14 +68,17 @@ keys:
       F6: save
 ```
 
-A role mapping replaces the whole map, so retain each role your inherited
-bindings need. There is one inheritance chain, not a global binding followed by a buffer-type
-lookup. A child can replace a parent's exact key or remove it with `null`.
-See [modes and buffer types](custom-key-bindings.md#named-modes-and-buffer-types).
+A role mapping replaces the buffer type's whole map, so list every role you
+need. See [Named modes and buffer
+types](key-binding-advanced.md#named-modes-and-buffer-types).
 
-A 0.4 `keys.bind.normal` assignment used to apply globally in Normal mode.
-In 0.5 it belongs to the named `normal` mode and its descendants. To share a
-binding across the preset's modal text families, put it in `modal-keys`:
+#### `keys.bind.normal` now reaches less
+
+In 0.4 it applied in Normal mode
+everywhere. In 0.5 it belongs to the `normal` mode and the modes that inherit
+it - text, Select and Markdown - not directory listings, Git pages and so on.
+There is no warning for this. To bind a key in every modal buffer type, as 0.4
+did, use `modal-keys`:
 
 ```yaml
 keys:
@@ -70,39 +87,40 @@ keys:
       F6: save
 ```
 
-There is **no migration diagnostic** for `keys.bind.normal`: it remains valid,
-but its reach has changed. Use `Space h m` (`:describe-mode`) to see the active
-mode and ancestry. Terminal, media and list modes have their own bindings.
+`Space h m` (`:describe-mode`) shows the active mode and its parents.
+Terminal, media and list modes have their own bindings.
 
-`keys.defaults: false` still removes assignable built-in defaults. Safety checks
-now follow the text buffer type's declared roles rather than requiring modes
-literally named Normal, Select, Insert and Replace. The Normal role must reach
-the command palette; every declared editing role needs an exit ending in Normal
-on every reachable branch. A preset may omit Select after removing bindings
-that require that role. See [starting without defaults](custom-key-bindings.md#without-the-built-in-keys).
+In 0.5.0, `keys.defaults: false` still removes the built-in keys. Later versions
+have no `keys.defaults`: write `keys.preset: null` in place of
+`keys.defaults: false`, and delete `keys.defaults: true`. The check for a way
+out now follows the roles the text buffer type declares. See [Without the
+built-in keys](key-binding-advanced.md#without-the-built-in-keys).
 
 ### Action names and programs
 
-Subject-first names replace 112 family spellings, for example `select-register`
-→ `register-select`, `record-macro` → `macro-record`, and `list-macros` →
-`macro-list`. Viewport actions use `view-*`, existing-selection operations use
-`selection-*`/`selections-*`, and pane actions use `pane-*`. Both
-`expand-syntax-selection` and `syntax-expand-selection` now point directly to
-`syntax-extend-selection`. `Ctrl-w`, `keys.window`, pointer actions and the
-separate UI action names stay unchanged. The [complete old/new table](custom-key-bindings.md#action-name-migration)
-is the migration checklist. These are removals, not aliases: the diagnostic is
-`<old-name> was removed in 0.5; use <new-name>`. Matching colon command spellings
-also change; unrelated shorter colon commands, such as `:terminal`, remain.
+112 actions have new, subject-first names. For example `select-register` is
+now `register-select`, `record-macro` is `macro-record`, and `list-macros` is
+`macro-list`. Viewport actions start with `view-`, actions on existing
+selections with `selection-` or `selections-`, and pane actions with `pane-`.
+`expand-syntax-selection` and `syntax-expand-selection` both became
+`syntax-extend-selection`.
 
-Argument mappings change from `{command: pipe, argument: sort}` to
-`{action: pipe, arg: sort}`. The parser reports:
+The old names are not aliases. Each one is refused with `<old-name> was
+removed in 0.5; use <new-name>`. Use the [full old/new
+table](#action-name-migration) as your checklist. Colon
+commands with the same spelling changed too. Shorter colon commands such as
+`:terminal` stay. `Ctrl-w`, `keys.window`, mouse actions and the `keys.ui`
+action names did not change.
+
+Actions with an argument are now written `{action: pipe, arg: sort}` instead
+of `{command: pipe, argument: sort}`. The old form reports:
 
 ```text
 use an action name or { action: <name>, arg: <argument> }; { command:, argument: } and { name: arg } are not supported
 ```
 
-The four bundled mode-entry actions are removed. Replace each action with the
-following program, including inside an existing sequence:
+The four `enter-*-mode` actions are removed. Replace each one with its
+program, also inside an existing list:
 
 | Old action | New program |
 | --- | --- |
@@ -111,58 +129,46 @@ following program, including inside an existing sequence:
 | `enter-replace-mode` | `[{action: mode-enter, arg: replace}, selection-collapse-head]` |
 | `enter-select-mode` | `[{action: mode-enter, arg: select}]` |
 
-Each diagnostic starts `<old-name> was removed in 0.5; use` and prints the
-replacement program. `mode-enter` alone changes mode; it does not fit or collapse
-the selection. Role aliases resolve for the current buffer type. The
-[other removed bundled actions](custom-key-bindings.md#removed-bundled-mode-actions)
-include yank-and-collapse, change and directory-tree navigation; their diagnostics
-also print compiling replacements. Atomic selection/edit actions preserve mode;
-append the intended mode step rather than relying on a former side effect.
+The error message prints the same program. `mode-enter` on its own only
+changes the mode - it does not fit or collapse the selection. A few other
+combined actions were split the same way, such as yank-and-collapse, change,
+and directory-tree navigation. Their errors print a working replacement too.
+See [Removed bundled mode actions](#removed-bundled-mode-actions).
 
-Programs support conditionals and per-step `count`, `register` and `extend`.
-Prompts, background work and plugin commands remain last-only. A supported
-argument can remove a prompt requirement, but never a background or plugin
-last-only requirement. Character-operand steps can pause and resume.
-A binding shares one undo group, including typing when it ends in Insert or
-Replace. See [action sequences](custom-key-bindings.md#action-sequences).
+In general, selection and editing actions no longer change the mode as a side
+effect. If you relied on that, add a `mode-enter` step.
+
+Programs - lists of steps - can now branch on conditions and give each step
+its own `count`, `register` and `extend`. A whole binding is one undo step.
+See [Action sequences](key-binding-advanced.md#action-sequences).
 
 ### Lists and UI owners
 
-0.5 deliberately does not run general programs in `keys.bind.list`,
-`keys.bind.session-manager`, or the Git merge-review owner tables. Replace even
-a one-element list such as `F6: [list-next]` with `F6: list-next` (or
-`F6: {action: list-next}`). `null` still removes a binding. Arguments, macros,
-conditionals and multi-step lists are rejected with
-`bindings in <owner> take a single action in 0.5`.
+In 0.5.0, `keys.bind.list`, `keys.bind.session-manager` and the Git merge
+review tables take one plain action, such as `F6: list-next` or
+`F6: {action: list-next}`, or `null` to remove a key. Anything else is refused
+with `bindings in <owner> take a single action in 0.5`. Later releases [run
+programs there](key-binding-reference.md#programs-in-lists-and-merge-reviews),
+and a configuration 0.5.0 accepts keeps its meaning.
 
-The separate `keys.ui.<owner>.<action>` surface still takes **a list of key
-spellings**, for example `accept: [Enter]`; `[]` unbinds it. Do not convert those
-lists to action programs. A non-list value reports
-`expected a list of keys; use [] to unbind` in that owner's rejection message.
+`keys.ui.<owner>.<action>` is different: it still takes **a list of keys**,
+such as `accept: [Enter]`, and `[]` unbinds the action. Do not turn those
+lists into programs. Anything other than a list reports `expected a list of
+keys; use [] to unbind`.
 
 ### Selecting motions
 
-`editor.selecting_motions` remains supported as the settings-buffer shorthand.
-`true` means `motions: select`; `false` means `motions: move`. It affects preset
-Normal text modes whose original motion policy is `select`, including Help and
-Git pages, but not terminals or user-defined modes. An explicit per-mode value
-wins. The full mode property also supports `extend`:
-
-```yaml
-modes:
-  normal:
-    motions: move
-```
-
-Only an explicitly authored conflicting shorthand produces a warning, for
-example `modes.normal.motions (move) overrides the conflicting
-editor.selecting_motions shorthand (select)`. The default shorthand does not
-conflict with an exported keymap. See [mode properties](custom-key-bindings.md).
+`editor.selecting_motions` still works, as a shorthand for the `motions`
+property of the preset's Normal text modes: `true` means `motions: select`,
+`false` means `motions: move`. It doesn't affect terminals or modes you
+declare. A `motions` value you set on a mode wins, and Runyte warns only if
+you set both and they disagree. See [Mode
+properties](key-binding-reference.md#mode-properties).
 
 ### Macros, export and discovery
 
-Configured macros are new in 0.5. Use `F6: {macro-keys: "wd"}` for inline
-key replay, or `{macro: name}` to reference a named definition:
+You can now define macros in the configuration. Bind keys inline with
+`F6: {macro-keys: "wd"}`, or give the macro a name:
 
 ```yaml
 keys:
@@ -173,64 +179,238 @@ keys:
       F6: {macro: delete-word}
 ```
 
-An undefined name reports `unknown macro "name"`. A mapping containing both
-forms or extra fields reports `macro binding takes exactly one of macro or
-macro-keys, and cannot be a program step`. Named macros can also be loaded from
-`macros.d/*.yaml` beside the loaded configuration; reload to activate saved files.
-See [macros](custom-key-bindings.md#configured-macros) for compact key notation and limits.
+Named macros can also live in `macros.d/*.yaml` beside the configuration
+file. See [Configured macros](key-binding-basics.md#configured-macros).
 
-- `:macro-save <name> [@register]` writes a new macro file without overwriting one.
-- `:copy-macro [name | @register [name]]` copies a reusable `keys.macros` entry.
-- `Space m l` lists recorded and configured macros together.
-- `Space h k`, `Space h a`, and `Space h m` inspect keys, actions, and modes.
-- `:copy-key-binding` copies the inspected effective binding.
-- `:keymap-export [path]` writes a new effective YAML configuration fragment, including
-  mode declarations, role maps and configured macros. It preserves effective
-  behavior on reload rather than the layout of your source files. Existing files
-  are not overwritten. See [exporting](custom-key-bindings.md#discovering-actions-and-bindings)
-  for the boundary around list/UI configuration. Reload against the same preset,
-  platform and fast-pane-key setting; plugin registrations remain external.
+New commands:
 
-These commands are additions; existing recordings need no automatic conversion.
+| Command or key | What it does |
+| --- | --- |
+| `:macro-save <name> [@register]` | Save a recording as a new macro file. It never overwrites one. |
+| `:copy-macro [name]`, `:copy-macro @register [name]` | Copy a `keys.macros` entry you can paste into the configuration. |
+| `Space m l` | List recorded and configured macros together. |
+| `Space h k`, `Space h a`, `Space h m` | Inspect a key, an action, or the current mode. |
+| `:copy-key-binding` | Copy the binding you just inspected, as YAML. |
+| `:keymap-export [path]` | Write your effective key bindings, modes, role maps and macros to a new YAML file. |
+
+See [Discovering actions and
+bindings](key-binding-basics.md#finding-the-name-of-an-action). Existing
+macro recordings need no conversion.
 
 ### Repeating a change
 
-The preset binds `.` to `repeat-last-change`. It replays the last text-changing
-key gesture from Normal back to Normal, including Select/submode steps and a
-whole Insert or Replace session. The supplied count replaces the recorded count;
-the recorded register is reused unless a new prefix overrides it. Replay uses
-the current keymap at the current selections and is one undo step. Directory
-buffer/tree `.` still toggles hidden files. No configuration warning is emitted.
-This intentionally differs from Helix's repeat-last-insert. See
-[repeating a change](key-bindings.md#repeating-a-change) for exclusions.
+`.` now runs `repeat-last-change`. It replays the keys of your last change,
+from Normal mode back to Normal mode, including Select and submode steps and
+a whole Insert or Replace session. A count replaces the recorded one, and a
+register prefix replaces the recorded register. The replay uses your current
+keys at the current selections, and undoes as one step. In a directory listing or
+tree, `.` still toggles hidden files.
+
+This is not Helix's repeat-last-insert. See [Repeating a
+change](key-bindings.md#repeating-a-change) for what it skips.
 
 ### Other intentional behavior changes
 
-- Counted paste inserts N copies in one transaction rather than replaying a
-  paste against successively changed selections.
-- Native clipboard text paste keeps Insert or Replace mode when invoked there.
-- Terminal `Y` now yanks whole rows; document `Y` retains its whole-row meaning.
-- A count or register prefix belongs to its binding and expires when that binding
-  finishes, even if no step consumes it. Explicit `keep-count`/`keep-register`
-  on `mode-enter` carry a prefix to the next submode binding.
+These change behavior without any warning:
 
-These are behavior changes, not invalid configuration, and produce no migration
-warning.
+- A counted paste inserts N copies in one step, instead of pasting N times
+  over a changing selection.
+- Pasting from the system clipboard in Insert or Replace keeps you in that
+  mode.
+- `Y` in a terminal now yanks whole rows, as it already did in documents.
+- A count or register prefix belongs to its binding and expires when that
+  binding ends, even if nothing used it. `keep-count` and `keep-register` on
+  `mode-enter` carry it on to the next binding in a submode.
 
 ### Plugin compatibility
 
-The configuration break does not itself change the `runyte-1` wire protocol.
-Linewise selections expose whole-row operative spans through the existing
-selection response; private extent and mode state are not new wire fields.
-Plugins should use those spans, not infer them from caret endpoints.
+The `runyte-1` plugin protocol is unchanged. Linewise selections report
+whole-row spans through the existing selection response, and plugins should
+use those spans rather than work them out from caret positions.
 
-A plugin's declared Runyte version range still controls admission. A range ending
-at `<0.5.0` excludes 0.5 even if its protocol operations are unchanged. Bundled examples and the MCP adapter now acknowledge `>=0.3.0, <0.6.0`.
-External plugins must update their own declarations after testing. Exact 0.5
-acceptance must still be checked for the release; pre-release checks do not
-waive that gate. The
-[compatibility evidence and release prerequisites](../../context/reference/plugin-compatibility.md#05-keymap-boundary)
-record what has been verified.
+A plugin's declared version range still decides whether it loads, so a range
+ending at `<0.5.0` keeps it out of 0.5. The bundled examples and the MCP
+adapter declare `>=0.3.0, <0.6.0`. Authors of other plugins should test and
+then update their range. The [compatibility evidence and release
+prerequisites](../../context/reference/plugin-compatibility.md#05-keymap-boundary)
+record what has been checked.
+
+### Upgrading to 0.5
+
+`keys.scopes` was removed. Move each buffer-type table to its mode under
+`keys.bind`. `scopes.markdown.normal` becomes `bind.markdown`,
+`scopes.terminal.insert` becomes `bind.terminal-insert`, `scopes.global.list`
+becomes `bind.list`, and `scopes.session-manager.list` becomes
+`bind.session-manager`.
+
+`keys.bind.normal` still works, but no longer reaches every buffer type. Move
+keys that should to `keys.bind.modal-keys`, and check your Select keys, since
+Select inherits Normal. [Migrating to 0.5](migrating-to-0.5.md) has the full
+list of changes.
+
+### Removed bundled mode actions
+
+The four `enter-*-mode` actions were removed in 0.5. A configuration that uses
+one is rejected, and the error shows its replacement:
+
+| Removed action | Replacement program |
+| --- | --- |
+| `enter-normal-mode` | `[fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]` |
+| `enter-insert-mode` | `[{action: mode-enter, arg: insert}, selection-collapse-start]` |
+| `enter-replace-mode` | `[{action: mode-enter, arg: replace}, selection-collapse-head]` |
+| `enter-select-mode` | `[{action: mode-enter, arg: select}]` |
+
+The mode changes first for Insert and Replace, so a read-only buffer refuses
+before its selection changes. `selection-collapse-start` and
+`selection-collapse-head` collapse to the exact start and head. Plain
+`selection-collapse` first converts a mouse or syntax selection to inclusive
+ends, so its caret can differ from the head Replace uses.
+
+Other combined actions were split the same way. Their old names report the
+replacement:
+
+| Removed action | What to use |
+| --- | --- |
+| `yank-delete-selection`, `yank-change-selection` | `cut-selection` or `cut-selection-for-change`, then a step into Normal or Insert |
+| `change-selection` | `delete-selection-for-change`, then a step into Insert |
+| `yank-collapse-normal-mode`, `yank-line-collapse-normal-mode` | Programs around `yank` |
+| `set-search-from-selection` | `search-set-from-selection` |
+| `search-selection` | `search-set-from-selection`, `search-select-all-matches`, then `{action: mode-enter, arg: select}` |
+| `directory-tree-left`, `directory-tree-right` | The error names the replacement |
+
+`delete-selection` and `delete-selection-for-change` keep the mode and don't
+write a register. The first keeps the caret inside the text and respects
+whole-row selections. The second keeps the point where typing will go.
+
+### Action name migration
+
+In 0.5, actions that belong to a family have names that start with the family,
+such as `register-select`, `macro-record` and `pane-split-vertical`. Replace
+old names in key bindings, lists and `{ action: ... }` entries using this
+table. An old name is not an alias. It is refused, and the error names its
+replacement. Colon commands with the same spelling changed too. Other colon
+commands, such as `:terminal` and `:terminal-file-directory`, stay.
+
+Default keys and what actions do haven't changed. Core text operations and
+syntax text objects keep their names. `Ctrl-w`, `keys.window`, `keys.ui`
+actions and mouse actions keep theirs. The four `enter-*-mode` actions are
+removed. Use the [replacement programs](#removed-bundled-mode-actions)
+instead.
+
+| Old action | Replacement |
+| --- | --- |
+| `select-register` | `register-select` |
+| `record-macro` | `macro-record` |
+| `record-default-macro` | `macro-record-default` |
+| `stop-macro-recording` | `macro-stop-recording` |
+| `replay-macro` | `macro-replay` |
+| `replay-default-macro` | `macro-replay-default` |
+| `list-macros` | `macro-list` |
+| `global-search` | `search-workspace` |
+| `global-search-regex` | `search-workspace-regex` |
+| `open-workspace-search-result` | `search-open-workspace-result` |
+| `open-fuzzy-grep` | `search-open-fuzzy-grep` |
+| `expand-syntax-selection` | `syntax-extend-selection` |
+| `shrink-syntax-selection` | `syntax-shrink-selection` |
+| `document-outline` | `syntax-document-outline` |
+| `toggle-syntax-fold` | `syntax-toggle-fold` |
+| `fold-all-syntax` | `syntax-fold-all` |
+| `unfold-all-syntax` | `syntax-unfold-all` |
+| `open-explorer` | `directory-open` |
+| `open-working-directory-explorer` | `directory-open-working-directory` |
+| `open-directory-file-picker` | `directory-open-file-picker` |
+| `open-directory-fuzzy-grep` | `directory-open-fuzzy-grep` |
+| `open-directory-entry` | `directory-open-entry` |
+| `open-parent-directory` | `directory-open-parent` |
+| `refresh-directory` | `directory-refresh` |
+| `toggle-hidden-files` | `directory-toggle-hidden-files` |
+| `toggle-directory-details` | `directory-toggle-details` |
+| `choose-explorer-order` | `directory-choose-order` |
+| `open-explorer-system` | `directory-open-system` |
+| `open-explorer-finder` | `directory-open-finder` |
+| `open-explorer-workspace` | `directory-open-workspace` |
+| `toggle-directory-tree` | `directory-tree-toggle` |
+| `focus-directory-tree` | `directory-tree-focus` |
+| `open-changed-file` | `git-open-changed-file` |
+| `stage-all-changed-files` | `git-stage-all-changed-files` |
+| `checkout-branch` | `git-checkout-branch` |
+| `create-branch` | `git-create-branch` |
+| `delete-branch` | `git-delete-branch` |
+| `open-git-conflict` | `git-open-conflict` |
+| `pull-branch` | `git-pull-branch` |
+| `push-branch` | `git-push-branch` |
+| `open-worktree` | `git-open-worktree` |
+| `create-worktree` | `git-create-worktree` |
+| `create-new-worktree` | `git-create-new-worktree` |
+| `remove-worktree` | `git-remove-worktree` |
+| `next-git-network-page` | `git-network-next-page` |
+| `previous-git-network-page` | `git-network-previous-page` |
+| `next-git-log-page` | `git-log-next-page` |
+| `previous-git-log-page` | `git-log-previous-page` |
+| `open-git-commit` | `git-open-commit` |
+| `open-terminal` | `terminal-open` |
+| `open-terminal-file-directory` | `terminal-open-file-directory` |
+| `open-terminal-directory-root` | `terminal-open-directory-root` |
+| `open-terminal-selected-directory` | `terminal-open-selected-directory` |
+| `open-terminal-session-directory` | `terminal-open-session-directory` |
+| `open-terminal-list` | `terminal-open-list` |
+| `show-terminal` | `terminal-show` |
+| `rename-terminal` | `terminal-rename` |
+| `leave-terminal` | `terminal-leave` |
+| `copy-terminal-output` | `terminal-copy-output` |
+| `send-to-terminal` | `terminal-send` |
+| `previous-session` | `session-previous` |
+| `next-running-session` | `session-next-running` |
+| `previous-running-session` | `session-previous-running` |
+| `open-session-directory` | `session-open-directory` |
+| `open-explorer-session` | `session-open-explorer` |
+| `open-session-destinations` | `session-open-destinations` |
+| `page-up` | `view-page-up` |
+| `half-page-up` | `view-page-up-half` |
+| `scroll-view-up` | `view-scroll-up` |
+| `page-down` | `view-page-down` |
+| `half-page-down` | `view-page-down-half` |
+| `scroll-view-down` | `view-scroll-down` |
+| `align-view-center` | `view-align-center` |
+| `align-view-top` | `view-align-top` |
+| `align-view-bottom` | `view-align-bottom` |
+| `align-view-middle` | `view-align-middle` |
+| `collapse-selection` | `selection-collapse` |
+| `flip-selection` | `selection-flip` |
+| `keep-primary-selection` | `selection-keep-primary` |
+| `remove-primary-selection` | `selection-remove-primary` |
+| `collapse-selection-start` | `selection-collapse-start` |
+| `collapse-selection-head` | `selection-collapse-head` |
+| `split-selection-at-line-ends` | `selection-split-at-line-ends` |
+| `split-selection-at-line-starts` | `selection-split-at-line-starts` |
+| `copy-selection-down` | `selection-copy-down` |
+| `copy-selection-down-padded` | `selection-copy-down-padded` |
+| `copy-selection-up` | `selection-copy-up` |
+| `copy-selection-up-padded` | `selection-copy-up-padded` |
+| `rotate-selection-forward` | `selection-rotate-forward` |
+| `rotate-selection-contents-forward` | `selection-rotate-contents-forward` |
+| `rotate-selection-backward` | `selection-rotate-backward` |
+| `rotate-selection-contents-backward` | `selection-rotate-contents-backward` |
+| `keep-matching-selections` | `selections-keep-matching` |
+| `remove-matching-selections` | `selections-remove-matching` |
+| `align-selections` | `selections-align` |
+| `trim-selections` | `selections-trim` |
+| `split-vertical` | `pane-split-vertical` |
+| `split-horizontal` | `pane-split-horizontal` |
+| `focus-window-left` | `pane-focus-left` |
+| `move-window-left` | `pane-move-left` |
+| `focus-window-down` | `pane-focus-down` |
+| `move-window-down` | `pane-move-down` |
+| `focus-window-up` | `pane-focus-up` |
+| `move-window-up` | `pane-move-up` |
+| `focus-window-right` | `pane-focus-right` |
+| `move-window-right` | `pane-move-right` |
+| `next-window` | `pane-next` |
+| `swap-window` | `pane-swap` |
+| `close-window` | `pane-close` |
+| `only-window` | `pane-only` |
+| `equalize-windows` | `pane-equalize` |
+| `syntax-expand-selection` | `syntax-extend-selection` |
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Bindable action reference](actions-reference.md) · [Next: Themes](themes.md)
+[Contents](README.md) · [Previous: Diagnostics and logging](diagnostics-and-logging.md) · [Next: Migrating to 0.6](migrating-to-0.6.md)

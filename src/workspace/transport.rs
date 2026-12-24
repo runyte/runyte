@@ -25,6 +25,9 @@ pub use crate::protocol::{
 };
 
 #[cfg(test)]
+use super::accept::Starved;
+use super::accept::{Accept, Acceptor};
+#[cfg(test)]
 use super::transport_shared::{
     CONNECTION_WRITE_STALL, MAX_MESSAGE_BYTES, RESPONSE_CAPACITY, request_allowed_for_role,
     write_message_with_timeout,
@@ -43,6 +46,13 @@ const EVENT_CAPACITY: usize = 64;
 /// short-lived control connections. Bounding accepted peers prevents a burst
 /// of incomplete handshakes from retaining one task and framing buffer each.
 const MAX_CONNECTIONS: usize = 16;
+/// How long one connection past that limit waits for another to end. A host that
+/// was suspended finds every connection made meanwhile at once, mostly from
+/// clients that have given up, and must not turn away the one still waiting
+/// among them. Longer than a client may take to say what it wants. Once one has
+/// waited in vain, the next are refused at once until a connection ends, so that
+/// a host that stays full does not leave them queued.
+const CONNECTION_SLOT_WAIT: Duration = Duration::from_secs(3);
 const HOST_ID_LENGTH: usize = crate::workspace::WORKSPACE_ID_LENGTH;
 #[cfg(test)]
 pub(crate) use super::session_name::MAX_HOST_NAME_BYTES;
@@ -827,6 +837,13 @@ impl LocalEndpoint {
             protocol: metadata.protocol,
             project_root: self.project_root.clone(),
         }))
+    }
+
+    /// The process listening at this endpoint, as the kernel names it. Metadata
+    /// in a directory shared with a container can name another one.
+    pub(crate) async fn listening_process(&self) -> Option<u32> {
+        let stream = UnixStream::connect(&self.socket).await.ok()?;
+        socket_peer_process(&stream).filter(|pid| *pid > 0)
     }
 
     /// Removes the endpoint left behind by `pid`, which must be the process
@@ -1845,19 +1862,32 @@ pub struct LocalServer {
 
 impl LocalServer {
     pub async fn bind(endpoint: &LocalEndpoint) -> Result<Self> {
-        let listener = endpoint.bind().await?;
+        Ok(Self::serve(endpoint, endpoint.bind().await?))
+    }
+
+    fn serve<L>(endpoint: &LocalEndpoint, listener: L) -> Self
+    where
+        L: Accept + std::os::fd::AsRawFd + Send + Sync + 'static,
+    {
         let project_root_bytes = encode_path(&endpoint.project_root);
         let (events_tx, events) = mpsc::channel(EVENT_CAPACITY);
         let (shutdown, mut shutdown_rx) = oneshot::channel();
         let task = tokio::spawn(async move {
             let mut next_id = 1_u64;
             let connections = Arc::new(Semaphore::new(MAX_CONNECTIONS));
+            let mut slot_wait = CONNECTION_SLOT_WAIT;
+            let mut acceptor = Acceptor::new("session");
             loop {
-                let accepted = tokio::select! {
+                let accepted = async {
+                    let stream = acceptor.accept(&listener).await;
+                    // The kernel keeps the ones behind it queued.
+                    let slot = connections.clone().acquire_owned();
+                    let slot = tokio::time::timeout(slot_wait, slot).await;
+                    (stream, slot)
+                };
+                let (stream, slot) = tokio::select! {
                     biased;
                     _ = &mut shutdown_rx => {
-                        use std::os::fd::AsRawFd;
-
                         // Closing a listener with a connection queued in the
                         // kernel can leave that socket connectable briefly on
                         // some platforms. Shut the socket down while this task
@@ -1868,14 +1898,13 @@ impl LocalServer {
                         };
                         break;
                     },
-                    accepted = listener.accept() => accepted,
+                    accepted = accepted => accepted,
                 };
-                let Ok((stream, _)) = accepted else {
-                    break;
-                };
-                let Ok(permit) = connections.clone().try_acquire_owned() else {
+                let Ok(Ok(permit)) = slot else {
+                    slot_wait = Duration::ZERO;
                     continue;
                 };
+                slot_wait = CONNECTION_SLOT_WAIT;
                 let id = next_id;
                 next_id = next_id.wrapping_add(1);
                 let events = events_tx.clone();
@@ -1888,13 +1917,13 @@ impl LocalServer {
                 });
             }
         });
-        Ok(Self {
+        Self {
             events,
             task,
             shutdown: Some(shutdown),
             endpoint: endpoint.clone(),
             cleanup_on_drop: true,
-        })
+        }
     }
 
     pub async fn recv(&mut self) -> Option<ServerEvent> {
@@ -2878,8 +2907,13 @@ mod tests {
     }
 
     async fn bind_or_skip(endpoint: &LocalEndpoint) -> Option<LocalServer> {
-        match LocalServer::bind(endpoint).await {
-            Ok(server) => Some(server),
+        let listener = listener_or_skip(endpoint).await?;
+        Some(LocalServer::serve(endpoint, listener))
+    }
+
+    async fn listener_or_skip(endpoint: &LocalEndpoint) -> Option<UnixListener> {
+        match endpoint.bind().await {
+            Ok(listener) => Some(listener),
             Err(error)
                 if error.chain().any(|cause| {
                     cause
@@ -4136,6 +4170,7 @@ mod tests {
                 terminal_line_activity_unix_seconds: None,
                 unread_terminals: 0,
                 terminal_bell: false,
+                attachment: None,
             })
             .await
             .unwrap();
@@ -4179,23 +4214,17 @@ mod tests {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
 
-        let mut excess = UnixStream::connect(endpoint.socket()).await.unwrap();
-        let mut byte = [0_u8; 1];
+        let client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+            .await
+            .unwrap();
         assert!(
-            tokio::time::timeout(Duration::from_millis(500), excess.read(&mut byte))
+            tokio::time::timeout(Duration::from_millis(200), server.recv())
                 .await
-                .is_ok(),
+                .is_err(),
             "an excess connection retained another handshake task"
         );
+        // It waits for a slot, as after a suspension, rather than being refused.
         drop(held.pop());
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        let client = tokio::time::timeout(
-            Duration::from_secs(1),
-            LocalClient::connect(&endpoint, FrameGeometry::default(), false),
-        )
-        .await
-        .expect("a handshake slot was not released")
-        .unwrap();
         assert!(matches!(
             tokio::time::timeout(Duration::from_secs(1), server.recv())
                 .await
@@ -4206,6 +4235,102 @@ mod tests {
             })
         ));
         drop(client);
+        drop(held);
+        endpoint.cleanup().unwrap();
+        drop(root);
+    }
+
+    #[tokio::test]
+    async fn a_failed_accept_is_tried_again_until_the_server_stops() {
+        use std::sync::atomic::Ordering;
+
+        let (root, endpoint) = endpoint("accept-failure");
+        let Some(listener) = listener_or_skip(&endpoint).await else {
+            drop(root);
+            return;
+        };
+        let (listener, failures) = Starved::new(listener);
+        let mut server = LocalServer::serve(&endpoint, listener);
+        let mut clients = Vec::new();
+        for _ in 0..2 {
+            failures.store(3, Ordering::SeqCst);
+            let client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+                .await
+                .unwrap();
+            let event = tokio::time::timeout(Duration::from_secs(10), server.recv())
+                .await
+                .unwrap();
+            assert!(matches!(&event, Some(ServerEvent::Connected { .. })));
+            assert_eq!(failures.load(Ordering::SeqCst), 0);
+            clients.push((client, event));
+        }
+
+        failures.store(usize::MAX, Ordering::SeqCst);
+        let _client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+            .await
+            .unwrap();
+        while failures.load(Ordering::SeqCst) == usize::MAX {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::timeout(Duration::from_secs(10), server.stop_abruptly())
+            .await
+            .expect("a failing accept kept the server from stopping");
+        assert!(UnixStream::connect(endpoint.socket()).await.is_err());
+        endpoint.cleanup().unwrap();
+        drop(root);
+    }
+
+    #[tokio::test]
+    async fn a_connection_is_refused_when_no_other_one_ends() {
+        let (root, endpoint) = endpoint("connection-refusal");
+        let Some(mut server) = bind_or_skip(&endpoint).await else {
+            drop(root);
+            return;
+        };
+        let mut held = Vec::new();
+        for _ in 0..MAX_CONNECTIONS {
+            let client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+                .await
+                .unwrap();
+            let event = tokio::time::timeout(Duration::from_secs(1), server.recv())
+                .await
+                .unwrap();
+            held.push((client, event));
+        }
+
+        let started = std::time::Instant::now();
+        for _ in 0..4 {
+            let mut excess = UnixStream::connect(endpoint.socket()).await.unwrap();
+            let mut byte = [0_u8; 1];
+            let read = excess.read(&mut byte).await;
+            assert_eq!(read.unwrap(), 0);
+        }
+        assert!(started.elapsed() >= CONNECTION_SLOT_WAIT);
+        assert!(
+            started.elapsed() < CONNECTION_SLOT_WAIT * 2,
+            "every excess connection waited"
+        );
+
+        // One that ends makes room again.
+        drop(held.pop());
+        // Unanswered, so the host reports a failure before the disconnection.
+        while !matches!(
+            tokio::time::timeout(Duration::from_secs(1), server.recv())
+                .await
+                .unwrap(),
+            Some(ServerEvent::Disconnected { .. })
+        ) {}
+        // Its task gives the slot back just after saying so.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let _client = LocalClient::connect(&endpoint, FrameGeometry::default(), false)
+            .await
+            .unwrap();
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(1), server.recv())
+                .await
+                .unwrap(),
+            Some(ServerEvent::Connected { .. })
+        ));
         drop(held);
         endpoint.cleanup().unwrap();
         drop(root);

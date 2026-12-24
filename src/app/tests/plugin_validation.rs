@@ -107,6 +107,33 @@ fn local_path_completion_preserves_literal_paths_and_form_submission() {
 }
 
 #[test]
+fn the_next_field_hint_names_a_key_that_reaches_the_next_field_while_path_hints_show() {
+    let root = crate::test_support::TestRuntimeRoot::new("plugin-path-next-hint").unwrap();
+    std::fs::create_dir(root.path().join("data")).unwrap();
+    let mut path = field("path", Kind::Text, false);
+    path.completion = Some(crate::plugin::interaction::Completion::LocalPath);
+    let mut app = fixture(vec![path, field("name", Kind::Text, false)]);
+    app.project_root = root.path().to_owned();
+    type_text(&mut app, "da");
+    assert!(!app.plugin_path_hints().is_empty());
+    let hint = form_snapshot(&app)
+        .actions
+        .into_iter()
+        .find(|action| action.label == "field")
+        .unwrap()
+        .key_hint;
+    assert_eq!(hint, "Shift-Down");
+    // Plain Down moves through the hints, not the fields.
+    key(&mut app, KeyCode::Down, Modifiers::NONE);
+    assert_eq!(app.plugins.input.as_ref().unwrap().selected, 0);
+    // The key the hint names moves to the next field and keeps the text.
+    key(&mut app, KeyCode::Down, Modifiers::SHIFT);
+    let surface = app.plugins.input.as_ref().unwrap();
+    assert_eq!(surface.selected, 1);
+    assert_eq!(surface.values[0], Value::Text("da".into()));
+}
+
+#[test]
 fn local_path_enter_completes_a_prefix_before_submitting_an_existing_file() {
     let root = crate::test_support::TestRuntimeRoot::new("plugin-path-enter").unwrap();
     std::fs::create_dir(root.path().join("resources")).unwrap();
@@ -389,14 +416,15 @@ fn respond(app: &mut App, intent: &ValidationIntent, status: ValidationStatus) -
 }
 
 #[test]
-fn validation_requires_declarative_validity_and_physical_unmodified_enter() {
+fn validation_requires_declarative_validity_and_physical_enter() {
     let mut app = fixture(vec![field("account", Kind::Text, true)]);
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert!(app.peek_plugin_validation().is_none());
     assert!(app.plugins.input.as_ref().unwrap().error.is_some());
     type_text(&mut app, "name");
     for modifiers in [Modifiers::SHIFT, Modifiers::CONTROL, Modifiers::ALT] {
-        key(&mut app, KeyCode::Enter, modifiers);
+        app.handle_repeated_input(InputEvent::Key(KeyStroke::new(KeyCode::Enter, modifiers)))
+            .unwrap();
         assert!(app.peek_plugin_validation().is_none());
     }
     app.handle_replayed_input(InputEvent::Key(KeyStroke::new(
@@ -417,6 +445,18 @@ fn validation_requires_declarative_validity_and_physical_unmodified_enter() {
     assert!(context.foreground_allowed);
     assert!(context.native_handoff_allowed);
     assert!(!respond(&mut app, &intent, ValidationStatus::Valid));
+}
+
+#[test]
+fn a_physical_modified_enter_submits_a_form_like_enter() {
+    // D25: the form inherits the prompt's Any-Enter.
+    for modifiers in [Modifiers::SHIFT, Modifiers::CONTROL, Modifiers::ALT] {
+        let mut app = fixture(vec![field("account", Kind::Text, true)]);
+        type_text(&mut app, "name");
+        key(&mut app, KeyCode::Enter, modifiers);
+        let intent = app.peek_plugin_validation().expect("validation intent");
+        assert!(intent.native_handoff_allowed, "{modifiers:?}");
+    }
 }
 
 #[test]
@@ -750,7 +790,9 @@ fn configured_plugin_submission_requires_fresh_input_and_retains_validation_auth
             let mut app = fixture(vec![field("name", Kind::Text, validate)]);
             configure_plugin_input(
                 &mut app,
-                &format!("ui: {{plugin-form: {{accept: [{spelling}], cancel: [F10]}}}}"),
+                &format!(
+                    "control-tables: {{plugin-form: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, {spelling}: accept, F10: cancel}}}}"
+                ),
             );
             type_text(&mut app, "name");
             let input = InputEvent::Key(KeyStroke::parse(spelling).unwrap());
@@ -791,7 +833,7 @@ fn configured_plugin_form_editing_and_choice_navigation_keep_field_semantics() {
     let mut app = fixture(vec![field("text", Kind::Text, false), choice]);
     configure_plugin_input(
         &mut app,
-        "ui: {plugin-form: {next: [F6], backspace: [F2], move-start: [F3], delete: [F4]}, plugin-choice: {move-left: [Ctrl-F2], move-right: [F2], previous: [F5]}}",
+        "control-tables: {plugin-form: {Any-Tab: null, Any-Down: null, F6: next, Any-Backspace: null, F2: backspace, Any-Home: null, Any-Ctrl-a: null, F3: move-start, Any-Delete: null, F4: delete}, plugin-choice: {Any-Left: null, Any-Ctrl-b: null, Ctrl-F2: move-left, Any-Right: null, Any-Ctrl-f: null, F2: move-right, Any-Up: null, Any-BackTab: null, F5: previous}}",
     );
     type_text(&mut app, "a\u{301}b");
     key(&mut app, KeyCode::Function(2), Modifiers::NONE);
@@ -842,7 +884,7 @@ fn configured_plugin_completion_keeps_repeat_policy_and_never_submits_through_a_
     app.project_root = root.path().to_owned();
     configure_plugin_input(
         &mut app,
-        "ui: {plugin-form: {accept: [Tab], next: [F6]}, plugin-path-completion: {accept-or-continue: [F8], next: [F4], previous: [F3]}}",
+        "control-tables: {plugin-form: {Any-Enter: null, Tab: accept, Any-Tab: null, Any-Down: null, F6: next}, plugin-path-completion: {Enter: null, F8: accept-or-continue, Down: null, F4: next, Up: null, F3: previous}}",
     );
     type_text(&mut app, "al");
     assert!(
@@ -906,7 +948,9 @@ fn configured_plugin_confirmation_and_picker_preserve_repeat_and_literal_input()
         };
         configure_plugin_input(
             &mut app,
-            &format!("ui: {{{owner}: {{accept: [F8], cancel: [F10]}}}}"),
+            &format!(
+                "control-tables: {{{owner}: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, F8: accept, F10: cancel}}}}"
+            ),
         );
         if !confirmation {
             type_text(&mut app, "be\u{301}");
@@ -952,7 +996,10 @@ fn stale_plugin_submission_key_falls_back_without_handoff_authority() {
     let (mut app, buffer, projection) = plugin_rich_views::fixture(model.clone());
     let mut receiver = plugin_rich_views::commands(&mut app, buffer, model, projection);
     app.note_plugin_frontend(true);
-    configure_plugin_input(&mut app, "ui: {plugin-form: {accept: [F8]}}");
+    configure_plugin_input(
+        &mut app,
+        "control-tables: {plugin-form: {Any-Enter: null, F8: accept}}",
+    );
     app.set_keymap(Arc::new(
         app.keymap
             .with_plugin_bindings(vec![crate::keymap::Binding::implemented_in(
@@ -998,7 +1045,7 @@ fn plugin_picker_remapped_navigation_removal_and_repeat_cancel_are_owner_local()
     ));
     configure_plugin_input(
         &mut app,
-        "ui: {plugin-picker: {next: [F6], previous: [F5], backspace: [F2], accept: [], cancel: [Enter]}}",
+        "control-tables: {plugin-picker: {Any-Tab: null, Any-Down: null, Any-Ctrl-n: null, F6: next, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F5: previous, Any-Backspace: null, F2: backspace, Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Enter: cancel}}",
     );
     key(&mut app, KeyCode::Down, Modifiers::NONE);
     assert_eq!(
@@ -1071,14 +1118,14 @@ fn plugin_picker_remapped_navigation_removal_and_repeat_cancel_are_owner_local()
 
 #[test]
 fn plugin_choice_toggle_can_be_remapped_or_removed_without_affecting_text_space() {
-    for binding in ["[F2]", "[]"] {
+    for binding in [", F2: toggle-selection", ""] {
         let mut app = fixture(vec![
             field("enabled", Kind::Boolean, false),
             field("text", Kind::Text, false),
         ]);
         configure_plugin_input(
             &mut app,
-            &format!("ui: {{plugin-choice: {{toggle-selection: {binding}}}}}"),
+            &format!("control-tables: {{plugin-choice: {{Space: null{binding}}}}}"),
         );
         key(&mut app, KeyCode::Char(' '), Modifiers::NONE);
         assert_eq!(
@@ -1088,7 +1135,7 @@ fn plugin_choice_toggle_can_be_remapped_or_removed_without_affecting_text_space(
         key(&mut app, KeyCode::Function(2), Modifiers::NONE);
         assert_eq!(
             app.plugins.input.as_ref().unwrap().values[0],
-            Value::Boolean(binding == "[F2]")
+            Value::Boolean(!binding.is_empty())
         );
         let hint = form_snapshot(&app)
             .actions

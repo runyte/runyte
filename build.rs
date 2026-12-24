@@ -9,7 +9,8 @@ fn main() {
     let index = fs::read_to_string(directory.join("README.md")).expect("user guide index");
     let chapters: Vec<_> = index
         .lines()
-        .filter_map(|line| line.strip_prefix("- ["))
+        // An indented entry belongs to the chapter above it.
+        .filter_map(|line| line.trim_start().strip_prefix("- ["))
         .map(|line| {
             line.split_once("](")
                 .expect("chapter link")

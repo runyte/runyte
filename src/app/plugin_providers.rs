@@ -345,10 +345,7 @@ impl App {
         };
         // Completion may arrive after another action or frontend attachment.
         // Only replace the echo belonging to the captured native save.
-        if self.update_action_feedback(action, &detail) {
-            if let Some(feedback) = self.action_feedback.as_mut() {
-                feedback.is_error = !success;
-            }
+        if self.replace_action_feedback(action, &detail, !success) {
             self.plugins.presentation_dirty = true;
         }
     }

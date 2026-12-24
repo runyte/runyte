@@ -29,7 +29,14 @@ pub(super) fn temporary(name: &str) -> PathBuf {
 /// An app whose active buffer looks like a saved Rust file, with a handle
 /// whose queue the test owns.
 pub(super) fn rust_app(text: &str) -> (App, PathBuf, tokio::sync::mpsc::Receiver<LspCommand>) {
-    let mut app = App::new(Config::default(), None).unwrap();
+    configured_rust_app(Config::default(), text)
+}
+
+pub(super) fn configured_rust_app(
+    config: Config,
+    text: &str,
+) -> (App, PathBuf, tokio::sync::mpsc::Receiver<LspCommand>) {
+    let mut app = App::new(config, None).unwrap();
     let path = temporary("a.rs");
     // `temporary` writes beside the system temp directory, so that is the
     // project as far as server-driven edits are concerned.
@@ -437,7 +444,7 @@ fn git_project_availability_distinguishes_missing_git_and_non_repository() {
     app.git_state.set_discovery_complete(true);
     assert_eq!(
         app.command_capabilities().git_project.reason(),
-        Some("this project is not in a Git repository")
+        Some(crate::app::input::NOT_A_REPOSITORY_REASON)
     );
 
     app.git.attach(Some(Repository::new(&app.project_root)));
@@ -467,9 +474,9 @@ fn git_project_availability_distinguishes_missing_git_and_non_repository() {
 }
 
 fn diagnostic(row: u32, from: u32, to: u32, message: &str) -> crate::lsp::Diagnostic {
-    crate::lsp::Diagnostic::new(lsp_types::Diagnostic {
+    crate::lsp::Diagnostic::new(crate::lsp::LspDiagnostic {
         range: LspRange::new(LspPosition::new(row, from), LspPosition::new(row, to)),
-        severity: Some(lsp_types::DiagnosticSeverity::ERROR),
+        severity: Some(crate::lsp::DiagnosticSeverity::ERROR),
         message: message.to_owned(),
         ..Default::default()
     })
@@ -2417,7 +2424,7 @@ fn resolved_code_action_command_keeps_server_provenance_and_is_preflighted() {
                 }],
                 skipped,
                 encoding: Encoding::Utf8,
-                command: Some(lsp_types::Command {
+                command: Some(crate::lsp::ServerCommand {
                     title: "finish".to_owned(),
                     command: command_name.to_owned(),
                     arguments: None,
@@ -2473,7 +2480,7 @@ fn code_action_command_is_suppressed_when_an_edit_cannot_be_synchronized() {
             }],
             skipped: 0,
             encoding: Encoding::Utf8,
-            command: Some(lsp_types::Command {
+            command: Some(crate::lsp::ServerCommand {
                 title: "finish".to_owned(),
                 command: "mock.command".to_owned(),
                 arguments: None,
@@ -2529,7 +2536,7 @@ fn code_action_command_is_suppressed_when_a_new_target_cannot_be_opened() {
             }],
             skipped: 0,
             encoding: Encoding::Utf8,
-            command: Some(lsp_types::Command {
+            command: Some(crate::lsp::ServerCommand {
                 title: "finish".to_owned(),
                 command: "mock.command".to_owned(),
                 arguments: None,
@@ -2590,7 +2597,7 @@ fn code_action_command_is_suppressed_for_a_target_owned_by_another_server() {
             }],
             skipped: 0,
             encoding: Encoding::Utf8,
-            command: Some(lsp_types::Command {
+            command: Some(crate::lsp::ServerCommand {
                 title: "finish".to_owned(),
                 command: "mock.command".to_owned(),
                 arguments: None,
@@ -3366,12 +3373,13 @@ fn word_completion_geometry() -> FrameGeometry {
     }
 }
 
-fn configurable_completion(source: CompletionSource, keys: &str) -> App {
+fn configurable_completion(source: CompletionSource, document: &str) -> App {
     let mut app = App::new(Config::default(), None).unwrap();
     seed(&mut app, "abc");
     app.mode = Mode::Insert;
-    let section = serde_yaml::from_str(keys).unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let config = serde_yaml::from_str(document).unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
     app.completion = Some(CompletionState {
@@ -3402,7 +3410,7 @@ fn configurable_completion(source: CompletionSource, keys: &str) -> App {
 fn completion_actions_remap_navigation_acceptance_and_live_hints() {
     let mut app = configurable_completion(
         CompletionSource::Word,
-        "ui: {completion: {next: [F6], previous: [F7], accept: [F8]}}",
+        "key-tables: {completion: {bind: {Any-Down: null, Any-Ctrl-n: null, F6: next, Any-Up: null, Any-Ctrl-p: null, F7: previous, Any-Tab: null, F8: accept}}}",
     );
     key(&mut app, KeyCode::Down, Modifiers::NONE);
     assert!(
@@ -3411,7 +3419,7 @@ fn completion_actions_remap_navigation_acceptance_and_live_hints() {
     );
     let mut app = configurable_completion(
         CompletionSource::Word,
-        "ui: {completion: {next: [F6], previous: [F7], accept: [F8]}}",
+        "key-tables: {completion: {bind: {Any-Down: null, Any-Ctrl-n: null, F6: next, Any-Up: null, Any-Ctrl-p: null, F7: previous, Any-Tab: null, F8: accept}}}",
     );
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
     assert_eq!(app.completion.as_ref().unwrap().selected, 1);
@@ -3442,7 +3450,7 @@ fn completion_conditional_dismissal_forwards_the_actual_key_once() {
     ] {
         let mut app = configurable_completion(
             source,
-            "ui: {completion: {cancel-or-continue: [F9]}}\nbind: {insert: {F9: insert-newline}}",
+            "key-tables: {completion: {bind: {Any-Esc: null, F9: cancel-or-continue}}, text-insert: {bind: {F9: insert-newline}}}",
         );
         key(&mut app, KeyCode::Function(9), Modifiers::NONE);
         assert!(app.completion.is_none());
@@ -3454,7 +3462,7 @@ fn completion_conditional_dismissal_forwards_the_actual_key_once() {
     }
     let mut app = configurable_completion(
         CompletionSource::Word,
-        "bind: {insert: {Esc: insert-newline}}",
+        "key-tables: {text-insert: {bind: {Esc: insert-newline}}}",
     );
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert_eq!(text(&app).matches('\n').count(), 1);
@@ -3465,7 +3473,7 @@ fn completion_conditional_dismissal_forwards_the_actual_key_once() {
 fn completion_removal_has_no_hidden_old_handler_and_defaults_keep_modifier_policies() {
     let mut app = configurable_completion(
         CompletionSource::Language,
-        "ui: {completion: {cancel: [], accept: [], next: [], previous: []}}",
+        "key-tables: {completion: {bind: {Any-Ctrl-c: null, Any-Tab: null, Any-Down: null, Any-Ctrl-n: null, Any-Up: null, Any-Ctrl-p: null}}}",
     );
     for stroke in [
         KeyStroke::ctrl('c'),
@@ -3498,7 +3506,7 @@ fn completion_forwarding_does_not_synthesize_old_keys_or_consume_literal_text() 
     ] {
         let mut app = configurable_completion(
             source,
-            "ui: {completion: {dismiss-and-continue: [F9]}}\nbind: {insert: {F9: insert-newline}}",
+            "key-tables: {completion: {bind: {Any-Enter: null, F9: dismiss-and-continue}}, text-insert: {bind: {F9: insert-newline}}}",
         );
         key(&mut app, KeyCode::Function(9), Modifiers::NONE);
         assert!(app.completion.is_none());
@@ -3507,7 +3515,7 @@ fn completion_forwarding_does_not_synthesize_old_keys_or_consume_literal_text() 
     }
     let mut app = configurable_completion(
         CompletionSource::Path,
-        "ui: {completion: {cancel-or-continue: [F9]}}\nbind: {insert: {F9: insert-newline}}",
+        "key-tables: {completion: {bind: {Any-Esc: null, F9: cancel-or-continue}}, text-insert: {bind: {F9: insert-newline}}}",
     );
     app.buffers[0].kind = BufferKind::Directory;
     key(&mut app, KeyCode::Function(9), Modifiers::NONE);
@@ -3522,8 +3530,10 @@ fn completion_forwarding_does_not_synthesize_old_keys_or_consume_literal_text() 
     );
     assert!(app.completion.is_none());
     assert_eq!(text(&app), "abc");
-    let mut app =
-        configurable_completion(CompletionSource::Word, "ui: {completion: {accept: [F9]}}");
+    let mut app = configurable_completion(
+        CompletionSource::Word,
+        "key-tables: {completion: {bind: {Any-Tab: null, F9: accept}}}",
+    );
     press(&mut app, 'z');
     app.handle_input(InputEvent::Text("世界".into())).unwrap();
     assert!(text(&app).contains("z世界"));
@@ -4678,15 +4688,13 @@ fn workspace_lsp_permission_gates_all_servers_and_remembers_both_answers() {
     );
     // Temporary approval removes any durable decision.
     app.list.as_mut().unwrap().selected = 1;
-    app.handle_list_key(KeyStroke::plain(KeyCode::Enter))
-        .unwrap();
+    app.handle_key(KeyStroke::plain(KeyCode::Enter)).unwrap();
     assert!(app.lsp_workspace_allowed);
     assert!(matches!(commands.try_recv(), Ok(LspCommand::Ensure { .. })));
     assert_eq!(app.lsp_trust.as_ref().unwrap().load().unwrap(), None);
     app.open_lsp_trust();
     app.list.as_mut().unwrap().selected = 2;
-    app.handle_list_key(KeyStroke::plain(KeyCode::Enter))
-        .unwrap();
+    app.handle_key(KeyStroke::plain(KeyCode::Enter)).unwrap();
     assert_eq!(app.lsp_trust.as_ref().unwrap().load().unwrap(), Some(true));
     app.configure_lsp_trust(Some(storage.clone()));
     assert!(app.lsp_workspace_allowed);
@@ -5072,7 +5080,7 @@ fn completion_does_not_request_or_open_overlay_when_insert_role_is_absent() {
     let (mut app, _, mut queue) = rust_app("left\n");
     ready(&mut app, Encoding::Utf8);
     drain(&mut queue);
-    let config: Config = serde_yaml::from_str("buffer-types: {text: {normal: normal}}\nkeys: {defaults: false, bind: {normal: {F5: open-command-palette}}}").unwrap();
+    let config: Config = serde_yaml::from_str("buffer-types: {text: {normal: text-normal, insert: null, replace: null}}\nkeys: {preset: null}\nkey-tables: {common: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}, text-normal: {bind: {F5: open-command-palette}}}").unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

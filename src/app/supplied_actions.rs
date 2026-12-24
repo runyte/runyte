@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Synchronous supplied prompt values. Interactive prompts still own completion.
+//! Prompt values supplied by a binding, or typed into a prompt its program waits for.
 use super::*;
 
 impl App {
-    pub(super) fn execute_supplied_prompt(&mut self, command: EditorCommand, value: &str) {
+    pub(super) fn execute_supplied_prompt(
+        &mut self,
+        command: EditorCommand,
+        value: &str,
+        count: usize,
+    ) {
         use EditorCommand as C;
         if !crate::keymap::admission::admits_command(self.key_binding_scope(), command) {
-            self.action_failed("action is unavailable in this view");
+            self.action_failed("action is unavailable in this buffer type");
             return;
         }
         if command.is_mutating()
@@ -25,6 +30,9 @@ impl App {
             self.restore_binding_mode(mode, name.as_deref());
         }
         match command {
+            C::SearchCursorForward | C::SearchCursorBackward => {
+                self.commit_cursor_search(value, command == C::SearchCursorBackward, count);
+            }
             C::Search | C::SearchRegex => {
                 if !self.require_editing_role(Mode::Select) {
                     return;
@@ -37,8 +45,12 @@ impl App {
                         SearchMode::Insensitive
                     },
                     region: self.scoping_region(),
+                    whole_word: None,
                 };
-                if !self.commit_search(query) {
+                let found = self.commit_search(query);
+                let preview = self.accepted_search_preview.take();
+                self.finish_search_preview(preview, found);
+                if !found {
                     self.sequence_halted = true;
                 } else {
                     self.line_select = None;

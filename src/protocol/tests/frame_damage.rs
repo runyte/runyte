@@ -124,6 +124,7 @@ fn terminal_damage_shell_benchmark() {
                         diff: None,
                         compared: None,
                         notification_severity: None,
+                        under_caret: None,
                         runs: vec![TextRun {
                             text: "unchanged document row ".repeat(4),
                             kind: TextRunKind::Hint,
@@ -257,6 +258,7 @@ fn typing_frame_pipeline_benchmark() {
                             diff: None,
                             compared: None,
                             notification_severity: None,
+                            under_caret: None,
                             runs: vec![TextRun {
                                 text,
                                 kind: TextRunKind::Text {

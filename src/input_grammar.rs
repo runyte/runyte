@@ -15,7 +15,10 @@ use crate::{
         EditorCommand, GrammarKind, HelpInvocation, Mode,
     },
     input::{InputEvent, KeyCode, KeyStroke, Modifiers},
-    keymap::{BindingAvailability, BindingScope, BindingTarget, Key, KeySequence, Keymap, Lookup},
+    keymap::{
+        BindingAvailability, BindingScope, BindingTarget, Key, KeySequence, Keymap, Lookup,
+        cursor::{ProgramCursor, Progress, step_count},
+    },
 };
 
 /// Read-only editor context needed to interpret one input event.
@@ -26,6 +29,7 @@ pub struct GrammarContext<'a> {
     scope: BindingScope,
     keymap: &'a Keymap,
     recording_macro: bool,
+    submode: bool,
     selected_register: char,
     explicit_register: bool,
 }
@@ -38,6 +42,7 @@ impl<'a> GrammarContext<'a> {
             scope,
             keymap,
             recording_macro: false,
+            submode: false,
             selected_register: '"',
             explicit_register: false,
         }
@@ -47,6 +52,28 @@ impl<'a> GrammarContext<'a> {
         self.binding_mode = mode;
         self
     }
+    pub(crate) fn with_submode(mut self, submode: bool) -> Self {
+        self.submode = submode;
+        self
+    }
+
+    fn leaves_on_unbound(self) -> bool {
+        self.submode
+            && self.binding_mode.is_some_and(|id| {
+                self.keymap
+                    .mode_graph()
+                    .is_some_and(|graph| graph.leave_on_failure(id))
+            })
+    }
+
+    fn escape_runs_after_count(self) -> bool {
+        self.binding_mode.is_some_and(|id| {
+            self.keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.escape_runs_after_count(id))
+        })
+    }
+
     fn lookup(self, sequence: &KeySequence) -> Lookup<'a> {
         if let Some(mode) = self.binding_mode {
             self.keymap.lookup_named(mode, sequence)
@@ -123,10 +150,10 @@ pub enum RangeIntent {
 /// Presentation-neutral state change for status and error surfaces.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum GrammarNotice {
+    BindingNoEffect,
     PendingSequence(KeySequence),
     Count(usize),
     SequenceCancelled,
-    CountOverflow,
     NoBinding(KeySequence),
     AwaitingCharacter(EditorCommand),
     /// The first operand of a two-character command has arrived and the
@@ -251,14 +278,14 @@ pub struct RunyteGrammar {
     program: Option<ProgramExecution>,
     awaiting_post_action: GrammarPostAction,
     awaiting_reprocess: Option<InputEvent>,
+    prefixes_dropped: bool,
 }
 
 /// A resolved binding advances only after the application acknowledges its
 /// current step. In particular, a later operand cannot steal input early.
 #[derive(Clone, Debug)]
 struct ProgramExecution {
-    program: crate::keymap::program::Program,
-    next: usize,
+    cursor: ProgramCursor,
     count: Option<usize>,
     original_count: Option<usize>,
     original_register: char,
@@ -268,24 +295,20 @@ struct ProgramExecution {
     step_register_explicit: bool,
     step_register: Option<(char, bool)>,
     step_extend: Option<bool>,
-    frames: Vec<(crate::keymap::program::Program, usize)>,
-    pending_branch: Option<(
-        crate::keymap::program::Program,
-        crate::keymap::program::Program,
-    )>,
-    previous_continues: bool,
-    conditional: bool,
-    framed: bool,
+    step_exclusive: Option<crate::keymap::program::Exclusivity>,
     hook_mode: Option<crate::keymap::mode_graph::ModeId>,
     hook_mode_active: bool,
     availability: BindingAvailability,
     description: std::borrow::Cow<'static, str>,
     replay_reservation: Option<u64>,
-    hook_start: Option<usize>,
     body_succeeded: bool,
+    empty_operand: bool,
     hook_ready: bool,
-    in_hook: bool,
     preflight_count: Option<usize>,
+    /// Its binding belongs to a list or merge review that has closed, so each
+    /// step is checked against what that left open.
+    continued: bool,
+    step_target: Option<BindingTarget>,
 }
 
 /// The active, owned input interpreter. Unsupported grammar names are
@@ -340,6 +363,27 @@ impl ActiveGrammar {
         }
     }
 
+    /// Runs the rest of a list or merge review binding in the editor.
+    pub(crate) fn continue_program(
+        &mut self,
+        program: &crate::keymap::program::Program,
+        description: std::borrow::Cow<'static, str>,
+    ) -> Result<Option<EditorIntent>, CommandInvocationError> {
+        let Self::Runyte(grammar) = self;
+        grammar.continue_program(program, description)
+    }
+
+    /// The action being run, when its program continued from a list or merge
+    /// review.
+    pub(crate) fn continued_step(&self) -> Option<BindingTarget> {
+        let Self::Runyte(grammar) = self;
+        grammar
+            .program
+            .as_ref()
+            .filter(|program| program.continued)?
+            .step_target
+    }
+
     pub(crate) fn pending_register(&self) -> char {
         let Self::Runyte(grammar) = self;
         grammar
@@ -364,12 +408,18 @@ impl ActiveGrammar {
             .is_some_and(|p| p.step_register_explicit)
     }
 
-    pub(crate) fn step_overrides(&self) -> (Option<(char, bool)>, Option<bool>) {
+    pub(crate) fn step_overrides(
+        &self,
+    ) -> (
+        Option<(char, bool)>,
+        Option<bool>,
+        Option<crate::keymap::program::Exclusivity>,
+    ) {
         let Self::Runyte(grammar) = self;
         grammar
             .program
             .as_ref()
-            .map(|p| (p.step_register, p.step_extend))
+            .map(|p| (p.step_register, p.step_extend, p.step_exclusive))
             .unwrap_or_default()
     }
 
@@ -404,34 +454,40 @@ impl ActiveGrammar {
         grammar
             .program
             .as_ref()
-            .is_some_and(|p| p.next == 0 && !p.in_hook)
+            .is_some_and(|p| p.cursor.taken() == 0 && !p.cursor.in_hook())
     }
 
     pub(crate) fn conditional_program(&self) -> bool {
         let Self::Runyte(grammar) = self;
-        grammar.program.as_ref().is_some_and(|p| p.conditional)
+        grammar
+            .program
+            .as_ref()
+            .is_some_and(|p| p.cursor.conditional())
     }
 
     pub(crate) fn program_repetitions(&self) -> Option<Vec<usize>> {
         let Self::Runyte(grammar) = self;
         let p = grammar.program.as_ref()?;
-        if p.conditional {
+        let program = p.cursor.program();
+        if p.cursor.conditional() {
             return Some(vec![1]);
         }
-        if p.program.len() == 1 && !p.program.has_options() && p.hook_start.is_none() && !p.in_hook
+        if program.len() == 1
+            && !program.has_options()
+            && p.cursor.hook_start().is_none()
+            && !p.cursor.in_hook()
         {
             return None;
         }
         let mut pending = p.preflight_count;
         let mut repetitions = Vec::new();
-        for (index, step) in p
-            .program
+        for (index, step) in program
             .steps()
             .iter()
-            .take(p.hook_start.unwrap_or(usize::MAX))
+            .take(p.cursor.hook_start().unwrap_or(usize::MAX))
             .enumerate()
         {
-            use crate::keymap::program::{Prefix, Step};
+            use crate::keymap::program::Step;
             let (action, options) = match step {
                 Step::Action(action) => (action, Default::default()),
                 Step::ActionWithOptions { action, options } => (action, *options),
@@ -443,23 +499,17 @@ impl ActiveGrammar {
             if options.keep_count {
                 pending = None;
             }
-            let count = if descriptor.policy.count.accepts() {
-                match options.count {
-                    Prefix::Consume => pending.take(),
-                    Prefix::Inherit => p.original_count,
-                    Prefix::None => None,
-                    Prefix::Fixed(n) => Some(n),
-                }
-            } else {
-                None
-            };
-            if index >= p.next.saturating_sub(1)
+            let count = step_count(action, options, &mut pending, p.original_count);
+            if index >= p.cursor.taken().saturating_sub(1)
                 && descriptor.policy.count == crate::command::descriptor::CountBehavior::Repeat
                 && !matches!(
                     action.target(),
                     BindingTarget::Editor(
                         EditorCommand::RepeatLastChange
+                            | EditorCommand::RepeatLastChangeCommand
                             | EditorCommand::ReplayMacro
+                            | EditorCommand::ReplayMacroOrLast
+                            | EditorCommand::ReplayLastMacro
                             | EditorCommand::ReplayDefaultMacro
                     )
                 )
@@ -496,12 +546,22 @@ impl ActiveGrammar {
             .is_some_and(|program| std::mem::take(&mut program.hook_ready))
     }
 
+    /// Whether the running program has steps after the current one, including
+    /// those of the hook that would follow it.
+    pub(crate) fn steps_remain(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar
+            .program
+            .as_ref()
+            .is_some_and(|program| program.cursor.steps_remain())
+    }
+
     pub(crate) fn has_pending_hook(&self) -> bool {
         let Self::Runyte(grammar) = self;
         grammar
             .program
             .as_ref()
-            .is_some_and(|program| program.hook_start.is_some())
+            .is_some_and(|program| program.cursor.hook_start().is_some())
     }
 
     pub(crate) fn note_binding_effect(&mut self) {
@@ -511,10 +571,67 @@ impl ActiveGrammar {
         }
     }
 
+    /// The current step failed. Returns whether its program goes on anyway, in
+    /// which case the binding has failed and a later hook does not run.
+    pub(crate) fn continue_after_failure(&mut self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar
+            .program
+            .as_mut()
+            .is_some_and(|program| program.cursor.continue_after_failure())
+    }
+
+    /// A motion that could not move gave the running binding an empty operand.
+    /// The binding succeeded, so its hook runs, and the hook can tell that
+    /// nothing was selected.
+    pub(crate) fn note_empty_operand(&mut self) {
+        self.note_binding_effect();
+        let Self::Runyte(grammar) = self;
+        if let Some(program) = grammar.program.as_mut() {
+            program.empty_operand = true;
+        }
+    }
+
+    pub(crate) fn has_empty_operand(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar
+            .program
+            .as_ref()
+            .is_some_and(|program| program.empty_operand)
+    }
+
+    pub(crate) fn command_in_progress(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        !grammar.pending.is_empty()
+            || grammar.count.is_some()
+            || grammar.carried_count.is_some()
+            || grammar.carried_register.is_some()
+            || grammar.awaiting_character.is_some()
+            || grammar.program.is_some()
+            || grammar.awaiting_reprocess.is_some()
+    }
+
+    /// The count the next binding receives: the one typed so far multiplied
+    /// by one carried from the binding before it.
+    pub(crate) fn next_count(&self) -> Option<usize> {
+        let Self::Runyte(grammar) = self;
+        match (grammar.carried_count, grammar.count) {
+            (Some(carried), Some(count)) => Some(carried.saturating_mul(count)),
+            (carried, count) => carried.or(count),
+        }
+    }
+
     pub(crate) fn clear_carried_prefixes(&mut self) {
         let Self::Runyte(grammar) = self;
         grammar.carried_count = None;
         grammar.carried_register = None;
+    }
+
+    /// Whether the last input abandoned the pending command. Its register goes
+    /// with its count.
+    pub(crate) fn dropped_prefixes(&self) -> bool {
+        let Self::Runyte(grammar) = self;
+        grammar.prefixes_dropped
     }
 
     /// Mode actions clear prefixes without cancelling the program invoking them.
@@ -538,6 +655,9 @@ impl ActiveGrammar {
     }
 }
 
+/// The largest count, typed or multiplied.
+const MAX_COUNT: usize = 999_999;
+
 /// Runyte's compatibility policy for counts that repeat a key-bound command.
 /// This is deliberately separate from semantic count acceptance: for example,
 /// `42gg` addresses line 42 rather than executing `gg` 42 times.
@@ -554,9 +674,19 @@ const fn runyte_repeats_for_count(command: EditorCommand) -> bool {
             | Command::MoveWordForward
             | Command::MoveWordBackward
             | Command::MoveWordEnd
+            | Command::MoveWordEndBackward
+            | Command::MoveLongWordEndBackward
             | Command::MoveLongWordForward
             | Command::MoveLongWordBackward
             | Command::MoveLongWordEnd
+            | Command::MoveLeftOnLine
+            | Command::MoveRightOnLine
+            | Command::MoveWordOrEmptyRowForward
+            | Command::MoveWordOrEmptyRowBackward
+            | Command::MoveLongWordOrEmptyRowForward
+            | Command::MoveLongWordOrEmptyRowBackward
+            | Command::MoveWordEndForward
+            | Command::MoveLongWordEndForward
             | Command::PageUp
             | Command::PageDown
             | Command::HalfPageUp
@@ -568,6 +698,8 @@ const fn runyte_repeats_for_count(command: EditorCommand) -> bool {
             | Command::Undo
             | Command::Redo
             | Command::ReplayMacro
+            | Command::ReplayMacroOrLast
+            | Command::ReplayLastMacro
             | Command::ExpandSyntaxSelection
             | Command::ShrinkSyntaxSelection
             | Command::SelectSyntaxParent
@@ -609,12 +741,15 @@ impl RunyteGrammar {
         let count = self.count.take();
         match availability {
             BindingAvailability::Implemented => {
-                let repetitions =
-                    if count.is_some_and(|count| count > 1) && runyte_repeats_for_count(command) {
-                        count.expect("checked count")
-                    } else {
-                        1
-                    };
+                let repetitions = if count.is_some_and(|count| count > 1)
+                    && (runyte_repeats_for_count(command)
+                        || command.descriptor().policy.count
+                            == crate::command::descriptor::CountBehavior::Interpret)
+                {
+                    count.expect("checked count")
+                } else {
+                    1
+                };
                 if command.takes_character() {
                     self.awaiting_character = Some((command, repetitions));
                     return Ok(EditorIntent::Notice(GrammarNotice::AwaitingCharacter(
@@ -663,11 +798,13 @@ impl RunyteGrammar {
     ) -> Result<EditorIntent, CommandInvocationError> {
         match target {
             BindingTarget::Editor(command) => self.editor_binding_intent(command, availability),
-            BindingTarget::Colon(_) | BindingTarget::Plugin(_) if availability.is_implemented() => {
+            BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_)
+                if availability.is_implemented() =>
+            {
                 self.count = None;
                 Ok(EditorIntent::Command(target.invocation()?))
             }
-            BindingTarget::Colon(_) | BindingTarget::Plugin(_) => {
+            BindingTarget::Colon(_) | BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => {
                 self.count = None;
                 Ok(EditorIntent::Notice(GrammarNotice::UnavailableBinding {
                     target,
@@ -675,6 +812,12 @@ impl RunyteGrammar {
                 }))
             }
         }
+    }
+
+    fn drop_prefixes(&mut self) {
+        self.carried_count = None;
+        self.carried_register = None;
+        self.prefixes_dropped = true;
     }
 
     fn program_intents(
@@ -688,12 +831,9 @@ impl RunyteGrammar {
             .filter(|_| !context.explicit_register)
             .unwrap_or((context.selected_register, context.explicit_register));
         if let Some(carried) = self.carried_count.take() {
-            let count = carried.checked_mul(self.count.unwrap_or(1));
-            if !count.is_some_and(|count| count <= 999_999) {
-                self.reset();
-                return Ok(vec![EditorIntent::Notice(GrammarNotice::CountOverflow)]);
-            }
-            self.count = count;
+            // A product stops where a typed count does.
+            let count = carried.saturating_mul(self.count.unwrap_or(1));
+            self.count = Some(count.min(MAX_COUNT));
         }
         if let Some(mac) = &binding.macro_binding {
             return Ok(vec![EditorIntent::Macro(
@@ -701,22 +841,34 @@ impl RunyteGrammar {
                 self.count.take().unwrap_or(1),
             )]);
         }
-        let mut body = binding.program.clone();
-        let mut hook_start = None;
-        if let Some(hook) = context
+        let hook = context
             .binding_mode
-            .and_then(|id| context.keymap.mode_graph()?.after_each(id))
-        {
-            hook_start = Some(body.steps().len());
-            body = crate::keymap::program::Program::from_steps(
-                body.steps().iter().chain(hook.steps()).cloned().collect(),
-            )
-            .expect("effective binding and hook validated together");
-        }
+            .and_then(|id| context.keymap.mode_graph()?.after_each(id));
+        let reports_end = context.binding_mode.is_some_and(|id| {
+            context
+                .keymap
+                .mode_graph()
+                .is_some_and(|graph| graph.leave_on_failure(id))
+        });
+        // A `terminal-send-key` without an `arg` sends the keys that end
+        // the binding, filled in only now so the binding keeps no `arg`.
+        let filled;
+        let program = if binding.program.sends_binding_keys() {
+            filled = binding
+                .program
+                .with_sent_keys(&binding.sent_keys(context.keymap.variables()));
+            &filled
+        } else {
+            &binding.program
+        };
+        let cursor = if hook.is_some() || reports_end {
+            ProgramCursor::with_hook(program, hook)
+        } else {
+            ProgramCursor::new(program)
+        };
         let preflight_count = self.count;
         self.program = Some(ProgramExecution {
-            program: body.clone(),
-            next: 0,
+            cursor,
             original_count: self.count,
             original_register: selected_register,
             pending_register: selected_register,
@@ -725,37 +877,59 @@ impl RunyteGrammar {
             step_register_explicit: false,
             step_register: None,
             step_extend: None,
+            step_exclusive: None,
             count: self.count.take(),
-            frames: if body.has_conditions() || hook_start.is_some() {
-                vec![(body.clone(), 0)]
-            } else {
-                Vec::new()
-            },
-            pending_branch: None,
-            previous_continues: true,
-            conditional: binding.program.has_conditions(),
-            framed: body.has_conditions() || hook_start.is_some(),
             hook_mode: context.binding_mode,
             hook_mode_active: true,
             availability: binding.availability,
             description: binding.description.clone(),
             replay_reservation: None,
-            hook_start,
             body_succeeded: false,
+            empty_operand: false,
             hook_ready: false,
-            in_hook: false,
             preflight_count,
+            continued: false,
+            step_target: None,
         });
         Ok(self.next_program_intent()?.into_iter().collect())
     }
 
+    /// Starts on what is left of a program whose first steps ran elsewhere.
+    fn continue_program(
+        &mut self,
+        program: &crate::keymap::program::Program,
+        description: std::borrow::Cow<'static, str>,
+    ) -> Result<Option<EditorIntent>, CommandInvocationError> {
+        self.program = Some(ProgramExecution {
+            cursor: ProgramCursor::new(program),
+            count: None,
+            original_count: None,
+            original_register: '"',
+            pending_register: '"',
+            original_register_explicit: false,
+            pending_register_explicit: false,
+            step_register_explicit: false,
+            step_register: None,
+            step_extend: None,
+            step_exclusive: None,
+            hook_mode: None,
+            hook_mode_active: false,
+            availability: BindingAvailability::Implemented,
+            description,
+            replay_reservation: None,
+            body_succeeded: false,
+            empty_operand: false,
+            hook_ready: false,
+            preflight_count: None,
+            continued: true,
+            step_target: None,
+        });
+        self.next_program_intent()
+    }
+
     pub fn resolve_condition(&mut self, value: bool) {
-        if let Some(program) = self.program.as_mut()
-            && let Some((then, otherwise)) = program.pending_branch.take()
-        {
-            program
-                .frames
-                .push((if value { then } else { otherwise }, 0));
+        if let Some(program) = self.program.as_mut() {
+            program.cursor.resolve_condition(value);
         }
     }
 
@@ -768,70 +942,47 @@ impl RunyteGrammar {
         let Some(program) = self.program.as_mut() else {
             return Ok(None);
         };
-        if program.pending_branch.is_some() {
+        if program.cursor.awaits_condition() {
             return Ok(None);
         }
-        if !program.previous_continues {
-            self.program = None;
-            return Ok(None);
-        }
-        let step = if !program.framed {
-            let Some(step) = program.program.steps().get(program.next).cloned() else {
-                self.program = None;
-                return Ok(None);
-            };
-            step
-        } else {
-            loop {
-                if program.frames.len() == 1 && program.hook_start == Some(program.frames[0].1) {
-                    let boundary = program.hook_start.take().unwrap();
-                    if !program.body_succeeded {
+        let (action, options) = loop {
+            match program.cursor.advance() {
+                None => {
+                    self.program = None;
+                    return Ok(None);
+                }
+                Some(Progress::Condition(condition)) => {
+                    return Ok(Some(EditorIntent::EvaluateCondition(condition)));
+                }
+                Some(Progress::Action(action, options)) => break (action, options),
+                Some(Progress::BodyDone) => {
+                    let succeeded = program.body_succeeded && !program.cursor.failed();
+                    if !succeeded {
                         self.carried_count = None;
                         self.carried_register = None;
                     }
-                    if !program.body_succeeded || !program.hook_mode_active {
+                    if !succeeded || !program.hook_mode_active {
+                        let failed = !succeeded && program.hook_mode_active;
+                        self.program = None;
+                        return Ok(
+                            failed.then_some(EditorIntent::Notice(GrammarNotice::BindingNoEffect))
+                        );
+                    }
+                    if !program.cursor.begin_hook() {
                         self.program = None;
                         return Ok(None);
                     }
-                    let hook = crate::keymap::program::Program::from_steps(
-                        program.program.steps()[boundary..].to_vec(),
-                    )
-                    .expect("validated hook");
-                    program.conditional = hook.has_conditions();
-                    program.program = hook.clone();
-                    program.frames = vec![(hook, 0)];
-                    program.next = 0;
                     program.preflight_count = program.count;
                     program.hook_ready = true;
-                    program.in_hook = true;
                 }
-                let Some((body, next)) = program.frames.last_mut() else {
-                    self.program = None;
-                    return Ok(None);
-                };
-                if let Some(step) = body.steps().get(*next).cloned() {
-                    *next += 1;
-                    break step;
-                }
-                program.frames.pop();
             }
         };
-        let (action, options) = match step {
-            crate::keymap::program::Step::If {
-                condition,
-                then,
-                otherwise,
-            } => {
-                program.pending_branch = Some((*then, *otherwise));
-                return Ok(Some(EditorIntent::EvaluateCondition(condition)));
-            }
-            crate::keymap::program::Step::Action(action) => (action, Default::default()),
-            crate::keymap::program::Step::ActionWithOptions { action, options } => {
-                (action, options)
-            }
-        };
-        if options.keep_count {
-            self.carried_count = program.count.take();
+        program.step_target = Some(action.target());
+        // An earlier step of this program may already have kept the count.
+        if options.keep_count
+            && let Some(count) = program.count.take()
+        {
+            self.carried_count = Some(count);
         }
         if options.keep_register {
             self.carried_register = Some((
@@ -839,22 +990,7 @@ impl RunyteGrammar {
                 std::mem::take(&mut program.pending_register_explicit),
             ));
         }
-        self.count = if action
-            .target()
-            .id()
-            .descriptor()
-            .is_some_and(|d| d.policy.count.accepts())
-        {
-            use crate::keymap::program::Prefix;
-            match options.count {
-                Prefix::Consume => program.count.take(),
-                Prefix::Inherit => program.original_count,
-                Prefix::None => None,
-                Prefix::Fixed(n) => Some(n),
-            }
-        } else {
-            None
-        };
+        self.count = step_count(&action, options, &mut program.count, program.original_count);
         use crate::keymap::program::Prefix;
         program.step_register_explicit = match options.register {
             Prefix::Consume => program.pending_register_explicit,
@@ -877,8 +1013,7 @@ impl RunyteGrammar {
                 Prefix::Fixed(register) => (register, false),
             });
         program.step_extend = options.extend;
-        program.previous_continues = action.can_continue();
-        program.next += 1;
+        program.step_exclusive = options.exclusive;
         let availability = program.availability;
         use crate::keymap::actions::Action;
         let intent = match action {
@@ -911,8 +1046,7 @@ impl RunyteGrammar {
             return Ok(GrammarOutput::default());
         }
         let InputEvent::Key(key) = input else {
-            self.carried_count = None;
-            self.carried_register = None;
+            self.drop_prefixes();
             self.pending.clear();
             let InputEvent::Text(text) = input else {
                 unreachable!()
@@ -982,17 +1116,17 @@ impl RunyteGrammar {
                             .then_some((prefix, target)),
                     })
                 } else {
-                    self.carried_count = None;
-                    self.carried_register = None;
+                    self.drop_prefixes();
                     Ok(GrammarOutput::one(EditorIntent::Notice(
                         GrammarNotice::NoBinding(candidate),
                     )))
                 }
             }
             Lookup::NoMatch => {
-                self.carried_count = None;
-                self.carried_register = None;
-                if context.unbound() == crate::keymap::mode_graph::UnboundKeys::Report {
+                self.drop_prefixes();
+                if context.leaves_on_unbound()
+                    || context.unbound() == crate::keymap::mode_graph::UnboundKeys::Report
+                {
                     return Ok(GrammarOutput::one(EditorIntent::Notice(
                         GrammarNotice::NoBinding(candidate),
                     )));
@@ -1027,7 +1161,7 @@ impl RunyteGrammar {
             if context
                 .keymap
                 .ui()
-                .lookup(crate::keymap::ui::Owner::CharacterInput, key)
+                .lookup_unconditional(crate::keymap::ui::Owner::CharacterInput, key)
                 == Some(crate::keymap::ui::Action::Cancel)
             {
                 self.reset();
@@ -1079,20 +1213,22 @@ impl RunyteGrammar {
         let prefix_action = context
             .keymap
             .ui()
-            .lookup(crate::keymap::ui::Owner::GrammarPrefix, key);
+            .lookup_unconditional(crate::keymap::ui::Owner::GrammarPrefix, key);
         if prefix_action == Some(crate::keymap::ui::Action::Cancel) {
-            self.carried_count = None;
-            self.carried_register = None;
+            self.drop_prefixes();
         }
         if prefix_action == Some(crate::keymap::ui::Action::Cancel)
             && (!self.pending.is_empty() || self.count.is_some())
         {
+            let runs = self.pending.is_empty() && context.escape_runs_after_count();
             self.pending.clear();
             self.count = None;
             self.count_keys.clear();
-            return Ok(GrammarOutput::one(EditorIntent::Notice(
-                GrammarNotice::SequenceCancelled,
-            )));
+            if !runs {
+                return Ok(GrammarOutput::one(EditorIntent::Notice(
+                    GrammarNotice::SequenceCancelled,
+                )));
+            }
         }
         if prefix_action == Some(crate::keymap::ui::Action::Back) && !self.pending.is_empty() {
             self.pending.pop();
@@ -1117,7 +1253,7 @@ impl RunyteGrammar {
                 .unwrap_or(0)
                 .saturating_mul(10)
                 .saturating_add(digit)
-                .min(999_999);
+                .min(MAX_COUNT);
             self.count = Some(count);
             self.count_keys.push(key);
             return Ok(GrammarOutput::one(EditorIntent::Notice(
@@ -1129,8 +1265,7 @@ impl RunyteGrammar {
         candidate.push(key);
         match context.lookup(&candidate) {
             Lookup::NoMatch => {
-                self.carried_count = None;
-                self.carried_register = None;
+                self.drop_prefixes();
                 self.pending.clear();
                 self.count = None;
                 self.count_keys.clear();
@@ -1191,9 +1326,9 @@ impl InputGrammar for RunyteGrammar {
         input: InputEvent,
         context: GrammarContext<'_>,
     ) -> Result<GrammarOutput, CommandInvocationError> {
+        self.prefixes_dropped = false;
         if matches!(input, InputEvent::Key(key) if key.code == KeyCode::Escape) {
-            self.carried_count = None;
-            self.carried_register = None;
+            self.drop_prefixes();
         }
 
         if self.awaiting_character.is_some()
@@ -1241,8 +1376,7 @@ impl InputGrammar for RunyteGrammar {
         self.first_operand = None;
         self.awaiting_binding = None;
         self.program = None;
-        self.carried_count = None;
-        self.carried_register = None;
+        self.drop_prefixes();
         self.awaiting_post_action = GrammarPostAction::None;
         self.awaiting_reprocess = None;
     }
@@ -1324,8 +1458,8 @@ mod tests {
     fn character_input_cancellation_uses_effective_actions_and_keeps_operands_structural() {
         for source in [
             "{}",
-            "ui: {character-input: {cancel: [F8]}}",
-            "ui: {character-input: {cancel: []}}",
+            "control-tables: {character-input: {Any-Esc: null, F8: cancel}}",
+            "control-tables: {character-input: {Any-Esc: null}}",
         ] {
             let compiled = crate::keymap::configured::compile(
                 &serde_yaml::from_str(source).unwrap(),
@@ -1364,7 +1498,7 @@ mod tests {
                                 );
                             } else {
                                 let cancelled = source == "{}" && code == KeyCode::Escape
-                                    || source.contains("[F8]")
+                                    || source.contains("F8: cancel")
                                         && key == KeyStroke::plain(KeyCode::Function(8));
                                 assert_eq!(
                                     intent,
@@ -1386,7 +1520,7 @@ mod tests {
             }
         }
         for alias in ["x", "Ctrl-c", "Alt-x", "Meta-x"] {
-            let source = format!("ui: {{character-input: {{cancel: [{alias}]}}}}");
+            let source = format!("control-tables: {{character-input: {{{alias}: cancel}}}}");
             let compiled = crate::keymap::configured::compile(
                 &serde_yaml::from_str(&source).unwrap(),
                 crate::keymap::default_keymap(),

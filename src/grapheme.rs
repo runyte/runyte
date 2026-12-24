@@ -26,14 +26,19 @@ use unicode_width::UnicodeWidthChar;
 /// longest standard emoji, a kiss with two skin tones, has ten.
 pub const MAX_CLUSTER_CHARS: usize = 32;
 
+/// What a carriage return that is not part of a line ending is drawn as.
+pub const RETURN: &str = "^M";
+
 /// Terminal cells one cluster occupies, as the cell buffer measures it. That
 /// is the `unicode-width` string width plus a cell for each halfwidth katakana
 /// sound mark, which terminals draw beside its kana. A single code point
-/// keeps its own width, so control characters stay zero-width as before.
+/// keeps its own width, so control characters are zero-width, except that a
+/// carriage return takes the two cells of [`RETURN`].
 pub fn width(cluster: &str) -> usize {
     let mut characters = cluster.chars();
     match (characters.next(), characters.next()) {
         (None, _) => 0,
+        (Some('\r'), None) => RETURN.len(),
         (Some(character @ ('\u{FF9E}' | '\u{FF9F}')), None) => {
             usize::from(cluster.cell_width()).max(UnicodeWidthChar::width(character).unwrap_or(0))
         }
@@ -198,9 +203,9 @@ pub fn str_next(text: &str, index: usize) -> usize {
 /// Whether `next` belongs to the cluster that `cluster` begins. On return
 /// `cluster` holds `next` as well when it does, and is unchanged otherwise.
 pub(crate) fn extends(cluster: &mut String, next: char) -> bool {
-    // Nothing joins an ASCII character to what precedes it except the line
-    // feed of a CRLF pair, so plain text never pays for segmentation.
-    if next.is_ascii() {
+    // ASCII pairs only join for CRLF. A non-ASCII prefix can join an
+    // ASCII character (Unicode Prepend), so it still needs segmentation.
+    if next.is_ascii() && cluster.is_ascii() {
         if next == '\n' && cluster == "\r" {
             cluster.push(next);
             return true;
@@ -307,8 +312,8 @@ const QUICK_CONTEXT_CHUNKS: usize = 4;
 
 /// A known boundary at or before `offset` from which segmenting reaches it.
 ///
-/// A line start always is one, and so is any ASCII character other than the
-/// line feed of a CRLF pair. The scan back stops at the cluster bound; text
+/// A line start always is one. ASCII candidates are checked too, since a
+/// preceding Unicode Prepend can join them. The scan stops at the cluster bound; text
 /// with no such position that close is split at the bound instead.
 fn window_start(text: RopeSlice<'_>, offset: usize) -> usize {
     let limit = offset.saturating_sub(MAX_CLUSTER_CHARS);
@@ -322,7 +327,8 @@ fn window_start(text: RopeSlice<'_>, offset: usize) -> usize {
         if character == '\n' {
             return position + 1;
         }
-        if character.is_ascii() && character != '\r' {
+        if character.is_ascii() && character != '\r' && quick_boundary(text, position) == Some(true)
+        {
             return position;
         }
     }

@@ -522,6 +522,7 @@ impl App {
         }) {
             self.terminal_action_menu = None;
         }
+        self.drop_stale_list_pending();
     }
 
     pub fn visit_open_destination(&mut self, destination: OpenDestination) -> bool {
@@ -608,7 +609,7 @@ impl App {
                 if self.hidden_buffers_can_close() {
                     actions.push(BufferAction::CloseHidden);
                 }
-                self.buffer_action_menu = Some(super::BufferActionMenu {
+                self.set_buffer_action_menu(super::BufferActionMenu {
                     buffer,
                     actions,
                     selected: 0,

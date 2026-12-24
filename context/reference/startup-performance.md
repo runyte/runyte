@@ -18,7 +18,267 @@ cargo build --release
 benchmarks/run.py
 ```
 
-## 2026-12-04 — Cross-process keymap verification (in progress)
+## 2026-12-18 — 0.6 candidate end-to-end editing readiness
+
+Stock terminal release builds at `v0.5.0` and `5846dcd4` (the merged 0.6
+candidate before its version bump), built separately with
+`contrib/agent cargo build --release --locked -p runyte`, Rust 1.97.1, Linux
+x86-64, AMD Ryzen AI 9 365. Both still report package version 0.5.0; source
+revisions and binary hashes in the samples distinguish them.
+
+The `benchmarks/startup.py` `measure` function drove the eight standard
+fixtures through a 120×40 PTY, using both presets and isolated account,
+configuration, cache, state and runtime paths with LSP disabled. For each
+preset/fixture, one warm-up per binary was discarded, then ten fresh-process
+samples per binary alternated order on each round. The shared agent build
+lock was held throughout; before each fixture, the quiet check observed no
+more than 0.60 busy logical cores. Every one of the 320 measured launches
+showed the inserted leading space, saved the exact whole file, and quit
+successfully. Timing ends at the completed edited frame; save verification
+and quit are outside it. Storage is retained between these launches, so
+verified-keymap markers may be reused after the warm-up.
+
+Readiness in milliseconds, median (min–max):
+
+| Fixture | 0.5 Runyte | Candidate Runyte | 0.5 Vim | Candidate Vim |
+| --- | ---: | ---: | ---: | ---: |
+| `short.txt` | 61.8 (59.8–70.5) | 52.3 (49.1–70.8) | 115.4 (109.8–126.5) | 101.4 (95.2–118.4) |
+| `medium.txt` | 64.8 (59.0–79.1) | 52.2 (47.8–59.7) | 116.1 (111.1–123.6) | 102.7 (95.5–120.0) |
+| `long.txt` | 69.0 (65.4–91.9) | 57.2 (52.5–83.5) | 118.9 (114.3–134.8) | 105.3 (101.6–117.6) |
+| `huge.txt` | 123.9 (121.8–135.7) | 113.7 (109.2–120.9) | 183.1 (171.7–225.6) | 160.0 (158.7–178.1) |
+| `short.lua` | 64.8 (61.5–76.0) | 50.8 (48.3–68.9) | 112.9 (111.1–119.7) | 98.9 (94.9–121.4) |
+| `medium.lua` | 63.2 (59.6–76.1) | 52.4 (47.9–57.5) | 112.6 (109.3–137.7) | 98.9 (94.5–123.0) |
+| `long.lua` | 70.1 (67.8–83.1) | 56.2 (53.7–59.0) | 120.3 (115.8–129.2) | 105.5 (99.1–133.1) |
+| `huge.lua` | 126.5 (122.4–151.9) | 113.4 (110.7–125.5) | 176.0 (170.1–189.8) | 164.7 (158.5–180.0) |
+
+A separate `short.lua` check gave every process fresh private storage,
+including each discarded warm-up, to exercise first-launch verification
+rather than an existing marker. Ten measured launches per binary/preset
+(40 total), with the same edit/save/quit checks, all passed:
+
+| Preset | 0.5 fresh storage | Candidate fresh storage |
+| --- | ---: | ---: |
+| runyte | 64.5 (60.2–71.8) | 52.1 (46.9–73.3) |
+| vim | 633.1 (625.7–641.7) | 400.0 (390.7–439.9) |
+
+Candidate medians were lower in every measured cell, including first-launch
+verification; the ranges overlap in several warm cells. This establishes no
+observed readiness regression for these Linux terminal workloads. It does
+not isolate the cause, establish cold-disk or desktop/macOS/Windows startup,
+or measure whole-file syntax completion, LSP readiness, or physical display
+latency. The separate fresh-storage check is not a cold-disk measurement.
+
+[Raw samples and build identities](../../benchmarks/results/release-0.6-readiness-2026-12-18.json).
+
+## 2026-12-17 — Embedded preset initialization after the key tables redesign
+
+[#329](https://github.com/runyte/runyte/issues/329) reworked the key tables in
+the configuration. The `preset_startup` phase probe (see
+`benchmarks/README.md`, "Embedded preset initialization") was run on the
+integration branch tip (`60eb5a4d`) and on `main` (`c5951b5b`), release
+builds with `startup-timing`, in the same worktree and profile. One discarded
+warm-up per binary, then ten fresh-process samples per binary in alternating
+order (the order flipped each round). No agent build held the lock during
+any round, and a round would have been discarded had one started; none was.
+Linux x86-64 (AMD Ryzen AI 9 365). The one-minute load was 2.7 throughout,
+from other work on the machine, so the figures are noisy.
+
+| Phase | `main` ms | Tip ms |
+| --- | ---: | ---: |
+| Typed YAML parsing | 3.166 (3.012–3.285) | 3.170 (1.636–3.333) |
+| Programs and metadata | 1.009 (0.769–1.049) | 0.814 (0.591–1.138) |
+| Lookup index construction | 5.903 (3.456–6.579) | 3.965 (3.169–6.501) |
+| Total keymap initialization | 10.081 (7.448–10.875) | 8.349 (5.526–10.978) |
+
+Cells are median (min–max). The tip's median total is 1.73 ms (17%) lower, but
+the ranges overlap almost completely and the spread within one binary (up to
+3 ms in the index phase) is as large as the difference. The measurement
+supports only that the tip is not slower than `main` in these phases; it does
+not establish an improvement. It is a component probe: it does not measure
+end-to-end editing readiness (`startup.py`, not rerun), configured-keymap
+loading or the verified-keymap cache.
+
+## 2026-12-12 — less mode-flow work per configuration
+
+[#297](https://github.com/runyte/runyte/issues/297): a mode that inherits all
+of `vim-normal` and stays active after its `after-each` went past the limit of
+2,000,000 analysed states. The limit is the same; the analysis does less:
+
+- A binding is followed again from a state only when the destinations or the
+  temporary modes it read have grown. Before, every growth repeated all the
+  bindings that might read them, and a scrolling motion counted as one.
+- At the last step before an `after-each`, only destinations in the hook's own
+  mode are followed. The others end the key and are already known. They were
+  most of the work in modes with a hook.
+
+| Configuration | States before | States after |
+| --- | ---: | ---: |
+| Vim preset | 884,952 | 375,406 |
+| and a mode with `after-each: [move-right]` | 2,063,662 | 503,851 |
+| and a mode with `after-each: [selection-undo]` | 2,464,361 | 536,817 |
+| and a mode that cuts and returns to Normal | 1,965,776 | 499,552 |
+
+Each added mode has `inherits: vim-normal`. The counts are for the default pane
+keys and no limit. Reachable states and failures are identical to those of the
+uncached analysis, which tests compare.
+
+Release medians in milliseconds, from ten alternating fresh-process rounds of
+`config_reload --verification-baseline`, on Linux x86-64
+(AMD Ryzen AI 9 365), commit `65279e0b` with the fix for #298 as the baseline.
+The one-minute load was 2 to 3:
+
+| Case | First construction before | After | Flow before | After |
+| --- | ---: | ---: | ---: | ---: |
+| `vim-preset` | 649.0 | 377.1 | 566.8 | 294.3 |
+| `vim-defaults-on` | 240.6 | 221.6 | 65.9 | 46.1 |
+| `preview` | 101.6 | 93.3 | 38.1 | 29.7 |
+| `vim-large-mode` | 3061.9 | 469.0 | 2890.8 | 383.1 |
+| `vim-large-operator` | 1377.8 | 465.7 | 1251.8 | 380.1 |
+
+`vim-large-mode` has the `move-right` mode, and `vim-large-operator` the one
+that cuts. Both cases were added to the baseline's benchmark too. The baseline
+rejects `vim-large-mode` after several analyses that reach the limit. Peak memory of the whole run stayed at about 100 MB.
+
+## 2026-12-06 — Cross-process keymap verification: CI duration and rebuild cost
+
+These close the measurements the
+[verified keymap cache plan](../plans/completed/PLAN_VERIFIED_KEYMAP_CACHE.md)
+left open after PR #204 ([#203](https://github.com/runyte/runyte/issues/203)).
+The marker store size was recorded with the 2026-12-04 entry below: 4,186 bytes
+at 64 entries with an 8 KiB read limit, and a process memo of eight entries.
+
+### CI duration
+
+Successful CI runs on pull requests, read from the GitHub Actions API: six
+before PR #204 merged into `dev` (2026-12-04 11:20 UTC, `03a81ec4`) and nine
+after it. Median job wall time in minutes, with the range:
+
+| Job | Before (6 runs) | After (9 runs) |
+| --- | ---: | ---: |
+| Gates (ubuntu-latest) | 30.1 (18.2–34.4) | 24.8 (17.0–29.6) |
+| Gates coverage test step | 27.6 (16.2–31.7) | 22.2 (15.5–27.7) |
+| Tests (macos-latest) | 47.2 (28.9–50.3) | 37.6 (31.0–44.0) |
+| Native Windows | 52.2 (39.0–62.0) | 47.8 (34.5–57.8) |
+| Native Windows test steps | 28.5 (25.6–36.9) | 27.6 (20.5–34.1) |
+
+No job became slower. The decrease is not attributable to the cache: unit tests
+and constructors inject no store, and every editor or persistent-session host
+that a fixture launches gets a fresh temporary cache root, so CI exercises
+cache misses only. The later runs also include the Vim-style preset and its
+tests, and the ranges overlap widely. What the comparison establishes is that
+misses and the build-identity work added no measurable CI cost. Raw samples:
+[CI durations](../../benchmarks/results/verified-keymaps-ci-durations-2026-12-06.json).
+
+### Rebuild after a commit-only change
+
+`build.rs` embeds the Git commit in `RUNYTE_BUILD_ID`, which the runyte library
+reads, so every new commit recompiles the `runyte` crate and relinks the
+binary even when no source changed. Measured with `cargo build --locked --bin
+runyte` in a detached scratch worktree with its own target directory: each
+round times a build with no change, then an empty local commit and the rebuild
+it causes. Linux x86-64, AMD Ryzen AI 9 365 (20 logical CPUs), rustc 1.97.1,
+source `d54789bc`, on a shared machine where another agent ran Cargo builds
+during some rounds.
+
+| Profile | No change | Commit-only rebuild, wall seconds | Median |
+| --- | ---: | --- | ---: |
+| debug | 0.2–0.4 s | 9.0, 9.6, 245.4, 9.6, 11.6 | 9.6 s |
+| release | 0.2–6.8 s | 171.8, 234.3, 316.4, 192.3 | 213.3 s |
+
+Only `runyte` recompiled in every round. The 245 s debug sample waited on
+Cargo's shared package-cache lock while another Cargo ran (its CPU time
+matched the other rounds); the 316 s release sample started at a one-minute
+load of 80. On a quiet start a release rebuild took 172–234 s, close to the
+crate's full release compile: release builds are not incremental and the
+profile links with LTO.
+In development the cost is about ten seconds per commit; a release binary
+rebuilt after each commit pays about three to four minutes. Raw samples:
+[rebuild cost](../../benchmarks/results/verified-keymaps-build-identity-rebuild-2026-12-06.json).
+
+## 2026-12-05 — Vim-style preset
+
+[PR #207](https://github.com/runyte/runyte/pull/207) ships `keys.preset: vim`
+([#182](https://github.com/runyte/runyte/issues/182)). The preset adds its own
+modes for every buffer type, so a configuration that selects it runs mode-flow
+verification, and the verified-keymap marker from PR #204 applies to it as to
+any configured keymap: the first start after a configuration or editor-build
+change verifies in full, and later starts trust the marker. Both harnesses ran
+on Linux x86-64 against commit `10e70d34` with ten alternating rounds after a
+discarded warm-up. The preset has no older binary to compare with, so the
+readiness baseline is the same binary with the default Runyte keys.
+
+First application construction, median milliseconds (`vim-defaults-on`, the
+acceptance fixture, for comparison):
+
+| Profile | Configuration | No store | Miss | Hit | Miss flow |
+| --- | --- | ---: | ---: | ---: | ---: |
+| debug | vim-defaults-on | 2358.962 | 2377.877 | 1873.074 | 494.510 |
+| debug | vim-preset | 5278.877 | 5338.930 | 790.605 | 4530.502 |
+| release | vim-defaults-on | 224.156 | 224.218 | 167.423 | 56.205 |
+| release | vim-preset | 573.663 | 569.898 | 77.206 | 491.210 |
+
+Terminal readiness, median milliseconds, through the decoded-PTY edit-and-save
+contract:
+
+| Profile | Default keys | Preset, miss | Preset, hit |
+| --- | ---: | ---: | ---: |
+| debug | 77.655 | 5558.536 | 893.835 |
+| release | 28.312 | 626.934 | 110.846 |
+
+Flow verification is most of a cold start: about 491 ms of the preset's
+570 ms construction in release, against 56 ms for the acceptance fixture,
+because each specialized buffer type's mode inherits the Vim keys and is
+analysed in both fast-pane variants. It is paid once per configuration and
+editor build; warm starts perform no flow work, and the preset's warm
+construction is faster than the acceptance fixture's. A trusted-preset
+shortcut that would skip the first verification was considered and not
+taken, so that every keymap is verified on the machine that runs it. Hits left
+the marker unchanged. One-minute load stayed between 0.96 and 2.41 across both
+harnesses. The samples are
+[debug construction](../../benchmarks/results/verified-keymaps-vim-preset-debug-2026-12-05.json),
+[release construction](../../benchmarks/results/verified-keymaps-vim-preset-release-2026-12-05.json),
+[debug readiness](../../benchmarks/results/verified-keymap-readiness-vim-preset-debug-2026-12-05.json)
+and [release readiness](../../benchmarks/results/verified-keymap-readiness-vim-preset-release-2026-12-05.json),
+with binary hashes.
+
+### Linux ARM64
+
+The same harnesses ran on a GitHub-hosted `ubuntu-24.04-arm` runner (4 CPUs,
+rustc 1.97.1) through `.github/workflows/keymap-benchmark.yml`, run
+[47510196398](https://github.com/runyte/runyte/actions/runs/47510196398), with
+candidate `fa0529a8` (the same source as `10e70d34` plus these records'
+harness metadata) and `cases=vim-preset`.
+
+First application construction, median milliseconds:
+
+| Profile | Configuration | No store | Miss | Hit | Miss flow |
+| --- | --- | ---: | ---: | ---: | ---: |
+| debug | vim-defaults-on | 7024.529 | 7050.276 | 5726.578 | 1314.952 |
+| debug | vim-preset | 16105.887 | 16113.121 | 2353.842 | 13755.414 |
+| release | vim-defaults-on | 368.865 | 373.080 | 272.033 | 98.651 |
+| release | vim-preset | 970.880 | 976.287 | 126.120 | 847.484 |
+
+Terminal readiness, median milliseconds:
+
+| Profile | Default keys | Preset, miss | Preset, hit |
+| --- | ---: | ---: | ---: |
+| debug | 176.816 | 16873.468 | 2625.671 |
+| release | 37.436 | 1062.581 | 170.063 |
+
+The proportions match the x86-64 host: flow verification is about 87% of the
+preset's cold construction, paid once per configuration and build, and hits
+perform no flow work and leave the marker unchanged. One-minute load stayed
+between 1.05 and 1.64. The samples are
+[debug construction](../../benchmarks/results/verified-keymaps-vim-preset-arm64-debug-2026-12-05.json),
+[release construction](../../benchmarks/results/verified-keymaps-vim-preset-arm64-release-2026-12-05.json),
+[debug readiness](../../benchmarks/results/verified-keymap-readiness-vim-preset-arm64-debug-2026-12-05.json)
+and [release readiness](../../benchmarks/results/verified-keymap-readiness-vim-preset-arm64-release-2026-12-05.json),
+copied unmodified from the run's artifacts, with
+[run provenance](../../benchmarks/results/verified-keymaps-vim-preset-arm64-provenance-2026-12-05.json)
+holding the commits, runner details and binary hashes. Absolute times do not
+compare with the x86-64 host.
+
+## 2026-12-04 — Cross-process keymap verification
 
 [PR #204](https://github.com/runyte/runyte/pull/204) remembers only raw-clean
 flow verification across both fast-pane variants and all intermediate candidates.
@@ -52,9 +312,10 @@ small absolute run variation and do not establish a percentage regression.
 
 This is synchronous construction, not frontend readiness. Debug one-minute
 load averages ranged from 3.48 to 107.03 during sampling, so the results do not
-establish an idle-machine latency bound. ARM samples and the plan's repeated CI
-duration comparison remain pending. The marker file is bounded to 4,186 bytes
-at 64 entries, with an 8 KiB read limit; process memo capacity remains eight.
+establish an idle-machine latency bound. Linux ARM64 samples follow below; the
+plan's repeated CI duration comparison remains pending. The marker file is
+bounded to 4,186 bytes at 64 entries, with an 8 KiB read limit; process memo
+capacity remains eight.
 
 Terminal readiness uses separately built ordinary CLI binaries from baseline
 `3125a4fc` and the candidate implementation, with matching profiles and isolated
@@ -76,6 +337,62 @@ time unchanged. [Debug readiness samples](../../benchmarks/results/verified-keym
 and [release readiness samples](../../benchmarks/results/verified-keymap-readiness-release-2026-12-04.json)
 include binary hashes and load. Debug one-minute load ranged from 1.37 to 1.89;
 these are Linux x86-64 results, not ARM results or a cross-machine guarantee.
+
+### Linux ARM64
+
+The same two harnesses ran on a GitHub-hosted `ubuntu-24.04-arm` runner
+(4 CPUs, rustc 1.97.1) through `.github/workflows/keymap-benchmark.yml`, run
+[47319460156](https://github.com/runyte/runyte/actions/runs/47319460156). The
+workflow built baseline `3125a4fc` and candidate `7b884b5e` (the #204 cache plus
+its harnesses) in separate target directories and finished every build before
+timing. It refuses identical baseline and candidate binaries and a candidate
+without its own commit identity. Two earlier runs are not used. One built both
+trees into one target directory, so the candidate binary was the baseline's and
+the readiness harness failed its marker check; the other was diagnostic. These
+rows measure the cache alone, not any later change on `dev`.
+
+First application construction, median milliseconds:
+
+| Profile | Configuration | No store | Miss | Hit |
+| --- | --- | ---: | ---: | ---: |
+| debug | stock-without-defaults | 3507.652 | 3523.921 | 2051.909 |
+| debug | preview | 2369.004 | 2381.975 | 1457.855 |
+| debug | vim-defaults-off | 3717.227 | 3733.058 | 2198.922 |
+| debug | vim-defaults-on | 2935.545 | 2951.115 | 1376.804 |
+| release | stock-without-defaults | 264.021 | 267.779 | 150.325 |
+| release | preview | 169.858 | 174.216 | 98.353 |
+| release | vim-defaults-off | 272.448 | 277.247 | 152.556 |
+| release | vim-defaults-on | 219.646 | 224.702 | 96.759 |
+
+Hits again performed zero measured flow work in every flow-using case, and
+direct public compilation remained verifying. Median miss overhead was at most
+0.55% in debug and 2.57% in release; the empty configuration stayed near 3.5 ms
+(debug) and 1.1 ms (release) in every column.
+
+Terminal readiness, median milliseconds, baseline and candidate built from their
+own commits:
+
+| Profile | Configuration | Baseline | Miss | Hit |
+| --- | --- | ---: | ---: | ---: |
+| debug | vim-defaults-off | 4122.764 | 4136.931 | 2389.865 |
+| debug | vim-defaults-on | 3338.579 | 3353.610 | 1567.705 |
+| release | vim-defaults-off | 335.671 | 341.952 | 201.244 |
+| release | vim-defaults-on | 281.535 | 287.232 | 144.431 |
+
+The largest median miss increase is 2.02% (release, defaults on), within the
+plan's 5% bound. Warm markers reduce readiness by 42.0% and 53.0% in debug and
+by 40.0% and 48.7% in release. All warm runs leave the marker's modification
+time unchanged. One-minute load stayed between 0.78 and 1.84 across both
+harnesses. The samples are
+[debug construction](../../benchmarks/results/verified-keymaps-arm64-debug-2026-12-04.json),
+[release construction](../../benchmarks/results/verified-keymaps-arm64-release-2026-12-04.json),
+[debug readiness](../../benchmarks/results/verified-keymap-readiness-arm64-debug-2026-12-04.json)
+and [release readiness](../../benchmarks/results/verified-keymap-readiness-arm64-release-2026-12-04.json).
+They are copied unmodified from the run's artifacts. The
+[run provenance](../../benchmarks/results/verified-keymaps-arm64-provenance-2026-12-04.json)
+holds the exact commits, runner details and every binary's SHA-256. A shared
+runner is not an idle machine, and absolute times do not compare with the x86-64
+host above. Compare columns within one table only.
 
 ## 2026-12-03 — In-process configured-keymap memo
 

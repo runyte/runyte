@@ -222,9 +222,9 @@ fn selection_history_groups_autoscroll_and_keyboard_cancelled_drag() {
 #[test]
 fn remapped_selection_retains_button_anchor_autoscroll_and_cancelled_tails() {
     let mut app = document(&"abcdef\n".repeat(40), false);
-    let section =
-        serde_yaml::from_str("pointer: {select: [MiddleDrag], extend: [Ctrl-MiddleDrag]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {text: {Any-LeftDrag: null, Any-Shift-LeftDrag: null, MiddleDrag: select, Ctrl-MiddleDrag: extend}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     pointer(&mut app, PointerEventKind::Down(PointerButton::Left), 3);
@@ -250,8 +250,9 @@ fn remapped_extend_and_wheel_actions_match_default_semantics() {
     let text = "abcdef\n".repeat(40);
     let mut baseline = document(&text, false);
     let mut remapped = document(&text, false);
-    let section = serde_yaml::from_str("pointer: {select: [MiddleDrag], extend: [Ctrl-MiddleDrag], scroll-up: [WheelDown], scroll-down: [WheelUp]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {text: {Any-LeftDrag: null, Any-Shift-LeftDrag: null, MiddleDrag: select, Ctrl-MiddleDrag: extend, Any-WheelUp: null, Any-WheelDown: null, WheelDown: scroll-up, WheelUp: scroll-down}}",
+    );
     assert!(compiled.errors.is_empty());
     remapped.set_keymap(compiled.keymap);
     for (app, button, modifiers, wheel) in [
@@ -306,4 +307,57 @@ fn remapped_extend_and_wheel_actions_match_default_semantics() {
     assert_eq!(baseline.active().selection, remapped.active().selection);
     assert_eq!(baseline.mode, remapped.mode);
     assert_eq!(baseline.active().scroll_row, remapped.active().scroll_row);
+}
+
+/// A drag keeps what it started with: the action and owner chosen at the
+/// button-down. Holding Shift during a selecting drag does not make it
+/// extend, and reloading the gestures does not stop it.
+#[test]
+fn a_drag_keeps_the_action_it_started_with() {
+    let text = (0..10).map(|n| format!("line {n}\n")).collect::<String>();
+    let mut app = document(&text, false);
+    let with = |app: &mut App, kind: PointerEventKind, row: u16, modifiers: Modifiers| {
+        let view = app.prepare_view(geometry());
+        let column = view.pane(app.active_pane).unwrap().body.x + 2;
+        app.handle_pointer(
+            PointerEvent {
+                kind,
+                column,
+                row,
+                modifiers,
+            },
+            &view,
+        )
+        .unwrap();
+    };
+    with(
+        &mut app,
+        PointerEventKind::Down(PointerButton::Left),
+        3,
+        Modifiers::NONE,
+    );
+    let anchor = app.active().selection.primary().anchor;
+    assert_ne!(anchor, 0);
+    // The gestures change under the drag: the selecting drag is gone.
+    let result = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {text: {Any-LeftDrag: null, Any-Shift-LeftDrag: null}}",
+    );
+    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    app.set_keymap(result.keymap);
+    with(
+        &mut app,
+        PointerEventKind::Drag(PointerButton::Left),
+        5,
+        Modifiers::SHIFT,
+    );
+    let selection = app.active().selection.primary();
+    assert_eq!(selection.anchor, anchor, "still the drag that selects");
+    assert!(selection.head > anchor, "{selection:?}");
+    with(
+        &mut app,
+        PointerEventKind::Up(PointerButton::Left),
+        5,
+        Modifiers::SHIFT,
+    );
+    assert!(app.pointer_drag.is_none());
 }

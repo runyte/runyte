@@ -106,7 +106,7 @@ not a same-account process sandbox or terminal-output redaction.
 
 [`runyte mcp`](../../docs/mcp.md) adapts MCP over stdio to this same context
 transport. An external client starts the adapter; the adapter connects to
-granted hosts and gains no additional authority. Its thirteen-tool catalog is
+granted hosts and gains no additional authority. Its twelve-tool catalog is
 distinct from the fuller context operation catalog. The agent channel
 (`agent_channel`, feature `runyte.context.channel.v1`) lets readers of one host
 exchange messages; the host verifies a participant's terminal from the
@@ -231,6 +231,45 @@ and one fixed origin spelling (at most 64 bytes); mismatches are ignored;
 host launchers clear inherited values and pass their captured origin. It is
 read only by a dedicated detached host and is stripped from terminal child
 environments. Matching protocol versions are required.
+
+Private protocol version 103 adds an optional `attachment` to `Health`: the
+interactive attachment's connection id, whether it is a window, and for a window
+whether it has confirmed a frame with `FrameDrawn`. The host accepts a
+confirmation only for a frame it sent to that attachment; attaching again
+starts over, and detaching removes the value. Roles are unchanged: any client
+may ask for `Health`, and only the interactive one may confirm a frame. The
+value carries no path, mode or text, and no frame number, which would tell
+anyone polling how active the session is. `runyte --session-list --json` is the
+public form; its fields are documented in the user guide, and the wire behind
+it stays private.
+
+Private protocol version 104 moves the choice of what a media key does from the
+window to the host. Each `MediaAction` carries an increasing `revision`, and the
+interactive-only `MediaView` reports what one media pane shows: its page, zoom,
+actual-size zoom and whether anything is selected, with the last revision that
+state includes. The host accepts a report only if it includes the latest request
+made for that pane and path; until then it uses its own prediction. A page is
+1–10,000, and zooms are finite and within 0.000001–1,000,000. The state is read
+when a key is dispatched and never drawn, so a report publishes no frame. The
+window sends changed reports before the input that follows them. Every
+attachment starts from fitted, unselected pages. `MediaBack` and the `MoveUp`,
+`MoveDown` and `Back` actions are gone; `ClearSelection` is new.
+
+Private protocol version 105 lets `EditorDamage` carry an edit. Besides the
+changed rows and status, it holds the active buffer's revision, a pane's title
+when that changed, and every overlay when any of them changed. It still applies
+only to the exact frame it names. A change to the active buffer, mode, layout,
+viewport, window shortcuts, a terminal, media or preview pane, or more than half
+of the rows is sent as a complete frame, as is anything replacing an undelivered
+one. An input acknowledgment can overtake an older update; the client ignores an
+update no newer than the frame it shows.
+
+Private protocol version 106 carries `editor.native_cursor`, a live host
+setting, in the editor snapshot. While it is on, the row holding the primary
+caret also names what the caret's cell shows without it, so a terminal client
+can leave the caret out and show its own cursor there. That value travels with
+the row in complete frames and in editor damage; a change of the setting takes a
+complete frame. A desktop window ignores both.
 
 ## Choosing a tier
 

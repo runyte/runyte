@@ -8,26 +8,24 @@ use runyte::{
 use std::fs;
 
 #[test]
-fn provenance_tracks_flow_quoted_keys_fragments_aliases_and_rollback() {
+fn provenance_tracks_flow_quoted_keys_aliases_and_rollback() {
     let root = TestRuntimeRoot::new("discovery-sources").unwrap();
     let main = root.path().join("config.yaml");
-    fs::write(&main, "keys:\n  leader: Ctrl-x\n  bind:\n    normal: {F6: yank, F7: select-all}\n    directory: {F6: directory-open-parent}\n").unwrap();
-    fs::create_dir(root.path().join("keybinds.d")).unwrap();
-    let fragment = root.path().join("keybinds.d/last.yaml");
-    fs::write(&fragment, "# later\nbind:\n  normal:\n    'F6': [select-all, yank]\n    F8: &action yank\n    F9: *action\n    F10: not-an-action\n").unwrap();
+    fs::write(&main, "keys:\n  variables:\n    Leader: Ctrl-x\nkey-tables:\n  text-normal:\n    bind:\n      'F6': [select-all, yank]\n      F7: select-all\n      F8: &action yank\n      F9: *action\n      F10: not-an-action\n  directory-normal: {bind: {F6: directory-open-parent}}\n").unwrap();
     let (config, _) = Config::load(Some(&main)).unwrap();
-    for (path, file, line) in [
-        (vec!["bind", "normal", "F6"], &fragment, 4),
-        (vec!["bind", "normal", "F7"], &main, 4),
-        (vec!["bind", "normal", "F9"], &fragment, 6),
-        (vec!["bind", "directory", "F6"], &main, 5),
+    for (path, line) in [
+        (vec!["variables", "Leader"], 3),
+        (vec!["bind", "text-normal", "F6"], 7),
+        (vec!["bind", "text-normal", "F7"], 8),
+        (vec!["bind", "text-normal", "F9"], 10),
+        (vec!["bind", "directory-normal", "F6"], 12),
     ] {
         let path = path.into_iter().map(str::to_owned).collect::<Vec<_>>();
         let location = config.key_sources.location(&path).unwrap();
-        assert_eq!(&location.file, file);
+        assert_eq!(location.file, main);
         assert_eq!(location.line, Some(line), "{path:?}");
     }
-    let compiled = configured::compile(config.keys.as_ref().unwrap(), default_keymap());
+    let compiled = configured::compile_configuration(&config, default_keymap());
     assert!(compiled.errors.iter().any(|e| e.contains("F10")));
     let Lookup::Exact(binding) = compiled
         .keymap
@@ -35,7 +33,10 @@ fn provenance_tracks_flow_quoted_keys_fragments_aliases_and_rollback() {
     else {
         panic!()
     };
-    assert_eq!(binding.source_paths, vec![vec!["bind", "normal", "F6"]]);
+    assert_eq!(
+        binding.source_paths,
+        vec![vec!["bind", "text-normal", "F6"]]
+    );
     assert!(matches!(
         compiled
             .keymap
@@ -48,35 +49,35 @@ fn provenance_tracks_flow_quoted_keys_fragments_aliases_and_rollback() {
     else {
         panic!()
     };
-    assert!(moved.source_paths.contains(&vec!["leader".into()]));
+    assert_eq!(moved.source_paths, [["variables", "Leader"]]);
 }
 
 #[test]
 fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
     for (source, scope, key) in [
         (
-            "bind: {normal: {F6: {steps: [{action: select-all}, {action: help, arg: key-actions}], description: Read help}}}",
+            "key-tables: {text-normal: {bind: {F6: {steps: [{action: select-all}, {action: help, arg: key-actions}], description: Read help}}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "bind: {normal: {F6: [select-all, yank]}}",
+            "key-tables: {text-normal: {bind: {F6: [select-all, yank]}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "bind: {normal: {F6: {action: help, arg: key-actions}}}",
+            "key-tables: {text-normal: {bind: {F6: {action: help, arg: key-actions}}}}",
             BindingScope::Global,
             "F6",
         ),
         (
-            "bind:\n  directory:\n    F6: directory-open-parent\n",
+            "key-tables:\n  directory-normal:\n    bind:\n      F6: directory-open-parent\n",
             BindingScope::Directory,
             "F6",
         ),
     ] {
-        let section = serde_yaml::from_str(source).unwrap();
-        let compiled = configured::compile(&section, default_keymap());
+        let section: Config = serde_yaml::from_str(source).unwrap();
+        let compiled = configured::compile_configuration(&section, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let sequence = KeySequence::parse(key).unwrap();
         let Lookup::Exact(binding) = compiled.keymap.lookup_in(Mode::Normal, scope, &sequence)
@@ -87,8 +88,10 @@ fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
             .unwrap();
         assert!(!yaml.contains("command:"), "{yaml}");
         assert!(!yaml.contains("argument:"), "{yaml}");
-        let document: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
-        let rebuilt = configured::compile(&document["keys"], default_keymap());
+        // A copy is written in tables, whatever the source.
+        assert!(yaml.starts_with("key-tables:\n"), "{yaml}");
+        let document: Config = serde_yaml::from_str(&yaml).unwrap();
+        let rebuilt = configured::compile_configuration(&document, default_keymap());
         assert!(rebuilt.errors.is_empty(), "{:?}", rebuilt.errors);
         let Lookup::Exact(copy) = rebuilt.keymap.lookup_in(Mode::Normal, scope, &sequence) else {
             panic!()
@@ -100,11 +103,12 @@ fn copied_yaml_preserves_order_arguments_descriptions_and_scope() {
 }
 
 #[test]
-fn rejected_scoped_overrides_and_rebinds_never_claim_builtin_provenance() {
-    let section =
-        serde_yaml::from_str("rebind:\n  w: d\nbind:\n  directory:\n    F6: not-an-action\n")
-            .unwrap();
-    let compiled = configured::compile(&section, default_keymap());
+fn rejected_scoped_overrides_and_variables_never_claim_builtin_provenance() {
+    let section = serde_yaml::from_str(
+        "keys:\n  variables:\n    Leader: w\nkey-tables:\n  directory-normal:\n    bind:\n      F6: not-an-action\n",
+    )
+    .unwrap();
+    let compiled = configured::compile_configuration(&section, default_keymap());
     assert!(!compiled.errors.is_empty());
     let Lookup::Exact(binding) = compiled
         .keymap
@@ -132,10 +136,10 @@ fn generated_guide_contracts_match_the_shared_renderer() {
 fn composed_keys_are_listed_for_every_member_without_claiming_plain_binding() {
     use runyte::command::{CommandId, EditorCommand};
     let section = serde_yaml::from_str(
-        "bind: {normal: {F6: [select-all, yank], F7: {action: help, arg: key-actions}}}",
+        "key-tables: {text-normal: {bind: {F6: [select-all, yank], F7: {action: help, arg: key-actions}}}}",
     )
     .unwrap();
-    let compiled = configured::compile(&section, default_keymap());
+    let compiled = configured::compile_configuration(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     for command in [EditorCommand::SelectAll, EditorCommand::Yank] {
         let id = CommandId::Editor(command);
@@ -231,7 +235,7 @@ fn discovery_defaults_follow_the_help_prefix_and_leader_remapping() {
             .iter()
             .any(|ns| ns.sequence == help && ns.description == "Help")
     );
-    let section = serde_yaml::from_str("leader: Ctrl-x").unwrap();
+    let section = serde_yaml::from_str("variables: {Leader: Ctrl-x}").unwrap();
     let compiled = configured::compile(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     assert!(matches!(
@@ -302,6 +306,11 @@ fn discovery_explains_effect_and_argument_continuation() {
             C::RenameTerminal,
             "last unless an argument supplies the prompt input",
         ),
+        (
+            C::Search,
+            "can be followed by another action, which waits for the prompt",
+        ),
+        (C::GlobalSearch, "must be the last action"),
         (C::ReplayDefaultMacro, "must be the last action"),
     ] {
         let details = discovery::details(
@@ -316,10 +325,11 @@ fn discovery_explains_effect_and_argument_continuation() {
 
 #[test]
 fn literal_controls_stay_visible_in_discovery_and_round_trip_in_copy() {
-    let section =
-        serde_yaml::from_str(r#"bind: {normal: {F6: {action: insert-text, arg: "λ\n\t"}}}"#)
-            .unwrap();
-    let compiled = configured::compile(&section, default_keymap());
+    let section: Config = serde_yaml::from_str(
+        r#"key-tables: {text-normal: {bind: {F6: {action: insert-text, arg: "λ\n\t"}}}}"#,
+    )
+    .unwrap();
+    let compiled = configured::compile_configuration(&section, default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let Lookup::Exact(binding) = compiled
         .keymap
@@ -331,8 +341,8 @@ fn literal_controls_stay_visible_in_discovery_and_round_trip_in_copy() {
     assert!(steps.contains(r"λ\n\t"), "{steps}");
     let copied =
         discovery::binding_yaml(binding, Mode::Normal, Some(&section), &compiled.keymap).unwrap();
-    let document: serde_yaml::Value = serde_yaml::from_str(&copied).unwrap();
-    let rebuilt = configured::compile(&document["keys"], default_keymap());
+    let document: Config = serde_yaml::from_str(&copied).unwrap();
+    let rebuilt = configured::compile_configuration(&document, default_keymap());
     assert!(rebuilt.errors.is_empty(), "{:?}", rebuilt.errors);
     let Lookup::Exact(copy) = rebuilt
         .keymap

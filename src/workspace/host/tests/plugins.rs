@@ -663,6 +663,8 @@ mod configuration_reload;
 mod manager;
 #[path = "plugin_manager_review.rs"]
 mod manager_review;
+#[path = "plugin_table_commands.rs"]
+mod table_commands;
 
 #[test]
 fn asynchronous_plugin_completion_updates_only_its_own_action_echo() {

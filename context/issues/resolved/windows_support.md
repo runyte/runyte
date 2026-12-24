@@ -96,9 +96,9 @@ Known limitation: Windows support is close to full rather than full parity.
 The following are not available on Windows:
 
 - Recent-root and worktree shortcuts in the session manager's directory
-  chooser. Tracked in `context/issues/windows_directory_chooser_shortcuts.md`.
+  chooser. Tracked in [#214](https://github.com/runyte/runyte/issues/214).
 - `:session-stop` and `--session-stop` without a workspace. Tracked in
-  `context/issues/windows_session_stop_without_selector.md`.
+  [#215](https://github.com/runyte/runyte/issues/215).
 - Git and language servers installed as `.cmd`, `.bat` or `.ps1` wrappers.
 - Working directories whose ordinary spelling is 260 UTF-16 units or longer.
 - UNC working directories for `cmd.exe` terminals.

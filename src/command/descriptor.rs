@@ -8,6 +8,7 @@
 
 mod classification;
 mod editor;
+mod hints;
 mod views;
 
 use super::{
@@ -113,7 +114,7 @@ pub enum BufferMutation {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ActionPolicy {
-    /// Only `keys.bind` admission. Empty for scope-only/internal actions.
+    /// Only admission under `bind` in a table. Empty for scope-only/internal actions.
     /// Never combine this with the views as a Cartesian admission table.
     pub global_binding_modes: &'static [Mode],
     /// Possible semantic effects across supported views, including bundled
@@ -204,6 +205,9 @@ impl ActionDescriptor {
     /// Continue only when no input owner or deferred work remains. Supplying
     /// prompt input removes that prompt, never independent background work.
     pub fn can_continue(self, parameters: &super::InvocationParameters) -> bool {
+        if self.continues_by_outcome() {
+            return true;
+        }
         let supplies_prompt = matches!(self.id, CommandId::Editor(command)
             if command.supplied_argument().is_some_and(|arg| arg.replaces_prompt()))
             && matches!(
@@ -220,9 +224,44 @@ impl ActionDescriptor {
             });
         !self.policy.effects.iter().any(|effect| match effect {
             ActionEffect::Background => true,
-            ActionEffect::Prompt => !supplies_prompt,
+            ActionEffect::Prompt => !supplies_prompt && !self.resumable_prompt(),
             _ => false,
         })
+    }
+
+    /// What these actions of a list or a merge review do depends on the
+    /// selected row. A binding goes on after them unless they begin something,
+    /// or something else then reads the keys.
+    fn continues_by_outcome(self) -> bool {
+        matches!(
+            self.id,
+            CommandId::Editor(
+                EditorCommand::ListAccept
+                    | EditorCommand::ListOpenActions
+                    | EditorCommand::ListCloseTarget
+                    | EditorCommand::MergeReviewEnter
+            )
+        )
+    }
+
+    /// Accepting one of these prompts resumes the program that opened it, with
+    /// the typed text as the step's argument. Other prompts end the program.
+    pub fn resumable_prompt(self) -> bool {
+        matches!(
+            self.id,
+            CommandId::Editor(
+                EditorCommand::SearchCursorForward
+                    | EditorCommand::SearchCursorBackward
+                    | EditorCommand::Search
+                    | EditorCommand::SearchRegex
+                    | EditorCommand::KeepMatchingSelections
+                    | EditorCommand::RemoveMatchingSelections
+                    | EditorCommand::JoinSelections
+                    | EditorCommand::TerminalSearch
+                    | EditorCommand::TerminalSearchRegex
+                    | EditorCommand::DirectoryTreeSearch
+            )
+        )
     }
 
     pub fn argument(self) -> Option<ActionArgument> {
@@ -251,7 +290,7 @@ impl ActionDescriptor {
         let target = match self.id {
             CommandId::Editor(c) => BindingTarget::Editor(c),
             CommandId::Colon(c) => BindingTarget::Colon(c),
-            CommandId::Plugin(_) => return None,
+            CommandId::Plugin(_) | CommandId::PluginName(_) => return None,
         };
         admission::admits(scope, target).then(|| {
             self.view_overrides
@@ -266,7 +305,48 @@ impl ActionDescriptor {
     }
 }
 
+/// Semantic motion direction, independent of a selection's orientation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MotionDirection {
+    Forward,
+    Backward,
+    LastFind,
+    ReverseLastFind,
+}
+
 impl EditorCommand {
+    pub const fn motion_direction(self) -> Option<MotionDirection> {
+        use MotionDirection::*;
+        match self {
+            Self::FindNextChar
+            | Self::FindTillNextChar
+            | Self::FindNextCharOnLine
+            | Self::FindTillNextCharOnLine => Some(Forward),
+            Self::FindPreviousChar
+            | Self::FindTillPreviousChar
+            | Self::FindPreviousCharOnLine
+            | Self::FindTillPreviousCharOnLine => Some(Backward),
+            Self::RepeatFind => Some(LastFind),
+            Self::RepeatFindReverse => Some(ReverseLastFind),
+            _ => None,
+        }
+    }
+
+    /// Whether an exclusive step of this motion that cannot move is an empty
+    /// operand rather than a no-op, so an operator still runs on it: Vim's
+    /// `ch` at a row's first column enters Insert mode. Vim cancels the
+    /// operator for the motions not listed, such as `b`.
+    pub(crate) const fn takes_empty_operand(self) -> bool {
+        matches!(
+            self,
+            Self::MoveLeftOnLine
+                | Self::MoveRightOnLine
+                | Self::MoveLineStart
+                | Self::MoveFirstNonWhitespace
+                | Self::MoveFirstNonBlank
+        )
+    }
+
     pub const fn action_policy(self) -> ActionPolicy {
         editor::editor_policy(self)
     }
@@ -288,13 +368,23 @@ impl EditorCommand {
             uses_register: matches!(
                 self,
                 EditorCommand::RepeatLastChange
+                    | EditorCommand::RepeatLastChangeCommand
                     | EditorCommand::Yank
                     | EditorCommand::YankLine
+                    | EditorCommand::YankLines
+                    | EditorCommand::CutCharacters
+                    | EditorCommand::CutCharactersForChange
                     | EditorCommand::CutSelection
                     | EditorCommand::CutSelectionForChange
+                    | EditorCommand::CutSelectionOrLinesForChange
+                    | EditorCommand::BlockCut
+                    | EditorCommand::BlockChange
+                    | EditorCommand::BlockYank
+                    | EditorCommand::BlockPut
                     | EditorCommand::PasteAfter
                     | EditorCommand::PasteBefore
                     | EditorCommand::PasteAfterOrReplace
+                    | EditorCommand::PasteBeforeOrReplace
                     | EditorCommand::ReplaceWithRegister
                     | EditorCommand::DirectoryPaste
                     | EditorCommand::TerminalPaste
@@ -322,15 +412,32 @@ impl EditorCommand {
                     | EditorCommand::MoveDown
                     | EditorCommand::MoveLineStart
                     | EditorCommand::MoveLineEnd
+                    | EditorCommand::MoveLineEndDown
                     | EditorCommand::MoveFirstNonWhitespace
+                    | EditorCommand::MoveFirstNonBlank
+                    | EditorCommand::GotoCountedLine
+                    | EditorCommand::MoveFirstNonBlankDown
                     | EditorCommand::MoveFileStart
+                    | EditorCommand::MoveLastLine
                     | EditorCommand::MoveFileEnd
                     | EditorCommand::MoveWordForward
                     | EditorCommand::MoveWordBackward
                     | EditorCommand::MoveWordEnd
+                    | EditorCommand::MoveWordEndBackward
+                    | EditorCommand::MoveLongWordEndBackward
                     | EditorCommand::MoveLongWordForward
                     | EditorCommand::MoveLongWordBackward
                     | EditorCommand::MoveLongWordEnd
+                    | EditorCommand::MoveLeftOnLine
+                    | EditorCommand::MoveRightOnLine
+                    | EditorCommand::MoveWordOrEmptyRowForward
+                    | EditorCommand::MoveWordOrEmptyRowBackward
+                    | EditorCommand::MoveLongWordOrEmptyRowForward
+                    | EditorCommand::MoveLongWordOrEmptyRowBackward
+                    | EditorCommand::MoveWordEndForward
+                    | EditorCommand::MoveLongWordEndForward
+                    | EditorCommand::GotoNextParagraphBoundary
+                    | EditorCommand::GotoPreviousParagraphBoundary
                     | EditorCommand::GotoNextParagraph
                     | EditorCommand::GotoPreviousParagraph
                     | EditorCommand::PageUp
@@ -340,11 +447,24 @@ impl EditorCommand {
                     | EditorCommand::GotoWindowTop
                     | EditorCommand::GotoWindowCenter
                     | EditorCommand::GotoWindowBottom
+                    | EditorCommand::FindNextCharOnLine
+                    | EditorCommand::FindPreviousCharOnLine
+                    | EditorCommand::FindTillNextCharOnLine
+                    | EditorCommand::FindTillPreviousCharOnLine
+                    | EditorCommand::SearchCursorForward
+                    | EditorCommand::SearchCursorBackward
+                    | EditorCommand::SearchCursorWordForward
+                    | EditorCommand::SearchCursorWordBackward
+                    | EditorCommand::SearchCursorRepeat
+                    | EditorCommand::SearchCursorReverse
+                    | EditorCommand::RepeatFind
+                    | EditorCommand::RepeatFindReverse
                     | EditorCommand::FindNextChar
                     | EditorCommand::FindPreviousChar
                     | EditorCommand::FindTillNextChar
                     | EditorCommand::FindTillPreviousChar
                     | EditorCommand::MatchBracket
+                    | EditorCommand::MatchPair
             ),
             palette: palette(id),
             palette_context: id.context(),

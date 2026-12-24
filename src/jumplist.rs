@@ -22,6 +22,16 @@ pub enum SelectionSemantics {
     #[default]
     Runyte,
     HalfOpen,
+    /// A motion-produced half-open range; the next ordinary motion restores
+    /// inclusive selection semantics. Unlike pointer and syntax provenance,
+    /// exclusivity belongs to that motion rather than subsequent extensions.
+    ExclusiveMotion,
+}
+
+impl SelectionSemantics {
+    pub(crate) fn is_half_open(self) -> bool {
+        matches!(self, Self::HalfOpen | Self::ExclusiveMotion)
+    }
 }
 
 /// How many positions a pane remembers. Helix uses 30; the cost here is one

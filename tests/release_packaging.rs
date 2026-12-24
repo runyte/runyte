@@ -82,7 +82,9 @@ fn published_crate_contains_the_runtime_inputs_and_not_repository_context() {
         "README.md",
         "THIRD_PARTY_NOTICES.md",
         "config.example.yaml",
-        "logo/ascii/logo.txt",
+        "resources/logo/ascii/logo.txt",
+        "resources/key-tables/presets/runyte.yaml",
+        "resources/key-tables/presets/vim.yaml",
     ] {
         assert!(files.contains(required), "crate omits {required}");
     }

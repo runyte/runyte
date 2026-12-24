@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::workspace::accept::{Accept, Acceptor};
+
 use super::{CONNECTIONS, Event, FRAME_BYTES, Lease, NEXT_CONNECTION, revoked};
 use std::{
     path::PathBuf,
@@ -23,13 +25,21 @@ impl Server {
         use std::os::unix::fs::PermissionsExt;
         let listener = UnixListener::bind(&socket)?;
         std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
+        Ok(Self::serve(socket, listener, events))
+    }
+
+    pub(super) fn serve(
+        socket: PathBuf,
+        listener: impl Accept + Send + Sync + 'static,
+        events: mpsc::Sender<Event>,
+    ) -> Self {
         let task = tokio::spawn(async move {
             let permits = Arc::new(Semaphore::new(CONNECTIONS));
             let mut peers = tokio::task::JoinSet::new();
+            let mut acceptor = Acceptor::new("context access");
             loop {
                 tokio::select! {
-                    accepted = listener.accept() => {
-                        let Ok((stream, _)) = accepted else { break; };
+                    stream = acceptor.accept(&listener) => {
                         let Ok(permit) = permits.clone().try_acquire_owned() else { continue; };
                         // SAFETY: geteuid has no preconditions.
                         let Ok(credentials) = stream.peer_cred() else { continue; };
@@ -47,7 +57,7 @@ impl Server {
                 }
             }
         });
-        Ok(Self { task, socket })
+        Self { task, socket }
     }
 }
 

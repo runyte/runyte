@@ -4,12 +4,12 @@
 
 use super::mode_graph::{EditingRole, ModeGraph, ModeId};
 use super::{
-    Binding, BindingAvailability, BindingNamespace, BindingScope, BindingTarget, Key, KeySequence,
+    Binding, BindingAvailability, BindingNamespace, BindingScope, BindingTarget, KeySequence,
     Keymap, validate,
 };
 use crate::command::{self, CommandId, CommandInvocation, EditorCommand, Mode};
 use crate::input::KeyCode;
-use serde_yaml::{Mapping, Value};
+use serde_yaml::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Bound the work and storage of configured assignments across all mode files.
@@ -79,6 +79,7 @@ impl Action {
                 CommandId::Editor(command) => BindingTarget::Editor(command),
                 CommandId::Colon(command) => BindingTarget::Colon(command),
                 CommandId::Plugin(id) => BindingTarget::Plugin(id),
+                CommandId::PluginName(name) => BindingTarget::PluginName(name),
             },
         }
     }
@@ -151,6 +152,42 @@ pub(super) fn resolve_action(
     bypass_global_admission: bool,
 ) -> Result<(Action, String), String> {
     super::step::validate_action(name, argument).map_err(str::to_owned)?;
+    if let Some(plugin) = command::PluginCommandName::parse_action(name) {
+        let plugin = plugin?;
+        if !bypass_global_admission && !matches!(mode, Mode::Normal | Mode::Select) {
+            return Err(command::PluginCommandName::refused_in(
+                name,
+                &format!("{} mode", mode_name(mode)),
+            )
+            .expect("a plugin command's name"));
+        }
+        // Looked up when the key is pressed: the plugin need not run now.
+        let action = match argument {
+            None => Action::Target(BindingTarget::PluginName(plugin)),
+            Some(argument) => Action::Invocation(
+                CommandInvocation::from_parts(
+                    CommandId::PluginName(plugin),
+                    command::InvocationParameters::OptionalText(Some(argument.into())),
+                    command::CommandExecutionContext::default(),
+                )
+                .map_err(|error| error.to_string())?,
+            ),
+        };
+        let label = match argument {
+            Some(argument) => format!("{name} {argument}"),
+            None => name.to_owned(),
+        };
+        return Ok((action, label));
+    }
+    // A palette spelling of a built-in command: the binding names it bare.
+    if let Some(rest) = name.strip_prefix(':')
+        && (EditorCommand::ALL
+            .iter()
+            .any(|command| command.metadata().name == rest)
+            || command::resolve_command(rest).is_some())
+    {
+        return Err(format!("write {rest:?} without the colon"));
+    }
     let editor = EditorCommand::ALL
         .iter()
         .copied()
@@ -208,8 +245,11 @@ pub(super) fn resolve_action(
                 command::parse_named_command(spec.name, Some(argument))
                     .map_err(|error| error.to_string())?,
             )
-        } else if command == EditorCommand::InsertText {
-            return Err("insert-text requires action/arg".into());
+        } else if matches!(
+            command,
+            EditorCommand::InsertText | EditorCommand::InsertCounted
+        ) {
+            return Err(format!("{} requires action/arg", command.metadata().name));
         } else {
             Action::Editor(command)
         }
@@ -248,10 +288,14 @@ pub(super) fn resolve_action(
 pub(super) struct Rule {
     pub mode: Mode,
     pub sequence: KeySequence,
+    /// The keys as written, when they use a variable.
+    pub authored: Option<super::variables::Authored>,
     pub source: String,
     pub program: super::program::Program,
     pub macro_binding: Option<super::macros::Binding>,
     pub description: String,
+    /// The `when:` member: the condition the entry holds under.
+    pub when: Option<super::program::EntryCondition>,
 }
 
 /// Keeps each namespace only in the modes where some binding still continues
@@ -309,67 +353,11 @@ fn drop_stale_aliases(bindings: &mut [Binding]) -> Vec<Binding> {
             if !valid {
                 binding.alias = None;
                 binding.alias_modes = None;
+                binding.alias_authored = None;
             }
         }
     }
     snapshot
-}
-
-/// Insert and Replace keys a terminal already answers to with its own
-/// bindings. Anything else replaced in those modes keeps its built-in meaning
-/// inside terminals, through [`terminal_copies`], since a binding `bind`
-/// assigns is not visible there.
-fn terminal_keys(bindings: &[Binding]) -> HashSet<(Mode, KeySequence)> {
-    bindings
-        .iter()
-        .filter(|binding| binding.scope == BindingScope::Terminal)
-        .flat_map(|binding| {
-            binding
-                .modes
-                .iter()
-                .map(move |&mode| (mode, binding.sequence.clone()))
-        })
-        .collect()
-}
-
-/// Terminal-scoped copies of a global `binding` removed in `modes`, for the
-/// Insert and Replace ones a terminal has no binding of its own for.
-fn terminal_copies(
-    binding: &Binding,
-    modes: &[Mode],
-    terminal_keys: &HashSet<(Mode, KeySequence)>,
-) -> Vec<Binding> {
-    modes
-        .iter()
-        .filter(|&&mode| {
-            matches!(mode, Mode::Insert | Mode::Replace)
-                && !terminal_keys.contains(&(mode, binding.sequence.clone()))
-        })
-        .map(|&mode| {
-            let mut terminal = binding.clone();
-            terminal.scope = BindingScope::Terminal;
-            if terminal.binding_mode.is_some() {
-                terminal.binding_mode = Some(
-                    if mode == Mode::Insert {
-                        "terminal-insert"
-                    } else {
-                        "terminal-replace"
-                    }
-                    .into(),
-                );
-            }
-            terminal.modes = mode_slice(mode);
-            terminal.alias = None;
-            terminal.alias_modes = None;
-            terminal
-        })
-        .collect()
-}
-
-/// Whether `keys.bind` can recreate `binding` in `mode`: an implemented
-/// built-in action, on a key the grammar does not keep for itself.
-fn is_expressible(binding: &Binding, mode: Mode) -> bool {
-    binding.is_plain_action() && has_configurable_target(binding, mode)
 }
 
 fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
@@ -377,7 +365,7 @@ fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
         && binding.sequence.len() <= 8
         && !is_reserved(mode, &binding.sequence)
         && match binding.target {
-            BindingTarget::Plugin(_) => false,
+            BindingTarget::Plugin(_) | BindingTarget::PluginName(_) => false,
             // What `parse_action` decides for an editor action's bare name,
             // without searching the command inventory for it.
             BindingTarget::Editor(command) => editor_modes(command).contains(&mode),
@@ -387,13 +375,7 @@ fn has_configurable_target(binding: &Binding, mode: Mode) -> bool {
         }
 }
 
-/// Whether `keys.defaults: false` leaves `binding` out in `mode`. That is
-/// every built-in global binding `bind` could put on the same key, and the
-/// unimplemented ones that only answer with a message, since a keyboard of
-/// someone's own should not advertise Runyte's plans. Kept are the keys
-/// nothing else could supply, and the two a person chose elsewhere or could
-/// not get back without: the terminal escape `Ctrl-\`, which `Esc` cannot be
-/// inside a terminal, and the fast pane keys `editor.fast_pane_keys` turned on.
+/// Whether `binding` ends by entering the Normal-role mode `is_normal` names.
 fn enters_normal(binding: &Binding, is_normal: impl Fn(&str) -> bool) -> bool {
     // A conditional leaf or an intermediate Normal entry is not an escape:
     // it may never execute, or a later step may immediately leave Normal.
@@ -414,35 +396,45 @@ fn enters_normal(binding: &Binding, is_normal: impl Fn(&str) -> bool) -> bool {
     ends_normal(&binding.program, &is_normal)
 }
 
-fn is_default(binding: &Binding, mode: Mode, fast_pane_keys: bool) -> bool {
-    let single = |test: fn(Key) -> bool| matches!(binding.sequence.as_slice(), [key] if test(*key));
-    let terminal_escape =
-        enters_normal(binding, |name| name == "normal") && single(super::is_terminal_normal_key);
+/// Whether `keys.preset: null` leaves `binding` out in `mode`. That is
+/// every built-in global binding `bind` could put on the same key, and the
+/// unimplemented ones that only answer with a message, since a keyboard of
+/// someone's own should not advertise Runyte's plans. No key is kept for
+/// being a particular key: the way-out checks say what a keymap without the
+/// defaults needs, in text and in terminals. A buffer type's own keys in its
+/// typing modes go as well (the terminal's `terminal-typing`), so every key
+/// typed into a terminal reaches the program unless the person binds it;
+/// its keys in other modes stay, as Markdown keeps `?`.
+fn is_default(binding: &Binding, mode: Mode) -> bool {
+    if binding.scope != BindingScope::Global
+        && matches!(mode, Mode::Insert | Mode::Replace)
+        && binding.is_active_in(mode)
+    {
+        return !matches!(
+            binding.target,
+            BindingTarget::Plugin(_) | BindingTarget::PluginName(_)
+        );
+    }
     binding.scope == BindingScope::Global
         && binding.is_active_in(mode)
-        && !(fast_pane_keys && single(super::is_fast_pane_key))
-        && !terminal_escape
         && if binding.availability == BindingAvailability::Implemented {
             has_configurable_target(binding, mode)
         } else {
-            !matches!(binding.target, BindingTarget::Plugin(_))
-                && !is_reserved(mode, &binding.sequence)
+            !matches!(
+                binding.target,
+                BindingTarget::Plugin(_) | BindingTarget::PluginName(_)
+            ) && !is_reserved(mode, &binding.sequence)
         }
 }
 
-/// `keymap` without its defaults, for `keys.defaults: false`; see
-/// [`is_default`]. Inside terminals the removed Insert and Replace keys that
-/// reach the keymap there keep their meaning, as they do when `bind` replaces
-/// them with the defaults underneath, since nothing `bind` assigns is visible
-/// there. Of the namespaces only the leader and window prefixes are
-/// kept whole, since they are what `Leader` and `Window` mean in `bind`, which
-/// may continue them; [`apply`] prunes them if it does not. Any other built-in
-/// namespace described keys that are gone, and keeping one would also claim
-/// its key from a leader configured onto it.
+/// `keymap` without its defaults, for `keys.preset: null`; see
+/// [`is_default`]. A built-in namespace is kept only where keys still begin
+/// it: one whose keys are gone describes nothing, and keeping one would also
+/// claim its key from a variable configured onto it. The leader and window
+/// prefixes are no exception: `Leader` and `Window` are ordinary variables,
+/// and a menu a configuration starts under one gets the title it gives.
 pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap {
-    let fast_pane_keys = keymap.fast_pane_keys();
-    let terminal_keys = terminal_keys(&keymap.bindings);
-    let retained = specialized_defaults(&keymap, fast_pane_keys, prefixes);
+    let retained = specialized_defaults(&keymap, &prefixes);
     let original = std::mem::take(&mut keymap.bindings);
     let strip = |in_place: &HashSet<usize>| {
         let mut bindings = original
@@ -451,12 +443,12 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
             .flat_map(|(index, binding)| {
                 let dropped = BIND_MODES
                     .into_iter()
-                    .filter(|&mode| is_default(binding, mode, fast_pane_keys))
+                    .filter(|&mode| is_default(binding, mode))
                     .collect::<Vec<_>>();
                 if dropped.is_empty() {
                     return vec![binding.clone()];
                 }
-                let mut retained = if in_place.contains(&index) {
+                if in_place.contains(&index) {
                     let mut whole = binding.clone();
                     whole.retained_default = true;
                     vec![whole]
@@ -471,11 +463,7 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
                             copy
                         })
                         .collect::<Vec<_>>()
-                };
-                if reaches_terminal_input(binding) {
-                    retained.extend(terminal_copies(binding, &dropped, &terminal_keys));
                 }
-                retained
             })
             .collect::<Vec<_>>();
         for (index, modes) in &retained.included {
@@ -533,38 +521,25 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
     if keymap.overrides.1.is_some() {
         super::named::drop_unreachable_aliases(&mut keymap);
     }
-    let prefixes = [
-        KeySequence::from(Key::char(' ')),
-        KeySequence::from(Key::ctrl('w')),
-    ];
-    keymap.namespaces = std::mem::take(&mut keymap.namespaces)
-        .into_iter()
-        .flat_map(|namespace| {
-            if prefixes.contains(&namespace.sequence) {
-                vec![namespace]
-            } else {
-                prune_namespaces(vec![namespace], &keymap.bindings)
-            }
-        })
-        .collect();
+    keymap.namespaces = prune_namespaces(std::mem::take(&mut keymap.namespaces), &keymap.bindings);
     keymap.rebuild_lookup_index();
     keymap
 }
 
 /// The built-in keys a specialized buffer type inherits from the shared tables,
-/// such as `modal-keys`, kept so they outlast the defaults.
+/// such as `modal`, kept so they outlast the defaults.
 ///
-/// `keys.defaults: false` empties the shared tables as well as Normal, Select,
+/// `keys.preset: null` empties the shared tables as well as Normal, Select,
 /// Insert and Replace, and a directory listing or a Git page would be left with
 /// only its handful of own keys: no movement, no command palette and no way
 /// out. Each Normal and Select mode of a buffer type other than text keeps
 /// what it inherited instead, unless it inherits a text mode, as Markdown does
 /// from Normal and so follows what `bind` assigns there. A mode under another
-/// such mode needs no copy of its own. Terminal input is left to
-/// [`terminal_copies`]. The copies are what was effective in the mode, so they
+/// such mode needs no copy of its own. Terminal typing reads its own tables,
+/// as text does. The copies are what was effective in the mode, so they
 /// never conflict with its own keys. `bind` replaces them through its named
 /// table, and what it assigns or removes in the tables they came from, such as
-/// `modal-keys`, takes their place there as it would with the defaults.
+/// `modal`, takes their place there as it would with the defaults.
 /// As with the dropped defaults, a moved leader or window prefix may take a
 /// key only a copy would use, and teaching entries for commands Runyte lacks
 /// go with the rest. A copy that the moved prefix would respell onto one of the
@@ -574,13 +549,12 @@ pub(super) fn without_defaults(mut keymap: Keymap, prefixes: Prefixes) -> Keymap
 /// A key every recipient under a shared table keeps can stay whole in that
 /// table when only recipients use it; see [`shared_tables`]. Otherwise each
 /// recipient owns it logically, with one program shared by its recipient list.
-fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixes) -> Retained {
+fn specialized_defaults(keymap: &Keymap, prefixes: &Prefixes) -> Retained {
     let Some(tables) = keymap.overrides.1.as_ref() else {
         return Retained::default();
     };
     let graph = &tables.graph;
     let recipients = copy_recipients(tables);
-    let moved = [prefixes.leader, prefixes.window];
     let mut included: HashMap<usize, Vec<ModeId>> = HashMap::new();
     for &mode in &recipients {
         let name = graph.get(mode).expect("same graph").name();
@@ -588,7 +562,7 @@ fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixe
             .bindings
             .iter()
             .filter(|binding| binding.binding_mode.as_deref() == Some(name))
-            .map(|binding| prefixes.respell(&binding.sequence))
+            .map(|binding| prefixes.respell(binding))
             .collect::<Vec<_>>();
         let kinds = tables
             .buffer_types
@@ -611,21 +585,17 @@ fn specialized_defaults(keymap: &Keymap, fast_pane_keys: bool, prefixes: Prefixe
         };
         for index in tables.indices(&keymap.bindings, mode) {
             let binding = &keymap.bindings[index];
-            let respelled = prefixes.respell(&binding.sequence);
+            let respelled = prefixes.respell(binding);
             if binding.binding_mode.as_deref() == Some(name)
                 || binding.availability != BindingAvailability::Implemented
-                || binding
-                    .sequence
-                    .as_slice()
-                    .first()
-                    .is_some_and(|key| moved.contains(&Some(*key)))
+                || prefixes.taken(binding)
                 || own
                     .iter()
                     .any(|own| own.starts_with(&respelled) || respelled.starts_with(own))
                 || !enterable(binding)
                 || !BIND_MODES
                     .into_iter()
-                    .any(|editing| is_default(binding, editing, fast_pane_keys))
+                    .any(|editing| is_default(binding, editing))
             {
                 continue;
             }
@@ -702,7 +672,7 @@ pub(super) fn copy_recipients(tables: &super::named::Tables) -> Vec<ModeId> {
     recipients
 }
 
-/// The shared tables, such as `modal-keys`, that can keep their built-in keys
+/// The shared tables, such as `modal`, that can keep their built-in keys
 /// without the defaults because only the recipients use them: no text mode
 /// inherits one, and every other mode under it, the table included, is under
 /// a recipient or is never entered, being neither a role's mode nor a
@@ -713,6 +683,12 @@ fn shared_tables(
     recipients: &[ModeId],
     bindings: &[Binding],
 ) -> HashSet<ModeId> {
+    // Imports are direct, so inheritance dominance cannot prove that a
+    // shared table is reached only through a retained-default recipient.
+    // Keep per-recipient retained rows instead, isolated from importers.
+    if tables.graph.has_binding_imports() {
+        return HashSet::new();
+    }
     let graph = &tables.graph;
     let mut entered = tables
         .buffer_types
@@ -767,36 +743,57 @@ pub(super) fn inherits(graph: &ModeGraph, mode: ModeId, table: ModeId) -> bool {
     graph.chain(mode).any(|id| id == table)
 }
 
-/// The leader and window prefixes `keys` moves away from `Space` and `Ctrl-w`.
-#[derive(Clone, Copy, Debug, Default)]
+/// The leader and window key the configuration moves, for the keys kept
+/// without the defaults: each kept key as its written keys say once they
+/// move, and the keys they now take. Only these two make a kept key give
+/// way. Another variable that moves onto a kept key meets it under the
+/// ordinary conflict and hidden-menu rules, which leave the override out
+/// and say so, as under a preset.
+#[derive(Clone, Debug, Default)]
 pub(super) struct Prefixes {
-    pub leader: Option<Key>,
-    pub window: Option<Key>,
+    variables: super::variables::Variables,
+    /// The keys of the leader or window key where the configuration moves it.
+    moved: Vec<KeySequence>,
 }
 
 impl Prefixes {
-    pub(super) fn new(leader: Option<Key>, window: Option<Key>) -> Self {
-        Self {
-            leader: leader.filter(|&key| key != Key::char(' ')),
-            window: window.filter(|&key| key != Key::ctrl('w')),
-        }
+    /// `variables` in effect over `preset`, the preset's own.
+    pub(super) fn new(
+        variables: &super::variables::Variables,
+        preset: &super::variables::Variables,
+    ) -> Self {
+        let entries = [super::variables::LEADER, super::variables::WINDOW]
+            .into_iter()
+            .filter_map(|name| {
+                let variable = variables.get(name)?;
+                (preset.get(name)?.keys != variable.keys)
+                    .then(|| (name.to_owned(), variable.keys.to_string()))
+            })
+            .collect::<Vec<_>>();
+        let moved = entries
+            .iter()
+            .filter_map(|(name, _)| Some(variables.get(name)?.keys.clone()))
+            .collect();
+        let (variables, _) = preset.layer(&entries, true);
+        Self { variables, moved }
     }
 
-    /// `sequence` as written once the moved prefixes replace the defaults.
-    fn respell(self, sequence: &KeySequence) -> KeySequence {
-        let mut keys = sequence.as_slice().to_vec();
-        if let Some(first) = keys.first_mut() {
-            if *first == Key::char(' ')
-                && let Some(leader) = self.leader
-            {
-                *first = leader;
-            } else if *first == Key::ctrl('w')
-                && let Some(window) = self.window
-            {
-                *first = window;
-            }
-        }
-        KeySequence::new(keys)
+    /// `binding`'s keys once the leader and window key move, from the keys as
+    /// written.
+    fn respell(&self, binding: &Binding) -> KeySequence {
+        binding
+            .authored
+            .as_ref()
+            .and_then(|authored| self.variables.expand(authored.tokens()).ok())
+            .unwrap_or_else(|| binding.sequence.clone())
+    }
+
+    /// Whether `binding`'s default keys begin with keys the moved leader or
+    /// window key now takes, so that a copy of it would claim them.
+    fn taken(&self, binding: &Binding) -> bool {
+        self.moved
+            .iter()
+            .any(|keys| binding.sequence.starts_with(keys))
     }
 }
 
@@ -854,34 +851,25 @@ pub(super) fn name_scoped_prefixes(
     keymap
 }
 
-/// Whether a terminal in Insert mode hands `binding`'s first key to the
-/// keymap rather than to its program, as `App::handle_key_stroke` decides:
-/// the window prefix, the copy key and persistent-session navigation. The
-/// terminal escape and the fast pane keys are never removed at all. A copy of
-/// anything else could never run, yet would still claim its key from a
-/// window prefix configured onto it. Sequences are the default spellings.
-fn reaches_terminal_input(binding: &Binding) -> bool {
-    use EditorCommand as C;
-    binding.sequence.as_slice().first() == Some(&Key::ctrl('w'))
-        || matches!(
-            binding.target,
-            BindingTarget::Editor(
-                C::ClipboardYank
-                    | C::NextRunningSession
-                    | C::PreviousRunningSession
-                    | C::PreviousSession
-            )
-        )
-}
-
 /// What a keymap without the defaults lacks to be left again: the command
 /// palette in Normal mode, from which every command and the configuration can
 /// be reached, and a way back to Normal mode from the other three. A sequence
 /// of actions counts when one of them is the command.
-pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
+pub(super) fn missing_way_out(keymap: &Keymap) -> Option<WayOut> {
     let mut missing = Vec::new();
+    let mut entries = Vec::new();
+    let graph = keymap.mode_graph();
+    let text_name = |mode: Mode, fallback: &str| {
+        graph
+            .and_then(|graph| {
+                let id = keymap.named_mode_for(mode, BindingScope::Global)?;
+                Some(graph.get(id)?.name().to_owned())
+            })
+            .unwrap_or_else(|| fallback.to_owned())
+    };
     if !reaches_command_palette(keymap) {
         missing.push("open-command-palette in normal".to_owned());
+        entries.push(palette_entry(&text_name(Mode::Normal, "text-normal")));
     }
     for mode in [Mode::Select, Mode::Insert, Mode::Replace] {
         if keymap.mode_graph().is_some()
@@ -893,6 +881,7 @@ pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
             .bindings_for_scope(mode, BindingScope::Global)
             .any(|binding| {
                 binding.availability == BindingAvailability::Implemented
+                    && binding.when.is_none()
                     && enters_normal(binding, |name| {
                         keymap.mode_graph().map_or(name == "normal", |graph| {
                             graph
@@ -903,9 +892,126 @@ pub(super) fn missing_way_out(keymap: &Keymap) -> Option<String> {
             })
         {
             missing.push(format!("mode-enter normal in {}", mode_name(mode)));
+            let fallback = format!("text-{}", mode_name(mode));
+            entries.push(escape_entry(&text_name(mode, &fallback), "Esc"));
         }
     }
-    (!missing.is_empty()).then(|| missing.join(", "))
+    let terminal = missing_terminal_way_out(keymap);
+    missing.extend(terminal.missing);
+    entries.extend(terminal.entries);
+    (!missing.is_empty()).then(|| WayOut {
+        missing: missing.join(", "),
+        entries: entries.join("; "),
+    })
+}
+
+/// What a keymap without the defaults lacks to be left, and the entries
+/// that would give it, written as a configuration writes them so that the
+/// report can be pasted.
+pub(super) struct WayOut {
+    pub missing: String,
+    pub entries: String,
+}
+
+/// The entry that opens the palette from `table`.
+fn palette_entry(table: &str) -> String {
+    format!("key-tables.{table}.bind: {{':': open-command-palette}}")
+}
+
+/// The entry that goes to Normal from `table` on `key`.
+fn escape_entry(table: &str, key: &str) -> String {
+    format!(
+        "key-tables.{table}.bind: {{{key}: [fit-selection-for-normal-mode, {{action: mode-enter, arg: normal}}]}}"
+    )
+}
+
+/// What a terminal lacks to be left (C3 and C4): a way back to its Normal
+/// mode from each of its typing modes, since `Esc` belongs to the program
+/// there, and the palette from its Normal mode, from which every pane
+/// command is reachable. Conditional entries are no way out.
+fn missing_terminal_way_out(keymap: &Keymap) -> TerminalWayOut {
+    let mut out = TerminalWayOut::default();
+    let Some(graph) = keymap.mode_graph() else {
+        return out;
+    };
+    let usable = |binding: &&Binding| {
+        binding.availability == BindingAvailability::Implemented && binding.when.is_none()
+    };
+    let name = |id: ModeId| {
+        graph
+            .get(id)
+            .map_or_else(String::new, |mode| mode.name().to_owned())
+    };
+    let normal = graph.role_mode("terminal", EditingRole::Normal);
+    let mut typing = Vec::new();
+    for role in [EditingRole::Insert, EditingRole::Replace] {
+        let Some(id) = graph.role_mode("terminal", role) else {
+            continue;
+        };
+        // A terminal never enters a mode that overwrites what it types
+        // (`App::enter_mode_with_properties` refuses it), so such a mode,
+        // as the preset's `terminal-replace`, needs no way out.
+        if graph
+            .get(id)
+            .is_some_and(|mode| mode.unbound_keys() == super::mode_graph::UnboundKeys::Overwrite)
+        {
+            continue;
+        }
+        if !keymap
+            .bindings_for_named_mode(id)
+            .filter(usable)
+            .any(|binding| {
+                enters_normal(binding, |entered| {
+                    normal.is_some() && graph.entry_mode("terminal", entered) == normal
+                })
+            })
+        {
+            out.missing
+                .push(format!("mode-enter normal in {}", name(id)));
+            typing.push(id);
+        }
+    }
+    // One entry in the table both typing modes read, if they do, as the
+    // preset's `terminal-typing`; otherwise one in each.
+    let shared = graph.id("terminal-typing").filter(|&shared| {
+        typing
+            .iter()
+            .all(|&id| graph.binding_chain(id).any(|t| t == shared))
+    });
+    match shared {
+        Some(shared) if !typing.is_empty() => {
+            out.entries.push(escape_entry(&name(shared), "'Ctrl-\\'"));
+        }
+        _ => out.entries.extend(
+            typing
+                .iter()
+                .map(|&id| escape_entry(&name(id), "'Ctrl-\\'")),
+        ),
+    }
+    let palette = BindingTarget::Editor(EditorCommand::OpenCommandPalette);
+    if let Some(id) = normal
+        && !keymap
+            .bindings_for_named_mode(id)
+            .filter(usable)
+            .any(|binding| {
+                binding.target == palette
+                    || binding
+                        .program
+                        .iter()
+                        .any(|action| action.target() == palette)
+            })
+    {
+        out.missing
+            .push(format!("open-command-palette in {}", name(id)));
+        out.entries.push(palette_entry(&name(id)));
+    }
+    out
+}
+
+#[derive(Default)]
+struct TerminalWayOut {
+    missing: Vec<String>,
+    entries: Vec<String>,
 }
 
 /// Whether the text buffer type's Normal-role mode has a binding that opens
@@ -917,6 +1023,7 @@ pub(super) fn reaches_command_palette(keymap: &Keymap) -> bool {
         .bindings_for_scope(Mode::Normal, BindingScope::Global)
         .any(|binding| {
             binding.availability == BindingAvailability::Implemented
+                && binding.when.is_none()
                 && (binding.target == target
                     || binding
                         .program
@@ -940,20 +1047,34 @@ fn parse_rule(mode: Mode, source: &str, value: &Value, base: &Keymap) -> Result<
     parse_rule_in(mode, source, value, base, None)
 }
 
-pub(super) fn validate_list_binding(value: &Value, owner: &str) -> Result<(), String> {
-    if !value.is_null() {
-        let plain = value.is_string()
-            || value.as_mapping().is_some_and(|fields| {
-                fields.len() == 1
-                    && fields
-                        .get(Value::String("action".into()))
-                        .is_some_and(Value::is_string)
-            });
-        if !plain {
-            return Err(format!("bindings in {owner} take a single action in 0.5"));
-        }
+/// Refuses a macro in a list or a merge review: it would replay its keys there.
+pub(super) fn validate_owner_binding(
+    value: &Value,
+    mode: Mode,
+    scope: BindingScope,
+) -> Result<(), String> {
+    if (mode == Mode::List || scope.is_merge_review())
+        && (value.get("macro").is_some() || value.get("macro-keys").is_some())
+    {
+        return Err(format!(
+            "bindings in {} cannot run macros",
+            if mode == Mode::List {
+                list_name(scope)
+            } else {
+                scope.name()
+            }
+        ));
     }
     Ok(())
+}
+
+/// The table a list of `scope` reads its bindings from.
+pub(super) fn list_name(scope: BindingScope) -> &'static str {
+    if scope == BindingScope::SessionManager {
+        scope.name()
+    } else {
+        "list"
+    }
 }
 
 pub(super) fn parse_rule_in(
@@ -963,28 +1084,8 @@ pub(super) fn parse_rule_in(
     base: &Keymap,
     scope: Option<BindingScope>,
 ) -> Result<Rule, String> {
-    if mode == Mode::List || scope.is_some_and(BindingScope::is_merge_review) {
-        validate_list_binding(
-            value,
-            scope
-                .filter(|scope| scope.is_merge_review() || *scope == BindingScope::SessionManager)
-                .map_or("list", BindingScope::name),
-        )?;
-    }
-    let tokens: Vec<_> = source.split_whitespace().collect();
-    if tokens.is_empty() || tokens.len() > 8 {
-        return Err("expected 1 through 8 keys".into());
-    }
-    let sequence = KeySequence::new(
-        tokens
-            .iter()
-            .map(|token| match *token {
-                "Leader" => Ok(base.leader()),
-                "Window" => Ok(base.window_prefix()),
-                _ => Key::parse(token),
-            })
-            .collect::<Result<Vec<_>, _>>()?,
-    );
+    validate_owner_binding(value, mode, scope.unwrap_or(BindingScope::Global))?;
+    let (sequence, authored) = parse_keys(source, base)?;
     if let Some(scope) = scope {
         super::scopes::validate_keys(scope, mode, &sequence, value, base)?;
     }
@@ -997,13 +1098,13 @@ pub(super) fn parse_rule_in(
                     || (key.code == KeyCode::Tab
                         && base
                             .ui()
-                            .lookup(super::ui::Owner::ContextLauncher, *key)
+                            .lookup_unconditional(super::ui::Owner::ContextLauncher, *key)
                             .is_some())))
                 || (!value.is_null()
                     && index > 0
                     && if matches!(mode, Mode::Normal | Mode::Select) {
                         base.ui()
-                            .lookup(super::ui::Owner::GrammarPrefix, *key)
+                            .lookup_unconditional(super::ui::Owner::GrammarPrefix, *key)
                             .is_some()
                     } else {
                         matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
@@ -1047,13 +1148,19 @@ pub(super) fn parse_rule_in(
         return Ok(Rule {
             mode,
             sequence,
+            authored,
             source: source.into(),
             program: super::program::Program::single(BindingTarget::Editor(
                 EditorCommand::ReplayDefaultMacro,
             )),
             macro_binding: Some(macro_binding),
             description,
+            when: None,
         });
+    }
+    let when = entry_condition(value)?;
+    if let Some(reason) = when.and_then(|when| when.refused_in(mode, sequence.len())) {
+        return Err(reason.into());
     }
     let authored_description = if value.get("steps").is_some() {
         let map = value.as_mapping().unwrap();
@@ -1062,7 +1169,7 @@ pub(super) fn parse_rule_in(
         }
         if map
             .keys()
-            .any(|key| !matches!(key.as_str(), Some("steps" | "description")))
+            .any(|key| !matches!(key.as_str(), Some("steps" | "description" | "when")))
         {
             return Err("binding metadata is reserved for embedded presets".into());
         }
@@ -1141,11 +1248,27 @@ pub(super) fn parse_rule_in(
     Ok(Rule {
         mode,
         sequence,
+        authored,
         source: source.into(),
         program,
         macro_binding: None,
         description,
+        when,
     })
+}
+
+/// The `when:` member of the mapping form of a binding, beside `steps`.
+pub(super) fn entry_condition(
+    value: &Value,
+) -> Result<Option<super::program::EntryCondition>, String> {
+    let Some(when) = value.get("when") else {
+        return Ok(None);
+    };
+    if value.get("steps").is_none() {
+        return Err("when requires steps".into());
+    }
+    let name = when.as_str().ok_or("when must be a condition name")?;
+    super::program::EntryCondition::parse(name).map(Some)
 }
 
 pub(super) fn apply(
@@ -1158,7 +1281,10 @@ pub(super) fn apply(
         return base;
     };
     let Some(modes) = section.as_mapping() else {
-        errors.push("bind rejected: expected mode mappings".into());
+        errors.push(format!(
+            "{} rejected: expected a mapping of table names",
+            super::table_section::ALL_KEYS
+        ));
         return base;
     };
     if modes.len() > 4
@@ -1170,28 +1296,34 @@ pub(super) fn apply(
             > max_bindings()
     {
         errors.push(format!(
-            "bind rejected: at most 4 modes and {} assignments are allowed",
+            "{} rejected: at most {} keys and 4 tables",
+            super::table_section::ALL_KEYS,
             max_bindings()
         ));
         return base;
     }
+    // Without named tables, the four tables are the text buffer type's.
+    let text_table = |mode| format!("text-{}", mode_name(mode));
     let mut rules = Vec::new();
     let mut seen = HashSet::new();
     for (name, mapping) in modes {
-        let mode = match name.as_str() {
+        let mode = match name.as_str().and_then(|name| name.strip_prefix("text-")) {
             Some("normal") => Mode::Normal,
             Some("select") => Mode::Select,
             Some("insert") => Mode::Insert,
             Some("replace") => Mode::Replace,
             _ => {
-                errors.push(format!("bind rejected: unknown mode {name:?}"));
+                errors.push(format!(
+                    "{} rejected: unknown table {name:?}",
+                    super::table_section::ALL_KEYS
+                ));
                 continue;
             }
         };
         let Some(mapping) = mapping.as_mapping() else {
             errors.push(format!(
-                "bind.{} rejected: expected a mapping",
-                mode_name(mode)
+                "{} rejected: expected a mapping",
+                super::table_section::keys_path(&text_table(mode))
             ));
             continue;
         };
@@ -1200,7 +1332,10 @@ pub(super) fn apply(
             .filter_map(|(key, value)| match key.as_str() {
                 Some(source) => Some((source, value)),
                 None => {
-                    errors.push("bind rejected: keys must be strings".into());
+                    errors.push(format!(
+                        "{} rejected: keys must be strings",
+                        super::table_section::ALL_KEYS
+                    ));
                     None
                 }
             })
@@ -1209,17 +1344,16 @@ pub(super) fn apply(
             match parse_rule(mode, source, value, &base) {
                 Ok(rule) if seen.insert((mode, rule.sequence.clone())) => rules.push(rule),
                 Ok(_) => errors.push(format!(
-                    "bind.{} {source:?} rejected: duplicate normalized key",
-                    mode_name(mode)
+                    "{} {source:?} rejected: duplicate normalized key",
+                    super::table_section::keys_path(&text_table(mode))
                 )),
                 Err(reason) => errors.push(format!(
-                    "bind.{} {source:?} rejected: {reason}",
-                    mode_name(mode)
+                    "{} {source:?} rejected: {reason}",
+                    super::table_section::keys_path(&text_table(mode))
                 )),
             }
         }
     }
-    let terminal_keys = terminal_keys(&base.bindings);
     let mut active = vec![true; rules.len()];
     loop {
         let mut candidate = base.clone();
@@ -1245,7 +1379,7 @@ pub(super) fn apply(
                 if modes.is_empty() {
                     return vec![binding];
                 }
-                let mut retained = binding
+                binding
                     .modes
                     .iter()
                     .filter(|mode| !modes.contains(mode))
@@ -1254,9 +1388,7 @@ pub(super) fn apply(
                         copy.modes = mode_slice(mode);
                         copy
                     })
-                    .collect::<Vec<_>>();
-                retained.extend(terminal_copies(&binding, &modes, &terminal_keys));
-                retained
+                    .collect::<Vec<_>>()
             })
             .collect();
         for (rule, _) in rules.iter().zip(&active).filter(|(_, enabled)| **enabled) {
@@ -1268,13 +1400,15 @@ pub(super) fn apply(
                 );
                 binding.source_paths = vec![vec![
                     "bind".into(),
-                    mode_name(rule.mode).into(),
+                    text_table(rule.mode),
                     rule.source.clone(),
                 ]];
+                binding.authored = rule.authored.clone();
                 binding.program = rule.program.clone();
                 binding.macro_binding = rule.macro_binding.clone();
                 binding.configured_actions = true;
                 binding.description = rule.description.clone().into();
+                binding.when = rule.when;
                 candidate.bindings.push(binding);
             }
         }
@@ -1311,89 +1445,43 @@ pub(super) fn apply(
                 active[index] = false;
                 rejected = true;
                 errors.push(format!(
-                    "bind.{} {:?} rejected: {}",
-                    mode_name(rule.mode),
+                    "{} {:?} rejected: {}",
+                    super::table_section::keys_path(&text_table(rule.mode)),
                     rule.source,
                     violation.message
                 ));
             }
         }
         if !rejected {
-            errors.push("bind rejected: unable to validate effective keymap".into());
+            errors.push(format!(
+                "{} rejected: unable to validate effective keymap",
+                super::table_section::ALL_KEYS
+            ));
             return base;
         }
     }
 }
 
-/// The modes `keys.bind` accepts, in the order they are written.
+/// The tables the flat keymap's `bind` accepts, in the order they are written.
 const BIND_MODES: [Mode; 4] = [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
 
-/// Built-in assignments for commented export examples, after prefix remapping.
-/// Explicit assignments are omitted, including null removals. Compile only the
-/// prefix/remap section: the examples never need to materialize custom rules.
-/// Fast pane keys and sequences `bind` cannot express stay implicit.
-pub(crate) fn default_bindings(section: Option<&Value>) -> BTreeMap<&'static str, Mapping> {
-    let mut section = section
-        .and_then(Value::as_mapping)
-        .cloned()
-        .unwrap_or_default();
-    let mut bind = BTreeMap::new();
-    // `keys.defaults: false` leaves no built-in binding underneath to suggest.
-    // Export refuses a section with key errors, so it was not rejected here.
-    if section.get("defaults") == Some(&Value::Bool(false)) {
-        for mode in BIND_MODES {
-            bind.insert(mode_name(mode), Mapping::new());
-        }
-        return bind;
-    }
-    let own_bind = section.remove("bind");
-    let keymap =
-        super::configured::compile(&Value::Mapping(section), &super::keymap_for(false)).keymap;
-
-    for mode in BIND_MODES {
-        let own = own_bind
-            .as_ref()
-            .and_then(|bind| bind.get(mode_name(mode)))
-            .and_then(Value::as_mapping);
-        let claimed = own
-            .into_iter()
-            .flatten()
-            .filter_map(|(source, _)| sequence_for(source.as_str()?, &keymap))
-            .collect::<HashSet<_>>();
-        let mut entries = BTreeMap::new();
-        for binding in keymap.bindings_for_mode(mode) {
-            let sequence = &binding.sequence;
-            if !binding.configured_actions
-                && !claimed.contains(sequence)
-                && !matches!(sequence.as_slice(), [key] if super::is_fast_pane_key(*key))
-                && is_expressible(binding, mode)
-            {
-                entries
-                    .entry(sequence.to_string())
-                    .or_insert_with(|| Value::String(binding.target.name().into()));
-            }
-        }
-        let written = entries
-            .into_iter()
-            .map(|(sequence, action)| (Value::String(sequence), action))
-            .collect::<Mapping>();
-        bind.insert(mode_name(mode), written);
-    }
-    bind
+/// The sequence a `bind` key names, as [`parse_rule`] reads it.
+pub(super) fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
+    parse_sequence(source, keymap).ok()
 }
 
-/// The sequence a `bind` key names, as [`parse_rule`] reads it.
-fn sequence_for(source: &str, keymap: &Keymap) -> Option<KeySequence> {
-    source
-        .split_whitespace()
-        .map(|token| match token {
-            "Leader" => Ok(keymap.leader()),
-            "Window" => Ok(keymap.window_prefix()),
-            _ => Key::parse(token),
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .ok()
-        .map(KeySequence::new)
+/// The keys a `bind` entry's key names, with the variables `keymap` has in
+/// effect expanded: 1 through 8 keys.
+pub(super) fn parse_sequence(source: &str, keymap: &Keymap) -> Result<KeySequence, String> {
+    parse_keys(source, keymap).map(|(sequence, _)| sequence)
+}
+
+/// [`parse_sequence`], with the keys as written when they use a variable.
+pub(super) fn parse_keys(
+    source: &str,
+    keymap: &Keymap,
+) -> Result<(KeySequence, Option<super::variables::Authored>), String> {
+    keymap.variables().parse(source)
 }
 
 /// What each optional step field accepts for `command`, in the order `count`,
@@ -1414,7 +1502,9 @@ fn step_fields(command: EditorCommand) -> [&'static str; 4] {
         Some(command::supplied::SuppliedArgument::Character) => "one character",
         Some(command::supplied::SuppliedArgument::CharacterPair) => "two characters",
         Some(command::supplied::SuppliedArgument::Pattern) => "pattern",
+        Some(command::supplied::SuppliedArgument::InsertPosition) => "required insert position",
         Some(command::supplied::SuppliedArgument::Literal) => "required text",
+        Some(command::supplied::SuppliedArgument::Key) => "optional key",
         Some(command::supplied::SuppliedArgument::Delimiter) => "delimiter",
         None => descriptor
             .argument()
@@ -1443,11 +1533,35 @@ fn step_fields(command: EditorCommand) -> [&'static str; 4] {
     ]
 }
 
+/// What a colon command is and how a binding passes it an argument.
+const COLON_COMMANDS_INTRO: &str = "
+## Colon commands
+
+Colon commands are the commands you type after `:` in the command palette,
+such as `:open` or `:git-log`. You can bind them to keys like any other action,
+in Normal and Select modes.
+
+Many of them take arguments. In the palette you type the arguments after the
+name, as in `:open src/main.rs`. In a binding you give them as `arg`, as in
+`F5: { action: open, arg: src/main.rs }`.
+
+The Arguments column shows what each command takes. A name in angle brackets,
+such as `<path>`, must be given, in a binding as well as in the palette. One in
+square brackets, such as `[path]`, may be left out. `—` means the command takes
+none.
+
+A command that can open a prompt or works in the background must be the last
+step of a program, even when you give it `arg`.
+
+| Command | Arguments | Description |
+| --- | --- | --- |
+";
+
 /// Generated from the same mode admission and continuation policy as compilation.
 pub fn reference() -> String {
     use std::fmt::Write;
     let mut out = String::from(
-        "# Bindable actions\n\nUse these names in `keys.bind`. Modes are independent. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.\n",
+        "# Bindable actions\n\nUse these names under `bind` in a table.\nThe Modes column lists the modes an action can be bound in. A key bound\nin a mode also works in the modes that inherit it, such as Select from Normal in\nthe Runyte preset. Position is `any` when another\naction may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,\nthe count is dropped silently and the binding runs. A plugin command is bound by its full name\nwithout the colon, such as `plugin.case.uppercase`, in Normal and Select; it is last.\n",
     );
     for &category in command::CommandCategory::ALL {
         let commands = EditorCommand::ALL
@@ -1489,15 +1603,24 @@ pub fn reference() -> String {
             );
         }
     }
-    out.push_str("\n## Colon commands\n\nThese accept the same arguments as the command palette, supplied separately\nas `{ action: name, arg: text }`. They are available in Normal and\nSelect modes. Prompt and background effects must end a sequence; supplying prompt input removes only that prompt. Required arguments must be supplied.\n\n| Command | Usage | Description |\n| --- | --- | --- |\n");
+    out.push_str(COLON_COMMANDS_INTRO);
     for spec in command::COMMANDS {
         if matches!(spec.id, CommandId::Colon(_)) {
+            let arguments = spec
+                .usage
+                .strip_prefix(spec.name)
+                .unwrap_or(spec.usage)
+                .trim();
+            let arguments = if arguments.is_empty() {
+                "—".to_owned()
+            } else {
+                // Markdown tables split on `|` even inside backticks.
+                format!("`{}`", arguments.replace('|', "&#124;"))
+            };
             let _ = writeln!(
                 out,
-                "| `{}` | `{}` | {} |",
+                "| `{}` | {arguments} | {} |",
                 spec.name,
-                // Markdown tables split on `|` even inside backticks.
-                spec.usage.replace('|', "&#124;"),
                 spec.description.replace('|', "&#124;")
             );
         }
@@ -1566,29 +1689,29 @@ mod tests {
         // Five letters after F12 per entry: distinct, equally long, and clear
         // of the count keys.
         let section = |count: usize| {
-            let mut source = String::from("bind:\n  normal:\n");
+            let mut source = String::from("key-tables:\n  text-normal:\n    bind:\n");
             for n in 0..count {
                 let letters = format!("{n:05}")
                     .bytes()
                     .map(|digit| char::from(b'a' + digit - b'0').to_string())
                     .collect::<Vec<_>>()
                     .join(" ");
-                source.push_str(&format!("    F12 {letters}: save\n"));
+                source.push_str(&format!("      F12 {letters}: save\n"));
             }
-            serde_yaml::from_str::<serde_yaml::Value>(&source).unwrap()
+            serde_yaml::from_str::<crate::config::Config>(&source).unwrap()
         };
         // The boundary is the same at any limit; compiling the real one in a
         // debug build took most of a minute.
         let limit = 64;
         super::with_max_bindings(limit, || {
             let built_in = crate::keymap::keymap_for(false);
-            let errors = configured::compile(&section(limit), &built_in).errors;
+            let errors = configured::compile_configuration(&section(limit), &built_in).errors;
             assert!(errors.is_empty(), "{errors:?}");
-            let errors = configured::compile(&section(limit + 1), &built_in).errors;
+            let errors = configured::compile_configuration(&section(limit + 1), &built_in).errors;
             assert!(
                 errors
                     .iter()
-                    .any(|error| error.contains(&format!("{limit} assignments"))),
+                    .any(|error| error.contains(&format!("{limit} keys"))),
                 "{errors:?}"
             );
         });
@@ -1599,49 +1722,31 @@ mod tests {
         let sections = [
             None,
             Some(
-                "leader: Ctrl-x\nwindow: Ctrl-a\nrebind:\n  Space g: Leader G\nbind:\n  normal:\n    J: null\n    F6: [select-all, yank]\n    Leader q: { action: pipe, arg: sort }\n  insert:\n    Ctrl-s: save\n",
+                "keys:\n  variables:\n    Leader: Ctrl-x\n    Window: Ctrl-a\n    Git: Leader G\nkey-tables:\n  text-normal:\n    bind:\n      J: null\n      F6: [select-all, yank]\n      Leader q: { action: pipe, arg: sort }\n      Git x: select-all\n  text-insert:\n    bind:\n      Ctrl-s: save\n",
             ),
             Some(
-                "defaults: false\nleader: Ctrl-x\nbind:\n  normal:\n    ':': open-command-palette\n    Leader h: move-down\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
+                "keys:\n  preset: null\n  variables:\n    Leader: Ctrl-x\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n      Leader h: move-down\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  terminal-typing:\n    bind:\n      'Ctrl-\\': [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n",
             ),
         ];
         for source in sections {
-            let section = source.map(|source| serde_yaml::from_str(source).unwrap());
-            let config = crate::config::Config {
-                keys: section.clone(),
-                ..Default::default()
-            };
+            let config: crate::config::Config = source
+                .map(|source| serde_yaml::from_str(source).unwrap())
+                .unwrap_or_default();
             let files = config
                 .to_files(std::path::Path::new("config.yaml"))
                 .unwrap();
-            let text = files
-                .iter()
-                .map(|(_, text)| text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            // Without the defaults there is nothing built in to suggest: the
-            // written section is the configured one.
-            let standalone = source.is_some_and(|source| source.starts_with("defaults: false"));
-            assert_eq!(
-                text.contains("#     w: move-word-forward\n"),
-                !standalone,
-                "{text}"
-            );
-            assert_eq!(text.contains("# Built-in defaults"), !standalone, "{text}");
-            let mut written = crate::config::Config::default();
-            for (path, text) in &files {
-                if path.starts_with(crate::config::KEYBINDS_DIRECTORY) {
-                    written.merge_keys_source(text).unwrap();
-                }
-            }
-            if standalone {
-                assert_eq!(written.keys, section, "{text}");
-            }
-            let empty = serde_yaml::Value::Mapping(Default::default());
+            // The keys are written inline, as configured, and the built-in
+            // ones are not repeated.
+            assert_eq!(files.len(), 1, "{files:?}");
+            let text = &files[0].1;
+            assert!(!text.contains("move-word-forward"), "{text}");
+            let written: crate::config::Config = serde_yaml::from_str(text).unwrap();
+            assert_eq!(written.keys, config.keys, "{text}");
+            assert_eq!(written.tables, config.tables, "{text}");
             for fast in [false, true] {
                 let built_in = crate::keymap::keymap_for(fast);
-                let before = configured::compile(section.as_ref().unwrap_or(&empty), &built_in);
-                let after = configured::compile(written.keys.as_ref().unwrap_or(&empty), &built_in);
+                let before = configured::compile_configuration(&config, &built_in);
+                let after = configured::compile_configuration(&written, &built_in);
                 assert_eq!(after.errors, before.errors, "{text}");
                 assert_eq!(dispatch(&after.keymap), dispatch(&before.keymap), "{text}");
             }
@@ -1658,16 +1763,15 @@ mod tests {
     }
 
     #[test]
-    fn internal_mode_programs_are_removed_but_never_exported_as_bare_actions() {
-        use super::{BindingScope, Key, KeySequence, Mode, Value, default_bindings};
-        let defaults = default_bindings(None);
-        for mode in ["normal", "select"] {
-            for key in ["%", ";", "~", "r"] {
-                assert!(!defaults[mode].contains_key(Value::String(key.into())));
-            }
-        }
-        let source: Value = serde_yaml::from_str("defaults: false\nbind:\n  normal:\n    ':': open-command-palette\n  select:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  insert:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  replace:\n    Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
-        let compiled = super::super::configured::compile(&source, &super::super::keymap_for(false));
+    fn internal_mode_programs_are_removed_without_the_preset() {
+        use super::super::Key;
+        use super::{BindingScope, KeySequence, Mode, Value};
+        let source: Value = serde_yaml::from_str("keys:\n  preset: null\nkey-tables:\n  text-normal:\n    bind:\n      ':': open-command-palette\n  text-select:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-insert:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  text-replace:\n    bind:\n      Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n  terminal-typing:\n    bind:\n      'Ctrl-\\': [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]\n").unwrap();
+        let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
+        let compiled = super::super::configured::compile_configuration(
+            &config,
+            &super::super::keymap_for(false),
+        );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         for mode in [Mode::Normal, Mode::Select] {
             for key in [
@@ -1695,8 +1799,8 @@ mod tests {
         // Windows checkouts may carry CRLF chapters into the assembled guide.
         let guide = crate::manual::USER_GUIDE.replace("\r\n", "\n");
         let section = guide
-            .split_once("\n## Bindable action reference\n")
-            .expect("user guide has a bindable action reference")
+            .split_once("\n## Action reference\n")
+            .expect("user guide has an action reference")
             .1
             .split_once("\n## ")
             .expect("the action reference ends at the next chapter")
@@ -1705,7 +1809,11 @@ mod tests {
         let section = section
             .split_once("\n### ")
             .expect("the action reference has category tables")
-            .1;
+            .1
+            // The hand-written sections have tables of examples, not actions.
+            .split_once("\n### More about some actions\n")
+            .expect("the hand-written sections follow the generated tables")
+            .0;
         let documented = first_cells(section);
         let registered = first_cells(&reference());
         let missing = registered.difference(&documented).collect::<Vec<_>>();
@@ -1721,10 +1829,12 @@ mod tests {
     #[test]
     fn prompt_replacing_arguments_are_documented_as_the_compiler_accepts_them() {
         let source: serde_yaml::Value = serde_yaml::from_str(
-            "bind:\n  normal:\n    F5: terminal-rename\n    F6: [{ action: search, arg: foo }, yank]\n    F7: [{ action: join-selections, arg: ',' }, yank]\n",
+            "key-tables:\n  text-normal:\n    bind:\n      F5: terminal-rename\n      F6: [{ action: search, arg: foo }, yank]\n      F7: [{ action: join-selections, arg: ',' }, yank]\n",
         )
         .unwrap();
-        let compiled = configured::compile(&source, &crate::keymap::keymap_for(false));
+        let config: crate::config::Config = serde_yaml::from_value(source).unwrap();
+        let compiled =
+            configured::compile_configuration(&config, &crate::keymap::keymap_for(false));
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
 
         let reference = reference();
@@ -1741,10 +1851,10 @@ mod tests {
             "join-selections",
             "selections-keep-matching",
         ] {
-            assert!(row(name).contains("| last unless `arg` |"), "{}", row(name));
+            assert!(row(name).contains("| any |"), "{}", row(name));
         }
         assert!(
-            row("terminal-rename").contains("| optional text |"),
+            row("terminal-rename").contains("| optional text | last unless `arg` |"),
             "{}",
             row("terminal-rename")
         );

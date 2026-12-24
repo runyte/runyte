@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod app;
+pub mod block_selection;
 pub mod buffer;
 pub mod cli;
 pub mod clipboard;
@@ -96,6 +97,7 @@ mod windows_executable;
 mod windows_fs;
 #[cfg(windows)]
 mod windows_process;
+pub(crate) mod word_class;
 pub mod word_index;
 pub mod workspace;
 pub mod workspace_search;

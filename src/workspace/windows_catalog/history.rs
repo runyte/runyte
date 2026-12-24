@@ -101,10 +101,17 @@ impl HistorySnapshot {
             .map(|entry| &entry.row)
             .collect::<Vec<_>>();
         let matches = select_indices(&rows, selector, working_directory);
+        // Never choose among them. Naming each candidate tells the person
+        // which session names select one exactly.
         ensure!(
             matches.len() <= 1,
-            "workspace selector {} matches multiple native publications or history entries",
-            selector.display()
+            "workspace selector {} matches multiple native publications or history entries: {}; select one by its session name",
+            selector.display(),
+            matches
+                .iter()
+                .map(|index| rows[*index].display_name())
+                .collect::<Vec<_>>()
+                .join(", ")
         );
         Ok(matches.first().copied())
     }
@@ -321,6 +328,7 @@ fn stopped(entry: &RecentEntry) -> WorkspaceRow {
         terminal_line_activity_unix_seconds: None,
         interactive_attached: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }

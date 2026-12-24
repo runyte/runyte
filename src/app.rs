@@ -80,7 +80,8 @@ use crate::{
         ActionEntry, Capabilities, ChangeSync, Completion, DiagnosticStore, DocumentEdit,
         DocumentSync, Encoding, LspCommand, LspEvent, LspHandle, LspRange, RequestKind, Response,
         ServerId, SignatureContext, SignatureLine, TextDocumentContentChangeEvent,
-        checked_lsp_range, from_lsp_position, from_lsp_range, to_lsp_position,
+        checked_lsp_range, from_lsp_position, from_lsp_range, inside_server_ending,
+        to_lsp_position,
     },
     notification::{
         NotificationCenter, NotificationCounts, NotificationDraft, NotificationSeverity,
@@ -108,7 +109,7 @@ use crate::{
         DefaultColors, SentTextUndo, TerminalId, TerminalLineId, TerminalOutput, TerminalRequest,
         TerminalSession, TerminalSessions,
     },
-    text::{Assoc, Change, Offset, Text, Transaction},
+    text::{Assoc, Change, LineEnding, Offset, Text, Transaction},
     text_object::{self, Part as TextObjectPart},
     tutorial::{MotionHints, TutorialState},
     word_index::WordIndexHandle,
@@ -277,6 +278,10 @@ mod command_context;
 mod completion_support;
 mod config_reload;
 mod config_write;
+mod confirmations;
+mod control_input;
+mod counted_insert;
+mod cursor_search;
 mod directory_tree;
 mod editing;
 mod external_opening;
@@ -284,6 +289,7 @@ mod file_workflows;
 mod list_close;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
+mod action_menus;
 pub(crate) mod context_access;
 mod floating;
 mod git_comparison;
@@ -296,10 +302,12 @@ mod input;
 mod language_workflows;
 mod lsp_trust_workflows;
 mod macro_authoring;
+mod media_views;
 mod mouse_autoscroll;
 mod movement;
 mod native_input;
 mod navigation_workflows;
+mod owner_program;
 mod pane_drag;
 mod pane_move;
 mod pane_resize;
@@ -309,6 +317,7 @@ mod context_privacy;
 mod diff_work;
 mod editor_mode;
 mod indentation_workflows;
+mod number_increment;
 mod picker_workflows;
 pub(crate) mod pipe;
 mod plugin_documents;
@@ -322,7 +331,10 @@ mod plugin_views;
 pub(crate) mod plugin_workflows;
 mod presentation;
 mod program_history;
+mod prompt_cancel;
+mod prompt_continuation;
 mod prompt_editing;
+mod prompt_input;
 mod search_history;
 mod search_preview;
 mod selection_history;
@@ -333,6 +345,8 @@ mod syntax_workflows;
 mod terminal_workflows;
 mod tutorial_workflows;
 mod view_position;
+mod visual_block;
+mod visual_marks;
 mod workspace_change;
 mod workspace_startup;
 mod workspace_workflows;
@@ -524,6 +538,31 @@ struct ProgramOwner {
     selection: Option<selection_history::Origin>,
 }
 
+/// The column a run of vertical motions keeps while it crosses shorter rows.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum VerticalGoal {
+    /// A column, or a screen column where rows are wrapped.
+    Column(usize),
+    /// The end of each row, after Vim's `$`.
+    RowEnd,
+}
+
+/// Valid while the selection and text are those the last motion left.
+#[derive(Clone, Debug)]
+struct VerticalGoals {
+    buffer_revision: u64,
+    selection_revision: u64,
+    goals: Vec<(crate::text::Offset, VerticalGoal)>,
+}
+
+/// One of an operator's row ranges, and the column its operand starts at.
+#[derive(Clone, Copy, Debug)]
+struct OperandRows {
+    first: usize,
+    last: usize,
+    column: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct Pane {
     /// A paused binding belongs to this pane, never to the next focused view.
@@ -572,6 +611,11 @@ pub struct Pane {
     /// Coordinate mapping through a text transaction deliberately does not
     /// bump this revision.
     selection_revision: u64,
+    /// The columns `j` and `k` return to on a row long enough for them.
+    vertical_goals: Option<VerticalGoals>,
+    /// The rows an operator takes. `selection-collapse-start` goes to their
+    /// columns while they are still selected.
+    operand_rows: Vec<OperandRows>,
     /// Monotonic source binding, independent of selection and scroll changes.
     pub(crate) binding_generation: u64,
     pub scroll_row: usize,
@@ -630,6 +674,8 @@ impl Pane {
             markdown_origin: None,
             selection_semantics: SelectionSemantics::Runyte,
             selection_revision: 0,
+            vertical_goals: None,
+            operand_rows: Vec::new(),
             binding_generation: 0,
             scroll_row: 0,
             scroll_wrap: 0,
@@ -722,6 +768,19 @@ impl Pane {
     fn replace_selection(&mut self, selection: Selection) {
         self.selection = selection;
         self.selection_revision = self.selection_revision.wrapping_add(1);
+    }
+
+    /// Replaces a selection whose extent alone changes. The carets stay, so
+    /// vertical motions still return to their column.
+    fn replace_selection_extent(&mut self, selection: Selection) {
+        let previous = self.selection_revision;
+        self.replace_selection(selection);
+        let revision = self.selection_revision;
+        if let Some(goals) = self.vertical_goals.as_mut()
+            && goals.selection_revision == previous
+        {
+            goals.selection_revision = revision;
+        }
     }
 
     /// View coordinate of the primary caret.
@@ -1130,14 +1189,10 @@ impl FileReloadConfirmation {
         );
         if stale {
             message.push('\n');
-            message.push_str(
-                &crate::key_spelling::resolve(
-                    crate::key_spelling::actionable::FILE_RELOAD_NOTE,
-                    keymap,
-                )
-                .expect("file-reload key marker must resolve")
-                .text,
-            );
+            message.push_str(&crate::key_spelling::resolve_text(
+                crate::key_spelling::actionable::FILE_RELOAD_NOTE,
+                keymap,
+            ));
         }
         message.push_str(&format!("\n{accept} confirms.\n{cancel} cancels."));
         message
@@ -1185,12 +1240,31 @@ enum Motion {
     WordForward,
     WordBack,
     WordEnd,
+    WordEndBackward,
+    LongWordEndBackward,
     LongWordForward,
     LongWordBack,
     LongWordEnd,
+    /// Vim's `h` and `l`, which stay within the row.
+    LeftOnLine,
+    RightOnLine,
+    /// `RightOnLine` for an exclusive operand, ending just past the row's
+    /// last character.
+    RightPastLine,
+    /// Vim's Normal-mode `w`, `b`, `W` and `B`, which stop on empty rows.
+    WordOrEmptyRowForward,
+    WordOrEmptyRowBack,
+    LongWordOrEmptyRowForward,
+    LongWordOrEmptyRowBack,
+    /// Vim's `e` and `E`, which read words with Vim's blanks.
+    WordEndForward,
+    LongWordEndForward,
+    NextParagraphBoundary,
+    PreviousParagraphBoundary,
     NextParagraph,
     PreviousParagraph,
     FirstNonWhitespace,
+    FirstNonBlank,
     PageUp,
     PageDown,
     HalfPageUp,
@@ -1252,6 +1326,35 @@ struct SearchQuery {
     /// Scoping is what keeps a search that started inside a selection from
     /// wandering out of it when `n` wraps.
     region: Option<SearchRegion>,
+    /// The word a search for whole words finds. `pattern` is then only how the
+    /// search is spelled: a regular expression's `\b` knows no word classes, so
+    /// `\b日本\b` would not find the word in `日本は`.
+    whole_word: Option<String>,
+}
+
+impl SearchQuery {
+    /// Every match in `buffer`, confined to `region` as [`buffer_matches`] is.
+    fn matches(
+        &self,
+        buffer: &Buffer,
+        region: Option<&[(Offset, Offset)]>,
+    ) -> Result<Vec<Range>, regex::Error> {
+        let Some(word) = &self.whole_word else {
+            return buffer_matches(buffer, &self.pattern, self.mode, region);
+        };
+        // Most matches of a short word are inside a longer one. The bytes around
+        // a match show that without a lookup in the rope, so only the rest have
+        // their word classes read.
+        let text = buffer.to_string();
+        let mut matches =
+            text_matches_where(&text, word, SearchMode::Sensitive, region, |from, to| {
+                !inside_ascii_word(&text, from) && !inside_ascii_word(&text, to)
+            })?;
+        // Matches include their last character. A word is one run of one class,
+        // so a rejected match never hides a whole word that overlaps it.
+        matches.retain(|found| is_whole_word(buffer, found.from(), found.to() + 1));
+        Ok(matches)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1278,6 +1381,10 @@ pub enum PromptKind {
     Command,
     /// Runyte's three search flavours, which select every match at once.
     Search(SearchMode),
+    /// A directional cursor motion whose accepted pattern resumes its program.
+    CursorSearch {
+        backward: bool,
+    },
     /// Search over an immutable retained terminal snapshot rather than the
     /// buffer hidden behind the pane.
     TerminalSearch(SearchMode),
@@ -1879,7 +1986,6 @@ struct SettingPreview {
     original_config: Config,
     original_theme: Theme,
     original_theme_name: String,
-    original_grammar: ActiveGrammar,
     original_mode: Mode,
     original_binding_mode: Option<String>,
 }
@@ -2124,6 +2230,8 @@ struct SessionActionMenu {
     actions: Vec<SessionAction>,
     selected: usize,
     force_armed: bool,
+    /// The last request sent from this menu. Its answer closes the menu.
+    request: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -2206,10 +2314,20 @@ impl PathClipboardTarget {
         }
     }
 
-    fn mnemonic(self) -> char {
+    /// The row's identity in the menu's snapshot, stable whatever keys the
+    /// target has.
+    fn identity(self) -> &'static str {
         match self {
-            Self::System => 's',
-            Self::Register => 'r',
+            Self::System => "s",
+            Self::Register => "r",
+        }
+    }
+
+    /// The path menu's action for this target, whose keys its table gives.
+    fn action(self) -> crate::keymap::ui::Action {
+        match self {
+            Self::System => crate::keymap::ui::Action::CopyToClipboard,
+            Self::Register => crate::keymap::ui::Action::CopyToRegister,
         }
     }
 }
@@ -2296,6 +2414,57 @@ struct Register {
     text: String,
     linewise: bool,
     directory: Option<DirectoryRegister>,
+    /// Display width of a blockwise register; its lines paste as a rectangle.
+    block: Option<usize>,
+    /// Whether a carriage return before a line feed is a character of the
+    /// text, as in the LF buffer it was copied from, rather than half of a
+    /// line break.
+    literal_returns: bool,
+}
+
+impl Register {
+    /// What `literal_returns` is for text copied out of `buffer`.
+    ///
+    /// The text does not matter: a return at its end may come to stand before
+    /// a line feed when the register is repeated or appended to.
+    fn literal_returns_in(buffer: &Buffer) -> bool {
+        !buffer.text().pairs_returns()
+    }
+
+    /// Rewrites the line breaks as line feeds alone, which leaves every
+    /// carriage return a character.
+    fn make_returns_literal(&mut self) {
+        self.text = LineEnding::Lf.convert(&self.text, self.literal_returns);
+        self.literal_returns = true;
+    }
+
+    /// The ending this register's line breaks get in `buffer`, or `None` when
+    /// neither has any.
+    ///
+    /// A buffer without a line break takes the ending of the buffer the text
+    /// came from, or the one most of its lines have if it came from elsewhere.
+    fn line_ending_in(&self, buffer: &Buffer) -> Option<LineEnding> {
+        buffer.text().line_ending().or_else(|| {
+            let ending = LineEnding::of(&self.text)?;
+            Some(if self.literal_returns {
+                LineEnding::Lf
+            } else {
+                ending
+            })
+        })
+    }
+
+    /// This register with its line breaks written as `buffer` writes them.
+    fn for_buffer(&self, buffer: &Buffer) -> Self {
+        let Some(ending) = self.line_ending_in(buffer) else {
+            return self.clone();
+        };
+        Self {
+            text: ending.convert(&self.text, self.literal_returns),
+            literal_returns: ending == LineEnding::Lf,
+            ..self.clone()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2499,6 +2668,8 @@ struct TrackedRequest {
     pending: PendingRequest,
     cancelled: bool,
     server: Option<(ServerId, u64)>,
+    /// The action that asked, whose echo the answer may take over.
+    action: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -2519,7 +2690,13 @@ impl TrackedRequest {
             pending,
             cancelled: false,
             server: None,
+            action: None,
         }
+    }
+
+    fn with_action(mut self, action: Option<u64>) -> Self {
+        self.action = action;
+        self
     }
 
     fn with_documents(mut self, documents: HashMap<PathBuf, (usize, u64)>) -> Self {
@@ -2876,6 +3053,8 @@ struct PendingWorkspaceSearch {
     /// because the results buffer it opens has no directory of its own.
     /// `None` for a workspace search, which covers the project root.
     directory: Option<PathBuf>,
+    /// The action that asked, whose echo the answer may take over.
+    action: Option<u64>,
 }
 
 /// Clean special buffers retained across pane switches. A working set this
@@ -3032,6 +3211,18 @@ pub struct App {
     /// onto the last inserted character, as Helix does, instead of leaving it
     /// on the character after the insertion.
     append_insert: Option<AppendInsert>,
+    counted_insert: Option<counted_insert::Session>,
+    /// The active pane's Visual-block rectangle, while a block mode owns it.
+    visual_block: Option<visual_block::BlockState>,
+    /// A motion is running against the rectangle's corner alone.
+    block_motion: bool,
+    last_paste: Option<editing::LastPaste>,
+    last_undo: Option<search_history::LastUndo>,
+    /// An Insert or Replace session whose end has not set `gi`'s mark yet.
+    insert_mark_pending: bool,
+    /// Replication owed to a block's other rows when Insert ends.
+    block_insert: Option<visual_block::BlockInsert>,
+    counted_insert_replay: Option<counted_insert::ReplayBudget>,
     /// A freshly converted empty Markdown item can lose its alignment in one
     /// further Backspace, including when no earlier sibling identifies it.
     list_alignments: Vec<editing::ListAlignment>,
@@ -3060,6 +3251,7 @@ pub struct App {
     pub(crate) document_previews: HashMap<usize, crate::document_preview::DocumentPreview>,
     preview_generation: u64,
     pub media_requests: std::collections::VecDeque<crate::media::ViewRequest>,
+    media_views: media_views::MediaViews,
     /// Programs previously chosen for binary files and their persisted default.
     pub programs: ProgramCache,
     /// The mode the command palette was opened from.
@@ -3069,6 +3261,8 @@ pub struct App {
     /// has to be told; nothing else can recover it.
     prompt_origin_mode: Mode,
     prompt_origin_binding_mode: Option<String>,
+    /// What cancelling the prompt collapses. Held only while one is open.
+    prompt_selection: Option<prompt_cancel::PromptSelection>,
     prompt_revision: u64,
     pub picker: Option<FilePicker>,
     /// The project finder's merged name/content coordinator. Directory-scoped
@@ -3167,6 +3361,28 @@ pub struct App {
     /// Presentation-only action echo for the last interactive command.
     /// Notifications never replace it; the next interaction does.
     action_feedback: Option<ActionFeedback>,
+    /// Why something did not open while a prompt covered the message line. It
+    /// is shown as the prompt closes, and never later.
+    reason_after_prompt: Option<ActionFeedback>,
+    /// The last input was a repeat that would have accepted something, and the
+    /// interaction line says so until the next one.
+    refused_repeat: bool,
+    /// The keys of a control binding typed so far (`control_input`).
+    pending_control: Option<control_input::PendingControl>,
+    /// Bumped whenever a control that reads keys is opened, so that a
+    /// pending prefix never carries over to a new instance of the same kind
+    /// (`control_input`).
+    control_epoch: u64,
+    /// The key being handled is one the system repeats.
+    repeated_key: bool,
+    /// Runs after each step of a control binding, for tests of what a step
+    /// may open.
+    #[cfg(test)]
+    after_control_step: Option<fn(&mut App)>,
+    /// The physical-input authority each plugin invocation was submitted
+    /// with, for tests of which step of a binding may carry it.
+    #[cfg(test)]
+    plugin_submission_physical: Vec<bool>,
     workspace_startup: workspace_startup::WorkspaceStartup,
     /// Interactive action currently dispatching. Asynchronous requests retain
     /// this identity so their completion cannot rewrite a newer action echo.
@@ -3174,6 +3390,9 @@ pub struct App {
     /// Set only while dispatching an unmodified physical Enter. Native plugin
     /// handoffs may consume authority captured in this scope.
     plugin_physical_input: bool,
+    /// The input being handled is a key the person pressed, neither repeated
+    /// by the system nor replayed.
+    fresh_key_input: bool,
     next_action_id: u64,
     /// When the person last acted in the editor.
     ///
@@ -3275,6 +3494,13 @@ pub struct App {
     worktree_removal_generation: u64,
     #[cfg(windows)]
     native_worktree_removal_generation: u64,
+    /// The action that hears what becomes of the worktree removal in progress.
+    /// Its steps wait for the session service and for Git in turn.
+    #[cfg(any(unix, windows))]
+    worktree_removal_action: Option<u64>,
+    /// The latest request to change a session and the action that asked.
+    #[cfg(any(unix, windows))]
+    session_request: Option<(u64, u64)>,
     git_worktree_start: Option<String>,
     git_worktree_new_branch: Option<String>,
     git_worktree_upstream: Option<String>,
@@ -3314,9 +3540,9 @@ pub struct App {
         HashMap<crate::workspace::WorkspaceSelection, Result<SessionPreview, String>>,
     #[cfg(any(unix, windows))]
     workspace_pending_selection: Option<(u64, crate::workspace::WorkspaceSelection)>,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     workspace_pending_forget: Option<(u64, crate::workspace::WorkspaceSelection)>,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     workspace_pending_selector: Option<u64>,
     #[cfg(windows)]
     workspace_pending_clean: Option<u64>,
@@ -3343,9 +3569,12 @@ pub struct App {
     registers: HashMap<char, Register>,
     selected_register: char,
     step_extend: Option<bool>,
+    step_exclusive: bool,
+    last_character_find: Option<search_history::CharacterFind>,
     macros: HashMap<char, Vec<InputEvent>>,
     recording_macro: Option<char>,
     last_recorded_macro: Option<char>,
+    last_replayed_macro: Option<char>,
     /// Recorded events whose key sequence has not resolved yet.
     ///
     /// The sequence that stops a recording is itself typed while recording is
@@ -3355,7 +3584,8 @@ pub struct App {
     macro_staging: Vec<InputEvent>,
     macro_replay: Option<MacroReplay>,
     macro_replay_generation: u64,
-    last_change: Option<repeat_change::Change>,
+    last_change: Option<Arc<repeat_change::Change>>,
+    last_change_command: Option<Arc<repeat_change::Change>>,
     change_unit: Option<repeat_change::ChangeUnit>,
     capturing_change_input: bool,
     change_register_prefix: Option<char>,
@@ -3374,6 +3604,7 @@ pub struct App {
     /// Holds the editing role and named binding identity to restore when the
     /// gesture ends. Whole-line extent lives independently on the selection.
     line_select: Option<binding_modes::TemporaryMode>,
+    command_mode: Option<binding_modes::OneCommandMode>,
     submode_return: Option<binding_modes::TemporaryMode>,
     carried_prefix_owner: Option<binding_modes::TemporaryMode>,
     selection_action_depth: usize,
@@ -3399,6 +3630,10 @@ pub struct App {
     /// visited, so the buffer cannot say which view belongs to which listing.
     directory_views: HashMap<PathBuf, DirectoryView>,
     search: SearchQuery,
+    cursor_search_backward: bool,
+    prompt_continuation: Option<prompt_continuation::PromptContinuation>,
+    /// The preview of an accepted search prompt, until its search has run.
+    accepted_search_preview: Option<search_preview::SearchPreview>,
     search_selection: Option<SearchSelectionPresentation>,
     /// Set by an action that finished without an error but also without the
     /// result a bound sequence would build on, such as `search-next` finding
@@ -3879,13 +4114,20 @@ impl App {
         let ConfiguredKeymaps {
             keymaps: configured_keymaps,
             errors: key_errors,
+            advice: key_advice,
             rejected: key_rejection_count,
         } = keymap_compilation.1.clone();
         if !key_errors.is_empty() {
-            status.push_str(&format!(
-                " · {} key binding entries rejected",
-                key_rejection_count
-            ));
+            // A leftover keybinds.d alone rejects no entry; the notification
+            // says what it is.
+            if key_rejection_count == 0 {
+                status.push_str(" · key binding configuration reported");
+            } else {
+                status.push_str(&format!(
+                    " · {}",
+                    crate::keymap::configured::rejected_entries(key_rejection_count)
+                ));
+            }
             status_error = true;
         }
         let keymap = configured_keymaps
@@ -3900,10 +4142,10 @@ impl App {
                         || !config.indentation.files.is_empty(),
                 ),
         );
-        let live_help =
-            crate::key_spelling::resolve(crate::key_spelling::actionable::STARTUP_HELP, &keymap)
-                .expect("startup help marker must resolve")
-                .text;
+        let live_help = crate::key_spelling::resolve_text(
+            crate::key_spelling::actionable::STARTUP_HELP,
+            &keymap,
+        );
         status = status.replace(configured_help, &live_help);
         let startup_notification = startup_notification_error.then(|| status.clone());
         let inactive_theme = config
@@ -3960,6 +4202,14 @@ impl App {
             binding_mode: None,
             replace_session: None,
             append_insert: None,
+            counted_insert: None,
+            visual_block: None,
+            block_motion: false,
+            last_paste: None,
+            last_undo: None,
+            insert_mark_pending: false,
+            block_insert: None,
+            counted_insert_replay: None,
             list_alignments: Vec::new(),
             command: String::new(),
             command_cursor: 0,
@@ -4014,9 +4264,19 @@ impl App {
             notifications: NotificationCenter::new(notification_limit),
             notifications_refresh_pending: false,
             action_feedback: None,
+            reason_after_prompt: None,
+            refused_repeat: false,
+            pending_control: None,
+            control_epoch: 0,
+            repeated_key: false,
+            #[cfg(test)]
+            after_control_step: None,
+            #[cfg(test)]
+            plugin_submission_physical: Vec::new(),
             workspace_startup: workspace_startup::WorkspaceStartup::constructing(),
             active_action_id: None,
             plugin_physical_input: false,
+            fresh_key_input: false,
             next_action_id: 1,
             last_interaction: Instant::now(),
             reported_registry_errors,
@@ -4036,9 +4296,11 @@ impl App {
             document_previews: HashMap::new(),
             preview_generation: 0,
             media_requests: Default::default(),
+            media_views: Default::default(),
             programs,
             prompt_origin_mode: Mode::Normal,
             prompt_origin_binding_mode: None,
+            prompt_selection: None,
             prompt_revision: 0,
             project_root,
             state_root,
@@ -4080,6 +4342,10 @@ impl App {
             worktree_removal_generation: 0,
             #[cfg(windows)]
             native_worktree_removal_generation: 0,
+            #[cfg(any(unix, windows))]
+            worktree_removal_action: None,
+            #[cfg(any(unix, windows))]
+            session_request: None,
             git_worktree_start: None,
             git_worktree_new_branch: None,
             git_worktree_upstream: None,
@@ -4110,9 +4376,9 @@ impl App {
             workspace_previews: HashMap::new(),
             #[cfg(any(unix, windows))]
             workspace_pending_selection: None,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             workspace_pending_forget: None,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             workspace_pending_selector: None,
             #[cfg(windows)]
             workspace_pending_clean: None,
@@ -4132,13 +4398,17 @@ impl App {
             registers: HashMap::new(),
             selected_register: '"',
             step_extend: None,
+            step_exclusive: false,
+            last_character_find: None,
             macros: HashMap::new(),
             recording_macro: None,
             last_recorded_macro: None,
+            last_replayed_macro: None,
             macro_staging: Vec::new(),
             macro_replay: None,
             macro_replay_generation: 0,
             last_change: None,
+            last_change_command: None,
             change_unit: None,
             capturing_change_input: false,
             change_register_prefix: None,
@@ -4148,6 +4418,7 @@ impl App {
             executing_program: false,
             jump: None,
             line_select: None,
+            command_mode: None,
             submode_return: None,
             carried_prefix_owner: None,
             selection_action_depth: 0,
@@ -4166,6 +4437,9 @@ impl App {
             grammar,
             directory_views: HashMap::new(),
             search: SearchQuery::default(),
+            cursor_search_backward: false,
+            prompt_continuation: None,
+            accepted_search_preview: None,
             search_selection: None,
             sequence_halted: false,
             search_preview: None,
@@ -4222,14 +4496,7 @@ impl App {
                 message,
             ));
         }
-        if !key_errors.is_empty() {
-            app.push_notification(NotificationDraft::new(
-                NotificationSeverity::Error,
-                "Configuration",
-                "Key bindings",
-                crate::keymap::configured::format_errors(&key_errors),
-            ));
-        }
+        app.notify_key_errors(&key_errors, &key_advice);
         app.apply_pending_launch_position(0);
         app.attach_repository();
         if let Some(path) = binary_argument {
@@ -4958,6 +5225,35 @@ fn text_matches(
     mode: SearchMode,
     region: Option<&[(Offset, Offset)]>,
 ) -> Result<Vec<Range>, regex::Error> {
+    text_matches_where(text, pattern, mode, region, |_, _| true)
+}
+
+/// Whether the byte offset `at` certainly falls inside a word, judged from the
+/// ASCII around it alone. False when anything else is near enough to matter: a
+/// mark after a digit may make it a keycap, and a character such as U+0600 takes
+/// the letter after it into its own cluster.
+fn inside_ascii_word(text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    let in_word = |at: usize| {
+        bytes
+            .get(at)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+    };
+    at > 0
+        && in_word(at - 1)
+        && in_word(at)
+        && (at == 1 || bytes[at - 2].is_ascii())
+        && bytes.get(at + 1).is_none_or(u8::is_ascii)
+}
+
+/// [`text_matches`], of those matches whose half-open byte span `keep` accepts.
+fn text_matches_where(
+    text: &str,
+    pattern: &str,
+    mode: SearchMode,
+    region: Option<&[(Offset, Offset)]>,
+    keep: impl Fn(usize, usize) -> bool,
+) -> Result<Vec<Range>, regex::Error> {
     if pattern.is_empty() {
         return Ok(Vec::new());
     }
@@ -4975,6 +5271,9 @@ fn text_matches(
     let mut byte_cursor = 0;
     let mut char_cursor = 0;
     for found in matcher.find_iter(text) {
+        if !keep(found.start(), found.end()) {
+            continue;
+        }
         char_cursor += text[byte_cursor..found.start()].chars().count();
         byte_cursor = found.start();
         let start = char_cursor;
@@ -5009,7 +5308,9 @@ fn region_spans(buffer: &Buffer, region: &SearchRegion) -> Vec<(Offset, Offset)>
         .iter()
         .map(|range| match region.semantics {
             SelectionSemantics::Runyte => operative_span(buffer, range),
-            SelectionSemantics::HalfOpen => (range.from(), range.to()),
+            SelectionSemantics::HalfOpen | SelectionSemantics::ExclusiveMotion => {
+                (range.from(), range.to())
+            }
         })
         .collect()
 }
@@ -5427,6 +5728,8 @@ fn parse_buffer(buffer: &Buffer, registry: &Registry) -> Option<DocumentSyntax> 
 pub(crate) struct ConfiguredKeymaps {
     pub keymaps: Option<[Arc<Keymap>; 2]>,
     pub errors: Vec<String>,
+    /// Reports that keep what was written; see `CompiledKeymap::advice`.
+    pub advice: Vec<String>,
     pub rejected: usize,
 }
 
@@ -5468,10 +5771,20 @@ struct KeymapConfiguration {
     mode_sources: BTreeMap<Vec<String>, crate::config::KeySourceLocation>,
     selecting_motions: bool,
     selecting_motions_authored: bool,
+    /// The text of the preset file, which `keys` only names.
+    preset: Option<String>,
+    preset_errors: Vec<String>,
     macro_errors: Vec<String>,
     macro_conflicts: BTreeMap<String, String>,
+    fragment_errors: Vec<String>,
     keys: Option<OrderedKeymapValue>,
-    modes: Option<OrderedKeymapValue>,
+    tables: Option<OrderedKeymapValue>,
+    pointer: Option<OrderedKeymapValue>,
+    /// Whether the removed `modes` and `namespaces` are there, which is
+    /// reported. What they hold is not read.
+    removed_modes: bool,
+    removed_namespaces: bool,
+    unread_tables: bool,
     buffer_types: Option<OrderedKeymapValue>,
 }
 impl From<&Config> for KeymapConfiguration {
@@ -5486,10 +5799,20 @@ impl From<&Config> for KeymapConfiguration {
                 .collect(),
             selecting_motions: config.editor.selecting_motions,
             selecting_motions_authored: config.editor.selecting_motions_authored,
+            preset: config
+                .preset_file
+                .as_ref()
+                .map(|preset| preset.source.clone()),
+            preset_errors: config.preset_errors.clone(),
             macro_errors: config.macro_errors.clone(),
             macro_conflicts: config.macro_conflicts.clone(),
+            fragment_errors: config.fragment_errors.clone(),
             keys: config.keys.clone().map(OrderedKeymapValue),
-            modes: config.modes.clone().map(OrderedKeymapValue),
+            tables: config.tables.clone().map(OrderedKeymapValue),
+            pointer: config.pointer.clone().map(OrderedKeymapValue),
+            removed_modes: config.removed_modes.is_some(),
+            removed_namespaces: config.removed_namespaces.is_some(),
+            unread_tables: config.unread_tables.is_some(),
             buffer_types: config.buffer_types.clone().map(OrderedKeymapValue),
         }
     }
@@ -5553,15 +5876,29 @@ impl KeymapMemo {
 /// key hints reading the same registry after a reload.
 pub(crate) fn compile_configured_keymaps(config: &Config) -> ConfiguredKeymaps {
     static MEMO: KeymapMemo = KeymapMemo::new();
-    MEMO.get_or_init(KeymapConfiguration::from(config), || {
-        compile_configured_keymaps_uncached(config)
-    })
+    let key = KeymapConfiguration::from(config);
+    let compile = |key| MEMO.get_or_init(key, || compile_configured_keymaps_uncached(config));
+    // Tests run side by side, each on a thread of its own, and between them
+    // compile far more configurations than the memo keeps. Each test keeps
+    // what it compiled for itself too, where no other test reads it.
+    #[cfg(test)]
+    {
+        thread_local! {
+            static TEST_MEMO: KeymapMemo = const { KeymapMemo::new() };
+        }
+        TEST_MEMO.with(|memo| memo.get_or_init(key.clone(), || compile(key)))
+    }
+    #[cfg(not(test))]
+    compile(key)
 }
 
 fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
-    use crate::keymap::configured::FlowCheck;
+    use crate::keymap::configured::{FlowCheck, has_mistake};
     let marker = match config.verified_keymaps.as_ref() {
-        Some(store) if crate::keymap::configured::may_run_flow(config) => {
+        Some(store)
+            if crate::keymap::configured::may_run_flow(config)
+                && crate::keymap::configured::removed_members(config).is_empty() =>
+        {
             crate::verified_keymaps::Store::key(config).map(|key| (store, key))
         }
         _ => None,
@@ -5575,12 +5912,18 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
         FlowCheck::verifying()
     };
     let mut errors = Vec::new();
+    let mut advice = Vec::new();
     let mut rejected = 0;
     let keymaps = (!config.editor.selecting_motions
         || config.keys.is_some()
-        || config.modes.is_some()
+        || config.tables.is_some()
+        || config.pointer.is_some()
+        || config.removed_modes.is_some()
+        || config.removed_namespaces.is_some()
+        || config.unread_tables.is_some()
         || config.buffer_types.is_some()
-        || !config.macro_errors.is_empty())
+        || !config.macro_errors.is_empty()
+        || !config.fragment_errors.is_empty())
     .then(|| {
         let defaults = keymap_for(false);
         let fast = keymap_for(true);
@@ -5594,7 +5937,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
             for error in normal
                 .errors
                 .iter()
-                .filter(|error| fast.errors.contains(error))
+                .filter(|error| has_mistake(&fast.errors, error))
             {
                 errors.push(error.clone());
             }
@@ -5602,18 +5945,46 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
                 normal
                     .errors
                     .iter()
-                    .filter(|error| !fast.errors.contains(error))
+                    .filter(|error| !has_mistake(&fast.errors, error))
                     .map(|error| format!("fast_pane_keys=false: {error}")),
             );
             errors.extend(
                 fast.errors
                     .iter()
-                    .filter(|error| !normal.errors.contains(error))
+                    .filter(|error| !has_mistake(&normal.errors, error))
                     .map(|error| format!("fast_pane_keys=true: {error}")),
             );
         }
+        // Labelled as the errors are: what both variants report as it is,
+        // and what only one does with the variant's name.
+        advice.extend(
+            normal
+                .advice
+                .iter()
+                .map(|line| match fast.advice.contains(line) {
+                    true => line.clone(),
+                    false => format!("fast_pane_keys=false: {line}"),
+                }),
+        );
+        advice.extend(
+            fast.advice
+                .iter()
+                .filter(|line| !normal.advice.contains(line))
+                .map(|line| format!("fast_pane_keys=true: {line}")),
+        );
+        // A directory or a member that is no longer read rejects no entry of
+        // the keys. Both are known from the configuration itself, so its
+        // reports are told apart by what they are rather than by their text,
+        // which a key's own report could end with.
+        let removed = crate::keymap::configured::removed_members(config);
         rejected = crate::keymap::configured::rejected_entry_count(
-            normal.errors.iter().chain(&fast.errors).map(String::as_str),
+            normal
+                .errors
+                .iter()
+                .chain(&fast.errors)
+                .filter(|error| !config.fragment_errors.contains(error))
+                .filter(|error| !removed.contains(error))
+                .map(String::as_str),
         );
         [normal.keymap, fast.keymap]
     });
@@ -5625,6 +5996,7 @@ fn compile_configured_keymaps_uncached(config: &Config) -> ConfiguredKeymaps {
     ConfiguredKeymaps {
         keymaps,
         errors,
+        advice,
         rejected,
     }
 }

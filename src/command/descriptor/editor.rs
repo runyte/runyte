@@ -5,6 +5,7 @@ use super::{ActionEffect::*, ActionPolicy, BufferMutation, CountBehavior, Operan
 use crate::command::{EditorCommand as C, Mode};
 const ALL: &[Mode] = &[Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace];
 const NORMAL_SELECT: &[Mode] = &[Mode::Normal, Mode::Select];
+const NORMAL_SELECT_INSERT: &[Mode] = &[Mode::Normal, Mode::Select, Mode::Insert];
 const INSERT_REPLACE: &[Mode] = &[Mode::Insert, Mode::Replace];
 const NONE: &[Mode] = &[];
 
@@ -21,6 +22,16 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::TerminalEnterInput => ActionPolicy {
             global_binding_modes: NONE,
             effects: &[Mode, View],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        // From any table a terminal's typing modes read, `typing` included;
+        // outside a terminal it says it needs one.
+        C::TerminalSendKey => ActionPolicy {
+            global_binding_modes: INSERT_REPLACE,
+            effects: &[TerminalInput],
             count: CountBehavior::Reject,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
@@ -92,6 +103,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
                 buffer_mutation: BufferMutation::Unchanged,
             }
         }
+        C::MoveLineEndDown | C::MoveFirstNonBlankDown => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::MoveLineStart | C::MoveLineEnd => ActionPolicy {
             global_binding_modes: ALL,
             effects: &[Selection],
@@ -101,6 +120,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             buffer_mutation: BufferMutation::Unchanged,
         },
         C::MoveFirstNonWhitespace
+        | C::MoveFirstNonBlank
         | C::KeepPrimarySelection
         | C::RemovePrimarySelection
         | C::CopySelectionDown
@@ -118,7 +138,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::MoveFileStart | C::MoveFileEnd => ActionPolicy {
+        C::MoveFileStart | C::MoveLastLine | C::MoveFileEnd => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection, View],
             count: CountBehavior::Interpret,
@@ -129,9 +149,21 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::MoveWordForward
         | C::MoveWordBackward
         | C::MoveWordEnd
+        | C::MoveWordEndBackward
+        | C::MoveLongWordEndBackward
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::MoveLeftOnLine
+        | C::MoveRightOnLine
+        | C::MoveWordOrEmptyRowForward
+        | C::MoveWordOrEmptyRowBackward
+        | C::MoveLongWordOrEmptyRowForward
+        | C::MoveLongWordOrEmptyRowBackward
+        | C::MoveWordEndForward
+        | C::MoveLongWordEndForward
+        | C::GotoNextParagraphBoundary
+        | C::GotoPreviousParagraphBoundary
         | C::GotoNextParagraph
         | C::GotoPreviousParagraph => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
@@ -159,6 +191,25 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
                 buffer_mutation: BufferMutation::Unchanged,
             }
         }
+        C::FindNextCharOnLine
+        | C::FindPreviousCharOnLine
+        | C::FindTillNextCharOnLine
+        | C::FindTillPreviousCharOnLine => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Operand, Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::One,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::RepeatFind | C::RepeatFindReverse => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::HalfPageUp | C::HalfPageDown => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection, View],
@@ -166,6 +217,115 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::BlockSwitchCorner | C::BlockSwitchCornerHorizontal | C::BlockExtendLineEnd => {
+            ActionPolicy {
+                global_binding_modes: NORMAL_SELECT,
+                effects: &[Selection],
+                count: CountBehavior::Reject,
+                operands: OperandArity::Zero,
+                requires_writable_buffer: false,
+                buffer_mutation: BufferMutation::Unchanged,
+            }
+        }
+        C::BlockYank => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Register, Selection, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::BlockCut => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Register, Text, Selection, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::BlockPut => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Register, Text, Selection, Mode],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::BlockInsert | C::BlockAppend => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text, Selection, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::BlockChange => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Register, Text, Selection, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::BlockReplace => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Operand, Text, Selection, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::One,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::BlockLowercase | C::BlockUppercase | C::BlockToggleCase => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text, Selection, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::BlockIndent | C::BlockUnindent => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text, Selection, Mode],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::NumberIncrement
+        | C::NumberDecrement
+        | C::NumberIncrementProgressive
+        | C::NumberDecrementProgressive => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text, Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::SelectLastVisual => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::InsertAtLastInsert => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Mode, Selection],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::InsertCounted => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text, Mode, Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
         },
         C::AppendAfter | C::InsertLineStart | C::InsertLineEnd => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
@@ -207,7 +367,39 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::ToggleCase => ActionPolicy {
+        C::CutCharacters | C::CutCharactersForChange => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text, Selection, Register],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::ToggleCaseCharacters => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text, Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::ReplaceCharacters => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Operand, Text, Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::One,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::YankLines => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Register],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::ToggleCase | C::Lowercase | C::Uppercase => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text],
             count: CountBehavior::Reject,
@@ -218,7 +410,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::ReplaceWithRegister => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text],
-            count: CountBehavior::Reject,
+            count: CountBehavior::Interpret,
             operands: OperandArity::Zero,
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
@@ -287,7 +479,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::PasteAfterOrReplace | C::PasteBefore => ActionPolicy {
+        C::PasteAfterOrReplace | C::PasteBefore | C::PasteBeforeOrReplace => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text, Selection],
             count: CountBehavior::Interpret,
@@ -296,6 +488,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             buffer_mutation: BufferMutation::MayMutate,
         },
         C::Indent | C::Unindent => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT_INSERT,
+            effects: &[Text],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::Reindent => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text],
             count: CountBehavior::Reject,
@@ -319,7 +519,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::CutSelectionForChange => ActionPolicy {
+        C::CutSelectionForChange | C::CutSelectionOrLinesForChange => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Register, Text, Selection],
             count: CountBehavior::Reject,
@@ -343,7 +543,27 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::SelectAll | C::CollapseSelection => ActionPolicy {
+        C::SelectWordForChange
+        | C::SelectLongWordForChange
+        | C::SelectWordForOperator
+        | C::SelectLongWordForOperator
+        | C::SelectWordForDelete
+        | C::SelectLongWordForDelete
+        | C::SelectLinesForOperator
+        | C::SelectLinesDownForOperator
+        | C::SelectLinesUpForOperator => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::SelectAll
+        | C::CollapseSelection
+        | C::SelectLinesForDelete
+        | C::MoveToPastedText
+        | C::MoveToUndoneChange => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Reject,
@@ -393,15 +613,34 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::SelectInsideSingleQuotes
         | C::SelectAroundBackticks
         | C::SelectInsideBackticks
-        | C::SelectInsideWord
-        | C::SelectAroundWord
-        | C::SelectInsideLongWord
-        | C::SelectAroundLongWord
         | C::SelectAroundClosestDelimiter
         | C::SelectInsideClosestDelimiter => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::SelectInsideWord
+        | C::SelectAroundWord
+        | C::SelectAroundWordKeepIndent
+        | C::SelectAroundLongWordKeepIndent
+        | C::SelectInsideLongWord
+        | C::SelectAroundLongWord
+        | C::ExtendByCount
+        | C::GotoCountedLine => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::SelectInsideTag | C::SelectAroundTag => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection, Mode],
+            count: CountBehavior::Interpret,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
@@ -505,6 +744,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::MayMutate,
         },
+        C::JoinLinesDown => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Text],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
         C::HardWrap | C::Reflow | C::JoinLines | C::FormatTable => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Text],
@@ -533,6 +780,30 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Prompt, SearchState, Selection, Mode],
             count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::SearchCursorForward | C::SearchCursorBackward => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Prompt, SearchState, Selection, View],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::SearchCursorWordForward | C::SearchCursorWordBackward => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[SearchState, Selection, View],
+            count: CountBehavior::Interpret,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::SearchCursorRepeat | C::SearchCursorReverse => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Selection, View],
+            count: CountBehavior::Interpret,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
@@ -583,6 +854,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::MediaActualSize
         | C::MediaPanLeft
         | C::MediaPanRight
+        | C::MediaLeave
         | C::DirectoryTreeLegend
         | C::MergeReviewCancel
         | C::MergeReviewBack
@@ -622,25 +894,33 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             buffer_mutation: BufferMutation::Unchanged,
         },
         C::MediaSelectAll
+        | C::MediaSelectionClear
         | C::DirectoryTreeUp
         | C::DirectoryTreeDown
         | C::DirectoryTreeFirst
         | C::DirectoryTreeLast
         | C::DirectoryTreePageUp
         | C::DirectoryTreePageDown
-        | C::MergeReviewNext
-        | C::MergeReviewPrevious
         | C::MergeReviewLeft
         | C::MergeReviewRight
-        | C::ListNext
-        | C::ListPrevious
-        | C::ListPageDown
-        | C::ListPageUp
         | C::ListFirst
         | C::ListLast => ActionPolicy {
             global_binding_modes: NONE,
             effects: &[Selection],
             count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::MergeReviewNext
+        | C::MergeReviewPrevious
+        | C::ListNext
+        | C::ListPrevious
+        | C::ListPageDown
+        | C::ListPageUp => ActionPolicy {
+            global_binding_modes: NONE,
+            effects: &[Selection],
+            count: CountBehavior::Repeat,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
@@ -1279,6 +1559,14 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: true,
             buffer_mutation: BufferMutation::MayMutate,
         },
+        C::InsertRegister => ActionPolicy {
+            global_binding_modes: INSERT_REPLACE,
+            effects: &[Operand, Text, Selection],
+            count: CountBehavior::Reject,
+            operands: OperandArity::One,
+            requires_writable_buffer: true,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
         C::SelectRegister => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Operand, Register],
@@ -1311,7 +1599,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::ReplayMacro => ActionPolicy {
+        C::ReplayMacro | C::ReplayMacroOrLast => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Operand, Macro, Text, Background],
             count: CountBehavior::Repeat,
@@ -1319,7 +1607,10 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::RepeatLastChange | C::ReplayDefaultMacro => ActionPolicy {
+        C::RepeatLastChange
+        | C::RepeatLastChangeCommand
+        | C::ReplayDefaultMacro
+        | C::ReplayLastMacro => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Macro, Text, Background],
             count: CountBehavior::Repeat,
@@ -1335,7 +1626,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::MayMutate,
         },
-        C::MatchBracket => ActionPolicy {
+        C::MatchBracket | C::MatchPair => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Selection],
             count: CountBehavior::Reject,

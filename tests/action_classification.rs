@@ -57,8 +57,10 @@ fn migration_sets_are_exact_and_must_empty_before_their_stages_complete() {
 fn retained_decisions_and_mode_actions_keep_their_contracts() {
     for c in [
         C::PasteAfterOrReplace,
+        C::PasteBeforeOrReplace,
         C::CutSelection,
         C::CutSelectionForChange,
+        C::CutSelectionOrLinesForChange,
         C::ShrinkSyntaxSelection,
         C::DeleteSelection,
         C::DeleteSelectionForChange,

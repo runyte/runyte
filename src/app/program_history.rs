@@ -9,6 +9,8 @@ pub(super) struct ProgramUndo {
     first: Option<usize>,
     inherited_insert: Option<usize>,
     others: Vec<usize>,
+    /// The binding has run an undo or redo step.
+    stepped_history: bool,
 }
 
 impl ProgramUndo {
@@ -28,7 +30,19 @@ impl App {
             inherited_insert: (self.accepts_text_input() && self.active_terminal().is_none())
                 .then(|| self.active().buffer),
             others: Vec::new(),
+            stepped_history: false,
         });
+    }
+
+    /// Whether an undo or redo that starts now is the first of its binding.
+    /// One that no binding runs, such as a colon command, always is.
+    pub(super) fn first_history_step(&mut self) -> bool {
+        match self.program_undo.as_mut() {
+            Some(owner) if self.executing_program => {
+                !std::mem::replace(&mut owner.stepped_history, true)
+            }
+            _ => true,
+        }
     }
 
     pub(super) fn finish_program_undo(&mut self, continue_insert: bool) {
@@ -66,7 +80,8 @@ impl App {
     }
 
     pub(super) fn reset_program_input(&mut self) {
-        self.change_register_prefix = None;
+        self.discard_prompt_continuation();
+        self.drop_register_prefix();
         self.finish_program_undo(false);
         self.grammar.reset();
     }
@@ -117,10 +132,17 @@ impl App {
             .as_ref()
             .is_some_and(|owner| owner.contains(buffer))
         {
-            self.reset_program_input();
+            if let Some(continuation) = self.prompt_continuation.as_mut() {
+                // The prompt stays open and refuses to be accepted. Closed, it
+                // would leave the rest of the pattern to run as commands.
+                continuation.interrupted = true;
+                self.finish_program_undo(false);
+            } else {
+                self.reset_program_input();
+                self.status("binding cancelled: its buffer changed while waiting for a character");
+            }
             self.active_mut().program_selection_origin = None;
             self.active_mut().program_owner = None;
-            self.status("binding cancelled: its buffer changed while waiting for a character");
         }
         if self.macro_replay.as_ref().is_some_and(|replay| {
             replay.commands.iter().any(|command| {

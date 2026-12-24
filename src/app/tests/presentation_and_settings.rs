@@ -772,10 +772,10 @@ fn right_click_uses_viewport_relative_tab_stops_after_horizontal_scroll() {
 #[cfg(unix)]
 #[test]
 fn terminal_paste_action_keeps_the_mode_while_default_p_enters_insert() {
-    let config = Config {
-        keys: Some(serde_yaml::from_str("bind:\n  terminal:\n    F5: terminal-paste\n").unwrap()),
-        ..Config::default()
-    };
+    let config = serde_yaml::from_str::<Config>(
+        "key-tables:\n  terminal-normal:\n    bind:\n      F5: terminal-paste\n",
+    )
+    .unwrap();
     let mut app = App::new(config, None).unwrap();
     app.open_terminal(Some("/bin/cat".to_owned()));
     let terminal = app.active_terminal().unwrap();
@@ -1537,9 +1537,9 @@ fn config_commands_and_binding_open_the_registry_backed_buffer() {
     assert!(text.contains("Setting"));
     assert!(text.contains("Description"));
     assert!(text.contains("Saved value"));
-    assert!(text.contains("editor.grammar"));
-    assert!(text.contains("Input grammar used for editing"));
-    assert!(text.contains("commands"));
+    assert!(text.contains("keys.preset"));
+    assert!(text.contains("or a preset in presets.d"));
+    assert!(!text.contains("editor.grammar"));
     assert!(text.contains("runyte"));
 
     app.execute_command("settings").unwrap();
@@ -1601,9 +1601,9 @@ fn config_column_colours_reach_snapshots_and_refresh_after_value_width_changes()
             })
             .unwrap();
         for (expected, scope_name) in [
-            ("editor.grammar", Some("function")),
+            ("keys.preset", Some("function")),
             ("runyte", Some("constant")),
-            (SettingId::EditorGrammar.descriptor().description, None),
+            (SettingId::KeysPreset.descriptor().description, None),
         ] {
             assert!(
                 row.runs.iter().any(|run| {
@@ -1775,6 +1775,9 @@ fn asynchronous_git_mutation_failure_echoes_its_message_inline() {
 #[test]
 fn asynchronous_git_one_shot_read_failure_has_no_prior_state_to_show() {
     let mut app = App::new(Config::default(), None).unwrap();
+    // Attached but never read: a failure of a repository the editor has let
+    // go of is not reported at all.
+    app.git.attach(Some(Repository::new("/repository")));
 
     app.apply_git_service_event(GitServiceEvent::Completed {
         id: GitRequestId::from_raw(12),
@@ -2895,8 +2898,9 @@ fn remapped_pointer_copy_preserves_selection_and_removes_old_alias() {
     seed(&mut app, "alpha beta");
     let selection = Selection::single(Range::new(0, 4));
     app.active_mut().replace_selection(selection.clone());
-    let section = serde_yaml::from_str("pointer: {copy: [MiddleClick]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {text: {Any-RightClick: null, MiddleClick: copy}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     let geometry = FrameGeometry {
@@ -3034,7 +3038,7 @@ fn inactive_theme_picker_previews_cancels_and_saves_null_without_changing_main_t
 #[test]
 fn terminal_paste_missing_insert_role_is_rejected_at_load() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal, select: terminal-select}\n",
+        "buffer-types:\n  terminal: {normal: terminal-normal, select: terminal-select, insert: null, replace: null}\n",
     )
     .unwrap();
     let compiled =
@@ -3043,9 +3047,11 @@ fn terminal_paste_missing_insert_role_is_rejected_at_load() {
         compiled
             .errors
             .iter()
-            .any(|error| error.contains("terminal")
-                && error.contains("key \"p\"")
-                && error.contains("insert")),
+            // Every key that only enters Insert there. `p` and `P` do so
+            // in a later step and have an error of their own.
+            .any(|error| error
+                .starts_with("buffer-types.terminal rejected: buffer type \"terminal\"")
+                && error.ends_with("mode-enter role \"insert\" is unavailable; and 5 more keys")),
         "{:?}",
         compiled.errors
     );
@@ -3061,7 +3067,7 @@ fn terminal_paste_missing_insert_role_is_rejected_at_load() {
 #[test]
 fn standalone_terminal_paste_does_not_require_insert_role() {
     let config: Config = serde_yaml::from_str(
-        "buffer-types:\n  terminal: {normal: terminal}\nkeys:\n  defaults: false\n  bind:\n    normal: {F6: open-command-palette}\n    select: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    insert: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    replace: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}\n    terminal: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
+        "buffer-types:\n  terminal: {normal: terminal-normal, insert: null, replace: null}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {F6: open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, { action: mode-enter, arg: normal }]}}\n  terminal-normal:\n    bind: {F5: terminal-paste, p: null, P: null, i: null, a: null, I: null, A: null, o: null, O: null}\n",
     )
     .unwrap();
     let compiled =

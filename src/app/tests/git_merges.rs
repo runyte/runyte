@@ -3,7 +3,8 @@
 use super::*;
 use crate::app::git_merges::ReviewPlan;
 use crate::git::{
-    BufferRevisionGuard, GitCliProvider, GitProvider, MergePreviewOutcome, ResolutionChoice,
+    BufferRevisionGuard, ConflictInventory, GitCliProvider, GitProvider, MergePreviewOutcome,
+    ResolutionChoice,
 };
 use std::sync::mpsc::Receiver;
 
@@ -103,6 +104,14 @@ impl MergeFixture {
                     GitOperation::StagedContent { .. } | GitOperation::Branches { .. }
                 ),
                 "unexpected foreground operation: {operation:?}"
+            );
+        }
+    }
+    pub(super) fn drain_details(operations: &Receiver<GitOperation>) {
+        while let Ok(operation) = operations.try_recv() {
+            assert!(
+                matches!(operation, GitOperation::RevisionFile { .. }),
+                "unexpected operation: {operation:?}"
             );
         }
     }
@@ -380,6 +389,243 @@ fn merge_ui_acknowledgment_treats_letters_as_text_and_registry_supports_chords()
 }
 
 #[test]
+fn merge_ui_only_a_cancelled_review_says_it_was_cancelled() {
+    use crate::app::git_merges::ReviewIntent;
+    const CANCELLED: &str = "Git review cancelled; no reviewed mutation was submitted";
+    let fixture = MergeFixture::new(true, true);
+    let (mut app, operations) = fixture.app();
+    app.status = "before".into();
+    fixture.review(&mut app, &operations);
+    assert_ne!(app.status, CANCELLED);
+    MergeFixture::drain_details(&operations);
+    press(&mut app, 'c');
+    assert!(app.merge_ui.review.is_none());
+    assert_eq!(app.status, CANCELLED);
+    assert_eq!(app.displayed_status_message(), format!("c ({CANCELLED})"));
+
+    // With no review open there is nothing to cancel.
+    app.status = "before".into();
+    app.cancel_merge_review();
+    assert_eq!(app.status, "before");
+    // Neither is there in a page that only shows the sides of a conflict.
+    app.merge_ui.review = Some(crate::app::git_merge_review::MergeReview::new(
+        crate::app::git_merges::ReviewPlan::Sides,
+        false,
+    ));
+    app.cancel_merge_review();
+    assert!(app.merge_ui.review.is_none());
+    assert_eq!(app.status, "before");
+
+    fixture.enter_conflicted_merge(&mut app);
+    app.status = "before".into();
+    app.request_conflict_resolution(crate::git::ResolutionChoice::Current);
+    assert!(app.merge_ui.pending.is_some());
+    assert_ne!(app.status, CANCELLED);
+    for intent in [ReviewIntent::Abort, ReviewIntent::Continue] {
+        if intent == ReviewIntent::Continue {
+            app.merge_ui.inventory.as_mut().unwrap().entries.clear();
+        }
+        app.status = "before".into();
+        app.request_merge_completion(intent);
+        assert!(app.merge_ui.pending.is_some(), "{}", app.status);
+        assert_ne!(app.status, CANCELLED);
+    }
+}
+
+/// Two files in conflict, with the list open in the active pane.
+fn two_conflicts(fixture: &MergeFixture) -> (App, Receiver<GitOperation>, ConflictInventory) {
+    for branch in ["feature", "main"] {
+        fixture.git(&["checkout", "-q", branch]);
+        fs::write(fixture.0.join("second"), format!("{branch}\n")).unwrap();
+        fixture.commit("second");
+    }
+    let (mut app, operations) = fixture.app();
+    fixture.enter_conflicted_merge(&mut app);
+    let inventory = app.merge_ui.inventory.clone().unwrap();
+    assert_eq!(inventory.entries.len(), 2);
+    MergeFixture::drain_background(&operations);
+    (app, operations, inventory)
+}
+
+fn caret_on(app: &mut App, path: &str) {
+    let row = app
+        .merge_ui
+        .rows
+        .iter()
+        .position(|row| row.as_deref() == Some(Path::new(path)))
+        .unwrap();
+    let offset = app.active_buffer().line_to_offset(row);
+    app.active_mut().replace_selection(Selection::point(offset));
+}
+
+/// The list is often read again while a review is being prepared. An answer
+/// that changes nothing must not cost the person that review.
+#[test]
+fn merge_ui_review_survives_a_list_answer_that_says_nothing_new() {
+    for changed in [false, true] {
+        let fixture = MergeFixture::new(true, true);
+        let (mut app, operations, mut inventory) = two_conflicts(&fixture);
+        app.refresh_conflict_inventory();
+        let list = app.merge_ui.conflict_read.as_ref().unwrap().0;
+        let _ = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+        caret_on(&mut app, "second");
+        app.request_conflict_resolution(crate::git::ResolutionChoice::Current);
+        let GitOperation::PrepareResolution {
+            repository,
+            path,
+            choice,
+            guard,
+        } = operations.recv_timeout(Duration::from_secs(1)).unwrap()
+        else {
+            panic!("expected a resolution")
+        };
+        let review = app.merge_ui.pending.as_ref().unwrap().id;
+        let plan = fixture
+            .provider()
+            .prepare_resolution(&repository, &path, choice, guard)
+            .unwrap();
+        if changed {
+            inventory
+                .entries
+                .retain(|entry| entry.path == Path::new("second"));
+        }
+        app.receive_conflict_inventory(Some(list), inventory);
+        assert_eq!(app.selected_conflict().unwrap().path, Path::new("second"));
+        app.receive_merge_plan(Some(review), ReviewPlan::Resolution(Box::new(plan)));
+        assert_eq!(app.merge_ui.review.is_some(), !changed);
+        assert_eq!(
+            app.status.contains("changed before the review was ready"),
+            changed,
+            "{}",
+            app.status
+        );
+    }
+}
+
+#[test]
+fn merge_ui_background_refresh_keeps_a_request_to_open_the_list() {
+    let fixture = MergeFixture::new(true, true);
+    let (mut app, operations) = fixture.app();
+    let branches = app.active().buffer;
+    fixture.enter_conflicted_merge(&mut app);
+    let inventory = app.merge_ui.inventory.clone().unwrap();
+    for moved_on in [false, true] {
+        app.active_mut().retarget(branches);
+        app.open_git_conflicts();
+        app.refresh_conflict_inventory();
+        while operations.try_recv().is_ok() {}
+        if moved_on {
+            app.execute_editor_command(EditorCommand::NewBuffer)
+                .unwrap();
+        }
+        let id = app.merge_ui.conflict_read.as_ref().unwrap().0;
+        app.receive_conflict_inventory(Some(id), inventory.clone());
+        assert_eq!(app.active_buffer().is_git_conflicts(), !moved_on);
+    }
+}
+
+#[test]
+fn merge_ui_caret_follows_its_file_in_a_pane_without_focus() {
+    let fixture = MergeFixture::new(true, true);
+    let (mut app, _operations, mut inventory) = two_conflicts(&fixture);
+    caret_on(&mut app, "second");
+    let list = app.active_pane;
+    app.execute_editor_command(EditorCommand::SplitVertical)
+        .unwrap();
+    assert_ne!(app.active_pane, list);
+    app.execute_editor_command(EditorCommand::NewBuffer)
+        .unwrap();
+    let before = app.active().selection.clone();
+    inventory
+        .entries
+        .retain(|entry| entry.path == Path::new("second"));
+    app.show_git_conflicts(inventory, false);
+    assert_eq!(app.active().selection, before);
+    let buffer = app.merge_ui.conflict_buffer.unwrap();
+    let row = app.buffers[buffer].offset_to_row(app.panes[&list].head());
+    assert_eq!(app.merge_ui.rows[row].as_deref(), Some(Path::new("second")));
+}
+
+#[test]
+fn merge_ui_approval_shows_its_progress_and_result() {
+    let fixture = MergeFixture::new(true, false);
+    let (mut app, operations) = fixture.app();
+    fixture.review(&mut app, &operations);
+    press(&mut app, 'a');
+    assert_eq!(app.displayed_status_message(), "a (merging…)");
+    let GitOperation::Mutate { mutation, .. } =
+        operations.recv_timeout(Duration::from_secs(1)).unwrap()
+    else {
+        panic!("approval must submit the merge")
+    };
+    let action = app.action_feedback.as_ref().map(|feedback| feedback.id);
+    app.apply_git_mutation_result(
+        mutation,
+        vec![],
+        Some("merged feature".into()),
+        None,
+        GitServiceState::Completed,
+        action,
+    );
+    assert_eq!(app.displayed_status_message(), "a (merged feature)");
+}
+
+#[test]
+fn merge_ui_conflict_list_heading_describes_the_operation() {
+    use crate::git::RepositoryOperation as Operation;
+    let fixture = MergeFixture::new(true, true);
+    let (mut app, _operations) = fixture.app();
+    fixture.enter_conflicted_merge(&mut app);
+    let heading = |app: &App| {
+        app.active_buffer()
+            .to_string()
+            .lines()
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let other = fixture.git(&["rev-parse", "feature"]);
+    assert_eq!(
+        heading(&app),
+        format!(
+            "# Merge in progress · Current: main · Other: {}",
+            &other[..8]
+        )
+    );
+    let inventory = app.merge_ui.inventory.clone().unwrap();
+    for (operation, expected) in [
+        (Operation::Idle, "# Unresolved conflicts"),
+        (Operation::Rebase, "# Rebase in progress · Current: main"),
+        (Operation::CherryPick, "# Cherry-pick in progress · "),
+        (Operation::Revert, "# Revert in progress · "),
+        (Operation::Bisect, "# Bisect in progress · "),
+        (Operation::Other, "# Git operation in progress · "),
+    ] {
+        let mut inventory = inventory.clone();
+        inventory.operation = operation;
+        app.show_git_conflicts(inventory, false);
+        assert!(heading(&app).starts_with(expected), "{}", heading(&app));
+    }
+    let mut finished = inventory;
+    finished.entries.clear();
+    for (operation, expected) in [
+        (Operation::CherryPick, "# Cherry-pick in progress"),
+        (Operation::Revert, "# Revert in progress"),
+        (Operation::Bisect, "# Bisect in progress"),
+    ] {
+        finished.operation = operation;
+        app.show_git_conflicts(finished.clone(), false);
+        assert_eq!(heading(&app), expected);
+    }
+    finished.operation = Operation::Idle;
+    app.show_git_conflicts(finished, false);
+    assert_eq!(
+        app.active_buffer().to_string(),
+        "# No merge in progress\n\nNo conflicts"
+    );
+}
+
+#[test]
 fn merge_ui_stale_inventory_preserves_new_request_and_does_not_steal_focus() {
     let fixture = MergeFixture::new(true, true);
     let (mut app, operations) = fixture.app();
@@ -449,11 +695,12 @@ fn merge_ui_region_resolution_staging_preserves_undo_and_drops_resolved_row() {
     app.apply_git_mutation_result(
         mutation,
         vec![path],
-        Some("resolved".into()),
+        None,
         None,
         GitServiceState::Completed,
         None,
     );
+    assert_eq!(app.status, "staged reviewed resolution of file");
     let _ = operations.recv_timeout(Duration::from_secs(1)).unwrap();
     let id = app.merge_ui.conflict_read.as_ref().unwrap().0;
     app.receive_conflict_inventory(Some(id), fixture.provider().conflicts(&repository).unwrap());
@@ -793,8 +1040,10 @@ fn merge_ui_conflict_refresh_preserves_selected_row_over_the_last_opened_file() 
 }
 
 fn configure_merge_actions(app: &mut App, source: &str) {
-    let compiled =
-        crate::keymap::configured::compile(&serde_yaml::from_str(source).unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str(source).unwrap(),
+        &app.keymap,
+    );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
 }
@@ -806,7 +1055,7 @@ fn merge_acknowledgment_actions_preserve_cursor_semantics_and_pending_sequences(
     fixture.review(&mut app, &operations);
     configure_merge_actions(
         &mut app,
-        "ui:\n  merge-acknowledgment:\n    move-left:\n    - F2\n    - Enter\n    move-right:\n    - F3\n    backspace:\n    - F4\n    delete:\n    - F5\nbind:\n  git-merge-input:\n    F6 F7: git-review-enter\n    Left: git-review-next\n",
+        "key-tables:\n  merge-acknowledgment:\n    bind:\n      Any-Left: null\n      F2: move-left\n      Enter: move-left\n      Any-Right: null\n      F3: move-right\n      Any-Backspace: null\n      F4: backspace\n      Any-Delete: null\n      F5: delete\n  git-merge-input-normal:\n    bind:\n      F6 F7: git-review-enter\n      Left: git-review-next\n",
     );
     let review = app.merge_ui.review.as_mut().unwrap();
     review.requires_ack = true;
@@ -879,7 +1128,7 @@ fn merge_prefix_reset_preserves_default_alias_policy_and_can_be_reassigned() {
     fixture.review(&mut app, &operations);
     configure_merge_actions(
         &mut app,
-        "bind:\n  git-merge-review:\n    F6 F7: git-review-next\n",
+        "key-tables:\n  git-merge-review-normal:\n    bind:\n      F6 F7: git-review-next\n",
     );
     key(&mut app, KeyCode::Function(6), Modifiers::NONE);
     key(&mut app, KeyCode::Char('c'), Modifiers::CONTROL);
@@ -894,7 +1143,7 @@ fn merge_prefix_reset_preserves_default_alias_policy_and_can_be_reassigned() {
     assert!(app.merge_ui.keys.is_empty());
     configure_merge_actions(
         &mut app,
-        "ui:\n  merge-prefix:\n    reset-and-continue:\n    - F8\nbind:\n  git-merge-review:\n    F6 Esc: git-review-next\n    F8: git-review-cancel\n",
+        "key-tables:\n  merge-prefix:\n    bind:\n      Any-Esc: null\n      F8: reset-and-continue\n  git-merge-review-normal:\n    bind:\n      F6 Esc: git-review-next\n      F8: git-review-cancel\n",
     );
     app.merge_ui.review.as_mut().unwrap().focus = 0;
     let focus = app.merge_ui.review.as_ref().unwrap().focus;

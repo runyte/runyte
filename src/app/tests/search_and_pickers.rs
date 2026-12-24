@@ -969,7 +969,7 @@ fn space_closes_a_new_picker_but_remains_a_query_separator_after_text() {
 #[test]
 fn configured_leader_dismisses_an_empty_picker_and_space_becomes_query_text() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Ctrl-x\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
@@ -990,7 +990,7 @@ fn configured_leader_dismisses_an_empty_picker_and_space_becomes_query_text() {
 #[test]
 fn shifted_character_leader_uses_canonical_input_for_overlay_ownership() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Q\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Leader: Q}\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
@@ -5297,7 +5297,7 @@ fn the_explorer_finder_refuses_a_view_that_is_not_an_explorer() {
 
     assert!(app.picker.is_none(), "no finder opens over a file buffer");
     assert!(
-        app.status.contains("not a directory buffer"),
+        app.status.contains("not showing a directory buffer"),
         "{}",
         app.status
     );
@@ -5464,8 +5464,9 @@ fn background_finder_keeps_selected_surviving_result_when_a_terminal_exits() {
 #[test]
 fn configurable_list_actions_execute_without_old_navigation_or_close_handlers() {
     let mut app = App::new(Config::default(), None).unwrap();
-    let section = serde_yaml::from_str("bind:\n  list:\n    Down: null\n    Ctrl-n: null\n    F9: list-next\n    F8: list-previous\n    Esc: null\n    Ctrl-c: null\n    F7: list-close\n").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let section: Config = serde_yaml::from_str("key-tables:\n  list:\n    bind:\n      Down: null\n      Ctrl-n: null\n      F9: list-next\n      F8: list-previous\n      Esc: null\n      Ctrl-c: null\n      F7: list-close\n").unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&section, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
     let items = (0..25)
@@ -5498,9 +5499,12 @@ fn configured_markdown_mode_changes_are_inherited_by_markdown_select() {
         app.key_binding_scope(),
         crate::keymap::BindingScope::Markdown
     );
-    let section =
-        serde_yaml::from_str("bind:\n  markdown:\n    j: move-up\n    k: null\n").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let section: Config = serde_yaml::from_str(
+        "key-tables:\n  markdown-normal:\n    bind:\n      j: move-up\n      k: null\n",
+    )
+    .unwrap();
+    let compiled =
+        crate::keymap::configured::compile_configuration(&section, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.set_keymap(compiled.keymap);
     app.active_mut().replace_selection(Selection::point(4));
@@ -5516,8 +5520,10 @@ fn configured_markdown_mode_changes_are_inherited_by_markdown_select() {
 }
 
 fn configure_picker_actions(app: &mut App, source: &str) {
-    let compiled =
-        crate::keymap::configured::compile(&serde_yaml::from_str(source).unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str(source).unwrap(),
+        &app.keymap,
+    );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;
 }
@@ -5529,12 +5535,16 @@ fn configured_file_picker_navigation_open_split_and_nested_text_keep_their_targe
     for name in ["alpha.rs", "beta.rs"] {
         fs::write(root.join(name), name).unwrap();
     }
-    for accept in ["accept", "split-horizontal", "split-vertical"] {
+    for (accept, null) in [
+        ("accept", "Any-Enter"),
+        ("split-horizontal", "Any-Ctrl-s"),
+        ("split-vertical", "Any-Ctrl-v"),
+    ] {
         let mut app = App::new(Config::default(), None).unwrap();
         configure_picker_actions(
             &mut app,
             &format!(
-                "ui: {{file-picker: {{next: [F6], previous: [F7], {accept}: [F8], cancel: [F9], toggle-preview: [F10]}}}}"
+                "key-tables: {{picker: {{bind: {{Any-Tab: null, Any-Down: null, Any-Ctrl-n: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, {null}: null, Leader: null, Any-Esc: null, Any-Ctrl-c: null, Any-Ctrl-t: null, F6: next, F7: previous, F8: {accept}, F9: cancel, F10: toggle-preview}}}}}}"
             ),
         );
         let mut picker = FilePicker::new(
@@ -5600,7 +5610,7 @@ fn configured_picker_pacing_classifies_resolved_actions_before_query_changes() {
         let mut app = App::new_in_isolated_project(&root, ports).unwrap();
         configure_picker_actions(
             &mut app,
-            &format!("ui: {{file-picker: {{{action}: [F6]}}}}"),
+            &format!("key-tables: {{picker: {{bind: {{F6: {action}}}}}}}"),
         );
         let (scanner, _events) = crate::file_picker::scanner();
         app.attach_file_scanner(scanner);
@@ -5650,7 +5660,7 @@ fn configured_finder_mode_and_cancel_keep_filter_text_owned() {
     let mut app = App::new_in_isolated_project(&root, ports).unwrap();
     configure_picker_actions(
         &mut app,
-        "ui: {finder: {next: [F6], toggle-mode: [F9], cancel: [F10]}}",
+        "key-tables: {picker: {bind: {Any-Tab: null, Any-Down: null, Any-Ctrl-n: null, F6: next, Tab: null, F9: toggle-mode, Leader: null, Any-Esc: null, Any-Ctrl-c: null, F10: cancel}}}",
     );
     app.open_project_picker().unwrap();
     let mode = app.finder.as_ref().unwrap().mode;
@@ -5684,7 +5694,7 @@ fn configured_list_actions_keep_filter_target_and_report_ownership() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "bind:\n  list:\n    Enter: null\n    Tab: null\n    Backspace: null\n    F6: list-backspace\n    F7: list-open-actions\n    F8: list-accept\n",
+        "key-tables:\n  list:\n    bind:\n      Enter: null\n      Tab: null\n      Backspace: null\n      F6: list-backspace\n      F7: list-open-actions\n      F8: list-accept\n",
     );
     let root = temporary("configured-list-target");
     fs::create_dir_all(&root).unwrap();
@@ -5739,35 +5749,51 @@ fn configured_list_actions_keep_filter_target_and_report_ownership() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The list's `Leader` entry holds while the filter is empty and is filter
+/// text after that. It no longer follows `Esc`, and `null` removes it.
 #[test]
-fn configured_list_leader_follows_escape_and_consumes_tombstones() {
-    for escape in ["list-next", "null"] {
-        let mut app = App::new(Config::default(), None).unwrap();
-        configure_picker_actions(
-            &mut app,
-            &format!("leader: F12\nbind: {{list: {{Esc: {escape}}}}}"),
-        );
-        app.list = Some(ListPicker::fuzzy(
+fn the_list_leader_entry_holds_while_the_filter_is_empty() {
+    let list = || {
+        Some(ListPicker::fuzzy(
             "Results",
             vec![
                 PickerItem::new("alpha", "", 0),
                 PickerItem::new("beta", "", 1),
             ],
-        ));
-        key(&mut app, KeyCode::Function(12), Modifiers::NONE);
-        assert!(app.list.as_ref().unwrap().filter.is_empty());
-        assert_eq!(
-            app.list.as_ref().unwrap().selected,
-            usize::from(escape == "list-next")
+        ))
+    };
+    for escape in ["list-next", "null"] {
+        let mut app = App::new(Config::default(), None).unwrap();
+        configure_picker_actions(
+            &mut app,
+            &format!(
+                "keys:\n  variables:\n    Leader: F12\nkey-tables: {{list: {{bind: {{Esc: {escape}}}}}}}"
+            ),
         );
+        app.list = list();
         press(&mut app, 'a');
         key(&mut app, KeyCode::Function(12), Modifiers::NONE);
-        assert_eq!(app.list.as_ref().unwrap().filter, "a");
-        key(&mut app, KeyCode::Backspace, Modifiers::NONE);
+        assert_eq!(app.list.as_ref().unwrap().filter, "a", "{escape}");
         key(&mut app, KeyCode::Backspace, Modifiers::NONE);
         key(&mut app, KeyCode::Function(12), Modifiers::NONE);
-        assert!(app.list.as_ref().unwrap().filter.is_empty());
+        assert!(app.list.is_none(), "{escape}");
     }
+    // With the leader on Space, Space closes an empty list and is text once
+    // the filter has some.
+    let mut app = App::new(Config::default(), None).unwrap();
+    app.list = list();
+    press(&mut app, 'a');
+    press(&mut app, ' ');
+    assert_eq!(app.list.as_ref().unwrap().filter, "a ");
+    app.list = list();
+    press(&mut app, ' ');
+    assert!(app.list.is_none());
+    // Without the entry, Space is always text.
+    let mut app = App::new(Config::default(), None).unwrap();
+    configure_picker_actions(&mut app, "key-tables: {list: {bind: {Leader: null}}}");
+    app.list = list();
+    press(&mut app, ' ');
+    assert_eq!(app.list.as_ref().unwrap().filter, " ");
 }
 
 #[test]
@@ -5775,7 +5801,7 @@ fn configured_list_acceptance_requires_presented_lsp_permission() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "bind:\n  list:\n    Enter: null\n    F8: list-accept\n    Esc: list-accept\n",
+        "key-tables:\n  list:\n    bind:\n      Enter: null\n      F8: list-accept\n      Esc: list-accept\n",
     );
     app.list = Some(ListPicker::new(
         "LSP permission",
@@ -5788,7 +5814,8 @@ fn configured_list_acceptance_requires_presented_lsp_permission() {
     for (spelling, expected) in [
         ("F8", true),
         ("Esc", true),
-        ("Space", true),
+        // The leader no longer follows Esc: it closes the list.
+        ("Space", false),
         ("Enter", false),
         ("Shift-Enter", true),
         ("Down", false),
@@ -5808,7 +5835,7 @@ fn configured_list_acceptance_cannot_override_covering_decision_or_nested_guards
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "bind:\n  list:\n    Enter: null\n    F8: list-accept\n",
+        "key-tables:\n  list:\n    bind:\n      Enter: null\n      F8: list-accept\n",
     );
     app.list = Some(ListPicker::new(
         "LSP permission",
@@ -5845,54 +5872,28 @@ fn configured_list_acceptance_cannot_override_covering_decision_or_nested_guards
     assert!(app.buffer_action_menu.is_some());
 }
 
+/// A leader on a key the list binds to something else meets the list's own
+/// `Leader` entry there: the override is left out, and the list keeps both.
 #[test]
-fn list_hints_resolve_named_leader_before_advertising_acceptance() {
+fn a_leader_on_a_list_key_is_left_out_and_the_list_keeps_its_keys() {
     let mut app = App::new(Config::default(), None).unwrap();
-    // A minimal map makes Enter available as an editor prefix; factory
-    // DirectoryTree owns Enter and correctly rejects it as a global leader.
-    app.keymap = Arc::new(
-        crate::keymap::Keymap::new(vec![
-            crate::keymap::Binding::implemented(
-                &[Mode::List],
-                KeyStroke::plain(KeyCode::Enter),
-                EditorCommand::ListAccept,
-            ),
-            crate::keymap::Binding::implemented(
-                &[Mode::List],
-                KeyStroke::parse("Shift-Enter").unwrap(),
-                EditorCommand::ListAccept,
-            )
-            .with_role(crate::keymap::BindingRole::Compatibility),
-            crate::keymap::Binding::implemented(
-                &[Mode::List],
-                KeyStroke::plain(KeyCode::Escape),
-                EditorCommand::ListClose,
-            ),
-        ])
-        .unwrap(),
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str("keys: {variables: {Leader: Enter}}").unwrap(),
+        &app.keymap,
     );
-    configure_picker_actions(&mut app, "leader: Enter");
+    assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
+    assert!(
+        compiled.errors[0].starts_with("keys.variables.Leader rejected"),
+        "{:?}",
+        compiled.errors
+    );
+    app.keymap = compiled.keymap;
     app.list = Some(ListPicker::fuzzy(
         "Results",
         vec![PickerItem::new("alpha", "", 0)],
     ));
-    assert_ne!(app.list_action_keys(EditorCommand::ListAccept), "Enter");
-    assert_eq!(app.list_action_keys(EditorCommand::ListClose), "Esc");
-    assert_eq!(
-        app.list_binding_for(KeyStroke::plain(KeyCode::Enter)),
-        Some(crate::keymap::BindingTarget::Editor(
-            EditorCommand::ListClose
-        ))
-    );
-    let spelling = app.list_action_keys(EditorCommand::ListAccept);
-    assert_eq!(
-        app.list_binding_for(KeyStroke::parse(&spelling).unwrap()),
-        Some(crate::keymap::BindingTarget::Editor(
-            EditorCommand::ListAccept
-        ))
-    );
-    press(&mut app, 'a');
     assert_eq!(app.list_action_keys(EditorCommand::ListAccept), "Enter");
+    assert_eq!(app.list_action_keys(EditorCommand::ListClose), "Esc");
 }
 
 #[test]
@@ -5900,7 +5901,7 @@ fn configured_report_hints_follow_removed_arrows_and_rebound_navigation() {
     let mut app = App::new(Config::default(), None).unwrap();
     configure_picker_actions(
         &mut app,
-        "bind:\n  list:\n    Down: null\n    Ctrl-n: null\n    F9: list-next\n",
+        "key-tables:\n  list:\n    bind:\n      Down: null\n      Ctrl-n: null\n      F9: list-next\n",
     );
     app.list = Some(
         ListPicker::new(

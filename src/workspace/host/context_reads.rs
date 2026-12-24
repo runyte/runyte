@@ -639,8 +639,7 @@ impl WorkspaceHost {
                 Code::Unsupported,
                 "Terminal input is served by the workspace host",
             )),
-            Request::ChannelDurable(_)
-            | Request::ChannelJoin { .. }
+            Request::ChannelJoin { .. }
             | Request::ChannelPost { .. }
             | Request::ChannelRead { .. }
             | Request::ChannelWho(_) => Err(Error::new(

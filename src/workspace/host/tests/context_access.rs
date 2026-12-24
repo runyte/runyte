@@ -71,7 +71,7 @@ fn authenticate(host: &mut WorkspaceHost, identity: &Identity, id: u64, scopes: 
     frame(
         host,
         id,
-        json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.6.0","name":"fixture","commands":[],"required_capabilities":scopes,"optional_capabilities":[],"required_features":[wire::FEATURE],"optional_features":[]}),
+        json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.7.0","name":"fixture","commands":[],"required_capabilities":scopes,"optional_capabilities":[],"required_features":[wire::FEATURE],"optional_features":[]}),
     )
 }
 fn request(
@@ -223,7 +223,7 @@ async fn write_is_negotiated_through_its_feature_and_needs_the_write_permission(
     let registered = frame(
         &mut host,
         1,
-        json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.6.0","name":"fixture","commands":[],"required_capabilities":[],"optional_capabilities":["terminal_read","terminal_propose","terminal_write","buffer_edit"],"required_features":[wire::FEATURE],"optional_features":[wire::TERMINAL_WRITE_FEATURE,"runyte.context.channel.nudge.v1"]}),
+        json!({"type":"register","version":"runyte-1","runyte":">=0.3.0, <0.7.0","name":"fixture","commands":[],"required_capabilities":[],"optional_capabilities":["terminal_read","terminal_propose","terminal_write","buffer_edit"],"required_features":[wire::FEATURE],"optional_features":[wire::TERMINAL_WRITE_FEATURE,"runyte.context.channel.nudge.v1"]}),
     );
     assert_eq!(
         registered.value["type"], "registered",
@@ -785,6 +785,7 @@ async fn a_written_line_waits_for_a_guarded_enter_which_submits_it() {
         json!({"terminal":handle,"text":"review the parser"}),
     );
     assert_eq!(written["result"]["state"], "queued", "{written}");
+    prompts.written(&host, 1, terminal).await;
     prompts.idle(&mut host, Duration::from_millis(100)).await;
     assert!(
         !prompts.text(terminal).contains("SUBMITTED"),
@@ -812,6 +813,7 @@ async fn a_written_line_waits_for_a_guarded_enter_which_submits_it() {
             .unwrap()
             .agent_enter_pending()
     );
+    prompts.finished(&mut host, terminal, &enter, "sent").await;
     prompts
         .wait(
             &mut host,
@@ -819,7 +821,6 @@ async fn a_written_line_waits_for_a_guarded_enter_which_submits_it() {
             "SUBMITTED:\x1b[200~review the parser\x1b[201~;",
         )
         .await;
-    assert_eq!(host.context_enter_state(&enter), Some("sent"));
     assert!(
         !host
             .app
@@ -1004,6 +1005,8 @@ async fn a_line_written_with_enter_is_submitted_once_written_but_never_while_the
     );
     // The paste and its Enter arrive as one submitted line, the Enter after
     // the closing paste marker rather than inside the paste.
+    prompts.written(&host, 1, terminal).await;
+    prompts.finished(&mut host, terminal, &enter, "sent").await;
     prompts
         .wait(
             &mut host,
@@ -1011,7 +1014,6 @@ async fn a_line_written_with_enter_is_submitted_once_written_but_never_while_the
             "SUBMITTED:\x1b[200~review the parser\x1b[201~;",
         )
         .await;
-    assert_eq!(host.context_enter_state(&enter), Some("sent"));
     assert!(
         !host
             .app
@@ -1051,9 +1053,23 @@ async fn a_line_written_with_enter_is_submitted_once_written_but_never_while_the
         .get_mut(terminal)
         .unwrap()
         .send_key(KeyStroke::char('y'));
+    prompts.finished(&mut host, terminal, &enter, "stale").await;
     prompts.idle(&mut host, Duration::from_millis(300)).await;
-    assert_eq!(host.context_enter_state(&enter), Some("stale"));
     assert!(!prompts.text(terminal).contains("run the tests"));
+    // The person types on and presses their own Enter, which submits their
+    // line in one piece: an Enter of the agent's, however slow the shell was
+    // to show it, would have ended that line before the `z`.
+    for key in [KeyStroke::char('z'), KeyStroke::plain(KeyCode::Enter)] {
+        host.app.terminals.get_mut(terminal).unwrap().send_key(key);
+    }
+    prompts.wait(&mut host, terminal, "z;").await;
+    let text = prompts.text(terminal);
+    let submitted = text.split("SUBMITTED:").skip(1).collect::<Vec<_>>();
+    assert_eq!(submitted.len(), 2, "{text:?}");
+    assert!(
+        submitted[1].starts_with('x') && submitted[1].ends_with("yz;"),
+        "{text:?}"
+    );
     host.app.terminals.close(terminal);
 }
 
@@ -1583,105 +1599,10 @@ async fn agents_share_the_channel_and_a_verified_terminal_counts_what_is_unread(
     host.app.terminals.close(terminal);
 }
 
-#[tokio::test]
-async fn durable_dispatch_requires_negotiation_scope_store_and_live_lease() {
-    let (root, mut host, identity, _events) = fixture();
-    grant(&mut host, &identity, read());
-    let hello = frame(
-        &mut host,
-        1,
-        json!({"type":"authenticate","credential":identity.credential()}),
-    );
-    assert!(
-        !hello.value["features"]
-            .as_array()
-            .unwrap()
-            .contains(&json!(wire::DURABLE_FEATURE))
-    );
-    host.context_disconnect(1);
-    let store = root.path().join("durable");
-    host.context.durable_root = Some(store.clone());
-    authenticate(&mut host, &identity, 1, &["agent_channel"]);
-    async fn dispatch(host: &mut WorkspaceHost, id: &str, store: &str) -> Value {
-        let bytes = serde_json::to_vec(&json!({"type":"request","id":id,"method":"channel.durable","params":{"credential":"a".repeat(64),"store":store,"operation":{"action":"register","provider":"test","task":"fixture"}}})).unwrap();
-        let (send, receive) = tokio::sync::oneshot::channel();
-        let mut send = Some(send);
-        assert!(host.context_durable_frame(1, &bytes, &mut send));
-        tokio::time::timeout(Duration::from_secs(3), receive)
-            .await
-            .unwrap()
-            .unwrap()
-            .value
-    }
-    let store_key = crate::hash::sha256_hex(&crate::native_path::encode_path(&store));
-    assert!(
-        dispatch(&mut host, "not-negotiated", &store_key)
-            .await
-            .get("error")
-            .is_some()
-    );
-    assert!(!store.exists());
-    host.context.readers.get_mut(&1).unwrap().durable = true;
-    assert!(
-        dispatch(&mut host, "wrong-store", &"b".repeat(64))
-            .await
-            .get("error")
-            .is_some()
-    );
-    host.context.readers.get_mut(&1).unwrap().scopes.clear();
-    assert!(
-        dispatch(&mut host, "no-scope", &store_key)
-            .await
-            .get("error")
-            .is_some()
-    );
-    host.context
-        .readers
-        .get_mut(&1)
-        .unwrap()
-        .scopes
-        .insert(Scope::AgentChannel);
-    // A real context registration supplies the immutable workspace route.
-    host.context.registration = Some(Registration {
-        root: host.app.project_root.clone(),
-        workspace_id: crate::workspace::identity::workspace_id(&host.app.project_root),
-        host_incarnation: "fixture".into(),
-        endpoint: root.path().join("socket"),
-        mode: HostMode::Standalone,
-        pid: std::process::id(),
-        environment: "fixture".into(),
-    });
-    let registered = dispatch(&mut host, "register", &store_key).await;
-    assert!(
-        registered["result"]["participant"].is_string(),
-        "{registered}"
-    );
-    assert!(
-        dispatch(&mut host, "register", &store_key)
-            .await
-            .get("error")
-            .is_some()
-    );
-    assert_eq!(
-        registered["result"]["participant"],
-        dispatch(&mut host, "retry", &store_key).await["result"]["participant"]
-    );
-    // A saturated worker refuses admission without blocking the host.
-    host.context.durable_worker = Some(durable::Worker::disconnected_for_test());
-    assert!(
-        dispatch(&mut host, "full", &store_key)
-            .await
-            .get("error")
-            .is_some()
-    );
-    host.context.readers.get_mut(&1).unwrap().lease.cancel();
-    assert!(
-        dispatch(&mut host, "cancelled", &store_key)
-            .await
-            .get("error")
-            .is_some()
-    );
-}
+/// How long [`Prompts`] waits for what must happen. It bounds a hang, not how
+/// fast a loaded machine has to be.
+#[cfg(unix)]
+const PROMPT_DEADLINE: Duration = Duration::from_secs(60);
 
 /// Agents at line-editor prompts in their own verified terminals, with each
 /// terminal's output kept apart.
@@ -1759,16 +1680,83 @@ impl Prompts {
             .into_owned()
     }
 
-    /// Moves the host on as its event loop would until `terminal` printed
-    /// `needle`.
-    async fn wait(&mut self, host: &mut WorkspaceHost, terminal: TerminalId, needle: &str) {
-        let found = tokio::time::timeout(Duration::from_secs(5), async {
-            while !self.text(terminal).contains(needle) {
+    /// Waits for the line `connection` last wrote to reach the terminal. The
+    /// host does not move on meanwhile, so its own deadline for writing a
+    /// line cannot run out on a machine too busy to run the writer thread.
+    async fn written(&self, host: &WorkspaceHost, connection: u64, terminal: TerminalId) {
+        use crate::terminal::proposal::DeliveryState as D;
+        let (line, _) = host.context.readers[&connection].writes.last().unwrap();
+        let deadline = tokio::time::Instant::now() + PROMPT_DEADLINE;
+        while matches!(line.state(), D::Queued | D::Writing) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the line is still {:?}: {}",
+                line.state(),
+                self.seen(host, terminal)
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(line.state(), D::Delivered, "{}", self.seen(host, terminal));
+    }
+
+    /// Moves the host on until `enter` is no longer waiting, and checks how
+    /// it ended.
+    async fn finished(
+        &mut self,
+        host: &mut WorkspaceHost,
+        terminal: TerminalId,
+        enter: &str,
+        expected: &str,
+    ) {
+        let _ = tokio::time::timeout(PROMPT_DEADLINE, async {
+            while host.context_enter_state(enter) == Some("waiting") {
                 self.step(host).await;
             }
         })
         .await;
-        assert!(found.is_ok(), "no {needle:?} in {:?}", self.text(terminal));
+        assert_eq!(
+            host.context_enter_state(enter),
+            Some(expected),
+            "{}",
+            self.seen(host, terminal)
+        );
+    }
+
+    /// Moves the host on as its event loop would until `terminal` printed
+    /// `needle`, or its program ended and can print no more.
+    async fn wait(&mut self, host: &mut WorkspaceHost, terminal: TerminalId, needle: &str) {
+        let _ = tokio::time::timeout(PROMPT_DEADLINE, async {
+            while !self.text(terminal).contains(needle)
+                && host.app.terminals.get(terminal).is_some_and(|t| t.live())
+            {
+                self.step(host).await;
+            }
+        })
+        .await;
+        assert!(
+            self.text(terminal).contains(needle),
+            "no {needle:?}: {}",
+            self.seen(host, terminal)
+        );
+    }
+
+    /// What a failed wait saw: whether the Enter was dropped, the program
+    /// ended, or it is still waiting for input that never reached it.
+    fn seen(&self, host: &WorkspaceHost, terminal: TerminalId) -> String {
+        let session = host.app.terminals.get(terminal);
+        let process = session.and_then(|session| session.process_id()).map(|id| {
+            std::process::Command::new("ps")
+                .args(["-o", "pid,stat,wchan,command", "-p", &id.to_string()])
+                .output()
+                .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+        });
+        format!(
+            "output {:?}; exit {:?}; enters {:?}; input generation {:?}; process {process:?}",
+            self.text(terminal),
+            session.map(|session| session.exit_code()),
+            host.context_enter_states(),
+            session.map(|session| session.input_generation()),
+        )
     }
 
     async fn step(&mut self, host: &mut WorkspaceHost) {

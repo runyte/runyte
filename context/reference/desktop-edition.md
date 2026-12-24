@@ -27,7 +27,7 @@ Ratatui renderer writes into a `TestBackend`; GPUI draws its cells and cursor.
 No Zed editor widgets or separate editor command implementation are included.
 
 The native desktop identity is `com.runyte.Runyte`. Its icons derive from
-`logo/runyte_logo.svg`; the authored charcoal mark sits on a light rounded
+`resources/logo/runyte_logo.svg`; the authored charcoal mark sits on a light rounded
 backplate. Linux Wayland resolves the matching installed desktop entry. X11
 also receives `_NET_WM_ICON` from one bounded background scan matching this
 process's PID and exact window class. GPUI 0.2.2's X11 raw-handle accessors are
@@ -106,7 +106,18 @@ is entered before the first raster has rendered.
 The `Media` binding scope adds zoom/fit/copy controls and owns its pixel
 selection semantics. Core commands emit bounded requests addressed to the
 pane, path and page. Zoom, center, drag and extracted-text/region selection
-remain pane-local frontend state. Mouse focus names the media document rather
+remain pane-local frontend state, but the editor decides what a key does, so it
+keeps each pane's zoom and whether anything is selected
+(`src/app/media_views.rs`). It predicts the effect of its own requests with the
+transition in `src/media.rs` that the viewport also follows, which lets a macro
+run without waiting for the window; the window reports the rest, such as a
+pointer zoom, before forwarding the next input. Requests carry an increasing
+revision, and a report counts only once it includes the latest one for its pane
+and path. A pane's requests apply in order: one waiting for its page to load
+holds back those after it. A pane whose page fails to load starts over at fit
+with nothing selected, because no request could change either there and Escape
+must still leave.
+Mouse focus names the media document rather
 than translating image pixels into synthetic PDF rows. Hit testing uses the
 painted media geometry. Source replacement clears stale selections.
 
@@ -180,8 +191,8 @@ dismissals; the frontend owns scroll, selection and cached rasters. Source
 editing state is preserved. The [document-preview reference](native-document-preview.md)
 records ownership, rendering boundaries, lifecycle and dated verification; the
 [preview guide](../../crates/runyte-preview/README.md) covers build steps,
-controls and resource limits. This static preview does not implement the
-[browser-pane proposal](../plans/proposed/PLAN_BROWSER_PANES.md).
+controls and resource limits. This static preview is not an interactive
+browser; browser panes were considered and are not planned.
 
 ## Validation
 

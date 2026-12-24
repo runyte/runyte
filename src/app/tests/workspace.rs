@@ -91,6 +91,7 @@ fn worktree_removal_refuses_unsaved_or_uninspectable_persistent_sessions() {
         interactive_attached: Some(false),
         open_buffers: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     };
 
@@ -199,6 +200,7 @@ fn worktree_removal_names_its_session_and_takes_it_down_before_the_directory() {
             interactive_attached: Some(false),
             open_buffers: Some(3),
             git: None,
+            attachment: None,
             missing_directory: false,
         })),
     );
@@ -1478,6 +1480,7 @@ fn session_terminal_output_status_requires_every_live_terminal_to_be_quiet() {
         interactive_attached: Some(false),
         open_buffers: Some(1),
         git: None,
+        attachment: None,
         missing_directory: false,
     };
 
@@ -1545,6 +1548,7 @@ fn an_open_session_manager_transitions_into_and_out_of_quiet() {
         interactive_attached: Some(true),
         open_buffers: Some(1),
         git: None,
+        attachment: None,
         missing_directory: false,
     };
     let quiet = crate::workspace::TERMINAL_OUTPUT_QUIET_INTERVAL.as_secs();
@@ -1627,6 +1631,7 @@ fn session_picker_keeps_filter_and_routes_enter_and_tab_by_workspace_identity() 
             interactive_attached: Some(true),
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         },
         WorkspaceRow {
@@ -1657,6 +1662,7 @@ fn session_picker_keeps_filter_and_routes_enter_and_tab_by_workspace_identity() 
                 worktree: None,
                 remote: None,
             }),
+            attachment: None,
             missing_directory: false,
         },
     ];
@@ -1746,6 +1752,7 @@ fn session_picker_keeps_filter_and_routes_enter_and_tab_by_workspace_identity() 
             interactive_attached: Some(true),
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         }]),
     });
@@ -1813,6 +1820,7 @@ fn session_picker_keeps_preview_visibility_through_every_row_rebuild() {
                 interactive_attached: Some(true),
                 open_buffers: Some(1),
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -1837,6 +1845,7 @@ fn session_picker_keeps_preview_visibility_through_every_row_rebuild() {
                 interactive_attached: Some(false),
                 open_buffers: Some(1),
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -1861,6 +1870,7 @@ fn session_picker_keeps_preview_visibility_through_every_row_rebuild() {
                 interactive_attached: Some(false),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ];
@@ -1966,6 +1976,7 @@ fn session_picker_omits_counts_a_running_host_answers_with_zero() {
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -1990,6 +2001,7 @@ fn session_picker_omits_counts_a_running_host_answers_with_zero() {
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ]),
@@ -2060,6 +2072,7 @@ fn session_picker_marks_a_running_hosts_unanswered_health_as_unavailable() {
             interactive_attached: None,
             open_buffers: None,
             git: None,
+            attachment: None,
             missing_directory: false,
         }]),
     });
@@ -2130,6 +2143,7 @@ fn session_picker_states_the_session_as_fields_rather_than_pane_contents() {
                 worktree: Some(root.clone()),
                 remote: Some("git@example.com:me/runyte.git".to_owned()),
             }),
+            attachment: None,
             missing_directory: false,
         }]),
     });
@@ -2254,6 +2268,7 @@ fn session_directory_paths_cannot_manufacture_manager_rows() {
                 worktree: Some(PathBuf::from("/tmp/linked\nforged\trow")),
                 remote: None,
             }),
+            attachment: None,
             missing_directory: false,
         }]),
     });
@@ -2321,6 +2336,7 @@ fn the_session_list_marks_stopped_rows_dormant_without_hiding_or_reordering_them
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -2345,6 +2361,7 @@ fn the_session_list_marks_stopped_rows_dormant_without_hiding_or_reordering_them
                 interactive_attached: None,
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ]),
@@ -2419,6 +2436,7 @@ fn numbered_sessions(label: &str) -> (App, PathBuf, Vec<PathBuf>) {
                 interactive_attached: Some(false),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             })
             .collect()),
@@ -2488,7 +2506,7 @@ fn leader_digits_jump_without_opening_the_manager_in_both_modal_modes() {
 #[test]
 fn direct_session_bindings_follow_the_leader_and_require_persistent_mode() {
     let config = Config {
-        keys: Some(serde_yaml::from_str("leader: Ctrl-x\n").unwrap()),
+        keys: Some(serde_yaml::from_str("variables: {Leader: Ctrl-x}\n").unwrap()),
         ..Config::default()
     };
     let mut app = App::new(config, None).unwrap();
@@ -2710,6 +2728,7 @@ fn workspace_actions_match_the_selected_session_state() {
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -2734,6 +2753,7 @@ fn workspace_actions_match_the_selected_session_state() {
                 interactive_attached: Some(false),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ]),
@@ -2794,15 +2814,15 @@ fn workspace_actions_match_the_selected_session_state() {
         ]
     );
 
-    // No session service is attached in an isolated project, so the
-    // request cannot be served; what matters here is that Forget asks to
-    // forget rather than to stop, and that the picker stays open.
+    // Forget asks to forget rather than to stop, and the picker stays open.
+    let (service, _requests) = WorkspaceServiceHandle::idle_for_test();
+    app.attach_workspace_service(service);
     app.session_action_menu.as_mut().unwrap().selected = 2;
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert!(app.take_workspace_switch().is_none());
     assert!(app.list.is_some());
+    assert_eq!(app.workspace_generation, 10);
 
-    app.workspace_generation = 10;
     app.apply_workspace_event(WorkspaceEvent::Forgotten {
         generation: 10,
         path: stopped.clone(),
@@ -2876,6 +2896,7 @@ fn session_actions_confirm_force_close_and_recheck_state_at_enter() {
                 interactive_attached: Some(true),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
             WorkspaceRow {
@@ -2900,6 +2921,7 @@ fn session_actions_confirm_force_close_and_recheck_state_at_enter() {
                 interactive_attached: Some(false),
                 open_buffers: None,
                 git: None,
+                attachment: None,
                 missing_directory: false,
             },
         ]
@@ -2950,8 +2972,26 @@ fn session_actions_confirm_force_close_and_recheck_state_at_enter() {
     );
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert!(app.session_action_menu.as_ref().unwrap().force_armed);
+    // Not while the key that armed it is still down.
+    app.handle_repeated_input(InputEvent::Key(KeyStroke::plain(KeyCode::Enter)))
+        .unwrap();
+    assert!(app.session_action_menu.as_ref().unwrap().force_armed);
+    assert!(!app.status_error);
+    assert!(app.status.contains("press Enter again to confirm"));
+    assert_eq!(
+        app.displayed_status_message(),
+        "confirming needs a new key press"
+    );
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
     assert!(app.status_error);
+    assert_eq!(app.status, "session service is unavailable");
+    app.status_error = false;
+    app.status.clear();
+    app.session_action_menu.as_mut().unwrap().force_armed = true;
+    app.macros
+        .insert('a', vec![InputEvent::Key(KeyStroke::plain(KeyCode::Enter))]);
+    app.replay_macro('a', 1).unwrap();
+    finish_macro_replay(&mut app);
     assert_eq!(app.status, "session service is unavailable");
 
     // A refresh can stop the row while its menu is open. The menu still
@@ -3061,6 +3101,7 @@ fn workspace_lifecycle_events_keep_generation_gates_and_distinct_failures() {
     });
     assert_eq!((app.status.clone(), app.status_error), status_before_stale);
 
+    let forgotten = crate::workspace::WorkspaceSelection::project_only(path.clone());
     for (event, expected) in [
         (
             WorkspaceEvent::Stopped {
@@ -3100,11 +3141,13 @@ fn workspace_lifecycle_events_keep_generation_gates_and_distinct_failures() {
             "number refused",
         ),
     ] {
+        app.workspace_pending_forget = Some((7, forgotten.clone()));
         app.apply_workspace_event(event);
         assert!(app.status_error, "{}", app.status);
         assert_eq!(app.status, expected);
     }
 
+    app.workspace_pending_forget = Some((7, forgotten));
     app.apply_workspace_event(WorkspaceEvent::Forgotten {
         generation: 7,
         path: path.clone(),
@@ -3374,6 +3417,7 @@ fn navigation_row(path: PathBuf, running: bool, number: Option<u8>) -> Workspace
         terminal_line_activity_unix_seconds: None,
         interactive_attached: Some(false),
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }
@@ -4182,7 +4226,7 @@ fn session_strip_host_rejects_clicks_from_frames_with_replaced_identities() {
 }
 
 #[cfg(unix)]
-fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> WorkspaceRow {
+pub(super) fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> WorkspaceRow {
     WorkspaceRow {
         publication_key: None,
         unread_terminals: None,
@@ -4205,6 +4249,7 @@ fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> Works
         interactive_attached: None,
         open_buffers: None,
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }
@@ -4212,7 +4257,10 @@ fn legend_session_row(id: &str, name: &str, root: &Path, running: bool) -> Works
 /// A session manager over one running and one stopped session, in a project
 /// that is not a Git repository.
 #[cfg(unix)]
-fn session_manager_with_running_and_stopped_rows(name: &str, persistent: bool) -> (App, PathBuf) {
+pub(super) fn session_manager_with_running_and_stopped_rows(
+    name: &str,
+    persistent: bool,
+) -> (App, PathBuf) {
     let root = temporary(name);
     let current = root.join("current");
     let stopped = root.join("stopped");
@@ -4389,7 +4437,7 @@ fn session_actions_end_with_the_manager_chords_whichever_row_is_selected() {
 fn configured_session_menu_arming_navigation_and_stale_identity_follow_actions() {
     let (mut app, root) =
         session_manager_with_running_and_stopped_rows("configured-session-menu", true);
-    let compiled = crate::keymap::configured::compile(&serde_yaml::from_str("ui: {session-actions: {accept: [F8], next: [F6], previous: [F5], back: [F7], cancel: [F10]}}").unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile(&serde_yaml::from_str("control-tables: {list-actions: {Any-Enter: null, F8: accept, j: null, Any-Down: null, Any-Ctrl-n: null, F6: next, k: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, F5: previous, Any-Tab: null, F7: back, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F10: cancel}}").unwrap(), &app.keymap);
     assert!(compiled.errors.is_empty());
     app.keymap = compiled.keymap;
     key(&mut app, KeyCode::Tab, Modifiers::NONE);
@@ -4424,17 +4472,212 @@ fn configured_session_menu_arming_navigation_and_stale_identity_follow_actions()
 }
 
 #[cfg(unix)]
+fn force_close_question(app: &App) -> Option<crate::snapshot::OverlaySnapshot> {
+    app.overlay_snapshots()
+        .into_iter()
+        .find(|overlay| overlay.kind == crate::snapshot::OverlayKind::Confirmation)
+}
+
+/// Opens the first session's menu on Force close.
+#[cfg(unix)]
+fn select_force_close(app: &mut App) {
+    key(app, KeyCode::Tab, Modifiers::NONE);
+    let menu = app.session_action_menu.as_mut().unwrap();
+    menu.selected = menu
+        .actions
+        .iter()
+        .position(|action| *action == SessionAction::ForceClose)
+        .unwrap();
+    assert!(force_close_question(app).is_none());
+}
+
+#[test]
+#[cfg(unix)]
+fn force_close_draws_its_question_before_a_key_can_answer_it() {
+    use crate::workspace::WorkspaceHost;
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    for accept in ["Enter", "F8"] {
+        let (mut app, root) =
+            session_manager_with_running_and_stopped_rows("force-close-question", true);
+        let cancel = if accept == "F8" {
+            let source = "control-tables: {list-actions: {Any-Enter: null, F8: accept, Any-Tab: null, F7: back, Any-Esc: null, Any-Ctrl-c: null, Leader: null, F10: cancel}}";
+            let compiled = crate::keymap::configured::compile(
+                &serde_yaml::from_str(source).unwrap(),
+                &app.keymap,
+            );
+            assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+            app.keymap = compiled.keymap;
+            "F7/F10"
+        } else {
+            "Tab/Esc/Ctrl-c/Space"
+        };
+        let project = app.workspace_rows[0].project_root.clone();
+        select_force_close(&mut app);
+        let accept_key = InputEvent::Key(KeyStroke::parse(accept).unwrap());
+
+        let mut host = WorkspaceHost::new(app);
+        host.defer_frontend_presentation(true);
+        let geometry = crate::ui::frame_geometry(Rect::new(0, 0, 100, 30));
+        let menu = host.prepare_frame(geometry).id;
+        assert!(host.accepts_frontend_input(&accept_key, Some(menu), false));
+        host.execute_frontend_input(accept_key.clone(), false)
+            .unwrap();
+
+        // Neither the frame with the menu nor one still to be drawn will do.
+        assert!(!host.accepts_frontend_input(&accept_key, Some(menu), true));
+        let frame = host.prepare_frame(geometry);
+        assert!(!host.accepts_frontend_input(&accept_key, Some(menu), false));
+        assert!(host.accepts_frontend_input(&accept_key, Some(frame.id), false));
+
+        let question = force_close_question(host.app()).unwrap();
+        assert!(frame.overlays.contains(&question));
+        assert_eq!(question.title, "Force close session");
+        assert_eq!(
+            question.message.as_deref(),
+            Some(
+                format!(
+                    "Force close current ({})?\nThis discards its unsaved buffers, ends its live terminals, and drops commands waiting for an edit.\n{accept} confirms.\n{cancel} cancels.",
+                    project.display()
+                )
+                .as_str()
+            )
+        );
+        assert_eq!(
+            spelled(&question.actions),
+            [format!("{accept} force close"), format!("{cancel} cancel")]
+        );
+
+        // A frame sent to a client and one drawn in this process both show it.
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        for standalone in [false, true] {
+            terminal
+                .draw(|area| {
+                    if standalone {
+                        crate::ui::render_exact_colors_for_test(
+                            area,
+                            host.app(),
+                            &frame.editor,
+                            &crate::key_hints::KeyHintState::default(),
+                        );
+                    } else {
+                        crate::ui::render_host_frame_exact_colors_for_test(area, &frame);
+                    }
+                })
+                .unwrap();
+            let screen = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            for text in [
+                "Force close session",
+                "Force close current",
+                "discards its unsaved buffers",
+                &format!("{accept} confirms."),
+                &format!("{cancel} cancels."),
+            ] {
+                assert!(screen.contains(text), "{standalone} {text}: {screen}");
+            }
+        }
+
+        host.execute_frontend_input(accept_key, false).unwrap();
+        assert_eq!(host.app().status, "session service is unavailable");
+        drop(host);
+        fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+#[cfg(unix)]
+fn force_close_withdraws_its_question() {
+    let (mut app, root) =
+        session_manager_with_running_and_stopped_rows("force-close-withdrawn", true);
+    let armed = |app: &App| {
+        app.session_action_menu
+            .as_ref()
+            .is_some_and(|menu| menu.force_armed)
+    };
+    select_force_close(&mut app);
+    // Moving in either direction, pressed or held.
+    for code in [KeyCode::Down, KeyCode::Up] {
+        for repeated in [false, true] {
+            key(&mut app, KeyCode::Enter, Modifiers::NONE);
+            assert!(force_close_question(&app).is_some());
+            let input = InputEvent::Key(KeyStroke::plain(code));
+            if repeated {
+                app.handle_repeated_input(input).unwrap();
+            } else {
+                app.handle_input(input).unwrap();
+            }
+            assert!(!armed(&app) && force_close_question(&app).is_none());
+            let menu = app.session_action_menu.as_mut().unwrap();
+            menu.selected = menu
+                .actions
+                .iter()
+                .position(|action| *action == SessionAction::ForceClose)
+                .unwrap();
+            // It has to be asked for again.
+            assert!(force_close_question(&app).is_none());
+        }
+    }
+    // Every way out of the menu.
+    for (code, modifiers) in [
+        (KeyCode::Escape, Modifiers::NONE),
+        (KeyCode::Tab, Modifiers::NONE),
+        (KeyCode::Char('c'), Modifiers::CONTROL),
+        (KeyCode::Char(' '), Modifiers::NONE),
+    ] {
+        key(&mut app, KeyCode::Enter, Modifiers::NONE);
+        assert!(force_close_question(&app).is_some());
+        key(&mut app, code, modifiers);
+        assert!(app.session_action_menu.is_none() && force_close_question(&app).is_none());
+        assert!(app.list.is_some());
+        select_force_close(&mut app);
+        assert!(!armed(&app));
+    }
+
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    // Another decision covers it.
+    app.buffer_discard_confirmation = Some(app.active().buffer);
+    assert_eq!(
+        force_close_question(&app).unwrap().title,
+        "Discard buffer changes"
+    );
+    app.buffer_discard_confirmation = None;
+    assert!(force_close_question(&app).is_some());
+    // A host of another version can be closed only this way, so it asks too.
+    app.workspace_rows[0].incompatible_protocol = Some(1);
+    assert!(force_close_question(&app).is_some());
+    // Nothing is left to close, or the session is another one.
+    app.workspace_rows[0].running = false;
+    assert!(force_close_question(&app).is_none());
+    app.workspace_rows[0].running = true;
+    app.workspace_rows[0].project_root = root.join("elsewhere");
+    assert!(force_close_question(&app).is_none());
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(app.status, "selected session changed; choose it again");
+    drop(app);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
 fn configure_session_navigation(app: &mut App, owner: &str, cancel: &str) {
+    // The two session lists share the table `session-picker`.
     let browse = if owner == "session-directory" {
-        ", enter-directory: [F9]"
+        ", F9: enter-directory"
     } else {
         ""
     };
     let source = format!(
-        "bind: {{list: {{Enter: null, Down: list-close}}}}\nui: {{{owner}: {{accept: [F8], cancel: [{cancel}], next: [F6], previous: [F5], page-up: [F3], page-down: [F4], first: [F1], last: [F2], backspace: [F7]{browse}}}}}"
+        "key-tables: {{list: {{bind: {{Enter: null, Down: list-close}}}}, session-picker: {{bind: {{Any-Enter: null, Any-Esc: null, Any-Ctrl-c: null, Any-Down: null, Any-Ctrl-n: null, Any-Up: null, Any-Ctrl-p: null, Any-BackTab: null, Any-PageUp: null, Any-Ctrl-u: null, Any-PageDown: null, Any-Ctrl-d: null, Any-Home: null, Any-End: null, Any-Backspace: null, Any-Tab: null, Leader: null, F8: accept, {cancel}: cancel, F6: next, F5: previous, F3: page-up, F4: page-down, F1: first, F2: last, F7: backspace{browse}}}}}}}"
     );
-    let compiled =
-        crate::keymap::configured::compile(&serde_yaml::from_str(&source).unwrap(), &app.keymap);
+    let compiled = crate::keymap::configured::compile_configuration(
+        &serde_yaml::from_str(&source).unwrap(),
+        &app.keymap,
+    );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     app.keymap = compiled.keymap;
 }
@@ -4465,7 +4708,9 @@ fn configured_session_directory_actions_preserve_text_browsing_and_switch_target
     press(&mut app, ' ');
     assert_eq!(app.list.as_ref().unwrap().filter, " ");
     key(&mut app, KeyCode::Function(7), Modifiers::NONE);
-    key(&mut app, KeyCode::Char('e'), Modifiers::SUPER);
+    // A key with Super types nothing (the text rule).
+    key(&mut app, KeyCode::Char('x'), Modifiers::SUPER);
+    key(&mut app, KeyCode::Char('e'), Modifiers::NONE);
     key(&mut app, KeyCode::Backspace, Modifiers::NONE);
     assert_eq!(app.list.as_ref().unwrap().filter, "e");
     key(&mut app, KeyCode::Function(7), Modifiers::NONE);
@@ -4601,8 +4846,9 @@ fn configured_session_inventory_actions_preserve_incarnation_and_dynamic_report_
 fn remapped_session_strip_activation_keeps_the_presented_target() {
     let (mut app, geometry, click) = clickable_session_strip();
     let target = app.workspace_rows[2].selection();
-    let section = serde_yaml::from_str("pointer: {session-activate: [Ctrl-MiddleClick]}").unwrap();
-    let compiled = crate::keymap::configured::compile(&section, crate::keymap::default_keymap());
+    let compiled = crate::keymap::Keymap::with_pointer_tables(
+        "pointer: {sessions: {Any-LeftClick: null, Ctrl-MiddleClick: session-activate}}",
+    );
     assert!(compiled.errors.is_empty());
     app.set_keymap(compiled.keymap);
     let view = app.prepare_view(geometry);

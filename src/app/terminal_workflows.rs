@@ -190,7 +190,7 @@ impl App {
 
     pub(super) fn open_terminal_directory_root(&mut self, command: Option<String>) {
         if !self.active_buffer().is_directory() {
-            self.action_failed("the active view is not a directory buffer");
+            self.action_failed("the active pane is not showing a directory buffer");
             return;
         }
         let directory = self
@@ -570,7 +570,7 @@ impl App {
         let text = if self.active().selection.ranges().iter().all(Range::is_empty) {
             self.active_buffer().text().to_string()
         } else {
-            self.selection_text()
+            self.selection_text("\n")
         };
         if text.trim().is_empty() {
             self.action_failed("nothing to send");
@@ -745,6 +745,7 @@ impl App {
         let page = rows.max(1);
         let scroll_offset = self.config.editor.scroll_offset;
         let extend = self.motion_extends();
+        let linewise_mode = self.mode_forces_linewise_extent();
         let child_input =
             self.unbound_key_policy() == crate::keymap::mode_graph::UnboundKeys::PassToBuffer;
         let Some(session) = self.terminals.get_mut(id) else {
@@ -774,6 +775,13 @@ impl App {
                 let _ = session;
                 true
             }
+            Command::ExtendByCount => {
+                session.extend_review_by(count.saturating_sub(1), linewise_mode);
+                session.focus_review_selection(page, scroll_offset);
+                true
+            }
+            // Its count is resolved before this. Without one it does nothing.
+            Command::GotoCountedLine => true,
             Command::KeepPrimarySelection => {
                 session.keep_primary_review_selection();
                 session.focus_review_selection(page, scroll_offset);
@@ -832,11 +840,15 @@ impl App {
             }
             Command::MoveLeft
             | Command::MoveRight
+            | Command::MoveLeftOnLine
+            | Command::MoveRightOnLine
             | Command::MoveUp
             | Command::MoveDown
             | Command::MoveLineStart
             | Command::MoveLineEnd
+            | Command::MoveLineEndDown
             | Command::MoveFirstNonWhitespace
+            | Command::MoveFirstNonBlank
             | Command::MoveFileStart
             | Command::MoveFileEnd
             | Command::MoveWordForward
@@ -845,6 +857,12 @@ impl App {
             | Command::MoveLongWordForward
             | Command::MoveLongWordBackward
             | Command::MoveLongWordEnd
+            | Command::MoveWordOrEmptyRowForward
+            | Command::MoveWordOrEmptyRowBackward
+            | Command::MoveLongWordOrEmptyRowForward
+            | Command::MoveLongWordOrEmptyRowBackward
+            | Command::MoveWordEndForward
+            | Command::MoveLongWordEndForward
             | Command::GotoNextParagraph
             | Command::GotoPreviousParagraph
             | Command::PageUp
@@ -856,21 +874,33 @@ impl App {
             | Command::GotoWindowBottom => {
                 use crate::terminal::ReviewMotion;
                 let motion = match command {
-                    Command::MoveLeft => ReviewMotion::Left,
-                    Command::MoveRight => ReviewMotion::Right,
+                    Command::MoveLeft | Command::MoveLeftOnLine => ReviewMotion::Left,
+                    Command::MoveRight | Command::MoveRightOnLine => ReviewMotion::Right,
                     Command::MoveUp => ReviewMotion::Up,
                     Command::MoveDown => ReviewMotion::Down,
                     Command::MoveLineStart => ReviewMotion::LineStart,
-                    Command::MoveLineEnd => ReviewMotion::LineEnd,
-                    Command::MoveFirstNonWhitespace => ReviewMotion::FirstNonWhitespace,
+                    Command::MoveLineEnd | Command::MoveLineEndDown => ReviewMotion::LineEnd,
+                    Command::MoveFirstNonWhitespace | Command::MoveFirstNonBlank => {
+                        ReviewMotion::FirstNonWhitespace
+                    }
                     Command::MoveFileStart => ReviewMotion::FileStart,
                     Command::MoveFileEnd => ReviewMotion::FileEnd,
-                    Command::MoveWordForward => ReviewMotion::WordForward,
-                    Command::MoveWordBackward => ReviewMotion::WordBackward,
-                    Command::MoveWordEnd => ReviewMotion::WordEnd,
-                    Command::MoveLongWordForward => ReviewMotion::LongWordForward,
-                    Command::MoveLongWordBackward => ReviewMotion::LongWordBackward,
-                    Command::MoveLongWordEnd => ReviewMotion::LongWordEnd,
+                    Command::MoveWordForward | Command::MoveWordOrEmptyRowForward => {
+                        ReviewMotion::WordForward
+                    }
+                    Command::MoveWordBackward | Command::MoveWordOrEmptyRowBackward => {
+                        ReviewMotion::WordBackward
+                    }
+                    Command::MoveWordEnd | Command::MoveWordEndForward => ReviewMotion::WordEnd,
+                    Command::MoveLongWordForward | Command::MoveLongWordOrEmptyRowForward => {
+                        ReviewMotion::LongWordForward
+                    }
+                    Command::MoveLongWordBackward | Command::MoveLongWordOrEmptyRowBackward => {
+                        ReviewMotion::LongWordBackward
+                    }
+                    Command::MoveLongWordEnd | Command::MoveLongWordEndForward => {
+                        ReviewMotion::LongWordEnd
+                    }
                     Command::GotoNextParagraph => ReviewMotion::NextParagraph,
                     Command::GotoPreviousParagraph => ReviewMotion::PreviousParagraph,
                     Command::PageUp => ReviewMotion::PageUp,
@@ -906,11 +936,11 @@ impl App {
                 true
             }
             Command::TerminalSearch => {
-                self.open_prompt(PromptKind::TerminalSearch(SearchMode::Insensitive));
+                self.open_step_prompt(command, PromptKind::TerminalSearch(SearchMode::Insensitive));
                 true
             }
             Command::TerminalSearchRegex => {
-                self.open_prompt(PromptKind::TerminalSearch(SearchMode::Regex));
+                self.open_step_prompt(command, PromptKind::TerminalSearch(SearchMode::Regex));
                 true
             }
             Command::TerminalSearchNext => {
@@ -944,6 +974,8 @@ impl App {
                     text,
                     linewise: linewise_extent,
                     directory: None,
+                    block: None,
+                    literal_returns: false,
                 });
                 self.status("terminal review selection yanked");
                 true
@@ -1003,6 +1035,8 @@ impl App {
                                 text,
                                 linewise: false,
                                 directory: None,
+                                block: None,
+                                literal_returns: false,
                             },
                             count,
                         ) else {

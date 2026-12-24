@@ -347,7 +347,10 @@ async fn attachment_handoff_keeps_window_resize_but_drops_old_document_input() {
 
 #[test]
 fn media_actions_wait_for_their_visual_frame_and_do_not_cross_attachments() {
-    use super::{FrameData, PendingMediaRequest, ready_media_requests};
+    use super::{
+        FrameData,
+        media_views::{Pending, Requests},
+    };
     use runyte::{
         media::{ViewAction, ViewRequest},
         protocol::FrameId,
@@ -378,24 +381,28 @@ fn media_actions_wait_for_their_visual_frame_and_do_not_cross_attachments() {
         path: "pages.pdf".into(),
         page: 2,
         action: ViewAction::ZoomIn,
+        revision: 1,
     };
-    let mut queue = std::collections::VecDeque::from([
-        PendingMediaRequest {
+    let mut queue = Requests::default();
+    for pending in [
+        Pending {
             attachment: 1,
             frame: FrameId::from_raw(11).into(),
             request: request(),
         },
-        PendingMediaRequest {
+        Pending {
             attachment: 2,
             frame: FrameId::from_raw(11).into(),
             request: request(),
         },
-    ]);
-    assert!(ready_media_requests(&mut queue, None, 2).is_empty());
-    assert_eq!(queue.len(), 1, "old attachment must be discarded");
-    assert!(ready_media_requests(&mut queue, Some(&frame), 2).is_empty());
+    ] {
+        queue.push(pending);
+    }
+    assert!(queue.ready(None, 2).is_empty());
+    assert_eq!(queue.pending.len(), 1, "old attachment must be discarded");
+    assert!(queue.ready(Some(&frame), 2).is_empty());
     assert_eq!(
-        queue.len(),
+        queue.pending.len(),
         1,
         "page-buffer frame cannot consume preview action"
     );
@@ -407,10 +414,10 @@ fn media_actions_wait_for_their_visual_frame_and_do_not_cross_attachments() {
         page: 2,
         body: runyte::layout::Rect::default(),
     });
-    let ready = ready_media_requests(&mut queue, Some(&frame), 2);
+    let ready = queue.ready(Some(&frame), 2);
     assert_eq!(ready.len(), 1);
     assert_eq!(ready[0].action, ViewAction::ZoomIn);
-    assert!(queue.is_empty());
+    assert!(queue.pending.is_empty());
 }
 
 #[test]

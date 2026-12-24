@@ -1,5 +1,199 @@
 # Settled interaction performance
 
+## 2026-12-08 — Attached typing and terminal refreshes
+
+Tracking: [#111](https://github.com/runyte/runyte/issues/111) and
+[#114](https://github.com/runyte/runyte/issues/114). The
+[raw artifact](../../benchmarks/results/interaction-2026-12-08.json) holds every
+sample, per-pass summaries, the stage trace and binary hashes. The machine is
+the one below, now on Linux 7.3.6-arch1-2, on mains power with the `powersave`
+governor and 41–54 °C before each measured pass. "Before" is `7293e591`; "after"
+adds the change described here. Nothing was built or tested during a pass, though
+desktop applications stayed open; other processes used a median of 0.07 cores,
+and at most 0.5, just before a timed case. No successful sample is excluded.
+
+### Spread between identical passes
+
+A pass is one fresh process. Attached PTY medians of identical passes range from
+5.07 to 7.32 ms (standard deviation 0.63 ms), standalone ones from 4.28 to
+5.05 ms (0.26 ms). The processor has four faster and six compact cores;
+restricting the editor and its host to the faster four lowers the attached
+deviation to about 0.1 ms, so most of the spread is probably where the scheduler
+puts the processes. Four long passes per build therefore could not separate
+them. The comparisons below use many short passes, alternating between builds.
+A ± is 1.96 standard errors of the difference between the means of pass medians,
+which is too narrow where there are only a few passes.
+
+### The attached gap
+
+Before, six alternating passes of 40 pairs gave these pooled figures:
+
+| Endpoint | Action | Standalone median / p95 | Attached median / p95 | Median gap |
+| --- | --- | ---: | ---: | ---: |
+| PTY | insert | 4.75 / 5.62 | 6.06 / 7.62 | 1.31 |
+| PTY | delete | 4.85 / 6.00 | 6.22 / 7.73 | 1.37 |
+| native | insert | 5.46 / 6.83 | 6.53 / 7.86 | 1.07 |
+| native | delete | 5.53 / 6.71 | 6.67 / 7.84 | 1.14 |
+
+Every keystroke sent a complete frame: 31,682 bytes beside a text pane, and
+236,600 beside a terminal, whose cells are sent one by one. A separate
+instrumented build traced each stage of a key, two passes per column, in median
+microseconds. "Rows" is the same build sending only what changed, in 1,412 bytes
+(the fixture returns to the saved text at every other key, so each one also
+sends the title's unsaved marker):
+
+| Stage | Frame, text | Rows, text | Frame, terminal | Rows, terminal |
+| --- | ---: | ---: | ---: | ---: |
+| Client encodes and sends the key | 71–75 | 52–69 | 71–74 | 69–72 |
+| Host wakes and decodes it | 118–127 | 78–101 | 95–128 | 103–118 |
+| Host loop wakes | 80–89 | 56–66 | 77–102 | 65–88 |
+| Convert to wire values | 15–16 | 15–16 | 38–39 | 36–38 |
+| Compare with the last frame, or clone | 18–20 | 17 | 27 | 341–394 |
+| Queue it and wake the connection task | 81–84 | 36–37 | 71–128 | 40–61 |
+| Encode JSON | 182–198 | 27–30 | 995–1,004 | 33–38 |
+| Write to the socket | 35–37 | 11–14 | 254–342 | 17–23 |
+| Client wakes and reads the rest | 104–106 | 36–40 | 23–26 | 47–66 |
+| Decode JSON | 557–564 | 68–69 | 1,739–2,015 | 78–82 |
+| Clone for later deltas | 27–28 | 27–28 | 28–36 | 45–48 |
+| Client loop wakes | 77–86 | 42–49 | 74–120 | 81–112 |
+| Convert to core values | 73–78 | 49–60 | 96–115 | 101–110 |
+
+Encoding and decoding JSON is about half of the sum of these stages beside text,
+and about three quarters beside a terminal. Cloning, conversion and coalescing
+are small. The wake-ups together cost a few hundred microseconds, of which
+sending less removes only part. Comparing an unchanged terminal's cells is the
+cost of the smaller message.
+
+Three stages happen in standalone mode too: dispatch (about 250), preparing the
+frame (about 570) and drawing in the client. Drawing beside text took 638–648
+with complete frames and 327–448 with rows; beside a terminal, 890–932 and
+876–983. Nothing in the change accounts for the drop beside text, so the trace
+must not be used as a measure of the gain.
+
+### Change
+
+`EditorDamage`, which already carried cursor movement, now also carries an edit;
+see private protocol version 105 in
+[process boundaries](process-boundaries.md). Its comparison of two panes is now
+exhaustive: it had not looked at a pane's preview, compact style or separator,
+which only the revision check had kept from mattering while typing. A key that
+repaints most rows, scrolls or changes mode still sends a complete frame. So do
+typing while a document preview is open, an edit that arrives with new terminal
+output, and a change in the window's own shortcuts or in whether character keys
+bypass them, as when a command waits for a character. The exact base,
+coalescing, bounds and idle wake-ups are unchanged.
+
+Review after the measurements added two things that do not change what a key
+sends: a client ignores an update older than the frame it shows, and the rest of
+the frame is compared exhaustively too.
+
+Milliseconds, pooled median / p95. Standalone typing does not use this code and
+is the control:
+
+| Endpoint | Mode, companion | Passes each | Insert before → after | Delete before → after | Difference in medians, insert / delete |
+| --- | --- | ---: | ---: | ---: | ---: |
+| native | attached, terminal | 8 | 8.29 / 11.00 → 6.16 / 8.29 | 8.44 / 9.86 → 6.17 / 7.61 | −2.25 ± 0.37 / −2.25 ± 0.40 |
+| native | attached, text | 8 | 6.58 / 7.73 → 5.59 / 7.12 | 6.65 / 8.14 → 5.95 / 7.76 | −0.90 ± 0.60 / −0.73 ± 0.46 |
+| native | standalone, text | 3 | 5.14 / 6.73 → 5.10 / 6.24 | 5.39 / 6.54 → 5.45 / 6.48 | −0.07 ± 0.65 / −0.12 ± 0.70 |
+| PTY | attached, terminal | 6 | 8.61 / 11.04 → 6.28 / 7.41 | 8.77 / 10.98 → 6.21 / 7.66 | −2.87 ± 1.11 / −2.89 ± 1.03 |
+| PTY | attached, text | 20 | 5.95 / 7.72 → 5.24 / 6.98 | 5.99 / 7.86 → 5.28 / 6.89 | −0.94 ± 0.34 / −0.73 ± 0.34 |
+| PTY | standalone, text | 8 | 4.82 / 5.66 → 4.90 / 5.82 | 4.84 / 5.77 → 5.04 / 5.86 | +0.13 ± 0.15 / +0.20 ± 0.23 |
+| PTY | standalone, terminal | 2 | 4.50 / 5.30 → 4.96 / 5.74 | 4.63 / 6.45 → 5.01 / 6.65 | +0.39 ± 0.29 / +0.36 ± 0.08 |
+| PTY, faster cores | attached, text | 8 | 5.12 / 5.83 → 4.53 / 5.26 | 5.20 / 6.66 → 4.74 / 5.56 | −0.60 ± 0.10 / −0.47 ± 0.10 |
+| PTY, faster cores | standalone, text | 8 | 4.00 / 4.77 → 4.09 / 4.73 | 4.07 / 5.27 → 4.04 / 4.82 | +0.05 ± 0.14 / −0.05 ± 0.16 |
+| PTY, faster cores | attached, completion list | 6 | 5.63 / 6.36 → 5.19 / 5.65 | 5.54 / 6.45 → 5.05 / 5.63 | −0.46 ± 0.16 / −0.46 ± 0.24 |
+
+The standalone control beside a terminal rose by almost 0.4 ms in code the
+change does not touch. It has two passes per build, too few for its ± to mean
+much, and the control on the faster cores did not move. A difference of that
+size without the restriction is therefore not a result. That includes the
+completion list's −0.45 ± 0.43 / −0.33 ± 0.45 ms in twelve such passes.
+
+Beside a PDF, attached medians were 6.14 → 6.10 (insert) and 5.93 → 6.27
+(delete) in one pass each, which shows nothing either way. In the topology runs
+below, PDF and text medians are alike, so the PDF gain is kept. The remaining
+attached gap beside text, between pooled medians at one endpoint, is 0.2–0.7 ms.
+
+### Terminal refreshes
+
+Pane-row scenes were compared with `--full-width-text-rows` in the "after"
+binary: four passes each, alternating, 30 pairs per case.
+
+| Standalone + terminal | Pane rows, pooled | Full-width rows, pooled | Pane rows, p95 per pass | Full-width rows, p95 per pass |
+| --- | ---: | ---: | ---: | ---: |
+| Insert median / p95 | 4.92 / 6.62 | 5.44 / 6.78 | 6.17, 6.52, 16.42, 7.02 | 7.47, 12.10, 6.78, 7.06 |
+| Delete median / p95 | 5.19 / 6.44 | 5.47 / 6.54 | 5.89, 6.44, 6.74, 13.99 | 6.63, 6.59, 6.39, 6.54 |
+
+No difference shows beyond the spread, so scene topology is not the cause. (A PDF
+pane draws the same way with and without the option, and its standalone medians
+still differed by 0.37 ms between the two sets.) A terminal does add a
+tail, with either: 20 of its 960 keys took more than 9 ms, up to 22.9 ms, and
+none of the 1,920 beside text or a PDF did. Triggering the refresh a known time
+before the key (`--refresh-before`, three passes of each topology) shows why.
+Both topologies agree within 0.7 ms at every offset; these are the pane-row
+medians:
+
+| Refresh before the key, ms | none | 0 | 4 | 8 | 12 | 16 | 20–40 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standalone | 5.55 | 5.51 | 17.13 | 12.80 | 8.45 | 4.14 | 2.81–3.10 |
+| Attached | 6.29 | 22.15 | 19.02 | 15.11 | 11.36 | 7.30 | 3.64–3.88 |
+
+At 0 the refresh and the key race, so the median says little. Standalone, 15 of
+18 keys took 3.8–6.2 ms and three took 19.8–20.5; attached, five took 5.2–6.1 ms
+and 13 took 18.4–24.2.
+
+A key that arrives within one 60 Hz interval of a drawn refresh waits for the
+rest of it: the vendored GPUI draws at most one frame per refresh interval
+(`schedule_frame` in `vendor/gpui/src/platform/linux/x11/client.rs`). At one
+refresh a second, 1–2% of randomly timed keys meet that wait, close to the share
+over 9 ms. It explains the keys of 9–23 ms measured here. It predates pane-row
+scenes (`cd6f2fdd`) and keeps drawing and wake-ups bounded. Nothing was changed:
+drawing sooner would mean two frames within one refresh interval, to save at
+most one interval for about one key in fifty.
+
+It does not explain the difference in p95 reported in November. In
+[those samples](../../benchmarks/results/pane-rows-2026-11-10.json), standalone
+beside a terminal, the pane-row build, which was slower, has no key over 9 ms;
+the one clear collision, 15.8 ms, is in the other. A pass's p95 is the second
+slowest of 30 keys, and there were two passes per build. The pane-row build's
+differ from each other about as much as the builds do: 7.58 and 5.45 ms for
+insertion and 6.60 and 4.47 for deletion, against 4.77–4.80 and 5.12–5.29 in the
+other. So it looks like spread between passes. It did not reappear above,
+although that compares topologies in one binary, not the two builds, and cannot
+exclude a small effect.
+
+The offsets also show that a key shortly after a refresh is about 2.5 ms faster
+than one after 200 ms of idleness. The likely reason is processor wake-up and
+frequency, which would be part of every settled figure here.
+
+### Benchmark shutdown failures
+
+The failures of 11 November were probably the detach race of
+[#108](https://github.com/runyte/runyte/issues/108). Both binaries were built
+from a branch without its fix (`656e1de4`, merged the day before), and the
+symptom is the same: the window stays open on its error page, so the fixture
+sees no exit. Four of 31 attached cases failed then. With the fix, none of this
+run's 98 attached native cases did, 24 of which were only for this check, so the
+harness is unchanged. The old source was not rebuilt to confirm the cause.
+
+### Limits
+
+XSendEvent to XGetImage on an isolated KWin/Xwayland display, and decoded PTY
+cells including Python decoding; neither is physical scanout, and the two must
+not be subtracted. Plain text, LSP disabled, 120×40. Native Wayland, macOS and
+Windows were not measured.
+
+The 0.4.5 release was also compared with "before" in standalone typing beside
+text; a negative figure means 0.4.5 was faster, insert / delete. At the PTY the
+difference was −0.74 ± 0.41 / −0.63 ± 0.36 ms in four passes each, and
++0.06 ± 0.20 / −0.22 ± 0.15 ms with both on the faster cores, in six. Natively,
+in three, it was 0.00 ± 0.45 / +0.27 ± 0.54 ms. Deletion at the PTY excludes zero
+both times, so it may have slowed by about 0.2 ms since; the other figures do not
+agree. The release comes from a different build environment, and neither a
+regression nor its absence is established.
+Native figures are higher than November's for both, which points to the machine
+rather than the editor.
+
 ## 2026-11-11 — Component fixes and validation
 
 Tracking: [transport and copies #111](https://github.com/runyte/runyte/issues/111),

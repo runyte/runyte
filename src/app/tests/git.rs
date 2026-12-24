@@ -28,6 +28,7 @@ fn reviewed_worktree_row(path: &Path) -> crate::workspace::WorkspaceRow {
         terminal_line_activity_unix_seconds: None,
         interactive_attached: Some(false),
         git: None,
+        attachment: None,
         missing_directory: false,
     }
 }
@@ -2296,6 +2297,13 @@ fn valid_current_line_blame_submits_the_live_buffer_and_exact_line() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// The page that Git answers with was asked for from where the person is.
+fn awaited_page(app: &App) -> RequestedGitViews {
+    let mut views = RequestedGitViews::default();
+    views.page = Some(app.request_origin());
+    views
+}
+
 #[test]
 fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
     let root = temporary("git-branch-result-projection");
@@ -2307,6 +2315,7 @@ fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
         repository: repository.clone(),
     };
 
+    let views = awaited_page(&app);
     app.apply_git_response(
         operation(),
         GitResponse::Branches(crate::git::BranchList {
@@ -2314,7 +2323,7 @@ fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
             remote: Vec::new(),
         }),
         (None, GitServiceState::Completed),
-        RequestedGitViews::default(),
+        views,
         None,
         None,
     );
@@ -2333,7 +2342,7 @@ fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
     app.active_mut().scroll_row = 20;
     app.active_mut().scroll_wrap = 3;
     app.active_mut().scroll_col = 7;
-    app.mode = Mode::Insert;
+    let views = awaited_page(&app);
     app.apply_git_response(
         operation(),
         GitResponse::Branches(crate::git::BranchList {
@@ -2341,7 +2350,7 @@ fn asynchronous_branch_results_create_reuse_and_reselect_one_projection() {
             remote: Vec::new(),
         }),
         (None, GitServiceState::Completed),
-        RequestedGitViews::default(),
+        views,
         None,
         None,
     );
@@ -2766,6 +2775,69 @@ fn diff_off_collapses_a_complete_git_diff_and_restores_the_previous_buffer() {
         assert_eq!(app.status, "comparison closed");
         fs::remove_dir_all(root).unwrap();
     }
+}
+
+/// Issue #211: `:git-refresh` that finds the project in another repository
+/// collapses a temporary comparison of the old one as `:diff-off` would,
+/// rather than closing its sides and leaving the split behind.
+#[test]
+fn a_repository_switch_collapses_a_complete_git_diff() {
+    use crate::git::{MemoryGitProvider, Repository};
+
+    let (root, mut app, source) = complete_git_diff_app("switch-complete-git-diff", false);
+    assert_eq!(app.panes.len(), 2);
+    assert_eq!(app.diffs.len(), 1);
+    app.ports
+        .replace_git(Box::new(MemoryGitProvider::new(Repository::new(
+            root.parent().unwrap(),
+        ))));
+
+    app.execute_command("git-refresh").unwrap();
+
+    assert_eq!(
+        app.git.repository(),
+        Some(&Repository::new(root.parent().unwrap()))
+    );
+    assert_eq!(app.panes.len(), 1);
+    assert!(app.diffs.is_empty());
+    assert_eq!(app.active().buffer, source);
+    assert!(app.buffers.iter().enumerate().all(|(index, buffer)| {
+        app.closed_buffers.contains(&index)
+            || !matches!(
+                buffer.generated_view_identity(),
+                Some(crate::buffer::GeneratedViewIdentity::GitDiffSide { .. })
+            )
+    }));
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// Collapsing that comparison leaves focus on a pane outside it, where the
+/// person ran `:git-refresh`, rather than moving it to the comparison's
+/// surviving pane.
+#[test]
+fn a_repository_switch_keeps_focus_outside_the_collapsed_git_diff() {
+    use crate::git::{MemoryGitProvider, Repository};
+
+    let (root, mut app, _) = complete_git_diff_app("switch-complete-git-diff-focus", true);
+    assert_eq!(app.panes.len(), 3);
+    let outside = *app
+        .panes
+        .keys()
+        .find(|pane| !app.diffs[0].has_pane(**pane))
+        .unwrap();
+    app.activate_pane(outside);
+    app.ports
+        .replace_git(Box::new(MemoryGitProvider::new(Repository::new(
+            root.parent().unwrap(),
+        ))));
+
+    app.execute_command("git-refresh").unwrap();
+
+    assert_eq!(app.panes.len(), 2);
+    assert!(app.diffs.is_empty());
+    assert_eq!(app.active_pane, outside);
+    close_test_terminals(&mut app);
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -7690,6 +7762,7 @@ fn asynchronous_branch_deletion_preflights_plain_and_checkout_cascade_paths() {
         if cascaded {
             topic.checkouts.push(checkout.clone());
         }
+        let views = awaited_page(&app);
         app.apply_git_response(
             GitOperation::Branches {
                 repository: repository.clone(),
@@ -7699,7 +7772,7 @@ fn asynchronous_branch_deletion_preflights_plain_and_checkout_cascade_paths() {
                 remote: Vec::new(),
             }),
             (None, GitServiceState::Completed),
-            RequestedGitViews::default(),
+            views,
             None,
             None,
         );
@@ -7716,7 +7789,9 @@ fn asynchronous_branch_deletion_preflights_plain_and_checkout_cascade_paths() {
         let offset = app.active_buffer().line_to_offset(row);
         app.active_mut().replace_selection(Selection::point(offset));
 
-        app.delete_selected_branch();
+        context_action(&mut app, 'D');
+        let asked = app.displayed_status_message().to_owned();
+        assert!(asked.contains("Delete"), "{asked:?}");
         let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
         if cascaded {
             let GitOperation::PrepareWorktreeRemoval { path, .. } = operation.clone() else {
@@ -7797,6 +7872,14 @@ fn asynchronous_branch_deletion_preflights_plain_and_checkout_cascade_paths() {
                     .is_some_and(|confirmation| confirmation.cascade.is_none())
             );
         }
+        // The confirmation asks the question, so the message line does not.
+        let question = app.status.clone();
+        assert!(question.contains("topic"), "{question:?}");
+        assert_eq!(app.displayed_status_message(), asked);
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert!(app.git_branch_deletion.is_none());
+        let shown = app.displayed_status_message();
+        assert!(!shown.contains("topic"), "{shown:?}");
     }
 
     fs::remove_dir_all(root).unwrap();
@@ -8150,6 +8233,7 @@ fn one_snapshot_refreshes_the_branch_list_the_index_and_an_open_file_diff() {
     app.git.attach(Some(repository.clone()));
     app.open_file(path.clone()).unwrap();
 
+    let views = awaited_page(&app);
     app.apply_git_response(
         GitOperation::Branches {
             repository: repository.clone(),
@@ -8159,7 +8243,7 @@ fn one_snapshot_refreshes_the_branch_list_the_index_and_an_open_file_diff() {
             remote: Vec::new(),
         }),
         (None, GitServiceState::Completed),
-        RequestedGitViews::default(),
+        views,
         None,
         None,
     );
@@ -8590,16 +8674,29 @@ fn a_commit_search_refuses_outside_a_repository_and_reports_a_capped_page() {
     )
     .unwrap();
 
+    // Outside a repository means Git answered that it found none; without a
+    // Git at all the refusal names that instead.
+    let (service, operations) = GitServiceHandle::recording_for_test();
+    app.attach_git_service(service);
+    let discovery = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert!(matches!(discovery, GitOperation::Discover { .. }));
+    app.apply_git_service_event(GitServiceEvent::Completed {
+        id: GitRequestId::from_raw(1),
+        operation: discovery,
+        result: Box::new(Ok(GitResponse::Discovered(None))),
+        state: GitServiceState::Completed,
+        coalesced: false,
+    });
     app.execute_command("git-search-commits").unwrap();
     assert!(
-        app.status_error && app.status.contains("not in a Git repository"),
+        app.status_error
+            && app.status.contains("not in a Git repository")
+            && app.status.contains(":git-refresh"),
         "{}",
         app.status
     );
     assert!(app.list.is_none());
 
-    let (service, operations) = GitServiceHandle::recording_for_test();
-    app.attach_git_service(service);
     app.git.attach(Some(repository.clone()));
     app.execute_command("git-search-commits").unwrap();
     let submitted = loop {

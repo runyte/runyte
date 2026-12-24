@@ -38,6 +38,7 @@ fn programs_are_nonempty_bounded_and_migrated_defaults_have_explicit_modes() {
                         | C::DirectoryTreeOpen
                         | C::DirectoryTreeVertical
                         | C::DirectoryTreeHorizontal
+                        | C::MediaLeave
                 )
             ));
             assert!(!binding.is_plain_action());
@@ -50,14 +51,14 @@ fn programs_are_nonempty_bounded_and_migrated_defaults_have_explicit_modes() {
             let expected = match command {
                 C::FitSelectionForNormalMode => vec![C::FitSelectionForNormalMode, C::ModeEnter],
                 C::CollapseSelectionStart | C::CollapseSelectionHead => vec![C::ModeEnter, command],
-                C::Yank if binding.binding_mode.as_deref() == Some("terminal") => {
+                C::Yank if binding.binding_mode.as_deref() == Some("terminal-normal") => {
                     vec![command, C::ModeEnter]
                 }
                 C::Yank | C::YankLine => vec![command, C::CollapseSelection, C::ModeEnter],
                 C::PasteAfterOrReplace
                 | C::DirectoryPaste
                 | C::ClipboardPaste
-                | C::PasteBefore
+                | C::PasteBeforeOrReplace
                 | C::ClipboardPasteAfter
                 | C::ClipboardPasteBefore
                 | C::TerminalPaste
@@ -389,11 +390,11 @@ fn removed_action_names_report_migrations_in_both_configuration_forms() {
                 .contains(replacement)
         );
         for source in [
-            format!("bind: {{normal: {{F6: {old}}}}}"),
-            format!("bind: {{terminal: {{F6: {old}}}}}"),
+            format!("key-tables: {{text-normal: {{bind: {{F6: {old}}}}}}}"),
+            format!("key-tables: {{terminal-normal: {{bind: {{F6: {old}}}}}}}"),
         ] {
             let value = serde_yaml::from_str(&source).unwrap();
-            let result = configured::compile(&value, default_keymap());
+            let result = configured::compile_configuration(&value, default_keymap());
             assert!(
                 result
                     .errors
@@ -415,6 +416,7 @@ fn paste_yank_and_repeat_search_primitives_do_not_change_mode() {
         C::PasteAfter,
         C::PasteBefore,
         C::PasteAfterOrReplace,
+        C::PasteBeforeOrReplace,
         C::ClipboardPasteAfter,
         C::ClipboardPasteBefore,
         C::SearchNext,
@@ -455,6 +457,13 @@ fn conditional_program_bounds_scope_and_continuation_cover_every_branch() {
         assert!(program.validate(S::Global).is_err());
         assert!(program.validate(S::DirectoryTree).is_ok());
     }
+    for condition in [Cnd::MediaAtFit, Cnd::MediaHasSelection] {
+        let program = Program::conditional(condition, leaf(), empty());
+        assert!(program.validate(S::Media).is_ok());
+        for scope in [S::Global, S::PdfPages, S::DirectoryTree] {
+            assert!(program.validate(scope).is_err());
+        }
+    }
     let mut nested = leaf();
     for _ in 0..MAX_DEPTH {
         nested = Program::conditional(Cnd::RecordingMacro, nested, empty());
@@ -476,7 +485,7 @@ fn conditional_program_bounds_scope_and_continuation_cover_every_branch() {
         }])
         .is_err()
     );
-    for stop in [C::Search, C::ReplayDefaultMacro] {
+    for stop in [C::GlobalSearch, C::ReplayDefaultMacro] {
         let branch =
             Program::conditional(Cnd::RecordingMacro, Program::single(stop.into()), leaf());
         assert!(branch.validate(S::Global).is_ok());
@@ -542,9 +551,12 @@ fn scoped_configuration_and_discovery_admit_branch_only_tree_actions() {
     ] {
         let name = command.metadata().name;
         let source = format!(
-            "bind: {{directory-tree: {{F6: {name}}}, directory-tree-select: {{F6: {name}}}}}"
+            "key-tables: {{directory-tree-normal: {{bind: {{F6: {name}}}}}, directory-tree-select: {{bind: {{F6: {name}}}}}}}"
         );
-        let result = configured::compile(&serde_yaml::from_str(&source).unwrap(), default_keymap());
+        let result = configured::compile_configuration(
+            &serde_yaml::from_str(&source).unwrap(),
+            default_keymap(),
+        );
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         for mode in [Mode::Normal, Mode::Select] {
             assert!(discovery::admitted_here(
@@ -568,8 +580,8 @@ fn scoped_admission_preserves_representative_actions_rewritten_as_programs() {
         command::discovery,
         keymap::{BindingScope, configured},
     };
-    let source = serde_yaml::from_str("bind:\n  media:\n    F6: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]\n").unwrap();
-    let result = configured::compile(&source, default_keymap());
+    let source = serde_yaml::from_str("key-tables:\n  media-normal:\n    bind:\n      F6: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]\n").unwrap();
+    let result = configured::compile_configuration(&source, default_keymap());
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert!(discovery::admitted_here(
         CommandId::Editor(C::FitSelectionForNormalMode),

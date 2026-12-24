@@ -1373,15 +1373,7 @@ fn explorer_refuses_to_replace_a_selection_with_directory_entries() {
     let source = parent.join("source");
     fs::create_dir_all(&source).unwrap();
     fs::write(source.join("note.txt"), "copied content").unwrap();
-    let config = Config {
-        keys: Some(
-            serde_yaml::from_str(
-                "bind:\n  directory:\n    F5: replace-with-register\n  directory-select:\n    F6: paste-after\n",
-            )
-            .unwrap(),
-        ),
-        ..Config::default()
-    };
+    let config = serde_yaml::from_str::<Config>("key-tables:\n  directory-normal:\n    bind:\n      F5: replace-with-register\n  directory-select:\n    bind:\n      F6: paste-after\n").unwrap();
     let mut app = App::new(config, Some(source)).unwrap();
     press(&mut app, 'y');
     assert!(app.registers[&'"'].directory.is_some());
@@ -1412,12 +1404,10 @@ fn explorer_d_records_a_cut_and_delete_selection_records_nothing() {
     fs::create_dir_all(&source).unwrap();
     fs::write(source.join("note.txt"), "moved content").unwrap();
     fs::write(source.join("other.txt"), "deleted content").unwrap();
-    let config = Config {
-        keys: Some(
-            serde_yaml::from_str("bind:\n  directory:\n    F5: delete-selection\n").unwrap(),
-        ),
-        ..Config::default()
-    };
+    let config = serde_yaml::from_str::<Config>(
+        "key-tables:\n  directory-normal:\n    bind:\n      F5: delete-selection\n",
+    )
+    .unwrap();
     let mut app = App::new(config, Some(source)).unwrap();
 
     // `d` must record a move rather than the copy `y` records, so that a
@@ -3785,7 +3775,7 @@ fn explorer_system_reports_launch_errors_and_refuses_other_buffers() {
     app.open_file(file).unwrap();
     app.ports.directory_opener = Box::new(|_| panic!("must not open a file buffer"));
     app.execute_command("directory-open-system").unwrap();
-    assert!(app.status.contains("not a directory buffer"));
+    assert!(app.status.contains("not showing a directory buffer"));
     fs::remove_dir_all(root).unwrap();
 }
 #[cfg(windows)]
@@ -3805,7 +3795,11 @@ fn quoted_path_completion_preserves_apostrophe_and_backslashes() {
 #[test]
 fn directory_paste_primitives_preserve_mode_and_transfer_ownership() {
     for cut in [false, true] {
-        for command in [EditorCommand::DirectoryPaste, EditorCommand::PasteBefore] {
+        for command in [
+            EditorCommand::DirectoryPaste,
+            EditorCommand::PasteBefore,
+            EditorCommand::PasteBeforeOrReplace,
+        ] {
             let parent = temporary("directory-atomic-paste");
             let source = parent.join("source");
             let destination = parent.join("destination");
@@ -3845,6 +3839,8 @@ fn directory_paste_keeps_text_register_fallback_and_refuses_outside_listing() {
             text: "xy".into(),
             linewise: false,
             directory: None,
+            block: None,
+            literal_returns: false,
         },
     );
     app.selected_register = 'a';
@@ -3864,4 +3860,37 @@ fn directory_paste_keeps_text_register_fallback_and_refuses_outside_listing() {
     assert!(app.status_error);
     assert_eq!(app.active_buffer().to_string(), "");
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn counted_line_yank_keeps_directory_payload_in_step_with_text() {
+    let root = crate::test_support::TestRuntimeRoot::new("directory-counted-line-yank").unwrap();
+    let source = root.join("source");
+    let destination = root.join("destination");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&destination).unwrap();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(source.join(name), name).unwrap();
+    }
+    let mut app = App::new(Config::default(), Some(source)).unwrap();
+    app.active_mut().replace_selection(Selection::point(2));
+    let before = app.active().selection.clone();
+    let execution = crate::command::CommandExecutionContext::resolved(
+        std::num::NonZeroUsize::new(2).unwrap(),
+        None,
+    );
+    app.execute(CommandInvocation::editor(EditorCommand::YankLines, execution).unwrap())
+        .unwrap();
+    assert_eq!(app.active().selection, before);
+    app.open_file(destination).unwrap();
+    app.execute_editor_command(EditorCommand::DirectoryPaste)
+        .unwrap();
+    assert_eq!(app.active_buffer().to_string(), "a.txt\nb.txt\n");
+    let plan = app.active_buffer().directory_plan().unwrap();
+    assert_eq!(plan.operations().len(), 2);
+    assert!(
+        plan.operations()
+            .iter()
+            .all(|op| matches!(op, FsOperation::Copy { .. }))
+    );
 }

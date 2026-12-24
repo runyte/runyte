@@ -30,21 +30,39 @@ fn main() {
     let preset_ns = preset.elapsed().as_nanos();
     let mut cases = vec![
         ("empty", "mode: ide\nlsp:\n  enable: false\n"),
+        // `preset: null` with the smallest keymap it accepts: a way to the
+        // command palette and a way back to Normal from every mode.
         (
             "stock-without-defaults",
-            "mode: ide\nlsp: {enable: false}\nkeys:\n  defaults: false\n  bind:\n    normal: {':': open-command-palette}\n",
+            "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: null\nkey-tables:\n  text-normal: {bind: {':': open-command-palette}}\n  text-select: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-insert: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  text-replace: {bind: {Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n  terminal-typing: {bind: {'Ctrl-\\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]}}\n",
         ),
         (
             "preview",
-            "mode: ide\nlsp:\n  enable: false\neditor:\n  fast_pane_keys: true\n  preview_theme_colors: false\nkeys:\n  bind:\n    normal:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
+            "mode: ide\nlsp:\n  enable: false\neditor:\n  fast_pane_keys: true\n  preview_theme_colors: false\nkey-tables:\n  text-normal:\n    bind:\n      Ctrl-Left: pane-focus-left\n      Ctrl-Right: pane-focus-right\n      Ctrl-Up: pane-focus-up\n      Ctrl-Down: pane-focus-down\n",
         ),
     ];
     let vim = include_str!("../tests/fixtures/keymap/vim-acceptance.yaml");
-    let vim_defaults = vim.replace("defaults: false", "defaults: true");
+    let vim_defaults = vim.replace("preset: null", "preset: runyte");
     if extended {
         cases.extend([
             ("vim-defaults-off", vim),
             ("vim-defaults-on", vim_defaults.as_str()),
+            // The shipped Vim-style preset, layered under an otherwise
+            // empty key configuration.
+            (
+                "vim-preset",
+                "mode: ide\nlsp: {enable: false}\nkeys:\n  preset: vim\n",
+            ),
+            // Modes with every key of the preset's Normal, one that stays
+            // active after each of them and one that returns.
+            (
+                "vim-large-mode",
+                "lsp: {enable: false}\nkey-tables: {vim-normal: {bind: {F10: {action: mode-enter, arg: mine}}}, mine: {inherits: vim-normal, after-each: [move-right], bind: {F5: undo}}}\nkeys: {preset: vim}\n",
+            ),
+            (
+                "vim-large-operator",
+                "lsp: {enable: false}\nkey-tables: {vim-normal: {bind: {F10: {action: mode-enter, arg: mine}}}, mine: {inherits: vim-normal, after-each: [cut-selection, {action: mode-enter, arg: normal}], bind: {F5: undo}}}\nkeys: {preset: vim}\n",
+            ),
         ]);
     }
     for (case, source) in cases {

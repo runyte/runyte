@@ -245,6 +245,52 @@ fn word_forward_from_the_last_word_of_a_row_lands_on_the_next_rows_word() {
     }
 }
 
+/// A caret word motion that runs out of words stops on the last row's last
+/// character, as Vim's does. The empty row after a final line break is not a
+/// caret position: Insert there would add a row (#219).
+#[test]
+fn word_motions_without_a_next_word_stop_on_the_last_row() {
+    let cases = [
+        ("alpha\nbravo\n", (1, 0), "wW", Position::new(1, 4)),
+        ("alpha\nbravo\n", (1, 4), "wWeE", Position::new(1, 4)),
+        ("alpha\nbravo  \n", (1, 4), "wWeE", Position::new(1, 6)),
+        ("alpha\r\nbravo\r\n", (1, 0), "wW", Position::new(1, 4)),
+        ("alpha\nbravo", (1, 0), "wW", Position::new(1, 4)),
+        // Trailing empty rows are rows; only the one after the last break
+        // is not, so the caret stops on the last of them.
+        ("alpha\nbravo\n\n\n", (1, 4), "wWeE", Position::new(3, 0)),
+        // A caret already past every row stays: a forward motion never
+        // moves back.
+        ("alpha\nbravo\n", (2, 0), "wWeE", Position::new(2, 0)),
+    ];
+
+    for (seeded, (row, col), motions, expected) in cases {
+        for motion in motions.chars() {
+            let mut app = App::new(caret_motions(), None).unwrap();
+            seed(&mut app, seeded);
+            set_cursor(&mut app, row, col);
+
+            press(&mut app, motion);
+
+            assert_eq!(cursor(&app), expected, "{motion} in {seeded:?}");
+        }
+    }
+}
+
+/// Selecting word motions already stop there: `w` on the last word selects
+/// the word, and with nothing left to cross it leaves the selection alone.
+#[test]
+fn selecting_word_motions_on_the_last_word_stay_on_the_last_row() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "alpha\nbravo\n");
+    set_cursor(&mut app, 1, 0);
+
+    press(&mut app, 'w');
+    assert_eq!(app.active().selection.primary(), Range::new(6, 10));
+    press(&mut app, 'w');
+    assert_eq!(app.active().selection.primary(), Range::new(6, 10));
+}
+
 #[test]
 fn word_back_from_an_empty_final_row_stops_on_the_previous_line() {
     let mut app = App::new(Config::default(), None).unwrap();
@@ -482,7 +528,7 @@ fn line_selection_extends_from_an_empty_line() {
     assert_eq!(selected_rows(&app), (1, 1));
     press(&mut app, 'x');
     assert_eq!(selected_rows(&app), (1, 2));
-    assert_eq!(app.selection_text(), "\nbravo");
+    assert_eq!(app.selection_text("\n"), "\nbravo");
 }
 
 #[test]
@@ -1059,6 +1105,39 @@ fn select_mode_word_motions_extend_a_half_open_syntax_selection() {
     }
 }
 
+/// A count runs as often as the key typed that often, also when the first run
+/// only makes a syntax selection inclusive.
+#[test]
+fn counted_word_motions_after_syntax_expansion_match_typed_ones() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("count.rs");
+    let source = "fn f() { aa(bb cc dd ee ff); }\n";
+    fs::write(&path, source).unwrap();
+    for mode in [Mode::Normal, Mode::Select] {
+        for motion in ['w', 'e', 'b', 'W', 'E', 'B', 'h', 'l'] {
+            let run = |keys: &str| {
+                let mut app = App::new(Config::default(), Some(path.clone())).unwrap();
+                let caret = source.find("bb").unwrap();
+                app.active_mut().replace_selection(Selection::point(caret));
+                for typed in " xe".chars() {
+                    press(&mut app, typed);
+                }
+                assert_eq!(app.operative_spans(), vec![(caret, caret + 2)]);
+                app.execute(CommandInvocation::mode_entry(mode)).unwrap();
+                for typed in keys.chars() {
+                    press(&mut app, typed);
+                }
+                (
+                    app.active().selection.clone(),
+                    app.active().selection_semantics(),
+                )
+            };
+            let typed = motion.to_string().repeat(3);
+            assert_eq!(run(&format!("3{motion}")), run(&typed), "{mode:?} {motion}");
+        }
+    }
+}
+
 #[test]
 fn join_is_refused_in_a_read_only_buffer() {
     let mut app = App::new(Config::default(), None).unwrap();
@@ -1380,10 +1459,6 @@ fn p_replaces_a_selection_while_capital_p_still_pastes_beside_it() {
         app.registers[&'"'].text, "alpha",
         "replacing does not consume the register"
     );
-
-    // `P` is the way text still reaches a selection without consuming it.
-    press(&mut app, 'P');
-    assert_eq!(text(&app), "alpha alphaalpha");
 }
 
 #[test]
@@ -1526,6 +1601,8 @@ fn linewise_paste_replaces_one_character_blank_and_final_empty_x_lines() {
                 text: "copied\n".to_owned(),
                 linewise: true,
                 directory: None,
+                block: None,
+                literal_returns: false,
             },
         );
         set_cursor(&mut app, row, 0);
@@ -1548,6 +1625,8 @@ fn a_paste_replaces_every_range_that_holds_text_and_inserts_beside_the_rest() {
             text: "X".to_owned(),
             linewise: false,
             directory: None,
+            block: None,
+            literal_returns: false,
         },
     );
     app.panes.get_mut(&0).unwrap().selection =
@@ -1567,6 +1646,8 @@ fn a_paste_replaces_every_range_that_holds_text_and_inserts_beside_the_rest() {
             text: "X".to_owned(),
             linewise: false,
             directory: None,
+            block: None,
+            literal_returns: false,
         },
     );
     mixed.panes.get_mut(&0).unwrap().selection =
@@ -1589,6 +1670,8 @@ fn a_paste_replaces_single_character_search_matches() {
             text: "X".to_owned(),
             linewise: false,
             directory: None,
+            block: None,
+            literal_returns: false,
         },
     );
 
@@ -1619,6 +1702,8 @@ fn linewise_paste_replaces_each_characterwise_range_without_widening() {
             text: "X\n".to_owned(),
             linewise: true,
             directory: None,
+            block: None,
+            literal_returns: false,
         },
     );
     app.panes.get_mut(&0).unwrap().selection =
@@ -1649,6 +1734,8 @@ fn linewise_paste_over_partial_text_trims_only_the_final_terminator() {
                 text: register.to_owned(),
                 linewise: true,
                 directory: None,
+                block: None,
+                literal_returns: false,
             },
         );
         app.panes.get_mut(&0).unwrap().selection = Selection::single(Range::new(7, 14));
@@ -1670,6 +1757,8 @@ fn a_full_text_characterwise_selection_still_keeps_its_line() {
             text: "copied\n".to_owned(),
             linewise: true,
             directory: None,
+            block: None,
+            literal_returns: false,
         },
     );
     app.panes.get_mut(&0).unwrap().selection = Selection::single(Range::new(0, 5));
@@ -1810,12 +1899,14 @@ fn linewise_delete_and_paste_keep_crlf_terminators_atomic() {
             text: "copied\n".to_owned(),
             linewise: true,
             directory: None,
+            block: None,
+            literal_returns: false,
         },
     );
 
     press(&mut paste, 'p');
 
-    assert_eq!(text(&paste), "alpha\r\ncopied\nbravo");
+    assert_eq!(text(&paste), "alpha\r\ncopied\r\nbravo");
 }
 
 #[test]
@@ -2763,7 +2854,7 @@ fn a_caret_move_after_append_keeps_escape_where_the_caret_was_put() {
 fn mode_properties_control_motion_without_changing_the_editing_role() {
     for (policy, expected) in [("move", (4, 4)), ("select", (0, 3)), ("extend", (0, 3))] {
         let config: Config = serde_yaml::from_str(&format!(
-            "editor: {{scratch_markdown: false}}\nmodes:\n  normal:\n    motions: {policy}\n"
+            "editor: {{scratch_markdown: false}}\nkey-tables:\n  text-normal:\n    motions: {policy}\n"
         ))
         .unwrap();
         let mut app = App::new(config, None).unwrap();
@@ -2786,7 +2877,7 @@ fn mode_properties_control_motion_without_changing_the_editing_role() {
 
 #[test]
 fn mode_properties_explicit_motion_wins_over_live_shorthand() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false, selecting_motions: false}\nmodes: {normal: {motions: extend}}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false, selecting_motions: false}\nkey-tables: {text-normal: {motions: extend}}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "abc def");
     press(&mut app, 'l');
@@ -2798,7 +2889,7 @@ fn mode_properties_explicit_motion_wins_over_live_shorthand() {
 
 #[test]
 fn mode_properties_custom_mode_inherits_motions_and_step_extend_overrides_them() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  parent: {inherits: normal, motions: extend}\n  child: {inherits: parent}\nbuffer-types: {text: child}\nkeys:\n  bind:\n    child:\n      F2: {action: move-right, extend: false}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables:\n  child:\n    inherits: parent\n    bind:\n      F2: {action: move-right, extend: false}\n  parent: {inherits: text-normal, motions: extend}\nbuffer-types: {text: child}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "abc def");
     press(&mut app, 'l');
@@ -2809,7 +2900,7 @@ fn mode_properties_custom_mode_inherits_motions_and_step_extend_overrides_them()
 
 fn property_input_app(policy: &str) -> App {
     let config: Config = serde_yaml::from_str(&format!(
-        "editor: {{scratch_markdown: false}}\nmodes:\n  normal:\n    unbound-keys: {policy}\n"
+        "editor: {{scratch_markdown: false}}\nkey-tables:\n  text-normal:\n    unbound-keys: {policy}\n"
     ))
     .unwrap();
     let mut app = App::new(config, None).unwrap();
@@ -2837,7 +2928,8 @@ fn mode_properties_reload_retires_overwrite_inverses_and_closes_undo_groups() {
     app.handle_input(InputEvent::Text("X".into())).unwrap();
     assert!(app.replace_session.is_some());
     let config: Config =
-        serde_yaml::from_str("modes: {normal: {unbound-keys: pass-to-buffer}}\n").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {unbound-keys: pass-to-buffer}}\n")
+            .unwrap();
     let compiled =
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap());
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
@@ -2845,7 +2937,7 @@ fn mode_properties_reload_retires_overwrite_inverses_and_closes_undo_groups() {
     assert!(app.replace_session.is_none());
     app.handle_input(InputEvent::Text("Y".into())).unwrap();
     let config: Config =
-        serde_yaml::from_str("modes: {normal: {unbound-keys: overwrite}}\n").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {unbound-keys: overwrite}}\n").unwrap();
     app.set_keymap(
         crate::keymap::configured::compile_configuration(&config, crate::keymap::default_keymap())
             .keymap,
@@ -2863,7 +2955,7 @@ fn mode_properties_reload_retires_overwrite_inverses_and_closes_undo_groups() {
 
 #[test]
 fn mode_properties_overwrite_focus_preserves_its_source_role() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes:\n  insert: {unbound-keys: overwrite}\n  replace: {unbound-keys: pass-to-buffer}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables:\n  text-insert: {unbound-keys: overwrite}\n  text-replace: {unbound-keys: pass-to-buffer}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "abc");
     app.execute_command("vsplit").unwrap();
@@ -2888,8 +2980,8 @@ fn mode_properties_shorthand_preserves_word_and_find_behavior_for_every_preset_s
         .filter(|(_, mode)| mode.authored().motions == Some(Motions::Select))
         .map(|(_, mode)| mode.name().to_owned())
         .collect::<Vec<_>>();
-    assert!(names.iter().any(|name| name == "help"));
-    assert!(!names.iter().any(|name| name == "terminal"));
+    assert!(names.iter().any(|name| name == "help-normal"));
+    assert!(!names.iter().any(|name| name == "terminal-normal"));
     // Exercise each preset property table over the same text. View-specific
     // command admission is covered independently by the descriptor inventory.
     for enabled in [false, true] {
@@ -2928,13 +3020,13 @@ fn mode_properties_shorthand_preserves_word_and_find_behavior_for_every_preset_s
 #[test]
 fn mode_properties_conflict_only_with_authored_shorthand_and_preserve_user_modes() {
     for (source, expected) in [
-        ("modes: {normal: {motions: move}}\n", 0),
+        ("key-tables: {text-normal: {motions: move}}\n", 0),
         (
-            "editor: {selecting_motions: true}\nmodes: {normal: {motions: move}, help: {motions: extend}}\n",
+            "editor: {selecting_motions: true}\nkey-tables: {text-normal: {motions: move}, help-normal: {motions: extend}}\n",
             1,
         ),
         (
-            "editor: {selecting_motions: false}\nmodes: {custom: {motions: select}}\n",
+            "editor: {selecting_motions: false}\nkey-tables: {custom: {motions: select}}\n",
             0,
         ),
     ] {
@@ -2945,8 +3037,8 @@ fn mode_properties_conflict_only_with_authored_shorthand_and_preserve_user_modes
         );
         assert_eq!(compiled.errors.len(), expected, "{:?}", compiled.errors);
         if expected == 1 {
-            assert!(compiled.errors[0].contains("modes.normal.motions"));
-            assert!(compiled.errors[0].contains("modes.help.motions"));
+            assert!(compiled.errors[0].contains("key-tables.text-normal.motions"));
+            assert!(compiled.errors[0].contains("key-tables.help-normal.motions"));
             assert!(compiled.errors[0].contains("editor.selecting_motions"));
         }
         if let Some(id) = compiled.keymap.mode_graph().unwrap().id("custom") {
@@ -2960,7 +3052,7 @@ fn mode_properties_conflict_only_with_authored_shorthand_and_preserve_user_modes
 
 #[test]
 fn mode_properties_same_input_mode_reentry_preserves_append_and_undo() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkeys: {bind: {insert: {F6: {action: mode-enter, arg: insert}}}}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables: {text-insert: {bind: {F6: {action: mode-enter, arg: insert}}}}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "abc");
     press(&mut app, 'a');
@@ -2976,7 +3068,7 @@ fn mode_properties_same_input_mode_reentry_preserves_append_and_undo() {
 
 #[test]
 fn mode_properties_read_only_input_policy_still_dispatches_bindings() {
-    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nmodes: {help: {unbound-keys: pass-to-buffer}}\nkeys: {bind: {help: {F6: move-right}}}\n").unwrap();
+    let config: Config = serde_yaml::from_str("editor: {scratch_markdown: false}\nkey-tables: {help-normal: {unbound-keys: pass-to-buffer, bind: {F6: move-right}}}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     app.execute_command("help").unwrap();
     let before = app.active().selection.primary().head;
@@ -3043,7 +3135,7 @@ fn linewise_projection_keeps_half_open_end_exclusive_and_unions_edit_spans() {
 #[test]
 fn linewise_raw_caret_projects_plugin_search_filter_and_preview_content() {
     let config: Config =
-        serde_yaml::from_str("modes: {normal: {selection-extent: linewise}}\n").unwrap();
+        serde_yaml::from_str("key-tables: {text-normal: {selection-extent: linewise}}\n").unwrap();
     let mut app = App::new(config, None).unwrap();
     seed(&mut app, "first word\nsecond\n");
     app.active_mut()
@@ -3075,6 +3167,7 @@ fn explicit_line_points_preserve_dev_character_register_paste_variants() {
             (Paste::Before, before_after.0),
             (Paste::After, before_after.1),
             (Paste::AfterOrReplace, before_after.1),
+            (Paste::BeforeOrReplace, before_after.0),
             (Paste::Replace, replaced),
         ] {
             let mut app = App::new(Config::default(), None).unwrap();
@@ -3087,6 +3180,8 @@ fn explicit_line_points_preserve_dev_character_register_paste_variants() {
                     text: "R".into(),
                     linewise: false,
                     directory: None,
+                    block: None,
+                    literal_returns: false,
                 },
                 paste,
                 true,
@@ -3115,6 +3210,398 @@ fn explicit_empty_line_change_preserves_dev_separator_consumption() {
             } else {
                 "Xsecond\n"
             }
+        );
+    }
+}
+
+#[test]
+fn insert_exit_previous_is_inherited_overridable_and_grapheme_safe() {
+    for (property, expected) in [("null", 1), ("false", 3), ("true", 1)] {
+        let config: Config = serde_yaml::from_str(&format!(
+            "key-tables:\n  typing: {{insert-exit-previous: true}}\n  text-insert: {{insert-exit-previous: {property}}}\n"
+        )).unwrap();
+        let mut app = App::new(config, None).unwrap();
+        assert!(app.key_configuration_errors().is_empty());
+        seed(&mut app, "ab\ncd\n");
+        app.replace_active_selection(Selection::new(vec![Range::point(1), Range::point(4)], 0));
+        press(&mut app, 'i');
+        app.handle_input(InputEvent::Text("🇵🇱".to_owned())).unwrap();
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert_eq!(text(&app), "a🇵🇱b\nc🇵🇱d\n");
+        let heads: Vec<_> = app
+            .active()
+            .selection
+            .ranges()
+            .iter()
+            .map(|range| range.head)
+            .collect();
+        assert_eq!(heads, vec![expected, expected + 5], "{property}");
+    }
+}
+
+#[test]
+fn insert_exit_previous_does_not_cross_rows_or_apply_to_replace() {
+    for (initial, start, entry, expected) in [
+        ("ab\n", 0, 'i', 0),
+        ("ab\n\ncd", 3, 'i', 3),
+        ("abc", 1, 'R', 1),
+    ] {
+        let config: Config = serde_yaml::from_str(
+            "key-tables: {text-insert: {insert-exit-previous: true}, text-replace: {insert-exit-previous: true}}",
+        )
+        .unwrap();
+        let mut app = App::new(config, None).unwrap();
+        seed(&mut app, initial);
+        app.replace_active_selection(Selection::point(start));
+        press(&mut app, entry);
+        key(&mut app, KeyCode::Escape, Modifiers::NONE);
+        assert_eq!(
+            app.active().selection.primary().head,
+            expected,
+            "{initial:?} {entry}"
+        );
+    }
+}
+
+/// Presses `keys` in the default preset with `range` selected.
+fn rewrite_selection(initial: &str, range: Range, keys: &str) -> App {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, initial);
+    app.mode = Mode::Select;
+    app.replace_active_selection(Selection::single(range));
+    for character in keys.chars() {
+        press(&mut app, character);
+    }
+    app
+}
+
+#[test]
+fn rewriting_characters_keeps_them_selected() {
+    for (initial, (anchor, head), keys, expected, selected) in [
+        ("abcd\nefgh\n", (0, 1), "rx", "xxcd\nefgh\n", (0, 1)),
+        ("abcd\nefgh\n", (2, 1), "rx", "axxd\nefgh\n", (2, 1)),
+        ("abcd\nefgh\n", (2, 6), "rx", "abxx\nxxgh\n", (2, 6)),
+        ("abcd\nefgh\n", (6, 2), "rx", "abxx\nxxgh\n", (6, 2)),
+        ("abcd\nefgh\n", (0, 3), "rx", "xxxx\nefgh\n", (0, 3)),
+        ("abcd\r\nefgh\r\n", (2, 7), "rx", "abxx\r\nxxgh\r\n", (2, 7)),
+        ("ab\n\ncd\n", (1, 4), "rx", "ax\n\nxd\n", (1, 4)),
+        ("ab\n\ncd\n", (1, 3), "rx", "ax\n\ncd\n", (1, 3)),
+        ("abcd", (1, 2), "r世", "a世世d", (1, 2)),
+        ("abcd", (1, 2), "rx~", "aXXd", (1, 2)),
+        ("abcd\nefgh\n", (0, 1), "~", "ABcd\nefgh\n", (0, 1)),
+        ("abcd\nefgh\n", (6, 2), "~", "abCD\nEFgh\n", (6, 2)),
+        // A last character that becomes several stays covered.
+        ("straße", (3, 4), "~", "strASSe", (3, 5)),
+        ("straße", (4, 3), "~", "strASSe", (5, 3)),
+        ("ßab", (0, 1), "~", "SSAb", (0, 2)),
+        ("xİy", (0, 1), "~", "Xi\u{307}y", (0, 1)),
+        ("ae\u{301}b", (0, 1), "~", "AE\u{301}b", (0, 1)),
+        ("ae\u{301}b", (0, 1), "rx", "xxxb", (0, 2)),
+    ] {
+        let mut app = rewrite_selection(initial, Range::new(anchor, head), keys);
+        assert_eq!(text(&app), expected, "{initial:?} {keys}");
+        assert_eq!(app.mode, Mode::Normal);
+        let range = Range::new(selected.0, selected.1);
+        assert_eq!(
+            app.active().selection.primary(),
+            range,
+            "{initial:?} {anchor}..{head} {keys}"
+        );
+        for _ in 0..keys.matches(['r', '~']).count() {
+            press(&mut app, 'u');
+        }
+        assert_eq!(text(&app), initial, "undo {initial:?} {keys}");
+        assert_eq!(
+            app.active().selection.primary(),
+            Range::new(anchor, head),
+            "undo {initial:?} {anchor}..{head} {keys}"
+        );
+        press(&mut app, 'U');
+        for _ in 1..keys.matches(['r', '~']).count() {
+            press(&mut app, 'U');
+        }
+        assert_eq!(text(&app), expected, "redo {initial:?} {keys}");
+        assert_eq!(
+            app.active().selection.primary(),
+            range,
+            "redo {initial:?} {anchor}..{head} {keys}"
+        );
+    }
+}
+
+#[test]
+fn rewriting_characters_keeps_half_open_ranges_and_carets() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "straße");
+    app.replace_active_selection(Selection::single(Range::new(3, 5)));
+    app.active_mut()
+        .mark_selection_semantics(SelectionSemantics::HalfOpen);
+    app.toggle_case();
+    assert_eq!(text(&app), "strASSe");
+    assert_eq!(app.active().selection.primary(), Range::new(3, 6));
+
+    let app = rewrite_selection("straße", Range::point(4), "~");
+    assert_eq!(text(&app), "straSSe");
+    assert_eq!(app.active().selection.primary(), Range::point(4));
+}
+
+#[test]
+fn rewriting_characters_changes_the_same_text_as_one_change_per_span() {
+    let source = "ab ßİ ΣΑΣ\r\n\r\ne\u{301}fg ŉǰ 👩\u{200d}💻\r\nlast";
+    let length = source.chars().count();
+    let mut state = 236usize;
+    let mut next = |bound: usize| {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 33) % bound
+    };
+    for round in 0..400 {
+        let mut app = App::new(Config::default(), None).unwrap();
+        seed(&mut app, source);
+        let buffer = app.active_buffer();
+        let ranges = (0..1 + next(3))
+            .map(|_| {
+                let mut end = || buffer.clamp_offset(next(length), false);
+                Range::new(end(), end())
+            })
+            .collect();
+        let mut selection = Selection::new(ranges, 0);
+        if next(3) == 0 {
+            selection = selection.with_mode_linewise();
+        }
+        app.replace_active_selection(selection);
+        let buffer = app.active_buffer();
+        // Overlapping spans keep only the first, as Transaction::new does.
+        let whole = |convert: &dyn Fn(char) -> String| {
+            let changes = app
+                .operative_edit_spans()
+                .into_iter()
+                .filter(|(from, to)| from < to)
+                .map(|(from, to)| {
+                    let text = buffer
+                        .slice(from, to)
+                        .chars()
+                        .map(convert)
+                        .collect::<String>();
+                    Change::new(from, to, text)
+                })
+                .collect();
+            let mut text = buffer.text().clone();
+            text.apply(&Transaction::new(changes));
+            text.to_string()
+        };
+        // Every return in the source ends a row.
+        let replaced = whole(&|ch| match ch {
+            '\r' | '\n' => ch.to_string(),
+            _ => "x".to_owned(),
+        });
+        let upper = whole(&|ch| ch.to_uppercase().collect());
+        let lower = whole(&|ch| ch.to_lowercase().collect());
+        let toggled = whole(&|ch| {
+            if ch.is_lowercase() {
+                ch.to_uppercase().collect()
+            } else {
+                ch.to_lowercase().collect()
+            }
+        });
+        let original = app.active().selection.clone();
+        let undo_steps = app.active_buffer().history_len();
+        for (index, expected) in [replaced, upper, lower, toggled].into_iter().enumerate() {
+            app.replace_active_selection(original.clone());
+            match index {
+                0 => app.replace_with_char('x'),
+                1 => app.change_case(Some(true)),
+                2 => app.change_case(Some(false)),
+                _ => app.toggle_case(),
+            }
+            assert_eq!(text(&app), expected, "round {round}: {original:?}");
+            // A linewise caret on an empty row has nothing to rewrite.
+            let edited = app.active_buffer().history_len() - undo_steps;
+            assert!(edited <= 1, "round {round}: {original:?}");
+            if edited == 1 {
+                app.undo();
+            }
+            assert_eq!(text(&app), source, "round {round}: {original:?}");
+        }
+    }
+}
+
+#[test]
+fn rewriting_characters_keeps_other_panes_and_jumps_in_place() {
+    let mut app = rewrite_selection("abcdefgh\nijkl\n", Range::new(1, 6), "");
+    let first = app.active_pane;
+    app.split_window(Axis::Horizontal).unwrap();
+    let second = app.active_pane;
+    assert_ne!(first, second);
+    app.panes.get_mut(&second).unwrap().selection = Selection::single(Range::new(3, 4));
+    app.active_pane = first;
+    app.push_jump();
+    let jumps = format!("{:?}", app.active().jumps);
+    app.replace_with_char('x');
+    assert_eq!(text(&app), "axxxxxxh\nijkl\n");
+    assert_eq!(app.panes[&first].selection.primary(), Range::new(1, 6));
+    assert_eq!(app.panes[&second].selection.primary(), Range::new(3, 4));
+    assert_eq!(format!("{:?}", app.active().jumps), jumps);
+    app.undo();
+    assert_eq!(app.panes[&first].selection.primary(), Range::new(1, 6));
+    assert_eq!(app.panes[&second].selection.primary(), Range::new(3, 4));
+}
+
+#[test]
+fn row_spans_grow_to_the_edges_join_and_drop_those_that_cannot() {
+    let rows = |rows: &[usize]| rows.iter().map(|&row| (row, row)).collect::<Vec<_>>();
+    let grow = |carets: &[usize], primary, above, below| {
+        super::super::movement::grow_row_spans(rows(carets), primary, above, below, 4)
+    };
+    assert_eq!(grow(&[1], 0, 0, 0), Some((vec![(1, 1)], 0)));
+    assert_eq!(grow(&[1], 0, 0, 2), Some((vec![(1, 3)], 0)));
+    assert_eq!(grow(&[1], 0, 0, usize::MAX), Some((vec![(1, 4)], 0)));
+    assert_eq!(grow(&[2], 0, usize::MAX, 0), Some((vec![(0, 2)], 0)));
+    assert_eq!(grow(&[4], 0, 0, 1), None);
+    assert_eq!(grow(&[0], 0, 1, 0), None);
+    assert_eq!(grow(&[4], 0, 0, 0), Some((vec![(4, 4)], 0)));
+    // A row past the last one is kept, and cannot grow.
+    assert_eq!(grow(&[5], 0, 0, 0), Some((vec![(5, 5)], 0)));
+    assert_eq!(grow(&[5], 0, 0, 1), None);
+    // Shared rows join; rows that only touch do not.
+    assert_eq!(grow(&[0, 1, 4], 1, 0, 1), Some((vec![(0, 2)], 0)));
+    assert_eq!(grow(&[0, 2], 1, 0, 1), Some((vec![(0, 1), (2, 3)], 1)));
+    // A dropped primary passes to the span before it, or to the first.
+    assert_eq!(grow(&[0, 2, 4], 2, 0, 1), Some((vec![(0, 1), (2, 3)], 1)));
+    assert_eq!(grow(&[0, 2, 4], 0, 1, 0), Some((vec![(1, 2), (3, 4)], 0)));
+}
+
+/// Vim's results, with nothing to undo in the text as it was opened. A count
+/// past the first or last change still goes to the change, and an undo or redo
+/// of nothing leaves the cursor, whatever was undone before.
+#[test]
+fn vim_preset_undo_past_the_last_change_goes_to_it_and_undoing_nothing_stays() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("undo.txt");
+    fs::write(&path, "one two\nabc def\nxyz uvw\nlast row\n").unwrap();
+    let restored = "one two\nabc def\nxyz uvw\nlast row\n";
+    let deleted = "one two\nxyz uvw\nlast row\n";
+    for (keys, expected, caret) in [
+        ("d d u G 5 Ctrl-r", deleted, 8),
+        (
+            "y y p u G 5 Ctrl-r",
+            "one two\nabc def\nabc def\nxyz uvw\nlast row\n",
+            8,
+        ),
+        ("d d G 9 9 u", restored, 8),
+        ("d d j d d G 9 9 u", restored, 8),
+        ("x G 2 u", restored, 8),
+        ("x j x G 9 u", restored, 8),
+        // Replayed.
+        ("q a 5 Ctrl-r q d d u G @ a", deleted, 8),
+        ("q a 9 u q d d G @ a", restored, 8),
+        // Nothing to undo or redo.
+        ("G u", restored, 24),
+        ("d d u G u", restored, 24),
+        ("d d u G 9 9 u", restored, 24),
+        ("d d G u G u", restored, 24),
+        ("d d G Ctrl-r", deleted, 16),
+        ("d d G 5 Ctrl-r", deleted, 16),
+        ("d d u Ctrl-r G Ctrl-r", deleted, 16),
+        // After an undo or redo that does not move the cursor.
+        ("d d F5 G u", restored, 24),
+        ("d d F5 G 9 u", restored, 24),
+        ("d d u F6 G 2 Ctrl-r", deleted, 16),
+    ] {
+        let mut config: Config = serde_yaml::from_str(
+            "keys: {preset: vim}\nkey-tables: {vim-normal: {bind: {F5: undo, F6: redo}}}",
+        )
+        .unwrap();
+        config.editor.soft_wrap = false;
+        let mut app = App::new(config, Some(path.clone())).unwrap();
+        app.replace_active_selection(Selection::point(8));
+        for stroke in crate::keymap::KeySequence::parse(keys).unwrap().as_slice() {
+            app.handle_input(InputEvent::Key(*stroke)).unwrap();
+            while app.macro_replay.is_some() {
+                app.advance_macro_replay().unwrap();
+            }
+        }
+        assert_eq!(
+            (text(&app).as_str(), app.active().head()),
+            (expected, caret),
+            "{keys}"
+        );
+    }
+}
+
+/// The undo and redo steps of one binding are one undo to
+/// `move-to-undone-change`, as the repetitions of a count are.
+#[test]
+fn undoing_nothing_keeps_the_change_an_earlier_step_of_the_binding_undid() {
+    let root = crate::test_support::OwnedTempDir::new().unwrap();
+    let path = root.path().join("undo.txt");
+    let restored = "one two\nabc def\nxyz uvw\nlast row\n";
+    let deleted = "one two\nxyz uvw\nlast row\n";
+    fs::write(&path, restored).unwrap();
+    for (keys, expected, caret) in [
+        // One change, then two.
+        ("d d G F8", restored, 8),
+        ("d d u G F9", deleted, 8),
+        ("d d j d d G F8", restored, 8),
+        ("x x u u G F9", "one two\nc def\nxyz uvw\nlast row\n", 8),
+        // Nothing to undo or redo, whatever an earlier binding undid.
+        ("G F8", restored, 24),
+        ("d d F5 G F8", restored, 24),
+        ("d d G F9", deleted, 16),
+        ("d d u F6 G F9", deleted, 16),
+        // A move between the steps uses up what was undone before it.
+        ("d d G F11", restored, 8),
+        // Steps of the mode's completion program belong to the binding.
+        ("d d G F10 F5", restored, 8),
+        // Replayed.
+        ("q a F8 q d d G @ a", restored, 8),
+        // A count is one undo, typed or replayed, and the move has its own key.
+        ("d d G 9 F5 F7", restored, 8),
+        ("q a 9 F5 F7 q d d G @ a", restored, 8),
+        // Two bindings are two undos.
+        ("d d G F5 F7", restored, 8),
+        ("d d G F5 F5 F7", restored, 24),
+    ] {
+        let mut config: Config = serde_yaml::from_str(
+            r#"
+key-tables:
+  vim-normal:
+    bind:
+      F5: undo
+      F6: redo
+      F7: move-to-undone-change
+      F8: [undo, undo, move-to-undone-change]
+      F9: [redo, redo, move-to-undone-change]
+      F10: {action: mode-enter, arg: undoing}
+      F11: [undo, move-to-undone-change, undo, move-to-undone-change]
+  undoing:
+    after-each: [undo, move-to-undone-change, {action: mode-enter, arg: normal}]
+    bind:
+      F5: undo
+keys:
+  preset: vim
+"#,
+        )
+        .unwrap();
+        config.editor.soft_wrap = false;
+        let mut app = App::new(config, Some(path.clone())).unwrap();
+        assert!(
+            app.key_configuration_errors().is_empty(),
+            "{:?}",
+            app.key_configuration_errors()
+        );
+        app.replace_active_selection(Selection::point(8));
+        for stroke in crate::keymap::KeySequence::parse(keys).unwrap().as_slice() {
+            app.handle_input(InputEvent::Key(*stroke)).unwrap();
+            while app.macro_replay.is_some() {
+                app.advance_macro_replay().unwrap();
+            }
+        }
+        assert_eq!(
+            (text(&app).as_str(), app.active().head()),
+            (expected, caret),
+            "{keys}"
         );
     }
 }

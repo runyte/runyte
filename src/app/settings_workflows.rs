@@ -4,12 +4,12 @@
 
 // Application-module dependencies:
 use super::{
-    ActionFeedback, ActiveGrammar, App, Buffer, CommandOutcome, DefaultColors, FailureClass,
-    InputGrammar, ListAction, ListPicker, Mode, NotificationCenter, NotificationCounts,
-    NotificationDraft, NotificationSeverity, Path, PickerItem, PreviewPolicy, PromptKind, Result,
-    RunMode, Selection, ServiceHealthEntry, ServiceHealthSnapshot, ServiceState, SettingId,
-    SettingPreview, SettingType, SettingValue, SettingsView, Theme, ThemeAppearance, fs,
-    outcome_clause, persist_setting, registry_failure_summary, startup_status,
+    ActionFeedback, App, Buffer, CommandOutcome, DefaultColors, FailureClass, InputGrammar,
+    ListAction, ListPicker, Mode, NotificationCenter, NotificationCounts, NotificationDraft,
+    NotificationSeverity, Path, PickerItem, PreviewPolicy, PromptKind, Result, RunMode, Selection,
+    ServiceHealthEntry, ServiceHealthSnapshot, ServiceState, SettingId, SettingPreview,
+    SettingType, SettingValue, SettingsView, Theme, ThemeAppearance, fs, outcome_clause,
+    persist_setting, registry_failure_summary, startup_status,
 };
 use crate::{
     buffer::GeneratedViewIdentity, command::EditorCommand, config::ExplorerSort,
@@ -307,7 +307,6 @@ impl App {
 
     pub(super) fn effective_setting_value(&self, setting: SettingId) -> SettingValue {
         match setting {
-            SettingId::EditorGrammar => SettingValue::Grammar(self.grammar.kind()),
             SettingId::Theme => SettingValue::Text(self.theme_name.clone()),
             SettingId::LspEnable => SettingValue::Boolean(self.config.lsp.enable),
             SettingId::GitRefreshIntervalSeconds => {
@@ -487,10 +486,9 @@ impl App {
                     )
                     .collect()
             }
-            SettingType::Grammar => crate::command::GrammarKind::ALL
-                .iter()
-                .copied()
-                .map(SettingValue::Grammar)
+            SettingType::KeyPreset => crate::settings::KeyPreset::choices(&self.config)
+                .into_iter()
+                .map(SettingValue::KeyPreset)
                 .collect(),
             SettingType::Boolean => vec![SettingValue::Boolean(true), SettingValue::Boolean(false)],
             SettingType::Theme => setting
@@ -618,7 +616,6 @@ impl App {
             original_config: self.config.clone(),
             original_theme: self.theme.clone(),
             original_theme_name: self.theme_name.clone(),
-            original_grammar: self.grammar.clone(),
             original_mode: self.mode,
             original_binding_mode: self.binding_mode_name(),
         })));
@@ -640,12 +637,22 @@ impl App {
             })) => value,
             _ => return,
         };
-        if setting.descriptor().preview == PreviewPolicy::RestartRequired {
-            self.status(format!(
-                "{}: {value} · Enter saves · restart required to apply",
-                setting.descriptor().title
-            ));
-            return;
+        match setting.descriptor().preview {
+            PreviewPolicy::RestartRequired => {
+                self.status(format!(
+                    "{}: {value} · Enter saves · restart required to apply",
+                    setting.descriptor().title
+                ));
+                return;
+            }
+            PreviewPolicy::OnSave => {
+                self.status(format!(
+                    "{}: {value} · Enter saves and applies",
+                    setting.descriptor().title
+                ));
+                return;
+            }
+            PreviewPolicy::Immediate => {}
         }
         let applied = if let Some(scope) = &scope {
             crate::settings::apply_override(&mut self.config, setting, scope, Some(&value))
@@ -661,17 +668,13 @@ impl App {
         self.sync_keymap();
         self.sync_inactive_theme();
         match value {
-            SettingValue::Grammar(kind) => {
-                self.reset_program_input();
-                self.grammar = ActiveGrammar::new(kind);
-                self.set_editing_role(self.grammar.preferred_mode().unwrap_or(Mode::Normal));
-            }
             SettingValue::Text(ref name) if setting == SettingId::Theme => {
                 if let Ok(theme) = self.config.resolve_theme(name) {
                     self.replace_theme(name.clone(), theme);
                 }
             }
-            SettingValue::Boolean(_)
+            SettingValue::KeyPreset(_)
+            | SettingValue::Boolean(_)
             | SettingValue::Integer(_)
             | SettingValue::RunMode(_)
             | SettingValue::SessionStrip(_)
@@ -714,7 +717,6 @@ impl App {
         self.sync_inactive_theme();
         self.replace_theme(preview.original_theme_name, preview.original_theme);
         self.reset_program_input();
-        self.grammar = preview.original_grammar;
         self.restore_binding_mode(
             preview.original_mode,
             preview.original_binding_mode.as_deref(),
@@ -756,7 +758,13 @@ impl App {
             }
         };
         self.persisted_config = updated;
-        if setting.descriptor().preview == PreviewPolicy::Immediate
+        if setting == SettingId::KeysPreset {
+            // The value is only a name. The keys are in the file it names.
+            self.config.preset_file = self.persisted_config.preset_file.clone();
+            self.config.preset_names = self.persisted_config.preset_names.clone();
+            self.config.preset_errors = self.persisted_config.preset_errors.clone();
+        }
+        if setting.descriptor().preview != PreviewPolicy::RestartRequired
             && let Err(error) = setting.apply(&value, &mut self.config)
         {
             self.rollback_setting_preview();
@@ -784,14 +792,21 @@ impl App {
                 .set_limit(self.config.notifications.history_limit);
             self.refresh_notification_buffers();
         }
+        // A preset changes the whole keymap, so the running configuration's
+        // keys are recompiled and installed as `:config-reload` does.
+        let (rejected_keys, key_collision) = if setting == SettingId::KeysPreset {
+            self.install_configured_keys()
+        } else {
+            (0, None)
+        };
         match &value {
-            SettingValue::Grammar(kind) => self.select_grammar(*kind),
             SettingValue::Text(name) if setting == SettingId::Theme => {
                 if let Ok(theme) = self.config.resolve_theme(name) {
                     self.replace_theme(name.clone(), theme);
                 }
             }
-            SettingValue::Boolean(_)
+            SettingValue::KeyPreset(_)
+            | SettingValue::Boolean(_)
             | SettingValue::Integer(_)
             | SettingValue::RunMode(_)
             | SettingValue::SessionStrip(_)
@@ -813,9 +828,16 @@ impl App {
         self.list_actions.clear();
         self.refresh_settings_buffers();
         let suffix = if setting.descriptor().preview == PreviewPolicy::RestartRequired {
-            " · restart Runyte to apply"
+            " · restart Runyte to apply".to_owned()
+        } else if key_collision.is_some() {
+            " · key configuration refused; bindings unchanged".to_owned()
+        } else if rejected_keys != 0 {
+            format!(
+                " · {}",
+                crate::keymap::configured::rejected_entries(rejected_keys)
+            )
         } else {
-            ""
+            String::new()
         };
         self.status(format!(
             "saved {}: {value}{suffix}",
@@ -1168,13 +1190,10 @@ impl App {
         self.status_revision = self.status_revision.wrapping_add(1);
     }
 
-    pub(super) fn report_completed_action(
-        &mut self,
-        spelling: &str,
-        description: &str,
-        outcome: CommandOutcome,
-    ) {
-        if self.plugins.provider_overwrite.is_some()
+    /// Whether a confirmation is open that shows its own question. The status
+    /// is that question then, and has no place on the message line.
+    pub(super) fn confirmation_asks_for_itself(&self) -> bool {
+        self.plugins.provider_overwrite.is_some()
             || self.fs_confirmation.is_some()
             || self.directory_reload_confirmation.is_some()
             || self.file_reload_confirmation.is_some()
@@ -1185,7 +1204,17 @@ impl App {
             || self.git_branch_deletion.is_some()
             || self.git_pull_rebase.is_some()
             || self.git_worktree_removal.is_some()
-        {
+            || self.directory_tree_delete.is_some()
+            || self.list_close.is_some()
+    }
+
+    pub(super) fn report_completed_action(
+        &mut self,
+        spelling: &str,
+        description: &str,
+        outcome: CommandOutcome,
+    ) {
+        if self.confirmation_asks_for_itself() {
             return;
         }
         let (detail, is_error) = match outcome {
@@ -1254,6 +1283,12 @@ impl App {
         if feedback.id != action || feedback.is_error {
             return;
         }
+        feedback.is_error = true;
+        // Without the keys that asked, the text only tells how far it was.
+        if feedback.spelling.is_empty() {
+            feedback.text = message.to_owned();
+            return;
+        }
         let suffix = outcome_clause("failed", message);
         if feedback.text.ends_with(')') {
             feedback.text.pop();
@@ -1262,10 +1297,29 @@ impl App {
         } else {
             feedback.text.push_str(&suffix);
         }
-        feedback.is_error = true;
     }
 
+    /// Shows how `action` went in its echo. A failure already there stays:
+    /// another part of the action that worked does not make up for it.
     pub(super) fn update_action_feedback(&mut self, action: Option<u64>, detail: &str) -> bool {
+        if self
+            .action_feedback
+            .as_ref()
+            .is_some_and(|feedback| feedback.is_error)
+        {
+            return false;
+        }
+        self.replace_action_feedback(action, detail, false)
+    }
+
+    /// Shows the final outcome of `action` in its echo, over anything that
+    /// was reported there before.
+    pub(super) fn replace_action_feedback(
+        &mut self,
+        action: Option<u64>,
+        detail: &str,
+        is_error: bool,
+    ) -> bool {
         let Some(action) = action else {
             return false;
         };
@@ -1275,8 +1329,95 @@ impl App {
         if feedback.id != action {
             return false;
         }
-        feedback.text = format!("{} ({detail})", feedback.spelling);
+        feedback.is_error = is_error;
+        feedback.text = if feedback.spelling.is_empty() {
+            detail.to_owned()
+        } else {
+            format!("{} ({detail})", feedback.spelling)
+        };
         true
+    }
+
+    /// Whether there has been no input since `action`.
+    pub(super) fn is_latest_action(&self, action: u64) -> bool {
+        action.wrapping_add(1).max(1) == self.next_action_id
+    }
+
+    /// Puts the failure of `action` on the message line even when a later
+    /// action has its echo there. A failure already shown stays.
+    pub(super) fn show_failure_over_echo(&mut self, action: Option<u64>, message: &str) {
+        let Some(id) = action else {
+            return;
+        };
+        let failure = ActionFeedback {
+            id,
+            spelling: String::new(),
+            text: message.to_owned(),
+            is_error: true,
+        };
+        if self.mode == Mode::Command {
+            self.reason_after_prompt = Some(failure.clone());
+        }
+        if !self
+            .action_feedback
+            .as_ref()
+            .is_some_and(|feedback| feedback.is_error)
+        {
+            self.action_feedback = Some(failure);
+        }
+    }
+
+    /// Shows what a prompt kept covered, once a key has closed it. The key
+    /// may have left something newer there: a command that ran, or a question.
+    pub(super) fn show_reason_after_prompt(&mut self) {
+        if self.mode == Mode::Command {
+            return;
+        }
+        if let Some(reason) = self.reason_after_prompt.take()
+            && self.action_feedback.is_none()
+            && !self.confirmation_asks_for_itself()
+        {
+            self.action_feedback = Some(reason);
+        }
+    }
+
+    /// Applies what background work answered to `action`, and shows whatever
+    /// it reports on the message line. That line holds the echo of the latest
+    /// action rather than the status, so nobody would see the answer there
+    /// otherwise. It takes over the echo of `action`, or the line itself while
+    /// there has been no later input. The echo of a later action stays.
+    /// An answer that opens a confirmation writes nothing there.
+    ///
+    /// Work the answer asks for in turn still belongs to `action`.
+    pub(super) fn apply_late_answer(&mut self, action: Option<u64>, apply: impl FnOnce(&mut Self)) {
+        let Some(id) = action else {
+            return apply(self);
+        };
+        let reported = self.status_revision;
+        let previous = std::mem::replace(&mut self.active_action_id, action);
+        apply(self);
+        self.active_action_id = previous;
+        if self.status_revision == reported || self.confirmation_asks_for_itself() {
+            return;
+        }
+        let message = self.status.clone();
+        let echoed = self
+            .action_feedback
+            .as_ref()
+            .is_some_and(|feedback| feedback.id == id);
+        if echoed && self.status_error {
+            self.mark_action_feedback_failed(action, &message);
+        } else if echoed {
+            self.update_action_feedback(action, &message);
+        } else if self.is_latest_action(id) {
+            // A prompt or a picker leaves no echo of its own.
+            self.action_feedback = Some(ActionFeedback {
+                id,
+                spelling: String::new(),
+                text: message,
+                is_error: self.status_error,
+            });
+        }
     }
 
     /// Live echo of keys typed so far that have not yet resolved to a
@@ -1285,6 +1426,9 @@ impl App {
     /// [`Self::displayed_status_message`]'s completed-action text can show
     /// through instead.
     pub(crate) fn live_pending_display(&self) -> Option<String> {
+        if let Some(pending) = self.pending_control_display() {
+            return Some(pending);
+        }
         if let Some(command) = self.grammar.awaiting_character() {
             let Some((sequence, second)) = self.grammar.character_input_progress() else {
                 return Some(format!("{} …", command.metadata().description));
@@ -1298,6 +1442,9 @@ impl App {
                 EditorCommand::SelectRegister => "type a register (a-z, A-Z, quote, or underscore)",
                 EditorCommand::RecordMacro | EditorCommand::ReplayMacro => {
                     "type a macro register (a-z)"
+                }
+                EditorCommand::ReplayMacroOrLast => {
+                    "type a macro register (a-z), or @ for the last replayed macro"
                 }
                 _ => "type a character",
             };
@@ -1322,6 +1469,9 @@ impl App {
     }
 
     pub(crate) fn displayed_status_message(&self) -> &str {
+        if self.refused_repeat {
+            return "confirming needs a new key press";
+        }
         self.action_feedback
             .as_ref()
             .map_or("", |feedback| feedback.text.as_str())
@@ -1330,9 +1480,11 @@ impl App {
     /// Whether [`Self::displayed_status_message`] reports a failure, for the
     /// interaction line's error/non-error styling distinction.
     pub(crate) fn displayed_status_message_is_error(&self) -> bool {
-        self.action_feedback
-            .as_ref()
-            .is_some_and(|feedback| feedback.is_error)
+        self.refused_repeat
+            || self
+                .action_feedback
+                .as_ref()
+                .is_some_and(|feedback| feedback.is_error)
     }
 
     pub(super) fn mark_unavailable(&mut self, message: impl Into<String>) {

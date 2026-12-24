@@ -17,6 +17,7 @@ use crate::{
 pub mod actions;
 pub mod admission;
 pub mod configured;
+pub(crate) mod cursor;
 mod effective;
 pub mod export;
 mod flow;
@@ -24,19 +25,25 @@ pub mod macros;
 pub mod mode_graph;
 pub mod mode_schema;
 mod named;
+#[cfg(test)]
+pub(crate) use named::WORK;
 pub mod native_preview;
 pub mod native_window;
 pub mod pointer;
 pub mod pointer_actions;
+pub mod pointer_tables;
 pub mod presets;
 pub mod program;
-mod scopes;
+pub(crate) mod renamed;
+pub(crate) mod scopes;
 mod step;
+pub(crate) mod table_section;
 pub(crate) mod temporary;
 pub(crate) use scopes::admit as admits_scoped_action;
 pub mod terminal_input;
 pub mod ui;
 pub mod validate;
+pub mod variables;
 
 /// Compatibility name for a keymap key while callers migrate to the owned
 /// input vocabulary.
@@ -106,6 +113,14 @@ impl From<Key> for KeySequence {
     }
 }
 
+// The derived `Hash` and `Eq` read the keys alone, as a slice's do, so a map
+// keyed by sequences can be asked with a slice of keys.
+impl std::borrow::Borrow<[Key]> for KeySequence {
+    fn borrow(&self) -> &[Key] {
+        &self.0
+    }
+}
+
 impl fmt::Display for KeySequence {
     /// Renders through `Formatter::pad` so callers can align key columns with
     /// width specifiers such as `{:<12}`.
@@ -144,6 +159,8 @@ pub enum BindingRole {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum BindingTarget {
     Plugin(u64),
+    /// A plugin command a key table names, looked up when the key is pressed.
+    PluginName(crate::command::PluginCommandName),
     Editor(EditorCommand),
     Colon(ColonCommand),
 }
@@ -152,6 +169,7 @@ impl BindingTarget {
     pub const fn id(self) -> CommandId {
         match self {
             Self::Plugin(id) => CommandId::Plugin(id),
+            Self::PluginName(name) => CommandId::PluginName(name),
             Self::Editor(command) => CommandId::Editor(command),
             Self::Colon(command) => CommandId::Colon(command),
         }
@@ -167,6 +185,7 @@ impl BindingTarget {
     pub fn name(self) -> &'static str {
         match self {
             Self::Plugin(_) => "plugin",
+            Self::PluginName(name) => name.as_str(),
             Self::Editor(command) => command.metadata().name,
             Self::Colon(command) => {
                 crate::command::command_spec(CommandId::Colon(command))
@@ -180,6 +199,11 @@ impl BindingTarget {
         match self {
             Self::Plugin(id) => CommandInvocation::from_parts(
                 CommandId::Plugin(id),
+                crate::command::InvocationParameters::None,
+                Default::default(),
+            ),
+            Self::PluginName(name) => CommandInvocation::from_parts(
+                CommandId::PluginName(name),
                 crate::command::InvocationParameters::None,
                 Default::default(),
             ),
@@ -372,10 +396,10 @@ pub struct Binding {
     /// Nonempty semantic program shared by built-in and configured bindings.
     pub program: program::Program,
     pub macro_binding: Option<macros::Binding>,
-    /// Assigned through keys.bind (distinct from remapping or scoped assignments).
+    /// Assigned under `bind` in a table (distinct from remapping or scoped assignments).
     pub configured_actions: bool,
     /// A built-in key a specialized buffer type's mode inherited from a shared
-    /// table, kept in that mode's own table when `keys.defaults: false` empties
+    /// table, kept in that mode's own table when `keys.preset: null` empties
     /// the shared one. It yields to what `bind` assigns in the tables it came
     /// from, and an export leaves it out, since loading recreates it.
     pub retained_default: bool,
@@ -385,6 +409,12 @@ pub struct Binding {
     pub(crate) retained_modes: Option<Arc<[Arc<str>]>>,
     /// Accepted configuration paths, relative to keys; empty for built-ins.
     pub source_paths: Vec<Vec<String>>,
+    /// A preset layered under the configuration supplies it: `source_paths`
+    /// are in the preset, whether or not the person's file has them as well.
+    pub from_preset: bool,
+    /// That preset is a file in `presets.d` and has the key itself, rather than
+    /// the preset it builds on.
+    pub from_preset_file: bool,
     pub description: std::borrow::Cow<'static, str>,
     pub availability: BindingAvailability,
     pub role: BindingRole,
@@ -396,6 +426,14 @@ pub struct Binding {
     /// Modes in which `alias` reaches the command when they differ from this
     /// binding's modes. `None` means the alias is active in `modes` too.
     pub alias_modes: Option<&'static [Mode]>,
+    /// The keys as written, when they use a variable: `Leader g g` for the
+    /// keys `sequence` has with the leader on `Space`.
+    pub authored: Option<variables::Authored>,
+    /// `alias` as written, when it uses a variable.
+    pub alias_authored: Option<variables::Authored>,
+    /// The condition the entry holds under; while it does not, the table has
+    /// no entry for the key.
+    pub when: Option<program::EntryCondition>,
 }
 
 impl Binding {
@@ -426,14 +464,36 @@ impl Binding {
         mode: mode_graph::ModeId,
     ) -> Option<&'a str> {
         graph
-            .chain(mode)
+            .binding_chain(mode)
+            .filter(|&id| {
+                !self.retained_default || graph.chain(mode).any(|ancestor| ancestor == id)
+            })
             .filter_map(|id| graph.get(id))
             .map(|mode| mode.name())
             .find(|name| self.owned_by(name))
     }
 
     pub fn admitted_in(&self, scope: BindingScope) -> bool {
-        self.macro_binding.is_some() || admission::admits(scope, self.target)
+        if self.macro_binding.is_some() {
+            return true;
+        }
+        if let Some(program::Step::ActionWithOptions { action, options }) =
+            self.program.steps().first()
+        {
+            if options.exclusive.is_some() && !program::supports_exclusive(scope) {
+                return false;
+            }
+            if options.extend.is_some()
+                && !action
+                    .target()
+                    .id()
+                    .descriptor()
+                    .is_some_and(|d| d.supports_extend_in(scope))
+            {
+                return false;
+            }
+        }
+        admission::admits(scope, self.target)
     }
 
     /// Preserve authored labels; unnamed programs expose their ordered steps.
@@ -452,6 +512,18 @@ impl Binding {
         }
     }
 
+    /// The plugin commands this binding names, at any step and on any path.
+    pub(crate) fn plugin_commands(
+        &self,
+    ) -> impl Iterator<Item = crate::command::PluginCommandName> + '_ {
+        self.program
+            .iter()
+            .filter_map(|action| match action.target() {
+                BindingTarget::PluginName(name) => Some(name),
+                _ => None,
+            })
+    }
+
     /// Capability needed by a configured action or the ordinary target.
     pub fn action_capability(&self) -> Option<CommandCapability> {
         self.program
@@ -461,6 +533,36 @@ impl Binding {
     }
 
     /// Whether this binding invokes exactly its target, without arguments.
+    /// Whether any step of this binding runs `command`, on any path.
+    pub(crate) fn runs(&self, command: EditorCommand) -> bool {
+        self.program
+            .iter()
+            .any(|action| action.target() == BindingTarget::Editor(command))
+    }
+
+    /// The keys a `terminal-send-key` without an `arg` sends for this
+    /// binding: every key of the variable its keys end with, as `Window
+    /// Window` sends the window key however many keys it is, or else its
+    /// last key.
+    pub(crate) fn sent_keys(&self, variables: &variables::Variables) -> KeySequence {
+        let last = self.sequence.as_slice().last().copied();
+        self.authored
+            .as_ref()
+            .and_then(|authored| authored.tokens().last())
+            .filter(|token| matches!(token, variables::KeyToken::Variable(_)))
+            .and_then(|token| variables.expand(std::slice::from_ref(token)).ok())
+            .filter(|keys| !keys.as_slice().is_empty())
+            .unwrap_or_else(|| KeySequence::new(last))
+    }
+
+    /// Whether `command` can be the first action this binding runs.
+    pub(crate) fn can_start_with(&self, command: EditorCommand) -> bool {
+        self.program
+            .first_actions()
+            .iter()
+            .any(|action| action.target() == BindingTarget::Editor(command))
+    }
+
     pub fn is_plain_action(&self) -> bool {
         if self.macro_binding.is_some() {
             return false;
@@ -497,11 +599,16 @@ impl Binding {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
+            from_preset_file: false,
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
+            when: None,
         }
     }
 
@@ -524,11 +631,16 @@ impl Binding {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
+            from_preset_file: false,
             description: target.description().into(),
             availability: BindingAvailability::Implemented,
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
+            when: None,
         }
     }
 
@@ -586,11 +698,16 @@ impl Binding {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
+            from_preset_file: false,
             description: target.description().into(),
             availability: BindingAvailability::Planned(reason),
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
+            when: None,
         }
     }
 
@@ -613,26 +730,41 @@ impl Binding {
             retained_default: false,
             retained_modes: None,
             source_paths: Vec::new(),
+            from_preset: false,
+            from_preset_file: false,
             description: target.description().into(),
             availability: BindingAvailability::Unsupported(reason),
             role: BindingRole::Primary,
             alias: None,
             alias_modes: None,
+            authored: None,
+            alias_authored: None,
+            when: None,
         }
     }
 }
 
-/// A labelled, non-executable prefix shown as one nested hint row.
+/// A labelled, non-executable prefix shown as one nested hint row: a menu.
+///
+/// A table's `{ menu: TITLE }` entry gives one. Its modes and scope are the
+/// ones the table's bindings get; where there is a named mode, the title of a
+/// prefix is the one the nearest table in the mode's binding chain gives, and
+/// a `null` there drops it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BindingNamespace {
     pub modes: &'static [Mode],
     pub scope: BindingScope,
     pub sequence: KeySequence,
-    pub description: &'static str,
+    pub description: std::borrow::Cow<'static, str>,
+    /// The table whose `menu` entry this is. `None` for a menu that applies
+    /// by its modes and scope alone.
+    pub table: Option<std::sync::Arc<str>>,
     /// Live active-buffer capability required by this subtree's ordinary
     /// commands. The prefix remains navigable while unavailable so discovery
     /// can explain the state and expose recovery commands.
     pub capability: Option<CommandCapability>,
+    /// The prefix as written, when it uses a variable.
+    pub authored: Option<variables::Authored>,
 }
 
 /// One action offered by the contextual menu for a buffer scope.
@@ -713,8 +845,10 @@ impl BindingNamespace {
             modes,
             scope: BindingScope::Global,
             sequence: sequence.into(),
-            description,
+            description: description.into(),
+            table: None,
             capability: None,
+            authored: None,
         }
     }
 
@@ -789,14 +923,13 @@ pub struct Keymap {
     preview: native_preview::Cache,
     ui: ui::Bindings,
     overrides: effective::Overrides,
-    terminal_input: terminal_input::Index,
     bindings: Vec<Binding>,
     lookup_index: Arc<HashMap<LookupContext, Arc<HashMap<KeySequence, IndexedLookup>>>>,
     fast_pane_keys: bool,
     namespaces: Vec<BindingNamespace>,
     context_actions: Vec<ContextAction>,
-    leader: KeyStroke,
-    window: KeyStroke,
+    /// The variables in effect, which a configuration's keys can use.
+    variables: Arc<variables::Variables>,
     default_spellings: HashMap<KeySequence, KeySequence>,
     /// The mode-flow analysis `bind` ran on these bindings, while a
     /// configured keymap is compiled; cleared once it has been checked.
@@ -813,6 +946,14 @@ enum LookupContext {
 struct IndexedLookup {
     exact: Option<usize>,
     continuations: Vec<usize>,
+}
+
+/// The variables of a keymap built without a preset: `Leader` on `Space`
+/// and `Window` on `Ctrl-w`.
+fn fallback_variables() -> Arc<variables::Variables> {
+    static FALLBACK: std::sync::LazyLock<Arc<variables::Variables>> =
+        std::sync::LazyLock::new(|| Arc::new(variables::Variables::fallback()));
+    FALLBACK.clone()
 }
 
 impl Default for Keymap {
@@ -833,19 +974,35 @@ impl Keymap {
     pub fn ui(&self) -> &ui::Bindings {
         &self.ui
     }
+    /// The default keymap with the pointer tables of `source`, a document
+    /// with a top-level `pointer`, compiled as a configuration's are, and
+    /// what was wrong with them. For tests.
+    #[cfg(test)]
+    pub(crate) fn with_pointer_tables(source: &str) -> configured::CompiledKeymap {
+        let document: serde_yaml::Value = serde_yaml::from_str(source).expect("YAML");
+        let mut errors = Vec::new();
+        let mut keymap = default_keymap().clone();
+        keymap.pointer = pointer_actions::compile(document.get("pointer"), &mut errors);
+        configured::CompiledKeymap {
+            keymap: Arc::new(keymap),
+            errors,
+            advice: Vec::new(),
+        }
+    }
+
+    /// The same keymap with other control tables: the seam through which
+    /// tests give controls sequences, steps and conditions.
+    #[cfg(test)]
+    pub(crate) fn with_ui(mut self, ui: ui::Bindings) -> Self {
+        self.ui = ui;
+        self
+    }
     pub(crate) fn fast_pane_keys(&self) -> bool {
         self.fast_pane_keys
     }
 
     pub(crate) fn with_fast_pane_keys_enabled(mut self, enabled: bool) -> Self {
         self.fast_pane_keys = enabled;
-        self
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_fixture_bindings(mut self, bindings: Vec<Binding>) -> Self {
-        self.bindings = bindings;
-        self.rebuild_lookup_index();
         self
     }
 
@@ -929,8 +1086,60 @@ impl Keymap {
         keymap
     }
 
+    /// The full names of the plugin commands a key table entry names, at any
+    /// step, in a table some mode reads. Such a command keeps no negotiated
+    /// default key or primary `Enter`. An entry in a table nothing reads
+    /// turns nothing off; neither does one a rollback or a removed section
+    /// left out, since it is not in the keymap.
+    pub(crate) fn table_plugin_commands(&self) -> std::collections::HashSet<&'static str> {
+        let read = self
+            .overrides
+            .1
+            .as_ref()
+            .map(|tables| named::read_tables(tables, &self.bindings));
+        self.bindings
+            .iter()
+            .filter(|binding| binding.configured_actions)
+            .filter(|binding| match (&read, binding.binding_mode.as_deref()) {
+                (Some(read), Some(owner)) => read.contains(owner),
+                _ => true,
+            })
+            .flat_map(Binding::plugin_commands)
+            .map(crate::command::PluginCommandName::as_str)
+            .collect()
+    }
+
+    /// Adds the keys plugins register, each with
+    /// the full name of its command. Where a key table already binds the
+    /// same keys to that command alone, in a table the registered key would
+    /// be placed in, the registered key yields there: the entry is the
+    /// person's spelling of the same binding. Everywhere else it stays, and
+    /// a real collision refuses the registration as before.
+    pub(crate) fn with_plugin_keys(&self, keys: Vec<(Binding, String)>) -> anyhow::Result<Self> {
+        self.with_named_plugin_bindings(
+            keys.into_iter()
+                .map(|(binding, name)| (binding, Some(name)))
+                .collect(),
+        )
+    }
+
+    /// Keys a plugin registers, without the names that let them yield to a
+    /// key table's entry for the same command.
+    #[cfg(test)]
     pub(crate) fn with_plugin_bindings(&self, bindings: Vec<Binding>) -> anyhow::Result<Self> {
-        for binding in &bindings {
+        self.with_named_plugin_bindings(
+            bindings
+                .into_iter()
+                .map(|binding| (binding, None))
+                .collect(),
+        )
+    }
+
+    fn with_named_plugin_bindings(
+        &self,
+        bindings: Vec<(Binding, Option<String>)>,
+    ) -> anyhow::Result<Self> {
+        for (binding, _) in &bindings {
             anyhow::ensure!(
                 binding
                     .sequence
@@ -946,7 +1155,10 @@ impl Keymap {
                                     .modes
                                     .iter()
                                     .any(|mode| matches!(mode, Mode::Normal | Mode::Select))
-                                && self.ui().lookup(ui::Owner::GrammarPrefix, *key).is_some())
+                                && self
+                                    .ui()
+                                    .lookup_unconditional(ui::Owner::GrammarPrefix, *key)
+                                    .is_some())
                     }),
                 "plugin binding {} uses a grammar-reserved count or cancellation key",
                 binding.sequence
@@ -1016,14 +1228,12 @@ impl Keymap {
             preview: native_preview::Cache::default(),
             ui: ui::Bindings::default(),
             overrides,
-            terminal_input: terminal_input::Index::default(),
             bindings,
             lookup_index: Arc::new(HashMap::new()),
             fast_pane_keys: false,
             namespaces: Vec::new(),
             context_actions: Vec::new(),
-            leader: Key::char(' '),
-            window: Key::ctrl('w'),
+            variables: fallback_variables(),
             default_spellings: HashMap::new(),
             analysed: None,
         };
@@ -1042,27 +1252,11 @@ impl Keymap {
                     index.insert(LookupContext::Named(mode), Arc::clone(sequences));
                     continue;
                 }
-                let mut sequences: HashMap<KeySequence, IndexedLookup> = HashMap::new();
-                for &binding_index in &effective {
-                    let binding = &self.bindings[binding_index];
-                    for prefix_len in 0..binding.sequence.len() {
-                        sequences
-                            .entry(KeySequence(
-                                binding.sequence.as_slice()[..prefix_len].to_vec(),
-                            ))
-                            .or_default()
-                            .continuations
-                            .push(binding_index);
-                    }
-                    sequences.entry(binding.sequence.clone()).or_default().exact =
-                        Some(binding_index);
-                }
-                let sequences = Arc::new(sequences);
+                let sequences = Arc::new(sequence_index(&self.bindings, &effective));
                 shared.insert(effective, Arc::clone(&sequences));
                 index.insert(LookupContext::Named(mode), sequences);
             }
             self.lookup_index = Arc::new(index);
-            self.terminal_input = terminal_input::Index::build(self);
             return;
         }
         // Keep positions into the binding registry so cloned maps can update
@@ -1095,33 +1289,28 @@ impl Keymap {
                 }
                 let effective = effective::indices(&self.bindings, &self.overrides, mode, scope);
 
-                let mut sequences: HashMap<KeySequence, IndexedLookup> = HashMap::new();
-                for binding_index in effective {
-                    let binding = &self.bindings[binding_index];
-                    for prefix_len in 0..binding.sequence.len() {
-                        sequences
-                            .entry(KeySequence(
-                                binding.sequence.as_slice()[..prefix_len].to_vec(),
-                            ))
-                            .or_default()
-                            .continuations
-                            .push(binding_index);
-                    }
-                    sequences.entry(binding.sequence.clone()).or_default().exact =
-                        Some(binding_index);
-                }
+                let sequences = sequence_index(&self.bindings, &effective);
                 index.insert(LookupContext::Legacy(mode, scope), Arc::new(sequences));
             }
         }
         self.lookup_index = Arc::new(index);
-        self.terminal_input = terminal_input::Index::build(self);
     }
 
     pub fn with_namespaces(
         bindings: Vec<Binding>,
         namespaces: Vec<BindingNamespace>,
     ) -> Result<Self, DuplicateBinding> {
-        let mut keymap = Self::new(bindings)?;
+        Self::with_namespaces_under(bindings, namespaces, effective::Overrides::default())
+    }
+
+    /// [`Keymap::with_namespaces`] under `overrides`, so that its lookup is
+    /// built once, for the tables it is used with.
+    fn with_namespaces_under(
+        bindings: Vec<Binding>,
+        namespaces: Vec<BindingNamespace>,
+        overrides: effective::Overrides,
+    ) -> Result<Self, DuplicateBinding> {
+        let mut keymap = Self::new_with_overrides(bindings, overrides)?;
         keymap.namespaces = namespaces;
         keymap.record_identity_spellings();
         Ok(keymap)
@@ -1154,15 +1343,22 @@ impl Keymap {
 
     pub(crate) fn with_spelling_metadata(
         mut self,
-        leader: KeyStroke,
-        window: KeyStroke,
+        variables: Arc<variables::Variables>,
         default_spellings: HashMap<KeySequence, KeySequence>,
     ) -> Self {
-        self.leader = leader;
-        self.window = window;
+        self.set_variables(variables);
         self.default_spellings = default_spellings;
-        self.terminal_input = terminal_input::Index::build(&self);
         self
+    }
+
+    /// Puts `variables` in effect.
+    pub(crate) fn set_variables(&mut self, variables: Arc<variables::Variables>) {
+        self.variables = variables;
+    }
+
+    /// The variables in effect, as a configuration's keys use them.
+    pub fn variables(&self) -> &variables::Variables {
+        &self.variables
     }
 
     fn record_identity_spellings(&mut self) {
@@ -1181,14 +1377,6 @@ impl Keymap {
                 .entry(sequence.clone())
                 .or_insert_with(|| sequence.clone());
         }
-    }
-
-    pub const fn leader(&self) -> KeyStroke {
-        self.leader
-    }
-
-    pub const fn window_prefix(&self) -> KeyStroke {
-        self.window
     }
 
     pub fn spelling_for_default(&self, sequence: &KeySequence) -> Option<&KeySequence> {
@@ -1312,14 +1500,17 @@ impl Keymap {
         }
 
         // A prefix that is not also a command has no description of its own,
-        // so it takes the name its namespace gives it.
+        // so it takes the title of its menu.
+        let titles = self
+            .menus_in(mode, scope, None, |keys| keys.len() == 1)
+            .into_iter()
+            .map(|menu| (menu.sequence.as_slice()[0], &*menu.description))
+            .collect::<std::collections::HashMap<_, _>>();
         for entry in &mut entries {
             if entry.description.is_empty()
-                && let Some(namespace) = self
-                    .namespaces_for_scope(mode, scope)
-                    .find(|namespace| namespace.sequence.as_slice() == [entry.key])
+                && let Some(title) = titles.get(&entry.key)
             {
-                entry.description = namespace.description;
+                entry.description = title;
             }
         }
 
@@ -1337,55 +1528,133 @@ impl Keymap {
         mode: Mode,
         scope: BindingScope,
     ) -> impl Iterator<Item = &BindingNamespace> {
-        self.namespaces.iter().filter(move |namespace| {
-            namespace.is_active_in(mode)
-                && ((!scope.is_merge_review() && namespace.scope == BindingScope::Global)
-                    || scope_includes(scope, namespace.scope))
-                && self.has_prefix_in(mode, scope, &namespace.sequence)
-        })
+        self.menus_in(mode, scope, None, |_| true).into_iter()
+    }
+
+    /// The menus open in this context, or in the named mode `named` when the
+    /// editor is in one, whose keys `keep` accepts. `keep` is asked first, so
+    /// a caller that wants a few prefixes pays for those alone.
+    pub fn menus_in(
+        &self,
+        mode: Mode,
+        scope: BindingScope,
+        named: Option<mode_graph::ModeId>,
+        keep: impl Fn(&KeySequence) -> bool,
+    ) -> Vec<&BindingNamespace> {
+        let candidates = self
+            .namespaces
+            .iter()
+            .filter(|namespace| keep(&namespace.sequence))
+            .collect::<Vec<_>>();
+        if candidates.is_empty() {
+            return candidates;
+        }
+        let tables = self.overrides.1.as_ref();
+        let start = named.or_else(|| tables.and_then(|tables| tables.mode_for(mode, scope)));
+        // The tables the editor reads here, nearest first, and where each is.
+        let chain = tables.zip(start).map(|(tables, start)| {
+            let names = tables
+                .graph
+                .binding_chain(start)
+                .map(|id| tables.graph.get(id).expect("same graph").name())
+                .collect::<Vec<_>>();
+            let mut at = std::collections::HashMap::new();
+            for (position, name) in names.iter().enumerate() {
+                at.entry(*name).or_insert(position);
+            }
+            (tables, names, at)
+        });
+        // The tables that title each prefix.
+        let mut titled = std::collections::HashMap::<&KeySequence, Vec<&str>>::new();
+        for namespace in &candidates {
+            if let Some(table) = &namespace.table {
+                titled.entry(&namespace.sequence).or_default().push(table);
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        candidates
+            .into_iter()
+            .filter(|namespace| {
+                let applies = match (&namespace.table, &chain) {
+                    // The nearest table that names the prefix, by a title or
+                    // by a null, decides.
+                    (Some(table), Some((tables, names, at))) => {
+                        at.get(&**table).is_some_and(|&position| {
+                            !titled[&namespace.sequence]
+                                .iter()
+                                .any(|other| at.get(other).is_some_and(|&nearer| nearer < position))
+                                && !names[..position].iter().any(|nearer| {
+                                    tables.removed.get(*nearer).is_some_and(|removed| {
+                                        removed.contains(&namespace.sequence)
+                                    })
+                                })
+                        })
+                    }
+                    _ => {
+                        namespace.is_active_in(mode)
+                            && ((!scope.is_merge_review()
+                                && namespace.scope == BindingScope::Global)
+                                || scope_includes(scope, namespace.scope))
+                    }
+                };
+                #[cfg(test)]
+                named::WORK.with(|work| work.menu_lookups.set(work.menu_lookups.get() + 1));
+                let prefix = match named {
+                    Some(id) if tables.is_some() => {
+                        matches!(
+                            self.lookup_named(id, &namespace.sequence),
+                            Lookup::Prefix(_)
+                        )
+                    }
+                    _ => self.has_prefix_in(mode, scope, &namespace.sequence),
+                };
+                applies && prefix && seen.insert(&namespace.sequence)
+            })
+            .collect()
+    }
+
+    /// The title of the menu `sequence` opens in this context, or in the named
+    /// mode `named`, if it has one.
+    pub fn menu_title(
+        &self,
+        mode: Mode,
+        scope: BindingScope,
+        named: Option<mode_graph::ModeId>,
+        sequence: &KeySequence,
+    ) -> Option<&str> {
+        self.menus_in(mode, scope, named, |keys| keys == sequence)
+            .first()
+            .map(|namespace| &*namespace.description)
     }
 
     /// What one key does in an open list with `scope`.
-    ///
-    /// A list reads one key at a time: it has no prefixes, counts, or
-    /// operands, so it needs no input grammar between the key and the
-    /// registry.
     pub fn list_binding(&self, scope: BindingScope, key: Key) -> Option<&Binding> {
-        match self.lookup_in(Mode::List, scope, &KeySequence::from(key)) {
+        match self.list_lookup(scope, &KeySequence::from(key)) {
             Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => Some(binding),
             Lookup::Prefix(_) | Lookup::NoMatch => None,
         }
     }
 
-    pub(crate) fn list_key_is_configured(&self, scope: BindingScope, key: Key) -> bool {
-        self.overrides
-            .affects(Mode::List, scope, &KeySequence::from(key), false)
+    /// What the keys typed in an open list with `scope` resolve to: a
+    /// binding, or the bindings they begin. A list has prefixes, but no
+    /// counts or operands, so it needs no input grammar between the keys and
+    /// the registry; the input router holds its pending prefix.
+    pub fn list_lookup(&self, scope: BindingScope, sequence: &KeySequence) -> Lookup<'_> {
+        self.lookup_in(Mode::List, scope, sequence)
+    }
+
+    /// Whether the configuration binds `sequence` in an open list with
+    /// `scope`.
+    pub(crate) fn list_sequence_is_configured(
+        &self,
+        scope: BindingScope,
+        sequence: &KeySequence,
+    ) -> bool {
+        self.overrides.affects(Mode::List, scope, sequence, false)
     }
 
     pub fn lookup(&self, mode: Mode, sequence: &KeySequence) -> Lookup<'_> {
         self.lookup_in(mode, BindingScope::Global, sequence)
-    }
-
-    /// Clipboard copy bindings visible in Terminal Insert, including
-    /// configured replacements. Ordinary Ctrl-c remains child input.
-    pub fn terminal_clipboard_key(&self, key: Key) -> bool {
-        let copy = |binding: &Binding| {
-            !binding.configured_actions
-                && binding.target == BindingTarget::Editor(EditorCommand::ClipboardYank)
-        };
-        match self.lookup_in(
-            Mode::Insert,
-            BindingScope::Terminal,
-            &KeySequence::from(key),
-        ) {
-            Lookup::Exact(binding) => copy(binding),
-            Lookup::Prefix(bindings) => bindings.iter().any(|binding| copy(binding)),
-            Lookup::ExactAndPrefix {
-                exact,
-                continuations,
-            } => copy(exact) || continuations.iter().any(|binding| copy(binding)),
-            Lookup::NoMatch => false,
-        }
     }
 
     pub(crate) fn with_motion_shorthand(mut self, enabled: bool) -> Self {
@@ -1441,12 +1710,25 @@ impl Keymap {
             .map(|index| &self.bindings[index])
     }
 
-    pub fn lookup_named(&self, mode: mode_graph::ModeId, sequence: &KeySequence) -> Lookup<'_> {
-        self.lookup_entry(
-            self.lookup_index
-                .get(&LookupContext::Named(mode))
-                .and_then(|entries| entries.get(sequence)),
+    /// Whether `key`, pressed with nothing pending in `mode`, starts a
+    /// sequence there. While typing, such a key opens the key hints, and in
+    /// a terminal it is taken from the program, by the same lookup.
+    pub fn is_typing_prefix(&self, mode: mode_graph::ModeId, key: Key) -> bool {
+        matches!(
+            self.lookup_named(mode, &KeySequence::from(key.canonical_for_binding())),
+            Lookup::Prefix(_) | Lookup::ExactAndPrefix { .. }
         )
+    }
+
+    pub fn lookup_named(&self, mode: mode_graph::ModeId, sequence: &KeySequence) -> Lookup<'_> {
+        let entries = self.lookup_index.get(&LookupContext::Named(mode));
+        let found = self.lookup_entry(entries.and_then(|entries| entries.get(sequence)));
+        match (&found, legacy_control_alias(sequence)) {
+            (Lookup::NoMatch, Some(alias)) => {
+                self.lookup_entry(entries.and_then(|entries| entries.get(&alias)))
+            }
+            _ => found,
+        }
     }
 
     fn has_prefix_in(&self, mode: Mode, scope: BindingScope, sequence: &KeySequence) -> bool {
@@ -1471,9 +1753,14 @@ impl Keymap {
                             .get(&LookupContext::Legacy(mode, BindingScope::Global))
                     })
                     .flatten()
-            })
-            .and_then(|sequences| sequences.get(sequence));
-        self.lookup_entry(entry)
+            });
+        let found = self.lookup_entry(entry.and_then(|sequences| sequences.get(sequence)));
+        match (&found, legacy_control_alias(sequence)) {
+            (Lookup::NoMatch, Some(alias)) => {
+                self.lookup_entry(entry.and_then(|sequences| sequences.get(&alias)))
+            }
+            _ => found,
+        }
     }
 
     fn lookup_entry(&self, entry: Option<&IndexedLookup>) -> Lookup<'_> {
@@ -1501,21 +1788,32 @@ impl Keymap {
 const MODAL: &[Mode] = &[Mode::Normal, Mode::Select];
 const INSERT: &[Mode] = &[Mode::Insert, Mode::Replace];
 
-/// Whether a keystroke leaves Insert mode instead of reaching a terminal.
+/// `sequence` with each `Ctrl-4` read as `Ctrl-\\`, if it has one.
 ///
-/// `Escape` cannot be it: `vim` and `htop` inside the pane need it, and every
-/// agent uses it too. `Ctrl-\\` begins the staged Normal/review transition;
-/// `Ctrl-w` begins the Insert-mode pane-navigation namespace instead.
-pub fn is_terminal_normal_key(key: Key) -> bool {
-    // Two spellings of Ctrl-\\. A terminal implementing the kitty keyboard
-    // protocol reports `Ctrl-\` as the character it is; a legacy one has only
-    // the control byte `0x1c`, which Crossterm decodes as `Ctrl-4` because
-    // that is what the historical table says. Runyte asks for the enhanced
-    // protocol but cannot require it — it is off on macOS entirely — so the
-    // escape hatch has to answer to both or it would be unreachable on the
-    // terminals that need it most.
-    key.modifiers.contains(Modifiers::CONTROL)
-        && matches!(key.code, KeyCode::Char('\\') | KeyCode::Char('4'))
+/// A terminal without the kitty keyboard protocol (tmux by default, GNOME
+/// Terminal, Terminal.app and others) sends `Ctrl-\\` as the control byte
+/// `0x1c`, which Crossterm decodes as `Ctrl-4` because that is what the
+/// historical table says. So a key that arrives as `Ctrl-4` and has no
+/// binding of its own where it is read is looked up as `Ctrl-\\`, whatever
+/// the keymap; a binding of `Ctrl-4` itself still comes first. This is the
+/// only such pair: the other legacy control digits have no alias.
+pub(crate) fn legacy_control_alias(sequence: &KeySequence) -> Option<KeySequence> {
+    let legacy = |key: &Key| {
+        key.code == KeyCode::Char('4')
+            && key.modifiers.contains(Modifiers::CONTROL)
+            && !key
+                .modifiers
+                .intersects(Modifiers::SHIFT | Modifiers::SUPER)
+    };
+    sequence.as_slice().iter().any(legacy).then(|| {
+        KeySequence::new(sequence.as_slice().iter().map(|key| {
+            if legacy(key) {
+                KeyStroke::new(KeyCode::Char('\\'), key.modifiers)
+            } else {
+                *key
+            }
+        }))
+    })
 }
 
 /// Whether `key` is one of the single-key pane moves.
@@ -1527,6 +1825,36 @@ pub fn is_fast_pane_key(key: Key) -> bool {
     ['h', 'j', 'k', 'l']
         .into_iter()
         .any(|character| key == Key::ctrl(character))
+}
+
+/// Every key sequence `effective` bindings start or are, with the bindings
+/// that continue it and the one that it runs. A prefix is found by its keys
+/// alone, without a copy of them, once it is in the map.
+fn sequence_index(
+    bindings: &[Binding],
+    effective: &[usize],
+) -> HashMap<KeySequence, IndexedLookup> {
+    let mut sequences: HashMap<KeySequence, IndexedLookup> = HashMap::new();
+    for &binding_index in effective {
+        let binding = &bindings[binding_index];
+        for prefix_len in 0..binding.sequence.len() {
+            let prefix = &binding.sequence.as_slice()[..prefix_len];
+            match sequences.get_mut(prefix) {
+                Some(entry) => entry.continuations.push(binding_index),
+                None => {
+                    sequences.insert(
+                        KeySequence(prefix.to_vec()),
+                        IndexedLookup {
+                            exact: None,
+                            continuations: vec![binding_index],
+                        },
+                    );
+                }
+            }
+        }
+        sequences.entry(binding.sequence.clone()).or_default().exact = Some(binding_index);
+    }
+    sequences
 }
 
 fn scope_includes(active: BindingScope, binding: BindingScope) -> bool {
@@ -1627,16 +1955,13 @@ mod tests {
         assert_index_matches_effective_bindings(default_keymap(), &[]);
         assert_index_matches_effective_bindings(&keymap_for(true), &[]);
 
-        let section: serde_yaml::Value = serde_yaml::from_str(
-            "leader: Ctrl-x\nrebind:\n  Space g: Leader G\n  Space e: Space\n",
-        )
-        .unwrap();
+        let section: serde_yaml::Value =
+            serde_yaml::from_str("variables: {Leader: Ctrl-x, Window: Ctrl-a}\n").unwrap();
         let compiled = configured::compile(&section, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         assert_index_matches_effective_bindings(&compiled.keymap, &[]);
 
-        let invalid: serde_yaml::Value =
-            serde_yaml::from_str("rebind:\n  Space e: Space\n  Space g: Space\n").unwrap();
+        let invalid: serde_yaml::Value = serde_yaml::from_str("variables: {Leader: q}\n").unwrap();
         let rolled_back = configured::compile(&invalid, default_keymap());
         assert!(!rolled_back.errors.is_empty());
         assert_index_matches_effective_bindings(&rolled_back.keymap, &[]);
@@ -1735,9 +2060,9 @@ mod tests {
     }
 
     #[test]
-    fn indent_command_names_are_not_key_config_rebinding_aliases() {
+    fn indent_command_names_are_not_key_variables() {
         let section: serde_yaml::Value = serde_yaml::from_str(
-            "rebind:\n  insert-tab: F12\n  insert-literal-tab: F11\n  insert-indent: F10\n",
+            "variables:\n  insert-tab: F12\n  insert-literal-tab: F11\n  insert-indent: F10\n",
         )
         .unwrap();
         let compiled = configured::compile(&section, default_keymap());
@@ -1746,7 +2071,7 @@ mod tests {
             compiled
                 .errors
                 .iter()
-                .all(|error| error.contains("rebind") && error.contains("rejected"))
+                .all(|error| error.starts_with("keys.variables.") && error.contains("rejected"))
         );
         assert!(matches!(
             compiled
@@ -2038,9 +2363,11 @@ mod tests {
                 assert_eq!(binding.modes, [Mode::List], "{keymap_name} {binding:?}");
                 assert_eq!(binding.sequence.len(), 1, "{keymap_name} {binding:?}");
                 let key = binding.sequence.as_slice()[0];
+                // Only an entry that is gone once the filter has text.
                 assert!(
                     !matches!(key.code, KeyCode::Char(_))
-                        || key.modifiers.contains(Modifiers::CONTROL),
+                        || key.modifiers.contains(Modifiers::CONTROL)
+                        || binding.when == Some(program::EntryCondition::InputEmpty),
                     "{keymap_name} list binding {} would take filter text",
                     key.label()
                 );

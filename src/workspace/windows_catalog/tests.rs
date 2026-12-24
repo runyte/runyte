@@ -55,6 +55,7 @@ pub(crate) fn health() -> HostResponse {
         terminal_line_activity_unix_seconds: None,
         unread_terminals: 0,
         terminal_bell: false,
+        attachment: None,
     }
 }
 pub(crate) async fn answer(server: &mut LocalServer, health: HostResponse) {
@@ -101,11 +102,27 @@ fn replica_sources_form_one_authenticated_entry_with_health_and_no_history_write
         let root = TestRuntimeRoot::new("catalog-replicas").unwrap();
         let layout = layout(&root, "project", "cache");
         let (_endpoint, mut host) = server(&layout, "native");
-        let (result, ()) = tokio::join!(snapshot(&layout, &[], true), answer(&mut host, health()));
+        let mut attached = health();
+        if let HostResponse::Health { attachment, .. } = &mut attached {
+            *attachment = Some(Box::new(crate::protocol::AttachmentHealth {
+                id: 7,
+                window: false,
+                drawn: None,
+            }));
+        }
+        let (result, ()) = tokio::join!(snapshot(&layout, &[], true), answer(&mut host, attached));
         let result = result.unwrap();
         assert_eq!(result.entries().len(), 1);
         let entry = &result.entries()[0];
         assert_eq!(entry.observations().len(), 3);
+        assert_eq!(
+            entry.row().attachment,
+            Some(crate::workspace::WorkspaceAttachment {
+                id: 7,
+                window: false,
+                drawn: None,
+            })
+        );
         assert_eq!(entry.peer().identity(), host.metadata().process);
         assert!(entry.row().publication_key.is_some());
         assert_eq!(entry.row().unsaved_buffers, Some(2));

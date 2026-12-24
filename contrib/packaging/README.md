@@ -209,7 +209,7 @@ as specified in the release runbook.
 
 ## Artwork and checks
 
-`logo/runyte_logo.svg` remains the source of the mark. Generated desktop icons
+`resources/logo/runyte_logo.svg` remains the source of the mark. Generated desktop icons
 retain its charcoal fill and geometry, with a light rounded backplate to
 preserve contrast on dark panels. Regenerate with Python and `rsvg-convert`:
 
@@ -230,7 +230,8 @@ xvfb-run -a -s '-screen 0 3200x1800x24' \
 
 The release job runs this against the extracted archive before upload. The window
 check invokes `:preview` through the packaged editor, exercising internal helper
-launch, rendering, scrolling, selection/copy and return to source.
+launch, rendering, scrolling, selection/copy and return to source. In a persistent
+session it also switches workspaces and reattaches a window.
 Native CI also constructs a macOS bundle and runs its headless engine checks;
 this does not establish macOS window acceptance.
 

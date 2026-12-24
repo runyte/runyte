@@ -50,6 +50,14 @@ fn visible(app: &App, view: &PreparedView, pane: usize) -> Vec<String> {
 }
 
 #[test]
+fn a_return_in_a_markdown_table_cell_takes_the_cells_it_is_drawn_in() {
+    let mut app = rendered("| Name | B |\n| --- | --- |\n| a\rb | c |\n");
+    let view = prepare(&mut app, 30, 20);
+    let rows = visible(&app, &view, 0);
+    assert!(rows.iter().any(|row| row == "a^Mb │ c"), "{rows:?}");
+}
+
+#[test]
 fn markdown_tables_render_wrapped_cells_with_styles_and_stable_text() {
     let mut app = rendered(SOURCE);
     let text = text(&app);

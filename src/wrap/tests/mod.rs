@@ -2,6 +2,15 @@
 
 use super::*;
 
+fn reflow(text: &str, width: usize, kind: ReflowKind) -> String {
+    super::reflow(
+        text,
+        width,
+        kind,
+        LineEnding::of(text).unwrap_or(LineEnding::Lf),
+    )
+}
+
 #[test]
 fn markdown_reflow_keeps_shorter_nested_fences_inside_code() {
     for marker in ['`', '~'] {

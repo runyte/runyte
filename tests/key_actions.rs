@@ -2,17 +2,19 @@
 
 use runyte::{
     command::{EditorCommand as C, Mode},
+    config::Config,
     keymap::{BindingTarget, KeySequence, Lookup, actions, configured, default_keymap, validate},
 };
 
 fn compile(source: &str) -> configured::CompiledKeymap {
-    configured::compile(&serde_yaml::from_str(source).unwrap(), default_keymap())
+    let config: Config = serde_yaml::from_str(source).unwrap();
+    configured::compile_configuration(&config, default_keymap())
 }
 
 #[test]
 fn action_bindings_override_after_remapping_and_follow_declared_inheritance() {
     let compiled = compile(
-        "leader: Ctrl-x\nrebind:\n  Space g: Leader G\nbind:\n  normal:\n    X: select-line-up\n    Leader G z: [select-all, yank]\n    F7: { action: pipe, arg: sort }\n  insert:\n    F8: insert-newline\n  replace:\n    F8: insert-other-indent\n",
+        "keys:\n  variables:\n    Leader: Ctrl-x\n    Git: Leader G\nkey-tables:\n  text-normal:\n    bind:\n      X: select-line-up\n      Git z: [select-all, yank]\n      F7: { action: pipe, arg: sort }\n  text-insert:\n    bind:\n      F8: insert-newline\n  text-replace:\n    bind:\n      F8: insert-other-indent\n",
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);
@@ -43,11 +45,20 @@ fn action_bindings_override_after_remapping_and_follow_declared_inheritance() {
 #[test]
 fn action_binding_conflicts_roll_back_without_losing_valid_remaps() {
     let compiled = compile(
-        "leader: Ctrl-x\nbind:\n  normal:\n    F1: yank\n    F1 x: select-all\n    F2: [search, yank]\n    F3: not-an-action\n    F4: insert-newline\n    F5: commit-undo-checkpoint\n    F6: {action: pipe}\n    Leader g: yank\n    F8: yank\n",
+        "keys:\n  variables:\n    Leader: Ctrl-x\nkey-tables:\n  text-normal:\n    bind:\n      F1: yank\n      F1 x: select-all\n      F2: [search-workspace, yank]\n      F3: not-an-action\n      F4: insert-newline\n      F5: commit-undo-checkpoint\n      F6: {action: pipe}\n      Leader g: yank\n      F8: yank\n",
     );
     assert!(compiled.errors.len() >= 7, "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);
-    assert_eq!(compiled.keymap.leader().label(), "Ctrl-x");
+    assert_eq!(
+        compiled
+            .keymap
+            .variables()
+            .get("Leader")
+            .unwrap()
+            .keys
+            .to_string(),
+        "Ctrl-x"
+    );
     assert!(matches!(
         compiled
             .keymap
@@ -65,7 +76,7 @@ fn action_binding_conflicts_roll_back_without_losing_valid_remaps() {
 #[test]
 fn action_unbinding_and_replacement_remove_stale_aliases() {
     let compiled = compile(
-        "bind:\n  normal:\n    ',': null\n    Space s c: [select-all, yank]\n  select:\n    ',': select-all\n",
+        "key-tables:\n  text-normal:\n    bind:\n      ',': null\n      Space s c: [select-all, yank]\n  text-select:\n    bind:\n      ',': select-all\n",
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);
@@ -92,16 +103,16 @@ fn action_unbinding_and_replacement_remove_stale_aliases() {
 #[test]
 fn action_configuration_rejects_malformed_and_oversized_values_nonfatally() {
     for source in [
-        "bind: nope",
-        "bind: {normal: [yank]}",
-        "bind: {normal: false}",
-        "bind: {normal: {1: yank}}",
-        "bind: {normal: {F1: []}}",
-        "bind: {normal: {F1: {action: yank, surprise: true}}}",
-        "bind: {normal: {'1': yank}}",
-        "bind: {normal: {'F1 Esc': yank}}",
-        "bind: {normal: {'F1 a b c d e f g h': yank}}",
-        "bind: {normal: {F1: {action: pipe, arg: 2}}}",
+        "key-tables: nope",
+        "key-tables: {text-normal: {bind: [yank]}}",
+        "key-tables: {text-normal: {bind: false}}",
+        "key-tables: {text-normal: {bind: {1: yank}}}",
+        "key-tables: {text-normal: {bind: {F1: []}}}",
+        "key-tables: {text-normal: {bind: {F1: {action: yank, surprise: true}}}}",
+        "key-tables: {text-normal: {bind: {'1': yank}}}",
+        "key-tables: {text-normal: {bind: {'F1 Esc': yank}}}",
+        "key-tables: {text-normal: {bind: {'F1 a b c d e f g h': yank}}}",
+        "key-tables: {text-normal: {bind: {F1: {action: pipe, arg: 2}}}}",
     ] {
         let compiled = compile(source);
         assert!(!compiled.errors.is_empty(), "{source}");
@@ -111,15 +122,17 @@ fn action_configuration_rejects_malformed_and_oversized_values_nonfatally() {
         .collect::<Vec<_>>()
         .join(", ");
     assert!(
-        !compile(&format!("bind: {{normal: {{F1: [{actions}]}}}}"))
-            .errors
-            .is_empty()
+        !compile(&format!(
+            "key-tables: {{text-normal: {{bind: {{F1: [{actions}]}}}}}}"
+        ))
+        .errors
+        .is_empty()
     );
     let rules = (0..=actions::MAX_BINDINGS)
-        .map(|i| format!("    F1 a{i}: yank\n"))
+        .map(|i| format!("      F1 a{i}: yank\n"))
         .collect::<String>();
     assert!(
-        compile(&format!("bind:\n  normal:\n{rules}"))
+        compile(&format!("key-tables:\n  text-normal:\n    bind:\n{rules}"))
             .errors
             .iter()
             .any(|error| error.contains(&actions::MAX_BINDINGS.to_string()))
@@ -128,8 +141,8 @@ fn action_configuration_rejects_malformed_and_oversized_values_nonfatally() {
 
 #[test]
 fn action_configuration_is_order_independent_and_reference_uses_eligibility() {
-    let a = compile("bind: {normal: {F1: yank, F2: select-all, X: null}}");
-    let b = compile("bind: {normal: {X: null, F2: select-all, F1: yank}}");
+    let a = compile("key-tables: {text-normal: {bind: {F1: yank, F2: select-all, X: null}}}");
+    let b = compile("key-tables: {text-normal: {bind: {X: null, F2: select-all, F1: yank}}}");
     assert_eq!(a.keymap.bindings(), b.keymap.bindings());
     let reference = actions::reference();
     assert!(reference.contains("`extend-line-above`"));
@@ -150,7 +163,7 @@ fn action_binding_hints_keep_sequences_and_teaching_tracks_each_mode() {
     use runyte::key_hints::{KeyHintState, key_hint_description};
     use runyte::keymap::Key;
     let compiled = compile(
-        "bind:\n  normal:\n    F1 a: [select-all, yank]\n    Space e: yank\n    F2: directory-open\n",
+        "key-tables:\n  text-normal:\n    bind:\n      F1 a: [select-all, yank]\n      Space e: yank\n      F2: directory-open\n",
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     let mut hints = KeyHintState::default();
@@ -160,7 +173,9 @@ fn action_binding_hints_keep_sequences_and_teaching_tracks_each_mode() {
     assert!(key_hint_description(&rows[0]).contains("select-all → yank"));
     let prose = runyte::key_spelling::resolve("{binding:Space e}", &compiled.keymap).unwrap();
     assert_eq!(prose.text, "F2");
-    let unbound = compile("bind:\n  normal:\n    Space e: null\n  select:\n    Space e: null\n");
+    let unbound = compile(
+        "key-tables:\n  text-normal:\n    bind:\n      Space e: null\n  text-select:\n    bind:\n      Space e: null\n",
+    );
     let prose = runyte::key_spelling::resolve("{binding:Space e}", &unbound.keymap).unwrap();
     assert_eq!(prose.text, "[unbound: directory-open]");
 }
@@ -169,7 +184,7 @@ fn action_binding_hints_keep_sequences_and_teaching_tracks_each_mode() {
 fn action_bindings_preserve_terminal_input_and_its_window_commands() {
     use runyte::keymap::BindingScope;
     let compiled = compile(
-        "window: Ctrl-a\nbind:\n  insert:\n    Window h: insert-newline\n    Window F1: insert-newline\n    Window l: null\n    F2: insert-indent\n",
+        "keys:\n  variables:\n    Window: Ctrl-a\nkey-tables:\n  text-insert:\n    bind:\n      Window h: insert-newline\n      Window F1: insert-newline\n      Window l: null\n      F2: insert-indent\n",
     );
     assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
     validate::assert_valid(&compiled.keymap);
@@ -215,17 +230,20 @@ fn configured_continuation_uses_effects_and_actual_prompt_arguments() {
         "{action: mode-enter, arg: insert}, move-left",
         "find-next-char, yank",
         "surround-replace, yank",
+        "search, yank",
         "pane-focus-right, move-left",
         "show-help, move-file-end",
         "match-bracket, yank",
         "{action: terminal-rename, arg: build}, move-left",
         "{action: path}, move-file-end",
     ] {
-        let compiled = compile(&format!("bind: {{normal: {{F8: [{steps}]}}}}"));
+        let compiled = compile(&format!(
+            "key-tables: {{text-normal: {{bind: {{F8: [{steps}]}}}}}}"
+        ));
         assert!(compiled.errors.is_empty(), "{steps}: {:?}", compiled.errors);
     }
     for steps in [
-        "search, yank",
+        "search-workspace, yank",
         "goto-word, delete-selection",
         "terminal-rename, move-left",
         "{action: terminal-rename, arg: ''}, move-left",
@@ -234,7 +252,9 @@ fn configured_continuation_uses_effects_and_actual_prompt_arguments() {
         "macro-replay-default, move-left",
         "macro-replay, move-left",
     ] {
-        let compiled = compile(&format!("bind: {{normal: {{F8: [{steps}]}}}}"));
+        let compiled = compile(&format!(
+            "key-tables: {{text-normal: {{bind: {{F8: [{steps}]}}}}}}"
+        ));
         assert!(!compiled.errors.is_empty(), "unexpected admission: {steps}");
     }
 }
@@ -249,7 +269,7 @@ fn typed_steps_reject_legacy_syntax_and_preserve_atomic_rollback() {
         "{pipe: sort}",
     ] {
         let result = compile(&format!(
-            "bind: {{normal: {{F6: [select-all, {step}, yank], F7: yank}}}}"
+            "key-tables: {{text-normal: {{bind: {{F6: [select-all, {step}, yank], F7: yank}}}}}}"
         ));
         assert!(
             result
@@ -294,8 +314,8 @@ fn typed_steps_keep_types_options_and_scoped_internal_syntax_strict() {
         "{action: yank, surprise: false}",
         "{action: search, arg: ''}",
     ] {
-        for mode in ["normal", "directory", "terminal"] {
-            let result = compile(&format!("bind: {{{mode}: {{F6: {step}}}}}"));
+        for mode in ["text-normal", "directory-normal", "terminal-normal"] {
+            let result = compile(&format!("key-tables: {{{mode}: {{bind: {{F6: {step}}}}}}}"));
             assert!(!result.errors.is_empty(), "{mode}: {step}");
             assert_eq!(
                 result.keymap.bindings(),
@@ -309,8 +329,12 @@ fn typed_steps_keep_types_options_and_scoped_internal_syntax_strict() {
 #[test]
 fn mapped_actions_preserve_bare_action_and_colon_semantics() {
     for action in ["yank", "select-all", "help"] {
-        let bare = compile(&format!("bind: {{normal: {{F6: {action}}}}}"));
-        let mapped = compile(&format!("bind: {{normal: {{F6: {{action: {action}}}}}}}"));
+        let bare = compile(&format!(
+            "key-tables: {{text-normal: {{bind: {{F6: {action}}}}}}}"
+        ));
+        let mapped = compile(&format!(
+            "key-tables: {{text-normal: {{bind: {{F6: {{action: {action}}}}}}}}}"
+        ));
         assert!(mapped.errors.is_empty(), "{:?}", mapped.errors);
         let key = KeySequence::parse("F6").unwrap();
         let (Lookup::Exact(a), Lookup::Exact(b)) = (

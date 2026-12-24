@@ -48,8 +48,10 @@ impl Overrides {
         self.0.iter().any(|(&(entry_mode, owner), entries)| {
             entry_mode == mode
                 && (owner == BindingScope::Global || scope_includes(scope, owner))
-                && entries.keys().any(|changed| {
-                    changed == sequence || (descendants && changed.starts_with(sequence))
+                && entries.iter().any(|(changed, &assigned)| {
+                    changed == sequence
+                        || (assigned && sequence.starts_with(changed))
+                        || (descendants && changed.starts_with(sequence))
                 })
         })
     }
@@ -58,6 +60,43 @@ impl Overrides {
         self.0
             .get(&(mode, scope))
             .is_some_and(|entries| entries.contains_key(sequence))
+    }
+}
+
+/// The effective views of one list of bindings. Under a named graph many
+/// buffer types and roles are in one mode, whose effective table is computed
+/// once for all of them.
+pub(super) enum Views<'a> {
+    Named(super::named::EffectiveIndices<'a>),
+    Legacy(&'a [Binding], &'a Overrides),
+}
+
+impl<'a> Views<'a> {
+    pub fn new(bindings: &'a [Binding], overrides: &'a Overrides) -> Self {
+        match &overrides.1 {
+            Some(tables) => Self::Named(super::named::EffectiveIndices::new(tables, bindings)),
+            None => Self::Legacy(bindings, overrides),
+        }
+    }
+
+    /// [`indices`] of `mode` in `scope`.
+    pub fn indices(&mut self, mode: Mode, scope: BindingScope) -> Vec<usize> {
+        match self {
+            Self::Named(effective) => effective
+                .tables()
+                .mode_for(mode, scope)
+                .map(|id| effective.get(id).to_vec())
+                .unwrap_or_default(),
+            Self::Legacy(bindings, overrides) => indices(bindings, overrides, mode, scope),
+        }
+    }
+
+    /// The effective table of mode `id` of the named graph.
+    pub fn named(&mut self, id: super::mode_graph::ModeId) -> &[usize] {
+        match self {
+            Self::Named(effective) => effective.get(id),
+            Self::Legacy(..) => &[],
+        }
     }
 }
 

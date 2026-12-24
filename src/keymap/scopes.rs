@@ -57,14 +57,6 @@ pub(crate) fn admit(scope: BindingScope, mode: Mode, name: &str) -> Option<Bindi
                 let mut actions = defaults
                     .bindings_for_scope(mode, scope)
                     .filter(|binding| binding.availability == BindingAvailability::Implemented)
-                    .filter(|binding| {
-                        scope != BindingScope::Terminal
-                            || mode != Mode::Insert
-                            || binding.sequence.as_slice().first().is_some_and(|&first| {
-                                defaults.terminal_input_route(first, true, false)
-                                    == super::terminal_input::Route::EditorGrammar
-                            })
-                    })
                     .flat_map(|binding| {
                         std::iter::once(binding.target)
                             .chain(binding.program.iter().map(|action| action.target()))
@@ -76,6 +68,11 @@ pub(crate) fn admit(scope: BindingScope, mode: Mode, name: &str) -> Option<Bindi
                         defaults
                             .context_actions(scope)
                             .map(|action| (action.target.name(), action.target)),
+                    );
+                    actions.extend(
+                        super::admission::keyless(scope)
+                            .iter()
+                            .map(|&command| (command.metadata().name, command.into())),
                     );
                 }
                 if !scope.owns_modal_input()
@@ -118,7 +115,7 @@ pub(crate) fn admit(scope: BindingScope, mode: Mode, name: &str) -> Option<Bindi
 pub(super) fn reference() -> String {
     use std::{collections::BTreeMap, fmt::Write};
     let mut out = String::from(
-        "\n## Scoped actions\n\nUse an action name or null in `keys.bind.<mode>`. Named modes also support\nthe applicable shared actions above. These additional actions belong to the\nindicated buffer owner; raw UI input remains under `keys.ui`.\n\n",
+        "\n## Scoped actions\n\nUse an action name or null in `key-tables.<table>.bind`. Named modes also support\nthe applicable shared actions above. These additional actions belong to the\nindicated buffer owner; the keys of prompts, menus and other controls are\nin their control tables.\n\n",
     );
     let defaults = super::default_keymap();
     for &scope in BindingScope::ALL {
@@ -144,6 +141,11 @@ pub(super) fn reference() -> String {
                         .chain(binding.program.iter().map(|action| action.target()))
                 })
                 .chain(defaults.context_actions(scope).map(|action| action.target))
+                .chain(
+                    super::admission::keyless(scope)
+                        .iter()
+                        .map(|&command| command.into()),
+                )
                 .chain((mode == Mode::List).then_some(BindingTarget::Editor(
                     crate::command::EditorCommand::ListClearFilter,
                 )));
@@ -178,6 +180,44 @@ pub(super) fn reference() -> String {
 #[path = "../tests/scoped_bindings.rs"]
 mod tests;
 
+/// The rule for the keys of an entry in a list table, `list` and
+/// `session-manager` and the tables that inherit them: at most
+/// [`super::ui::MAX_SEQUENCE`] keys, the controls' limit, and no key that
+/// types filter text (`ui::typed_character`), but for an entry of one key
+/// that holds only while the filter is empty (`when: input-empty`). `Esc`
+/// and `Backspace` after the first key are refused as in the other tables.
+pub(super) fn list_entry_rule(
+    sequence: &super::KeySequence,
+    input_empty: bool,
+) -> Result<(), String> {
+    let keys = sequence.as_slice();
+    if keys.len() > super::ui::MAX_SEQUENCE {
+        return Err(format!(
+            "a list entry has at most {} keys",
+            super::ui::MAX_SEQUENCE
+        ));
+    }
+    let Some(text) = keys
+        .iter()
+        .find(|key| super::ui::typed_character(**key).is_some())
+    else {
+        return Ok(());
+    };
+    let text = text.label();
+    if keys.len() == 1 {
+        if input_empty {
+            return Ok(());
+        }
+        return Err(format!(
+            "{text} is filter text in a list; write {{ steps: [...], when: input-empty }} so the \
+             entry holds only while the filter is empty, or null to remove the preset's entry"
+        ));
+    }
+    Err(format!(
+        "{text} is filter text in a list, so an entry of several keys can't have it"
+    ))
+}
+
 pub(super) fn validate_keys(
     scope: BindingScope,
     mode: Mode,
@@ -186,18 +226,7 @@ pub(super) fn validate_keys(
     base: &super::Keymap,
 ) -> Result<(), String> {
     use crate::input::{KeyCode, Modifiers};
-    if mode == Mode::List && sequence.len() != 1 {
-        return Err("list bindings require one key".into());
-    }
     let first = sequence.as_slice()[0];
-    if scope == BindingScope::Global
-        && !value.is_null()
-        && sequence.len() == 1
-        && (first == base.window_prefix()
-            || (matches!(mode, Mode::Normal | Mode::Select) && first == base.leader()))
-    {
-        return Err("key is reserved for the leader or window prefix".into());
-    }
 
     if matches!(mode, Mode::Normal | Mode::Select)
         && !scope.is_merge_review()
@@ -208,42 +237,61 @@ pub(super) fn validate_keys(
         return Err("leading counts remain structural input".into());
     }
 
-    if ((mode == Mode::List || (scope.is_merge_review() && scope != BindingScope::GitMergeInput))
-        && sequence.as_slice().contains(&base.leader()))
-        || sequence.as_slice().iter().skip(1).any(|key| {
-            if scope.is_merge_review() {
-                base.ui()
-                    .lookup(super::ui::Owner::MergePrefix, *key)
-                    .is_some()
-            } else {
-                !value.is_null()
-                    && if matches!(mode, Mode::Normal | Mode::Select) {
-                        base.ui()
-                            .lookup(super::ui::Owner::GrammarPrefix, *key)
-                            .is_some()
-                    } else {
-                        matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
-                    }
-            }
-        })
-    {
-        return Err("key is owned by overlay dismissal or prefix cancellation".into());
+    let modal = matches!(mode, Mode::Normal | Mode::Select);
+    if let Some(key) = sequence.as_slice().iter().skip(1).find(|key| {
+        if scope.is_merge_review() {
+            base.ui()
+                .lookup_unconditional(super::ui::Owner::MergePrefix, **key)
+                .is_some()
+        } else {
+            !value.is_null()
+                && if modal {
+                    base.ui()
+                        .lookup_unconditional(super::ui::Owner::GrammarPrefix, **key)
+                        .is_some()
+                } else {
+                    matches!(key.code, KeyCode::Escape | KeyCode::Backspace)
+                }
+        }
+    }) {
+        // What the key does after the first, and what the person can do.
+        return Err(if scope.is_merge_review() {
+            format!(
+                "after the first key, {key} starts the review's keys again; use another key there, or move it in key-tables.merge-prefix.bind"
+            )
+        } else if modal {
+            format!(
+                "after the first key, {key} cancels or steps back in an unfinished key sequence; use another key there, or move that role in key-tables.prefix.bind"
+            )
+        } else {
+            format!(
+                "after the first key, {key} drops an unfinished key sequence here; use another key there"
+            )
+        });
     }
 
-    if (mode == Mode::List
-                    && (matches!(first.code, KeyCode::Char('1'..='9' | ' '))
-                        && !first
-                            .modifiers
-                            .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)))
-                    || (matches!(mode, Mode::Normal | Mode::Select)
+    // Digits are the structural session numbers, as typed: with Ctrl, Alt,
+    // Super, Meta or Hyper a digit neither types nor chooses a session.
+    let digit =
+        super::ui::typed_character(first).filter(|character| ('1'..='9').contains(character));
+    if mode == Mode::List && digit.is_some() {
+        return Err("key is owned by structural input or an unmigrated UI action".into());
+    }
+    // A list takes a key that types as filter text; `null` removes an entry.
+    if mode == Mode::List && !value.is_null() {
+        let input_empty = value.get("when").and_then(serde_yaml::Value::as_str)
+            == Some(super::program::EntryCondition::InputEmpty.name());
+        list_entry_rule(sequence, input_empty)?;
+    }
+    if (matches!(mode, Mode::Normal | Mode::Select)
                         && !scope.is_merge_review()
                         && scope != BindingScope::DirectoryTree
                         && first.code == KeyCode::Tab
                         && first.modifiers.is_empty()
-                        && base.ui().lookup(super::ui::Owner::ContextLauncher, first).is_some())
+                        && base.ui().lookup_unconditional(super::ui::Owner::ContextLauncher, first).is_some())
                     || (scope == BindingScope::GitMergeInput
                         && sequence.as_slice().iter().any(|key| {
-                            base.ui().lookup(super::ui::Owner::MergeAcknowledgment, *key).is_some()
+                            base.ui().lookup_unconditional(super::ui::Owner::MergeAcknowledgment, *key).is_some()
                                 || matches!(key.code, KeyCode::Char(c) if c.is_control() || key.modifiers.is_empty() || key.modifiers == Modifiers::SHIFT)
                         }))
                 {

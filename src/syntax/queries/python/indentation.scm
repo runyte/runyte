@@ -6,3 +6,12 @@
 ; than the statement also covers headers split over several rows and headers
 ; typed above code they do not yet own, which parse as errors.
 ":" @indent.opener
+; Suites include their first and last body rows, but never sibling headers.
+(block) @indent.body
+[(list) (list_comprehension) (dictionary) (dictionary_comprehension)
+ (set) (set_comprehension) (tuple) (argument_list)
+ (parameters) (parenthesized_expression)] @indent.scope
+(string) @indent.preserve
+[(binary_operator) (boolean_operator) (comparison_operator)] @indent.preserve
+(assignment right: (_) @indent.continuation)
+(return_statement (_) @indent.continuation)

@@ -1,25 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
+use super::plugin_manager_entry as entry;
 use super::*;
-use crate::plugin::manager::{Action, Entry, Intent, Phase};
-
-fn entry(index: usize, id: &str, phase: Phase, owner: Option<usize>) -> Entry {
-    Entry {
-        config_index: index,
-        configured_id: id.into(),
-        enabled: phase != Phase::Disabled,
-        valid: true,
-        phase,
-        owner,
-        granted: vec!["views".into(), "jobs".into()],
-        jobs: 1,
-        activities: 2,
-        helpers: 3,
-        cleanup: 0,
-        diagnostic: None,
-        compatibility: "Host 0.3.0; runyte-1; effective >=0.3.0, <0.4.0".into(),
-    }
-}
+use crate::plugin::manager::{Action, Intent, Phase};
 
 #[test]
 fn plugin_manager_refresh_preserves_filtered_identity_without_idle_or_hidden_redraw() {
@@ -300,9 +283,11 @@ fn configured_plugin_manager_return_masks_scoped_actions_and_restores_saved_posi
     app.execute_command("plugins").unwrap();
     app.list.as_mut().unwrap().filter = "al".into();
     app.list.as_mut().unwrap().show_preview = false;
-    let configure = |app: &mut App, ui: &str| {
-        let source = format!("bind: {{list: {{Esc: list-accept, F9: list-accept}}}}\n{ui}");
-        let compiled = crate::keymap::configured::compile(
+    let configure = |app: &mut App, tables: &str| {
+        let source = format!(
+            "key-tables: {{list: {{bind: {{Esc: list-accept, F9: list-accept}}}}{tables}}}"
+        );
+        let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(&source).unwrap(),
             &app.keymap,
         );
@@ -326,7 +311,10 @@ fn configured_plugin_manager_return_masks_scoped_actions_and_restores_saved_posi
     assert!(!app.list.as_ref().unwrap().show_preview);
     assert!(app.take_plugin_manager_intents().is_empty());
 
-    configure(&mut app, "ui: {plugin-manager-actions: {cancel: [F9]}}");
+    configure(
+        &mut app,
+        ", plugin-manager-actions: {bind: {Any-Esc: null, Any-Ctrl-c: null, Leader: null, F9: cancel}}",
+    );
     app.open_plugin_manager_actions(0);
     assert_eq!(app.list_binding_for(KeyStroke::parse("F9").unwrap()), None);
     assert!(!app.fresh_physical_approval_key(&InputEvent::Key(KeyStroke::parse("F9").unwrap())));
@@ -359,20 +347,20 @@ fn configured_plugin_manager_return_masks_scoped_actions_and_restores_saved_posi
 }
 
 #[test]
-fn configured_plugin_manager_return_removal_restores_literal_leader_without_escape_alias() {
+fn configured_plugin_manager_return_removal_reveals_the_lists_own_keys() {
+    let open = |app: &mut App| {
+        app.update_plugin_manager(vec![entry(0, "alpha", Phase::Running, Some(1))]);
+        app.execute_command("plugins").unwrap();
+        app.open_plugin_manager_actions(0);
+        let compiled = crate::keymap::configured::compile(
+            &serde_yaml::from_str("control-tables: {plugin-manager-actions: {Any-Esc: null, Any-Ctrl-c: null, Leader: null}}").unwrap(),
+            &app.keymap,
+        );
+        assert!(compiled.errors.is_empty());
+        app.keymap = compiled.keymap;
+    };
     let mut app = App::new(Config::default(), None).unwrap();
-    app.update_plugin_manager(vec![entry(0, "alpha", Phase::Running, Some(1))]);
-    app.execute_command("plugins").unwrap();
-    app.open_plugin_manager_actions(0);
-    let compiled = crate::keymap::configured::compile(
-        &serde_yaml::from_str("ui: {plugin-manager-actions: {cancel: []}}").unwrap(),
-        &app.keymap,
-    );
-    assert!(compiled.errors.is_empty());
-    app.keymap = compiled.keymap;
-    press(&mut app, ' ');
-    assert!(app.plugin_manager_actions_open());
-    assert_eq!(app.list.as_ref().unwrap().filter, " ");
+    open(&mut app);
     assert_eq!(app.plugin_manager_return_keys(), None);
     assert_eq!(app.list_close_keys(), Some("Esc".into()));
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
@@ -380,5 +368,11 @@ fn configured_plugin_manager_return_removal_restores_literal_leader_without_esca
         app.list.is_none(),
         "removing transparent return reveals ordinary list-close"
     );
+    assert!(app.take_plugin_manager_intents().is_empty());
+    // The list's own `Leader` entry is one of those keys.
+    let mut app = App::new(Config::default(), None).unwrap();
+    open(&mut app);
+    press(&mut app, ' ');
+    assert!(app.list.is_none());
     assert!(app.take_plugin_manager_intents().is_empty());
 }

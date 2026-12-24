@@ -121,8 +121,8 @@ impl HelpTopic {
             // it reads the text overview too; the key table below that prose is
             // generated from the scope and carries the extra row.
             //
-            // The session manager is an overlay, and the leader that would
-            // open help closes it first.
+            // The session manager is an overlay, and the list's `Leader`
+            // entry, which would open help, closes it first.
             BindingScope::Help
             | BindingScope::SessionManager
             | BindingScope::Global
@@ -180,7 +180,7 @@ impl HelpTopic {
                 "View alignment commands pan or center media. Zoom and fit commands appear in the key table below.",
                 "Select mode extends a PDF word/line selection or image-region corner with movement keys. Escape returns to Normal and follows the same fit, selection, and preview order.",
                 "In a PDF, {binding:Ctrl-f}, {binding:Ctrl-d} and {binding:PageDown} show the next page and {binding:Ctrl-b}, {binding:Ctrl-u} and {binding:PageUp} the previous one at any zoom. A count before {binding:g g} opens that page; {binding:g g} and {binding:G} open the first and last.",
-                "Yank copies the selected PDF text or image region to the system clipboard. Zooming, panning and selecting with the mouse are listed under Mouse in this view.",
+                "Yank copies the selected PDF text or image region to the system clipboard. Zooming, panning and selecting with the mouse are listed under Mouse in this buffer type.",
             ],
             Self::Text => &[
                 "Runyte is a selection-first modal editor: move to select, then act. Every editing command works on whatever is selected, however many ranges that is.",
@@ -204,14 +204,14 @@ impl HelpTopic {
                 "Edits do not touch the filesystem until you review and confirm the write plan.",
                 "A symlink carries a muted → target hint that is not part of the text. Enter opens what the link points at; renaming and deleting stay with the link.",
                 "An explorer whose directory changed outside Runyte gains [STALE] and keeps its rows, selections, and unsaved edits. {binding:Space r} re-reads the directory and clears it.",
-                "{ui:context-launcher.open-actions} offers what the explorer can be asked to show: dotfiles, file details, and the order rows are listed in. Each is a setting, so a choice is saved and every open explorer follows it. {binding:.} and {binding:?} toggle the first two directly.",
+                "{ui:context-launcher.open-actions} offers what the explorer can be asked to show: dotfiles, file details, and the order rows are listed in. Each is a setting, so a choice is saved and every open explorer follows it. {key:directory-toggle-hidden-files} and {binding:?} toggle the first two directly.",
             ],
             Self::DirectoryTree => &[
-                "The [dir tree] sidebar owns {binding:j}/{binding:k} navigation and {binding:h}/{binding:l} expansion. {binding:Enter} opens a file; with multiple panes, choose its numbered destination. {binding:v} opens in a vertical split and {binding:s} in a horizontal split, choosing which pane to split the same way. Direct keys {binding:1} through {binding:9} open in that pane.",
+                "The [dir tree] sidebar owns {binding:j}/{binding:k} navigation and {literal-key:h}/{literal-key:l} expansion. {binding:Enter} opens a file; with multiple panes, choose its numbered destination. {binding:v} opens in a vertical split and {binding:s} in a horizontal split, choosing which pane to split the same way. Direct keys {binding:1} through {binding:9} open in that pane.",
                 "{binding:n} creates a file or a directory with a trailing /. {binding:r} renames and {binding:m} moves; submitting the name applies the change. {binding:d} asks y/N in the interaction line before trashing. {binding:Tab} toggles the dimmed bottom legend.",
                 "{binding:g w} labels onscreen entries; type a label to select one without opening it. Escape cancels the labels and keeps tree focus.",
                 "{binding:g g} selects the root; {binding:g e} and {binding:G} select the last row. {binding:Ctrl-b}/{binding:Ctrl-f} move a page and {binding:Ctrl-u}/{binding:Ctrl-d} half a page. {binding:H}/{binding:M}/{binding:L} select the top/middle/bottom visible row.",
-                "{binding:.} toggles dotfiles for this tree. {binding:/} searches visible names by regular expression, ignoring case; Enter finds the next match and an empty prompt repeats the search. {binding:Ctrl-n}/{binding:Ctrl-p} repeat forward/backward. Collapsed directories remain unsearched.",
+                "{key:directory-toggle-hidden-files} toggles dotfiles for this tree. {binding:/} searches visible names by regular expression, ignoring case; Enter finds the next match and an empty prompt repeats the search. {binding:Ctrl-n}/{binding:Ctrl-p} repeat forward/backward. Collapsed directories remain unsearched.",
                 "While the tree is focused, :q, :wc, and :close hide it and return focus to the previous pane.",
                 "Pane motions cross the tree boundary. Drag its right border or use :resize while focused. Set editor.directory_tree_width in the config page; the default is 33 columns.",
                 "A click selects a row and focuses the tree. A double-click on a row acts as {binding:Enter}: it toggles a directory or opens a file.",
@@ -335,7 +335,7 @@ const DIFF_OVERVIEW: &[&str] = &[
 /// it.
 const GIT_STASH_OVERVIEW: &[&str] = &[
     "Stashes are listed by stable object identity. Applying keeps the stash; dropping is a separate confirmed action.",
-    "Every stash action is a colon command first, and this view's {ui:context-launcher.open-actions} menu offers the ones that take a row. `:git-stashes` opens or refreshes the list, and `:git-stash-apply` and `:git-stash-drop` act on the stash under the cursor — invoked from any other buffer they are refused, because there is no row to mean.",
+    "Every stash action is a colon command first, and this list's {ui:context-launcher.open-actions} menu offers the ones that take a row. `:git-stashes` opens or refreshes the list, and `:git-stash-apply` and `:git-stash-drop` act on the stash under the cursor — invoked from any other buffer they are refused, because there is no row to mean.",
     "Creating a stash has no key at all: the three commands below are the only way. Each takes a required name, asks for confirmation, and is refused while a file buffer in this repository has unsaved changes. An apply that conflicts keeps the stash. {binding:Space g c} opens its unmerged index stages for supported file resolutions; unsupported cases can use an external Git tool.",
 ];
 
@@ -384,7 +384,7 @@ pub(crate) fn render_document(
     keymap: &Keymap,
     read_only: bool,
 ) -> HelpDocument {
-    render_document_with_descriptions(topic, grammar, scope, keymap, read_only, None, |_| None)
+    render_document_with_descriptions(topic, grammar, scope, keymap, read_only, None, &Static)
 }
 
 /// What a running plugin contributes to help for one of its views.
@@ -417,6 +417,26 @@ impl PluginPage<'_> {
     }
 }
 
+/// What the running editor knows about a binding that the keymap does not.
+pub(crate) trait LiveBindings {
+    /// The label a running plugin gives the command `target` names.
+    fn description(&self, target: crate::keymap::BindingTarget) -> Option<String>;
+    /// Why the plugin command a key table names cannot run now.
+    fn plugin_unavailable(&self, name: crate::command::PluginCommandName) -> Option<String>;
+}
+
+/// The keymap alone, with nothing running.
+pub(crate) struct Static;
+
+impl LiveBindings for Static {
+    fn description(&self, _: crate::keymap::BindingTarget) -> Option<String> {
+        None
+    }
+    fn plugin_unavailable(&self, _: crate::command::PluginCommandName) -> Option<String> {
+        None
+    }
+}
+
 pub(crate) fn render_document_with_descriptions(
     topic: HelpTopic,
     grammar: GrammarKind,
@@ -424,8 +444,18 @@ pub(crate) fn render_document_with_descriptions(
     keymap: &Keymap,
     read_only: bool,
     plugin: Option<&PluginPage<'_>>,
-    description: impl Fn(crate::keymap::BindingTarget) -> Option<String>,
+    live: &dyn LiveBindings,
 ) -> HelpDocument {
+    let description = |target| live.description(target);
+    // A key a table gives a plugin command says why it cannot run now.
+    let marked =
+        |binding: &crate::keymap::Binding, detail: std::borrow::Cow<'static, str>| match binding
+            .plugin_commands()
+            .find_map(|name| live.plugin_unavailable(name))
+        {
+            Some(reason) => std::borrow::Cow::Owned(format!("{detail} (unavailable: {reason})")),
+            None => detail,
+        };
     // Normal and Select bind the same sequences to the same commands, so
     // either answers for both. `normal_and_select_bind_the_same_sequences` in
     // keymap.rs fails if that stops being true, since this would then be
@@ -472,7 +502,7 @@ pub(crate) fn render_document_with_descriptions(
     out.push_str(
         &keymap
             .pointer()
-            .help("Mouse in this view", topic.pointer_actions()),
+            .help("Mouse in this buffer type", topic.pointer_actions()),
     );
     let _ = writeln!(out, "{}", HELP_TRAILER);
 
@@ -494,13 +524,20 @@ pub(crate) fn render_document_with_descriptions(
             "Selection focuses and places a caret; extension keeps its anchor. Copy operates on the current selections. Borders own resizing before pane-content actions. A reviewed terminal accepts editor selection and copying; live SGR mouse reporting remains owned by the terminal child.\n"
         );
     }
-    for action in crate::keymap::pointer_actions::Action::ALL {
-        let _ = writeln!(
-            out,
-            "  {}: {}",
-            action.name(),
-            keymap.pointer().label(action)
-        );
+    // By region, as the pointer tables in the configuration bind them.
+    for region in crate::keymap::pointer_actions::Region::ALL {
+        let _ = writeln!(out, "  pointer.{}", region.name());
+        for action in crate::keymap::pointer_actions::Action::ALL
+            .into_iter()
+            .filter(|action| action.region() == region)
+        {
+            let _ = writeln!(
+                out,
+                "    {}: {}",
+                action.name(),
+                keymap.pointer().label(action)
+            );
+        }
     }
     out.push('\n');
 
@@ -516,12 +553,12 @@ pub(crate) fn render_document_with_descriptions(
     }
 
     // The title already states the fact, so this states the consequence. It
-    // says "this view" rather than "this buffer" because the document is
+    // says "this buffer type" rather than "this buffer" because the document is
     // about the buffer type it names, not about the help buffer showing it.
     if read_only {
         let _ = writeln!(
             out,
-            "Text edits are refused in this view rather than silently ignored,\n\
+            "Text edits are refused in this buffer type rather than silently ignored,\n\
              and keys that could only produce a refusal are left out below.\n"
         );
     }
@@ -584,23 +621,14 @@ pub(crate) fn render_document_with_descriptions(
     let _ = writeln!(out, "Normal and Select\n");
     let scoped = keymap
         .scoped_bindings(mode, scope)
-        .filter(|binding| {
-            keymap.merge_binding_reachable(
-                scope,
-                binding,
-                (scope != BindingScope::GitMergeInput).then_some(keymap.leader()),
-            )
-        })
+        .filter(|binding| keymap.merge_binding_reachable(scope, binding))
         .filter(|binding| binding.admitted_in(scope))
         .collect::<Vec<_>>();
     if scope.is_merge_review() {
         use crate::keymap::ui::{Action, Owner};
         key_cells.push(row(
             &mut out,
-            &keymap.ui().merge_reset_label(
-                scope,
-                (scope != BindingScope::GitMergeInput).then_some(keymap.leader()),
-            ),
+            &keymap.ui().merge_reset_label(scope),
             "Reset the pending review sequence and continue",
         ));
         out.push('\n');
@@ -623,15 +651,19 @@ pub(crate) fn render_document_with_descriptions(
     let actions = keymap.context_actions(scope).collect::<Vec<_>>();
     if !scoped.is_empty() || !actions.is_empty() {
         let _ = writeln!(out, "Buffer keys");
-        let _ = writeln!(out, "  Only this view answers to these.\n");
+        let _ = writeln!(out, "  Only this buffer type answers to these.\n");
         for binding in &scoped {
             let label = (!binding.configured_actions && binding.is_plain_action())
                 .then(|| description(binding.target))
                 .flatten();
-            let detail = platform_description(
-                binding.target,
-                label.as_deref().unwrap_or(&binding.description),
+            let detail = conditional(
+                binding,
+                platform_description(
+                    binding.target,
+                    label.as_deref().unwrap_or(&binding.description),
+                ),
             );
+            let detail = marked(binding, detail.into_owned().into());
             // A plugin wrote this description, and Runyte validates it for
             // length and control characters, not for braces.
             let plugin = matches!(binding.target, BindingTarget::Plugin(_))
@@ -671,6 +703,9 @@ pub(crate) fn render_document_with_descriptions(
     // opens the hint popup and teaches the rest of itself; a leaf runs
     // immediately and so is the only kind of key nothing can advertise.
     let entries = keymap.entry_points(mode, scope);
+    // What this view reads, computed once for every key the tables below ask
+    // about rather than once a key.
+    let in_view = keymap.bindings_for_scope(mode, scope).collect::<Vec<_>>();
     // A prefix is worth pressing only when something under it works here;
     // a key is listed only when this view answers to it. Both read the rule
     // dispatch refuses by, so nothing listed is refused when pressed.
@@ -678,7 +713,7 @@ pub(crate) fn render_document_with_descriptions(
         .iter()
         .filter(|entry| entry.prefix && !entry.scoped)
         .filter(|entry| {
-            keymap.bindings_for_scope(mode, scope).any(|binding| {
+            in_view.iter().any(|binding| {
                 binding.sequence.len() > 1
                     && binding.sequence.as_slice()[0] == entry.key
                     && binding.admitted_in(scope)
@@ -693,7 +728,11 @@ pub(crate) fn render_document_with_descriptions(
         );
         for entry in prefixes {
             let label = entry.key.label();
-            let cell = row(&mut out, &format!("{label} …"), entry.description);
+            // A menu title can be a person's own text, which may hold braces.
+            let title = crate::key_spelling::escape_markers(entry.description);
+            let cell = row(&mut out, &format!("{label} …"), &title);
+            let end = out.chars().count() - 1;
+            authored.push(end - title.chars().count()..end);
             // The ellipsis says the key opens onto more; it is not part of
             // what anyone presses, so it stays outside the marked range.
             key_cells.push(cell.start..cell.start + label.chars().count());
@@ -704,7 +743,7 @@ pub(crate) fn render_document_with_descriptions(
     let direct = entries
         .iter()
         .filter(|entry| !entry.prefix && !entry.scoped)
-        .filter(|entry| !read_only || !hides_a_refusal(entry.key, mode, scope, keymap))
+        .filter(|entry| !read_only || !refuses(entry.key, in_view.iter().copied()))
         .filter(
             |entry| match keymap.lookup_in(mode, scope, &KeySequence::from(entry.key)) {
                 Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => {
@@ -737,12 +776,19 @@ pub(crate) fn render_document_with_descriptions(
                 let (detail, configured) =
                     match keymap.lookup_in(mode, scope, &KeySequence::from(entry.key)) {
                         Lookup::Exact(binding) | Lookup::ExactAndPrefix { exact: binding, .. } => (
-                            platform_description(binding.target, entry.description),
+                            marked(
+                                binding,
+                                platform_description(binding.target, entry.description)
+                                    .into_owned()
+                                    .into(),
+                            ),
                             matches!(binding.target, BindingTarget::Plugin(_))
                                 || binding.configured_actions
                                 || !binding.is_plain_action(),
                         ),
-                        _ => (std::borrow::Cow::Borrowed(entry.description), false),
+                        // No binding to tell whose text this is: treat it as
+                        // a person's.
+                        _ => (std::borrow::Cow::Borrowed(entry.description), true),
                     };
                 let detail = if configured {
                     std::borrow::Cow::Owned(crate::key_spelling::escape_markers(&detail))
@@ -765,19 +811,16 @@ pub(crate) fn render_document_with_descriptions(
     if read_only && topic != HelpTopic::Terminal {
         let _ = writeln!(
             out,
-            "Insert and Replace\n  Unavailable in this read-only view.\n"
+            "Insert and Replace\n  Unavailable in this read-only buffer type.\n"
         );
     } else {
-        let visible = |binding: &&crate::keymap::Binding| {
-            topic != HelpTopic::Terminal || terminal_insert_admits(binding, keymap)
-        };
+        // A terminal's typing table holds only keys it takes from the
+        // program, so every row is one the editor answers.
         let insert = keymap
             .bindings_for_scope(Mode::Insert, scope)
-            .filter(visible)
             .collect::<Vec<_>>();
         let replace = keymap
             .bindings_for_scope(Mode::Replace, scope)
-            .filter(visible)
             .collect::<Vec<_>>();
         if topic == HelpTopic::Terminal {
             write_mode_bindings(
@@ -790,7 +833,7 @@ pub(crate) fn render_document_with_descriptions(
             );
             let _ = writeln!(
                 out,
-                "  Ordinary keys go to the child program; the Runyte-owned exceptions are described above.\nReplace\n  Unavailable in a terminal view.\n"
+                "  Ordinary keys go to the child program; the Runyte-owned exceptions are described above.\nReplace\n  Unavailable in a terminal.\n"
             );
         } else {
             let same = |left: &&crate::keymap::Binding, right: &&crate::keymap::Binding| {
@@ -841,16 +884,11 @@ pub(crate) fn render_document_with_descriptions(
         }
     }
 
-    // Command input is owned by the prompt rather than Keymap dispatch. It
-    // has no registry bindings to tabulate, and this heading makes that
-    // boundary explicit instead of silently omitting the mode.
-    let _ = writeln!(
-        out,
-        "Command\n  The command prompt handles text input directly. Type to edit; Enter first accepts a pending command or path completion, otherwise submits a nonempty command. Escape or Ctrl-c cancels. Tab completes; Up/Down or Shift-Tab choose suggestions, and Home/End jump to the first/last suggestion. Left/Right or Ctrl-b/f move the caret; Ctrl-a/e move to its ends and Alt-b/f move by word. Backspace or Ctrl-h deletes backward, Ctrl-d deletes forward, Ctrl-w deletes the previous word, and Ctrl-u/k deletes to the start/end. Ctrl-s saves the active file.\n"
-    );
+    // The command prompt reads its keys from the control tables
+    // `command-prompt` and `prompt`, as they are in effect.
+    write_command_prompt_keys(&mut out, keymap);
 
-    let (resolved, offset_map) = crate::key_spelling::resolve_with_map(&out, keymap)
-        .expect("help key markers must resolve against every built-in keymap");
+    let (resolved, offset_map) = crate::key_spelling::resolve_leniently(&out, keymap);
     let mut document = HelpDocumentWriter::new();
     document.write_prose(&resolved.text);
     for range in resolved.substitutions {
@@ -1013,6 +1051,17 @@ pub(crate) fn render_document_with_descriptions(
     document.finish()
 }
 
+/// A row's description with the condition its entry holds under, if any.
+fn conditional<'a>(
+    binding: &crate::keymap::Binding,
+    detail: std::borrow::Cow<'a, str>,
+) -> std::borrow::Cow<'a, str> {
+    match binding.when {
+        Some(when) => std::borrow::Cow::Owned(format!("{detail} (when {})", when.name())),
+        None => detail,
+    }
+}
+
 fn platform_description(target: BindingTarget, description: &str) -> std::borrow::Cow<'_, str> {
     match target.id().platform_unavailable() {
         Some(reason) => std::borrow::Cow::Owned(format!("{description} (unavailable: {reason})")),
@@ -1055,31 +1104,31 @@ impl KeyShape {
 }
 
 /// Whether a single-key binding would only ever report a read-only refusal.
+#[cfg(test)]
 fn hides_a_refusal(
     key: crate::keymap::Key,
     mode: Mode,
     scope: BindingScope,
     keymap: &Keymap,
 ) -> bool {
-    keymap
-        .bindings_for_scope(mode, scope)
+    refuses(key, keymap.bindings_for_scope(mode, scope))
+}
+
+/// Whether `key` alone, among the `bindings` a view reads, runs only what a
+/// read-only view refuses.
+fn refuses<'a>(
+    key: crate::keymap::Key,
+    bindings: impl IntoIterator<Item = &'a crate::keymap::Binding>,
+) -> bool {
+    bindings
+        .into_iter()
         .filter(|binding| binding.sequence.as_slice() == [key])
         .any(|binding| match binding.target {
             crate::keymap::BindingTarget::Editor(command) => command.is_mutating(),
             crate::keymap::BindingTarget::Colon(_) => false,
-            crate::keymap::BindingTarget::Plugin(_) => true,
+            crate::keymap::BindingTarget::Plugin(_)
+            | crate::keymap::BindingTarget::PluginName(_) => true,
         })
-}
-
-/// First keys allowed past `App::handle_key_stroke`'s Terminal Insert gate.
-/// Its pane-key and persistent-session paths are conditional at runtime; help
-/// includes them because the same registry entry is usable when enabled.
-fn terminal_insert_admits(binding: &crate::keymap::Binding, keymap: &Keymap) -> bool {
-    let Some(&first) = binding.sequence.as_slice().first() else {
-        return false;
-    };
-    keymap.terminal_input_route(first, true, keymap.fast_pane_keys())
-        == crate::keymap::terminal_input::Route::EditorGrammar
 }
 
 fn help_key_label(key: Key) -> String {
@@ -1115,11 +1164,14 @@ fn write_mode_bindings(
         let configured = (!binding.configured_actions && binding.is_plain_action())
             .then(|| description(binding.target))
             .flatten();
-        let detail = platform_description(
-            binding.target,
-            configured
-                .as_deref()
-                .unwrap_or(binding.description.as_ref()),
+        let detail = conditional(
+            binding,
+            platform_description(
+                binding.target,
+                configured
+                    .as_deref()
+                    .unwrap_or(binding.description.as_ref()),
+            ),
         );
         let plugin = matches!(binding.target, BindingTarget::Plugin(_))
             || binding.configured_actions
@@ -1193,7 +1245,7 @@ const GIT_MERGE_REVIEW_OVERVIEW: &[&str] = &[
 const GIT_BRANCHES_OVERVIEW: &[&str] = &[
     "`{ui:context-launcher.open-actions} m` reviews merging this local or cached remote branch into the current branch. Cancel is selected initially; approval only applies the merge, and creating a merge commit requires a separate reviewed Continue and explicit message save. No remote access occurs.",
     "`{ui:context-launcher.open-actions} d` compares the current committed tip with this local or cached remote branch. The comparison opens a file list with patch and split diff actions.",
-    "The Local section comes first and marks the current branch with an asterisk. A `[worktree: /local/path]` note identifies every registered checkout. The Remote section lists locally cached remote-tracking refs; opening or refreshing this view does not fetch.",
+    "The Local section comes first and marks the current branch with an asterisk. A `[worktree: /local/path]` note identifies every registered checkout. The Remote section lists locally cached remote-tracking refs; opening or refreshing this list does not fetch.",
     "A local branch that tracks a remote one carries its drift in brackets: `[↑2 ↓1]` is two commits it has that the upstream does not and one the upstream has that it does not, `[=]` is in step, and `[gone]` is an upstream that no longer exists. Each remote row names every local branch configured to track it, or says `[not tracked locally]`.",
     "Enter on a local row checks it out. On a remote row it checks out the one local branch tracking it, asks when several do, or creates a same-named local tracking branch when none does. A conflicting local name is presented for editing rather than silently reused.",
     "Checking out a branch is refused while the working tree, index, or an open file buffer has uncommitted changes. When any terminal session is still running, type the exact target branch name to acknowledge that its job will keep using the working directory while Git replaces files.",
@@ -1219,13 +1271,58 @@ const GIT_WORKTREES_OVERVIEW: &[&str] = &[
 
 const GIT_LOG_OVERVIEW: &[&str] = &[
     "The log loads up to 10,000 commits per page in topological order. Rows keep their full commit object identity even though the display uses an abbreviation.",
-    "Enter opens the selected commit's bounded metadata and patch. `Ctrl-n` and `Ctrl-p` load the next and previous object-cursor pages; {binding:Space g r} reconciles the view without taking the replace-character key.",
+    "Enter opens the selected commit's bounded metadata and patch. `Ctrl-n` and `Ctrl-p` load the next and previous object-cursor pages; {binding:Space g r} reconciles the log without taking the replace-character key.",
 ];
 
 const GIT_BLAME_OVERVIEW: &[&str] = &[
     "Blame was computed from the live buffer text, so unsaved lines are shown as uncommitted instead of being attributed to older disk content.",
     "Enter opens the commit on a committed row. Uncommitted rows deliberately have no historical target.",
 ];
+
+/// The command prompt's keys, from its control table in effect.
+fn write_command_prompt_keys(out: &mut String, keymap: &Keymap) {
+    use crate::keymap::ui::{Action, Owner};
+    const ROWS: &[(Action, &str)] = &[
+        (
+            Action::Accept,
+            "Accept a pending completion, otherwise run the command",
+        ),
+        (Action::Cancel, "Cancel"),
+        (Action::Complete, "Complete"),
+        (Action::Next, "Next suggestion"),
+        (Action::Previous, "Previous suggestion"),
+        (Action::First, "First suggestion"),
+        (Action::Last, "Last suggestion"),
+        (Action::MoveLeft, "Move the caret left"),
+        (Action::MoveRight, "Move the caret right"),
+        (Action::MoveStart, "Move the caret to the start"),
+        (Action::MoveEnd, "Move the caret to the end"),
+        (Action::WordLeft, "Move the caret a word left"),
+        (Action::WordRight, "Move the caret a word right"),
+        (
+            Action::Backspace,
+            "Delete backward and start completing again",
+        ),
+        (Action::DeleteBackward, "Delete backward"),
+        (Action::DeleteForward, "Delete forward"),
+        (Action::DeleteWordBackward, "Delete the previous word"),
+        (Action::DeleteToStart, "Delete to the start"),
+        (Action::DeleteToEnd, "Delete to the end"),
+        (Action::Save, "Save the active file"),
+    ];
+    let _ = writeln!(
+        out,
+        "Command\n  Type to edit the command. The keys of the command prompt, from the control tables command-prompt and prompt:"
+    );
+    let ui = keymap.ui();
+    for (action, what) in ROWS {
+        let keys = ui.label(Owner::CommandPrompt, *action);
+        if keys != "unbound" {
+            let _ = writeln!(out, "  {keys:<24} {what}");
+        }
+    }
+    out.push('\n');
+}
 
 #[cfg(test)]
 mod tests {
@@ -1234,8 +1331,8 @@ mod tests {
 
     #[test]
     fn context_launcher_help_uses_effective_keys_in_prose_and_tables() {
-        for aliases in ["[F8]", "[]"] {
-            let source = format!("ui: {{context-launcher: {{open-actions: {aliases}}}}}");
+        for aliases in [", F8: open-actions", ""] {
+            let source = format!("control-tables: {{context-launcher: {{Tab: null{aliases}}}}}");
             let result = crate::keymap::configured::compile(
                 &serde_yaml::from_str(&source).unwrap(),
                 default_keymap(),
@@ -1248,7 +1345,7 @@ mod tests {
                 &result.keymap,
                 true,
             );
-            let label = if aliases == "[]" { "unbound" } else { "F8" };
+            let label = if aliases.is_empty() { "unbound" } else { "F8" };
             assert!(
                 document
                     .text()
@@ -1263,8 +1360,10 @@ mod tests {
     #[test]
     fn direct_configured_action_descriptions_remain_literal_prose() {
         let argument = "echo {key:nope} {binding:Space e} `literal`";
-        let source = format!("bind: {{normal: {{F12: {{action: pipe, arg: '{argument}'}}}}}}");
-        let compiled = crate::keymap::configured::compile(
+        let source = format!(
+            "key-tables: {{text-normal: {{bind: {{F12: {{action: pipe, arg: '{argument}'}}}}}}}}"
+        );
+        let compiled = crate::keymap::configured::compile_configuration(
             &serde_yaml::from_str(&source).unwrap(),
             default_keymap(),
         );
@@ -1297,6 +1396,35 @@ mod tests {
                 crate::key_spelling::assert_authored_template(template);
             }
         }
+    }
+
+    /// A `binding` marker for h, l or . follows the text binding, which the
+    /// Vim preset replaces; the tree's own keys stay, and the listing's.
+    #[test]
+    fn directory_help_names_its_own_keys_under_the_vim_preset() {
+        let compiled = crate::keymap::configured::compile_configuration(
+            &serde_yaml::from_str("keys: {preset: vim}").unwrap(),
+            default_keymap(),
+        );
+        assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
+        let text = render(
+            HelpTopic::DirectoryTree,
+            GrammarKind::Runyte,
+            BindingScope::DirectoryTree,
+            &compiled.keymap,
+            false,
+        );
+        assert!(text.contains("j/k navigation and h/l expansion"), "{text}");
+        assert!(text.contains(". toggles dotfiles"), "{text}");
+        let text = render(
+            HelpTopic::Explorer,
+            GrammarKind::Runyte,
+            BindingScope::Directory,
+            &compiled.keymap,
+            false,
+        );
+        assert!(text.contains(". and "), "{text}");
+        assert!(!text.contains("repeat-last-change]"), "{text}");
     }
 
     /// The buffer type picks the topic. Nothing else does, and in particular
@@ -1362,20 +1490,17 @@ mod tests {
             for mode in [Mode::Normal, Mode::Select, Mode::Insert, Mode::Replace] {
                 for binding in keymap.bindings_for_scope(mode, scope) {
                     if mode == Mode::Replace && scope == BindingScope::Terminal {
-                        assert!(insert_and_replace.contains("Unavailable in a terminal view"));
+                        assert!(insert_and_replace.contains("Unavailable in a terminal"));
                         continue;
                     }
                     if matches!(mode, Mode::Insert | Mode::Replace)
                         && read_only
                         && scope != BindingScope::Terminal
                     {
-                        assert!(insert_and_replace.contains("Unavailable in this read-only view"));
-                        continue;
-                    }
-                    if matches!(mode, Mode::Insert | Mode::Replace)
-                        && scope == BindingScope::Terminal
-                        && !terminal_insert_admits(binding, keymap)
-                    {
+                        assert!(
+                            insert_and_replace
+                                .contains("Unavailable in this read-only buffer type")
+                        );
                         continue;
                     }
                     if matches!(mode, Mode::Normal | Mode::Select)
@@ -1539,8 +1664,11 @@ mod tests {
 
     #[test]
     fn configured_insert_bindings_and_live_indent_descriptions_reach_help() {
-        let section: serde_yaml::Value = serde_yaml::from_str("rebind:\n  Ctrl-x: F12\n").unwrap();
-        let compiled = crate::keymap::configured::compile(&section, default_keymap());
+        let config: crate::config::Config = serde_yaml::from_str(
+            "key-tables: {text-typing: {bind: {Ctrl-x: null, F12: trigger-completion}}}\n",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(&config, default_keymap());
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);
         let document = render(
             HelpTopic::Text,
@@ -1627,8 +1755,8 @@ mod tests {
 
     #[test]
     fn terminal_insert_help_follows_effective_first_key_admission() {
-        // These direct registry edits exercise dispatchable maps even though
-        // keys.rebind currently only accepts Space/Ctrl-w namespace sources.
+        // These direct registry edits exercise dispatchable maps that no
+        // configuration writes.
         let cases = [
             (false, "Shift-Left", "F12 p", "F12 p "),
             (true, "Ctrl-h", "F12", "Ctrl-j "),
@@ -1749,7 +1877,7 @@ mod tests {
         );
 
         assert!(rendered.starts_with("Help · RUNYTE · GIT STATUS · Read-only"));
-        assert!(rendered.contains("Text edits are refused in this view"));
+        assert!(rendered.contains("Text edits are refused in this buffer type"));
 
         for section in ["Buffer keys", "Where to start", "Direct keys"] {
             assert!(rendered.contains(section), "{section} missing");
@@ -1893,12 +2021,13 @@ mod tests {
             true,
         );
         assert!(
-            rendered.contains("  Only this view answers to these.\n\n  Tab opens the action menu.")
+            rendered.contains(
+                "  Only this buffer type answers to these.\n\n  Tab opens the action menu."
+            )
         );
-        assert!(
-            !rendered
-                .contains("  Only this view answers to these.\n\n\n  Tab opens the action menu.")
-        );
+        assert!(!rendered.contains(
+            "  Only this buffer type answers to these.\n\n\n  Tab opens the action menu."
+        ));
     }
 
     /// An editable buffer keeps the keys a read-only one drops.
@@ -2080,7 +2209,7 @@ mod tests {
             default_keymap(),
             true,
             Some(page),
-            |_| None,
+            &Static,
         )
     }
 

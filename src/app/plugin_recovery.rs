@@ -27,6 +27,26 @@ pub(crate) struct ProviderReload {
     pub(super) selected: usize,
 }
 
+impl ProviderReload {
+    /// The request this surface decides: its job, document, revision,
+    /// remote identity and generation, and the context it was captured in.
+    /// Not its selection, which its steps change, nor the context's
+    /// foreground generation or action, which every key renews.
+    pub(super) fn identity(&self) -> String {
+        let intent = &self.intent;
+        format!(
+            "{} {} {} {:?} {} {} {}",
+            self.job,
+            intent.buffer,
+            intent.expected_revision,
+            intent.identity,
+            intent.generation,
+            intent.epoch,
+            super::control_input::captured_identity(&intent.context)
+        )
+    }
+}
+
 pub(crate) struct ProviderReloadDecision {
     pub job: String,
     pub choice: Option<ProviderReloadChoice>,
@@ -57,11 +77,7 @@ impl App {
         } else {
             format!("Remote reload failed: {message}")
         };
-        if self.update_action_feedback(action, &detail)
-            && let Some(feedback) = self.action_feedback.as_mut()
-        {
-            feedback.is_error = !success;
-        }
+        self.replace_action_feedback(action, &detail, !success);
         // Terminal outcomes also change status when their initiating action has
         // already left the echo slot. They still need a visible frame.
         self.plugins.presentation_dirty = true;
@@ -168,6 +184,7 @@ impl App {
                 && crate::plugin::provider::safe_text(&label, 160),
             "Invalid remote reload label"
         );
+        self.note_control_opened();
         self.plugins.provider_reload = Some(ProviderReload {
             job,
             intent,
@@ -177,6 +194,12 @@ impl App {
         self.provider_reload_presentation_changed();
         self.status("Choose how to adopt the remote text");
         Ok(())
+    }
+
+    pub(super) fn continue_provider_reload_context(&mut self, generation: u64) {
+        if let Some(surface) = self.plugins.provider_reload.as_mut() {
+            surface.intent.context.foreground = generation;
+        }
     }
 
     fn provider_reload_presentation_changed(&mut self) {
@@ -233,26 +256,36 @@ impl App {
     }
 
     pub(super) fn handle_provider_reload_input(&mut self, input: InputEvent) {
+        let action = match input {
+            InputEvent::Key(key) => {
+                self.control_lookup(crate::keymap::ui::Owner::ProviderReload, key)
+            }
+            _ => None,
+        };
+        self.provider_reload_step(action);
+    }
+
+    /// Runs one action of the reload surface; any input it reads, an action
+    /// or not, continues its captured context.
+    pub(super) fn provider_reload_step(&mut self, action: Option<crate::keymap::ui::Action>) {
+        use crate::keymap::ui::Action;
         let Some(mut surface) = self.plugins.provider_reload.take() else {
             return;
         };
         let previous_selection = surface.selected;
         let mut finish = None;
-        if let InputEvent::Key(key) = input {
-            use crate::keymap::ui::{Action, Owner};
-            match self.keymap.ui().lookup(Owner::ProviderReload, key) {
-                Some(Action::Cancel) => finish = Some(None),
-                Some(Action::Accept) => {
-                    finish = Some(match surface.selected {
-                        0 => Some(ProviderReloadChoice::ReloadRemote),
-                        1 => Some(ProviderReloadChoice::KeepLocal),
-                        _ => None,
-                    })
-                }
-                Some(Action::Next) => surface.selected = (surface.selected + 1) % 3,
-                Some(Action::Previous) => surface.selected = (surface.selected + 2) % 3,
-                _ => {}
+        match action {
+            Some(Action::Cancel) => finish = Some(None),
+            Some(Action::Accept) => {
+                finish = Some(match surface.selected {
+                    0 => Some(ProviderReloadChoice::ReloadRemote),
+                    1 => Some(ProviderReloadChoice::KeepLocal),
+                    _ => None,
+                })
             }
+            Some(Action::Next) => surface.selected = (surface.selected + 1) % 3,
+            Some(Action::Previous) => surface.selected = (surface.selected + 2) % 3,
+            _ => {}
         }
         surface.intent.context.foreground = self.plugins.foreground_generation;
         let changed = finish.is_some() || surface.selected != previous_selection;

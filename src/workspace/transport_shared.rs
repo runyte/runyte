@@ -242,6 +242,8 @@ impl ResponseSender {
             .is_some_and(|visual| visual.sequence != self.delivered_visual.load(Ordering::Acquire))
     }
 
+    // A refused response returns to its caller whole, as the channel's own does.
+    #[allow(clippy::result_large_err)]
     pub fn try_send(
         &self,
         response: HostResponse,
@@ -725,6 +727,10 @@ async fn retain_refused_peer<R: AsyncRead + Unpin>(reader: &mut MessageReader<R>
 /// connection reported from the only side still holding it, so it must not be
 /// recorded as a transport failure; a truncated frame or a stalled write
 /// still is, because those name a peer that is present and wrong.
+///
+/// Darwin can also answer a write that races the peer's close with
+/// `ENOTCONN` rather than `EPIPE`. The connection was accepted, so the only
+/// way it stops being connected is that the other end left.
 fn peer_hung_up(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause.downcast_ref::<std::io::Error>().is_some_and(|error| {
@@ -733,6 +739,7 @@ fn peer_hung_up(error: &anyhow::Error) -> bool {
                 std::io::ErrorKind::BrokenPipe
                     | std::io::ErrorKind::ConnectionReset
                     | std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::NotConnected
             )
         })
     })
@@ -745,7 +752,7 @@ pub(super) fn request_allowed_for_role(request: &ClientRequest, role: ClientRole
             role == ClientRole::Interactive
         }
         ClientRequest::MediaNavigate { .. }
-        | ClientRequest::MediaBack { .. }
+        | ClientRequest::MediaView { .. }
         | ClientRequest::DismissDocumentPreview { .. }
         | ClientRequest::MediaPages { .. }
         | ClientRequest::Input { .. }
@@ -997,6 +1004,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_peer_that_left_is_a_hang_up_and_a_broken_frame_is_not() {
+        for kind in [
+            std::io::ErrorKind::BrokenPipe,
+            std::io::ErrorKind::ConnectionReset,
+            std::io::ErrorKind::ConnectionAborted,
+            std::io::ErrorKind::NotConnected,
+        ] {
+            let error = anyhow::Error::new(std::io::Error::from(kind)).context("write response");
+            assert!(peer_hung_up(&error), "{kind:?}");
+        }
+        #[cfg(unix)]
+        assert!(peer_hung_up(&anyhow::Error::new(
+            std::io::Error::from_raw_os_error(libc::ENOTCONN)
+        )));
+        for kind in [
+            std::io::ErrorKind::InvalidData,
+            std::io::ErrorKind::UnexpectedEof,
+            std::io::ErrorKind::TimedOut,
+        ] {
+            let error = anyhow::Error::new(std::io::Error::from(kind));
+            assert!(!peer_hung_up(&error), "{kind:?}");
+        }
+    }
+
+    #[test]
     fn input_barrier_is_bounded_and_only_available_to_interactive_clients() {
         let request = ClientRequest::InputBarrier { serial: u64::MAX };
         let bytes = serde_json::to_vec(&request).unwrap();
@@ -1011,6 +1043,25 @@ mod tests {
         let bytes = serde_json::to_vec(&ClientRequest::CancelPointer).unwrap();
         let decoded: ClientRequest = serde_json::from_slice(&bytes).unwrap();
         assert!(matches!(decoded, ClientRequest::CancelPointer));
+        assert!(decoded.validate().is_ok());
+        assert!(request_allowed_for_role(&decoded, ClientRole::Interactive));
+        assert!(!request_allowed_for_role(&decoded, ClientRole::Control));
+    }
+
+    #[test]
+    fn a_media_view_report_is_an_interactive_client_request() {
+        let request = ClientRequest::MediaView {
+            pane: 2,
+            path: crate::protocol::encode_path(std::path::Path::new("/pages.pdf")),
+            page: 3,
+            revision: u64::MAX,
+            zoom: 1.5625,
+            actual_zoom: None,
+            selected: true,
+        };
+        let bytes = serde_json::to_vec(&request).unwrap();
+        let decoded: ClientRequest = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(decoded, request);
         assert!(decoded.validate().is_ok());
         assert!(request_allowed_for_role(&decoded, ClientRole::Interactive));
         assert!(!request_allowed_for_role(&decoded, ClientRole::Control));

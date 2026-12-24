@@ -1,13 +1,16 @@
-## Bindable action reference
+## Action reference
 
-Every action name `keys.bind` accepts, the modes it may be bound in, and the
-optional step fields it takes. How to write bindings with these names is in
-[Custom key bindings](custom-key-bindings.md); `:help key-actions` shows the
-same tables inside the editor.
+<a id="bindable-action-reference"></a>
+This is the list of every action you can bind to a key: its name, the modes
+it can be bound in, and the options a step can give it. Use it together with
+[Custom key bindings](custom-key-bindings.md), which explains how to write
+bindings. Inside the editor, `:help key-actions` shows the same tables, and
+`Space h a` lets you search them.
 
-The four field columns say what each step field accepts for that action. A
-step that sets a field the action does not accept is rejected when the
-configuration loads:
+The four option columns say what each [step
+option](key-binding-advanced.md#options-for-one-step)
+does for that action. Setting an option an action doesn't take is an error
+when the configuration loads:
 
 | Column | Field | Values in the table |
 | --- | --- | --- |
@@ -16,18 +19,24 @@ configuration loads:
 | `extend` | `extend: true` or `false` | `yes` is a motion that can extend from the anchor or move a caret for this step; `—` cannot. |
 | `arg` | `{action: name, arg: text}` | What the argument supplies: one or two operand characters, a search pattern, literal text, a delimiter, a path, a mode name, or palette text. `—` takes no argument. |
 
-The `extend` column describes ordinary text buffers. Bindings under
-`directory-tree` and `session-manager` reject `extend`, and `media` accepts it
+The `extend` column describes ordinary text buffers. In a directory tree and
+the session manager, a binding can't use `extend`. In an image, it can use it
 only for the arrow motions (`move-left`, `move-right`, `move-up`, `move-down`,
 `media-move-up` and `media-move-down`).
 
-`keep-count` and `keep-register` apply only to `mode-enter`. See
-[Per-step count, register and extension](custom-key-bindings.md#per-step-count-register-and-extension)
+`keep-count` applies only to `mode-enter` and `register-select`,
+`keep-register` only to `mode-enter`, and `continue-on-failure` to any action.
+See
+[Step options](key-binding-reference.md#step-options)
 for how a step consumes or reuses the pending prefix, and the
 [Action contracts](#action-contracts) table below for each action's effects,
 operands and buffer-type differences.
 
-Regenerate the block below with `cargo run --example action_reference`.
+Some actions need more than a table row, such as the ones that work on a
+rectangle of text. [More about some actions](#more-about-some-actions), at the
+end of this chapter, explains them.
+
+<!-- Regenerate the block below with `cargo run --example action_reference`. -->
 
 <a id="mode-and-page-actions"></a>
 <a id="insert-and-replace-mode-actions"></a>
@@ -40,9 +49,13 @@ Regenerate the block below with `cargo run --example action_reference`.
 <a id="clipboard-register-and-macro-actions"></a>
 <!-- action-reference:start -->
 
-Use these names in `keys.bind`. Modes are independent. Position is `any` when another
+Use these names under `bind` in a table.
+The Modes column lists the modes an action can be bound in. A key bound
+in a mode also works in the modes that inherit it, such as Select from Normal in
+the Runyte preset. Position is `any` when another
 action may follow, `last` when none may, and last unless `arg` when an `arg` supplying the prompt input lifts that limit. Counts go to the first accepting step in every binding. If none accepts a count,
-the count is dropped silently and the binding runs. Plugin bindings use `plugins[].bindings`.
+the count is dropped silently and the binding runs. A plugin command is bound by its full name
+without the colon, such as `plugin.case.uppercase`, in Normal and Select; it is last.
 
 ### Application actions
 
@@ -55,6 +68,24 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `insert-counted` | normal, select | address or extent | — | — | required insert position | any | Insert text with a repetition count |
+| `block-cut` | normal, select | — | yes | — | — | any | Cut the visual block |
+| `block-change` | normal, select | — | yes | — | — | any | Change the visual block |
+| `block-yank` | normal, select | — | yes | — | — | any | Yank the visual block |
+| `block-put` | normal, select | address or extent | yes | — | — | any | Replace the visual block with a register |
+| `block-replace` | normal, select | — | — | — | one character | any | Replace every cell of the visual block |
+| `block-insert` | normal, select | — | — | — | — | any | Insert before the visual block on every row |
+| `block-append` | normal, select | — | — | — | — | any | Append after the visual block on every row |
+| `block-lowercase` | normal, select | — | — | — | — | any | Lowercase the visual block |
+| `block-uppercase` | normal, select | — | — | — | — | any | Uppercase the visual block |
+| `block-toggle-case` | normal, select | — | — | — | — | any | Switch case of the visual block |
+| `block-indent` | normal, select | address or extent | — | — | — | any | Shift text right from the block's left edge |
+| `block-unindent` | normal, select | address or extent | — | — | — | any | Shift text left from the block's left edge |
+| `number-increment` | normal, select | address or extent | — | — | — | any | Add the count to the number at the cursor |
+| `number-decrement` | normal, select | address or extent | — | — | — | any | Subtract the count from the cursor's number |
+| `number-increment-progressive` | normal, select | address or extent | — | — | — | any | Add rising multiples of the count to numbers |
+| `number-decrement-progressive` | normal, select | address or extent | — | — | — | any | Subtract rising multiples of the count |
+| `insert-at-last-insert` | normal, select | — | — | — | — | any | Insert where Insert last ended |
 | `append-after` | normal, select | — | — | — | — | any | Insert after the selection |
 | `insert-line-start` | normal, select | — | — | — | — | any | Insert at line start |
 | `insert-line-end` | normal, select | — | — | — | — | any | Insert at line end |
@@ -64,28 +95,39 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `surround-add` | normal, select | — | — | — | one character | any | Surround selections with a pair |
 | `surround-replace` | normal, select | — | — | — | two characters | any | Replace the surrounding pair |
 | `surround-delete` | normal, select | — | — | — | one character | any | Delete the surrounding pair |
+| `lowercase` | normal, select | — | — | — | — | any | Lowercase the selection |
+| `uppercase` | normal, select | — | — | — | — | any | Uppercase the selection |
 | `toggle-case` | normal, select | — | — | — | — | any | Switch case of the selection |
+| `cut-characters` | normal, select | address or extent | yes | — | — | any | Cut counted characters on this line |
+| `cut-characters-for-change` | normal, select | address or extent | yes | — | — | any | Change counted characters on this line |
+| `toggle-case-characters` | normal, select | address or extent | — | — | — | any | Toggle counted characters and advance |
+| `replace-characters` | normal, select | address or extent | — | — | one character | any | Replace counted characters on this line |
+| `yank-lines` | normal, select | address or extent | yes | — | — | any | Yank counted lines, keeping the caret |
 | `undo` | normal, select | repeats | — | — | — | any | Undo the last change |
 | `redo` | normal, select | repeats | — | — | — | any | Redo the last change |
 | `yank` | normal, select | — | yes | — | — | any | Yank the selection or character |
 | `yank-line` | normal, select | — | yes | — | — | any | Yank the lines the selection touches |
 | `paste-after-or-replace` | normal, select | address or extent | yes | — | — | any | Replace the selection, or paste after the caret |
 | `paste-after` | normal, select | address or extent | yes | — | — | any | Paste after the selection or caret |
-| `replace-with-register` | normal, select | — | yes | — | — | any | Replace the selection or character |
+| `replace-with-register` | normal, select | address or extent | yes | — | — | any | Replace the selection or character |
 | `paste-before` | normal, select | address or extent | yes | — | — | any | Paste before the selection |
-| `indent` | normal, select | — | — | — | — | any | Indent the selected lines |
-| `unindent` | normal, select | — | — | — | — | any | Unindent the selected lines |
+| `paste-before-or-replace` | normal, select | address or extent | yes | — | — | any | Replace the selection, or paste before the caret |
+| `reindent` | normal, select | — | — | — | — | any | Reindent the selected lines |
+| `indent` | normal, select, insert | address or extent | — | — | — | any | Indent the selected lines |
+| `unindent` | normal, select, insert | address or extent | — | — | — | any | Unindent the selected lines |
 | `toggle-comments` | normal, select, insert, replace | — | — | — | — | any | Comment or uncomment the selected lines |
 | `cut-selection` | normal, select | — | yes | — | — | any | Yank, then delete the selection or character |
 | `cut-selection-for-change` | normal, select | — | yes | — | — | any | Yank, then change the selection or character |
+| `cut-selection-or-lines-for-change` | normal, select | — | yes | — | — | any | Yank, then change the selection, or its whole lines |
 | `delete-selection` | normal, select | — | — | — | — | any | Delete the selection or character without yanking |
 | `delete-selection-for-change` | normal, select | — | — | — | — | any | Delete without yanking, preserving the insertion seam and mode |
 | `trim-trailing-whitespace` | normal, select | — | — | — | — | any | Delete trailing whitespace from every selected line |
 | `hard-wrap` | normal, select | — | — | — | — | any | Hard-wrap the selection |
 | `reflow` | normal, select | — | — | — | — | any | Reflow paragraphs in the selection |
 | `insert-text` | normal, select, insert, replace | — | — | — | required text | any | Insert literal text at each caret |
-| `join-selections` | normal, select | — | — | — | delimiter | last unless `arg` | Join the selected lines with a typed delimiter |
+| `join-selections` | normal, select | — | — | — | delimiter | any | Join the selected lines with a typed delimiter |
 | `join-lines` | normal, select | — | — | — | — | any | Join the selected lines, or the line below, with a space |
+| `join-lines-down` | normal, select | address or extent | — | — | — | any | Join the selected lines, or the counted lines, with a space |
 | `format-table` | normal, select | — | — | — | — | any | Align the columns of the selected table |
 | `delete-word-backward` | insert, replace | — | — | — | — | any | Delete the previous word |
 | `delete-word-forward` | insert, replace | — | — | — | — | any | Delete the next word |
@@ -104,29 +146,55 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `fit-selection-for-normal-mode` | normal, select, insert, replace | — | — | — | — | any | Fit selection for Normal mode |
 | `move-left` | normal, select, insert, replace | repeats | — | yes | — | any | Move left |
 | `move-right` | normal, select, insert, replace | repeats | — | yes | — | any | Move right |
+| `move-left-on-line` | normal, select | repeats | — | yes | — | any | Move left within the line |
+| `move-right-on-line` | normal, select | repeats | — | yes | — | any | Move right within the line |
 | `move-up` | normal, select, insert, replace | repeats | — | yes | — | any | Move up |
 | `move-down` | normal, select, insert, replace | repeats | — | yes | — | any | Move down |
 | `move-line-start` | normal, select, insert, replace | — | — | yes | — | any | Move to line start |
 | `move-line-end` | normal, select, insert, replace | — | — | yes | — | any | Move to line end |
+| `move-line-end-down` | normal, select | address or extent | — | yes | — | any | Move to line end, or with a count to the end of a line below |
 | `move-first-non-whitespace` | normal, select | — | — | yes | — | any | Move to first non-whitespace character |
+| `move-first-non-blank` | normal, select | — | — | yes | — | any | As move-first-non-whitespace, but on a line of only blanks move to the last one |
+| `move-first-non-blank-down` | normal, select | address or extent | — | yes | — | any | Move as move-first-non-blank, or with a count in a line below |
+| `goto-counted-line` | normal, select | address or extent | — | yes | — | any | Go to the line the count names, in the same column, with one cursor |
+| `extend-by-count` | normal, select | address or extent | — | — | — | any | Extend each selection by one less than the count: characters, or lines in a linewise mode |
+| `move-to-pasted-text` | normal, select | — | — | — | — | any | Move to the text the last paste put in |
+| `move-to-undone-change` | normal, select | — | — | — | — | any | Right after undo or redo, move to where the change began |
 | `move-file-start` | normal, select | address or extent | — | yes | — | any | Move to file start |
 | `move-file-end` | normal, select | address or extent | — | yes | — | any | Move to file end |
+| `move-last-line` | normal, select | address or extent | — | yes | — | any | Move to the last document line |
 | `move-word-forward` | normal, select | repeats | — | yes | — | any | Move to next word start |
 | `move-word-backward` | normal, select | repeats | — | yes | — | any | Move to previous word start |
 | `move-word-end` | normal, select | repeats | — | yes | — | any | Move to next word end |
 | `move-long-word-forward` | normal, select | repeats | — | yes | — | any | Move to next WORD start |
 | `move-long-word-backward` | normal, select | repeats | — | yes | — | any | Move to previous WORD start |
 | `move-long-word-end` | normal, select | repeats | — | yes | — | any | Move to next WORD end |
+| `move-word-or-empty-row-forward` | normal, select | repeats | — | yes | — | any | Move to the next word start or empty row |
+| `move-word-or-empty-row-backward` | normal, select | repeats | — | yes | — | any | Move to the previous word start or empty row |
+| `move-long-word-or-empty-row-forward` | normal, select | repeats | — | yes | — | any | Move to the next WORD start or empty row |
+| `move-long-word-or-empty-row-backward` | normal, select | repeats | — | yes | — | any | Move to the previous WORD start or empty row |
+| `move-word-end-forward` | normal, select | repeats | — | yes | — | any | Move to the next word end, reading words as Vim does |
+| `move-long-word-end-forward` | normal, select | repeats | — | yes | — | any | Move to the next WORD end, reading words as Vim does |
+| `goto-next-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the next blank paragraph boundary |
+| `goto-previous-paragraph-boundary` | normal, select | repeats | — | yes | — | any | Go to the previous blank paragraph boundary |
 | `goto-next-paragraph` | normal, select | repeats | — | yes | — | any | Go to the next paragraph |
 | `goto-previous-paragraph` | normal, select | repeats | — | yes | — | any | Go to the previous paragraph |
 | `find-next-char` | normal, select | — | — | yes | one character | any | Find next character |
 | `find-previous-char` | normal, select | — | — | yes | one character | any | Find previous character |
 | `find-till-next-char` | normal, select | — | — | yes | one character | any | Find before next character |
 | `find-till-previous-char` | normal, select | — | — | yes | one character | any | Find after previous character |
+| `find-next-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find the next character on this line |
+| `find-previous-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find the previous character on this line |
+| `find-till-next-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find before the next character on this line |
+| `find-till-previous-char-on-line` | normal, select | address or extent | — | yes | one character | any | Find after the previous character on this line |
+| `repeat-find` | normal, select | address or extent | — | yes | — | any | Repeat the last character find |
+| `repeat-find-reverse` | normal, select | address or extent | — | yes | — | any | Repeat the last character find in reverse |
 | `view-page-up` | normal, select, insert, replace | repeats | — | yes | — | any | Move one page up |
 | `view-page-down` | normal, select, insert, replace | repeats | — | yes | — | any | Move one page down |
 | `view-page-up-half` | normal, select | repeats | — | yes | — | any | Move half a page up |
 | `view-page-down-half` | normal, select | repeats | — | yes | — | any | Move half a page down |
+| `move-word-end-backward` | normal, select | repeats | — | yes | — | any | Move to the previous word end |
+| `move-long-word-end-backward` | normal, select | repeats | — | yes | — | any | Move to the previous long-word end |
 | `goto-window-top` | normal, select | — | — | yes | — | any | Move to the top of the view |
 | `goto-window-center` | normal, select | — | — | yes | — | any | Move to the center of the view |
 | `goto-window-bottom` | normal, select | — | — | yes | — | any | Move to the bottom of the view |
@@ -141,6 +209,10 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `block-switch-corner` | normal, select | — | — | — | — | any | Move to the block's opposite corner |
+| `block-switch-corner-horizontal` | normal, select | — | — | — | — | any | Move to the block's other column edge |
+| `block-extend-line-end` | normal, select | — | — | — | — | any | Extend the block from its left edge to each row's end |
+| `select-last-visual` | normal, select | — | — | — | — | any | Reselect this buffer's last Visual area |
 | `selection-undo` | normal, select | repeats | — | — | — | any | Undo the last selection change |
 | `selection-redo` | normal, select | repeats | — | — | — | any | Redo the last selection change |
 | `select-line` | normal, select | repeats | — | — | — | any | Select the current line, then extend downward |
@@ -166,10 +238,24 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `select-inside-single-quotes` | normal, select | — | — | — | — | any | Select inside single quotes |
 | `select-around-backticks` | normal, select | — | — | — | — | any | Select around backticks |
 | `select-inside-backticks` | normal, select | — | — | — | — | any | Select inside backticks |
-| `select-inside-word` | normal, select | — | — | — | — | any | Select the word under the cursor |
-| `select-around-word` | normal, select | — | — | — | — | any | Select the word under the cursor and the space beside it |
-| `select-inside-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor |
-| `select-around-long-word` | normal, select | — | — | — | — | any | Select the WORD under the cursor and the space beside it |
+| `select-inside-tag` | normal, select | address or extent | — | — | — | any | Select inside the enclosing tag pair |
+| `select-around-tag` | normal, select | address or extent | — | — | — | any | Select the enclosing tag pair |
+| `select-word-for-change` | normal, select | address or extent | — | — | — | any | Select words or whitespace for a change |
+| `select-long-word-for-change` | normal, select | address or extent | — | — | — | any | Select WORDs or whitespace for a change |
+| `select-word-for-operator` | normal, select | address or extent | — | — | — | any | Select to the next word start for an operator |
+| `select-long-word-for-operator` | normal, select | address or extent | — | — | — | any | Select to the next WORD start for an operator |
+| `select-word-for-delete` | normal, select | address or extent | — | — | — | any | Select to the next word start for a delete |
+| `select-long-word-for-delete` | normal, select | address or extent | — | — | — | any | Select to the next WORD start for a delete |
+| `select-lines-for-operator` | normal, select | address or extent | — | — | — | any | Select the counted lines for a doubled operator |
+| `select-lines-down-for-operator` | normal, select | address or extent | — | — | — | any | Select the current line and the counted lines below it for an operator |
+| `select-lines-up-for-operator` | normal, select | address or extent | — | — | — | any | Select the current line and the counted lines above it for an operator |
+| `select-lines-for-delete` | normal, select | — | — | — | — | any | Take whole lines for a delete over several that leaves only blanks on them |
+| `select-inside-word` | normal, select | address or extent | — | — | — | any | Select the word under the cursor |
+| `select-around-word` | normal, select | address or extent | — | — | — | any | Select the word under the cursor and the space beside it |
+| `select-around-word-keep-indent` | normal, select | address or extent | — | — | — | any | Select the word under the cursor and the space beside it, but no indentation |
+| `select-inside-long-word` | normal, select | address or extent | — | — | — | any | Select the WORD under the cursor |
+| `select-around-long-word` | normal, select | address or extent | — | — | — | any | Select the WORD under the cursor and the space beside it |
+| `select-around-long-word-keep-indent` | normal, select | address or extent | — | — | — | any | Select the WORD under the cursor and the space beside it, but no indentation |
 | `select-inside-paragraph` | normal, select | — | — | — | — | any | Select the paragraph's lines |
 | `select-around-paragraph` | normal, select | — | — | — | — | any | Select the paragraph's lines and the blank lines beside them |
 | `select-around-closest-delimiter` | normal, select | — | — | — | — | any | Select around the closest delimiter pair |
@@ -186,8 +272,8 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `selection-rotate-backward` | normal, select | — | — | — | — | any | Make the previous selection primary |
 | `selection-rotate-contents-forward` | normal, select | — | — | — | — | any | Rotate selected text forward |
 | `selection-rotate-contents-backward` | normal, select | — | — | — | — | any | Rotate selected text backward |
-| `selections-keep-matching` | normal, select | — | — | — | pattern | last unless `arg` | Keep selections matching a regular expression |
-| `selections-remove-matching` | normal, select | — | — | — | pattern | last unless `arg` | Remove selections matching a regular expression |
+| `selections-keep-matching` | normal, select | — | — | — | pattern | any | Keep selections matching a regular expression |
+| `selections-remove-matching` | normal, select | — | — | — | pattern | any | Remove selections matching a regular expression |
 | `selections-align` | normal, select | — | — | — | — | any | Pad with spaces so every cursor shares the rightmost column |
 | `selections-trim` | normal, select | — | — | — | — | any | Trim whitespace from every selection |
 
@@ -195,7 +281,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `syntax-extend-selection` | normal, select | repeats | — | — | — | any | Expand to the enclosing syntax node |
+| `syntax-extend-selection` | normal, select | repeats | — | — | — | any | Extend to the enclosing syntax node |
 | `syntax-shrink-selection` | normal, select | repeats | — | — | — | any | Shrink the syntax selection |
 | `select-syntax-parent` | normal, select | repeats | — | — | — | any | Select the enclosing syntax node |
 | `select-syntax-child` | normal, select | repeats | — | — | — | any | Select the first child syntax node |
@@ -222,8 +308,14 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `search` | normal, select | — | — | — | pattern | last unless `arg` | Search for text, ignoring case |
-| `search-regex` | normal, select | — | — | — | pattern | last unless `arg` | Search with a regular expression |
+| `search` | normal, select | — | — | — | pattern | any | Search for text, ignoring case |
+| `search-regex` | normal, select | — | — | — | pattern | any | Search with a regular expression |
+| `search-cursor-forward` | normal, select | address or extent | — | yes | pattern | any | Move to the next regular-expression match |
+| `search-cursor-backward` | normal, select | address or extent | — | yes | pattern | any | Move to the previous regular-expression match |
+| `search-cursor-word-forward` | normal, select | address or extent | — | yes | — | any | Search forward for the word at the primary caret |
+| `search-cursor-word-backward` | normal, select | address or extent | — | yes | — | any | Search backward for the word at the primary caret |
+| `search-cursor-repeat` | normal, select | address or extent | — | yes | — | any | Repeat cursor search in its remembered direction |
+| `search-cursor-reverse` | normal, select | address or extent | — | yes | — | any | Repeat cursor search in the opposite direction |
 | `search-next` | normal, select | — | — | — | — | any | Select only the next search match |
 | `search-previous` | normal, select | — | — | — | — | any | Select only the previous search match |
 | `search-extend-next` | normal, select | — | — | — | — | any | Add the next search match as the primary selection |
@@ -332,6 +424,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 | `trigger-completion` | normal, select, insert, replace | — | — | — | — | last | Ask the language server for completions |
 | `rename-symbol` | normal, select | — | — | — | — | last | Rename symbol |
 | `code-action` | normal, select | — | — | — | — | last | Apply a code action |
+| `match-pair` | normal, select | — | — | yes | — | any | Go to the matching text delimiter |
 | `match-bracket` | normal, select | — | — | yes | — | any | Go to the matching syntax bracket |
 
 ### Clipboard actions
@@ -347,12 +440,16 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `insert-register` | insert, replace | — | — | — | one character | any | Insert a register literally at each caret |
 | `register-select` | normal, select | — | — | — | one character | any | Select a register |
 | `macro-record` | normal, select | — | — | — | one character | any | Record a macro named by the next key |
 | `macro-record-default` | normal, select | — | — | — | — | any | Start recording the default macro |
 | `macro-stop-recording` | normal, select | — | — | — | — | any | Stop recording the current macro |
 | `macro-replay` | normal, select | repeats | — | — | one character | last | Replay the macro named by the next key |
+| `macro-replay-or-last` | normal, select | repeats | — | — | one character | last | Replay a named macro, or the last replayed macro with @ |
+| `macro-replay-last` | normal, select | repeats | — | — | — | last | Replay the last replayed macro |
 | `repeat-last-change` | normal, select | repeats | yes | — | — | last | Repeat the last text change |
+| `repeat-last-change-command` | normal, select | repeats | yes | — | — | last | Repeat the last change command, even one that changed nothing |
 | `macro-replay-default` | normal, select | repeats | — | — | — | last | Replay the default macro |
 | `macro-list` | normal, select | — | — | — | — | any | List the recorded macros |
 
@@ -367,6 +464,7 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 | Action | Modes | `count` | `register` | `extend` | `arg` | Position | Description |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| `terminal-send-key` | insert, replace | — | — | — | optional key | any | Send a key to the program |
 | `terminal-open` | normal, select, insert, replace | — | — | — | optional text | last | Start a terminal in this pane |
 | `terminal-open-list` | normal, select | — | — | — | — | any | Show the running terminals |
 | `terminal-rename` | normal, select | — | — | — | optional text | last unless `arg` | Name the active terminal session |
@@ -382,101 +480,114 @@ the count is dropped silently and the binding runs. Plugin bindings use `plugins
 
 ### Colon commands
 
-These accept the same arguments as the command palette, supplied separately
-as `{ action: name, arg: text }`. They are available in Normal and
-Select modes. Prompt and background effects must end a sequence; supplying prompt input removes only that prompt. Required arguments must be supplied.
+Colon commands are the commands you type after `:` in the command palette,
+such as `:open` or `:git-log`. You can bind them to keys like any other action,
+in Normal and Select modes.
 
-| Command | Usage | Description |
+Many of them take arguments. In the palette you type the arguments after the
+name, as in `:open src/main.rs`. In a binding you give them as `arg`, as in
+`F5: { action: open, arg: src/main.rs }`.
+
+The Arguments column shows what each command takes. A name in angle brackets,
+such as `<path>`, must be given, in a binding as well as in the palette. One in
+square brackets, such as `[path]`, may be left out. `—` means the command takes
+none.
+
+A command that can open a prompt or works in the background must be the last
+step of a program, even when you give it `arg`.
+
+| Command | Arguments | Description |
 | --- | --- | --- |
-| `describe-mode` | `describe-mode` | Inspect the current mode and its effective properties |
-| `describe-key` | `describe-key` | Inspect a key without executing it |
-| `browse-actions` | `browse-actions` | Browse action descriptors and default keys |
-| `copy-key-binding` | `copy-key-binding` | Copy the last inspected binding as YAML |
-| `cd` | `cd [path]` | Change directory, moving to its workspace when it belongs to another |
-| `init` | `init [directory]` | Make a directory a workspace and move to it |
-| `session-attach` | `session-attach <workspace>` | Attach to another workspace's persistent session |
-| `session-list` | `session-list` | Session manager and native controls |
-| `session-stop` | `session-stop [workspace]` | Stop a clean persistent session |
-| `session-rename` | `session-rename <workspace> <name>` | Rename a persistent session |
-| `session-clean` | `session-clean` | Clean verified stopped session history |
-| `diff-disk` | `diff-disk` | Compare the active file buffer with a fresh disk observation |
-| `diff-remote` | `diff-remote` | Compare the active provider document with a fresh read-only remote snapshot |
-| `diff-this` | `diff-this` | Compare this buffer with the next one marked |
-| `diff-off` | `diff-off` | Close the comparison this buffer is part of |
-| `format` | `format` | Format the active buffer with its language server |
-| `grammar` | `grammar [runyte]` | Report the active Runyte editing grammar |
-| `pipe` | `pipe <shell-command>` | Pipe each selection through a shell command |
-| `pipe-cancel` | `pipe-cancel` | Cancel the workspace shell pipe |
-| `plugins` | `plugins` | Inspect configured plugins and their state |
-| `plugin-stop` | `plugin-stop <configured-id>` | Stop a plugin or cancel its pending restart |
-| `plugin-restart` | `plugin-restart <configured-id>` | Restart a configured plugin after cleanup |
-| `config-reload` | `config-reload` | Re-read the loaded configuration file without restarting |
-| `copy-macro` | `copy-macro [name &#124; @register [name]]` | Copy a configured or recorded macro as YAML |
-| `macro-save` | `macro-save <name> [@register]` | Save a recorded macro to a new macros.d file |
-| `keymap-export` | `keymap-export [path]` | Export the effective keymap to a new YAML configuration fragment |
-| `write-config` | `write-config [path]` | Write the effective configuration to a new file |
-| `write-config!` | `write-config! [path]` | Write the effective configuration, replacing any existing file |
-| `service-health` | `service-health` | Inspect optional editor service health |
-| `log-open` | `log-open` | Open this process's diagnostic log |
-| `notifications` | `notifications` | Open the retained notification history |
-| `path` | `path` | Show the active buffer's absolute path |
-| `close` | `close` | Close the active buffer without changing the pane layout |
-| `close!` | `close!` | Close the active buffer and discard its unsaved text |
-| `git-compare` | `git-compare` | Compare with this branch or worktree |
-| `git-branches` | `git-branches` | Open the local and remote branch list |
-| `git-network` | `git-network` | Open or refresh the cached commit network |
-| `git-network-head` | `git-network-head` | Restrict the commit network to current HEAD |
-| `git-network-all` | `git-network-all` | Show all cached refs and HEAD in the commit network |
-| `git-network-choose-ref` | `git-network-choose-ref` | Choose a captured full ref for the commit network |
-| `git-network-ref` | `git-network-ref <full-ref>` | Restrict the commit network to an exact full ref |
-| `git-log` | `git-log` | Open the Git log, or refresh it from its first page |
-| `git-search-commits` | `git-search-commits` | Fuzzy-search commits reachable from HEAD by message, object ID, author, or date |
-| `git-blame` | `git-blame` | Show attribution for the primary line using live buffer text |
-| `git-blame-file` | `git-blame-file` | Open full-file attribution using live buffer text |
-| `git-worktrees` | `git-worktrees` | Open or refresh the repository worktree list |
-| `git-commit` | `git-commit` | Write a message and commit what is staged |
-| `git-diff` | `git-diff` | Show the active file's unstaged diff |
-| `git-diff-side-by-side` | `git-diff-side-by-side` | Compare the two complete versions of the active file |
-| `git-discard` | `git-discard` | Throw away a file's uncommitted changes, after a confirmation |
-| `git-index` | `git-index` | Review everything staged for the next commit |
-| `git-cancel` | `git-cancel` | Stop the active Git operation and reconcile uncertain mutations |
-| `git-status` | `git-status` | Open the changed-file list |
-| `git-stashes` | `git-stashes` | Open or refresh the bounded stash list |
-| `git-stash-tracked` | `git-stash-tracked <name>` | Confirm a tracked-worktree snapshot while keeping the index applied |
-| `git-stash-all` | `git-stash-all <name>` | Confirm a named stash of tracked worktree and index changes |
-| `git-stash-untracked` | `git-stash-untracked <name>` | Confirm a named stash including untracked files |
-| `git-stash-apply` | `git-stash-apply` | Confirm applying the selected stash without dropping it |
-| `git-stash-drop` | `git-stash-drop` | Confirm dropping the selected stash |
-| `git-stage-hunk` | `git-stage-hunk` | Stage the exact hunk under the cursor |
-| `git-unstage-hunk` | `git-unstage-hunk` | Unstage the exact hunk under the cursor |
-| `git-stage-lines` | `git-stage-lines` | Stage the supported saved source-line selection |
-| `git-stage` | `git-stage` | Stage the active file |
-| `git-unstage` | `git-unstage` | Unstage the active file |
-| `git-refresh` | `git-refresh` | Refresh Git state or retry failed repository discovery |
-| `lsp-trust` | `lsp-trust` | Choose LSP permission for this workspace |
-| `agent-channel` | `agent-channel` | Show this workspace's agent channel |
-| `mcp` | `mcp [identity]` | Review MCP permissions and connected agents |
-| `lsp-restart` | `lsp-restart [language]` | Restart stopped language servers |
-| `lsp-status` | `lsp-status` | Report language server state |
-| `open` | `open <path>` | Open a file or directory in the active pane |
-| `detach` | `detach` | Detach the TUI from its persistent session |
-| `quit` | `quit` | Close the active pane and its unique buffer, or quit from the last pane |
-| `quit!` | `quit!` | Discard a unique buffer and close its pane, or force quit from the last pane |
-| `quit-all` | `quit-all` | Quit if all buffers are saved and no terminal is running |
-| `quit-all!` | `quit-all!` | Quit and discard unsaved buffers, but never terminate terminals |
-| `quit-all!!` | `quit-all!!` | Discard unsaved buffers, terminate this workspace's terminals and quit |
-| `quit-here` | `quit-here` | Quit and hand the active directory to the shell wrapper |
-| `quit-here!` | `quit-here!` | Discard changes, quit, and hand the active directory to the shell wrapper |
-| `reload` | `reload` | Reload the active buffer |
-| `resize` | `resize` | Preview pane resizing and extension; Enter applies, Escape cancels |
-| `write-quit` | `write-quit` | Write the active buffer, then close its pane or quit if it is the last pane |
-| `write-buffer-close` | `write-buffer-close` | Write and close the active buffer without changing the pane layout |
+| `describe-mode` | — | Inspect the current mode and its effective properties |
+| `describe-key` | — | Inspect a key without executing it |
+| `browse-actions` | — | Browse action descriptors and default keys |
+| `copy-key-binding` | — | Copy the last inspected binding as YAML |
+| `cd` | `[path]` | Change directory, moving to its workspace when it belongs to another |
+| `init` | `[directory]` | Make a directory a workspace and move to it |
+| `session-attach` | `<workspace>` | Attach to another workspace's persistent session |
+| `session-list` | — | Session manager and native controls |
+| `session-stop` | `[workspace]` | Stop a clean persistent session |
+| `session-rename` | `<workspace> <name>` | Rename a persistent session |
+| `session-clean` | — | Clean verified stopped session history |
+| `diff-disk` | — | Compare the active file buffer with a fresh disk observation |
+| `diff-remote` | — | Compare the active provider document with a fresh read-only remote snapshot |
+| `diff-this` | — | Compare this buffer with the next one marked |
+| `diff-off` | — | Close the comparison this buffer is part of |
+| `format` | — | Format the active buffer with its language server |
+| `grammar` | `[runyte]` | Report the active Runyte editing grammar |
+| `pipe` | `<shell-command>` | Pipe each selection through a shell command |
+| `pipe-cancel` | — | Cancel the workspace shell pipe |
+| `plugins` | — | Inspect configured plugins and their state |
+| `plugin-stop` | `<configured-id>` | Stop a plugin or cancel its pending restart |
+| `plugin-restart` | `<configured-id>` | Restart a configured plugin after cleanup |
+| `config-reload` | — | Re-read the loaded configuration file without restarting |
+| `copy-macro` | `[name &#124; @register [name]]` | Copy a configured or recorded macro as YAML |
+| `macro-save` | `<name> [@register]` | Save a recorded macro to a new macros.d file |
+| `keymap-export` | `[path]` | Export the effective keymap to a new YAML configuration fragment |
+| `write-config` | `[path]` | Write the effective configuration to a new file |
+| `write-config!` | `[path]` | Write the effective configuration, replacing any existing file |
+| `service-health` | — | Inspect optional editor service health |
+| `log-open` | — | Open this process's diagnostic log |
+| `notifications` | — | Open the retained notification history |
+| `path` | — | Show the active buffer's absolute path |
+| `close` | — | Close the active buffer without changing the pane layout |
+| `close!` | — | Close the active buffer and discard its unsaved text |
+| `git-compare` | — | Compare with this branch or worktree |
+| `git-branches` | — | Open the local and remote branch list |
+| `git-network` | — | Open or refresh the cached commit network |
+| `git-network-head` | — | Restrict the commit network to current HEAD |
+| `git-network-all` | — | Show all cached refs and HEAD in the commit network |
+| `git-network-choose-ref` | — | Choose a captured full ref for the commit network |
+| `git-network-ref` | `<full-ref>` | Restrict the commit network to an exact full ref |
+| `git-log` | — | Open the Git log, or refresh it from its first page |
+| `git-search-commits` | — | Fuzzy-search commits reachable from HEAD by message, object ID, author, or date |
+| `git-blame` | — | Show attribution for the primary line using live buffer text |
+| `git-blame-file` | — | Open full-file attribution using live buffer text |
+| `git-worktrees` | — | Open or refresh the repository worktree list |
+| `git-commit` | — | Write a message and commit what is staged |
+| `git-diff` | — | Show the active file's unstaged diff |
+| `git-diff-side-by-side` | — | Compare the two complete versions of the active file |
+| `git-discard` | — | Throw away a file's uncommitted changes, after a confirmation |
+| `git-index` | — | Review everything staged for the next commit |
+| `git-cancel` | — | Stop the active Git operation and reconcile uncertain mutations |
+| `git-status` | — | Open the changed-file list |
+| `git-stashes` | — | Open or refresh the bounded stash list |
+| `git-stash-tracked` | `<name>` | Confirm a tracked-worktree snapshot while keeping the index applied |
+| `git-stash-all` | `<name>` | Confirm a named stash of tracked worktree and index changes |
+| `git-stash-untracked` | `<name>` | Confirm a named stash including untracked files |
+| `git-stash-apply` | — | Confirm applying the selected stash without dropping it |
+| `git-stash-drop` | — | Confirm dropping the selected stash |
+| `git-stage-hunk` | — | Stage the exact hunk under the cursor |
+| `git-unstage-hunk` | — | Unstage the exact hunk under the cursor |
+| `git-stage-lines` | — | Stage the supported saved source-line selection |
+| `git-stage` | — | Stage the active file |
+| `git-unstage` | — | Unstage the active file |
+| `git-refresh` | — | Look for the repository again, then refresh Git state |
+| `lsp-trust` | — | Choose LSP permission for this workspace |
+| `agent-channel` | — | Show this workspace's agent channel |
+| `mcp` | `[identity]` | Review MCP permissions and connected agents |
+| `lsp-restart` | `[language]` | Restart stopped language servers |
+| `lsp-status` | — | Report language server state |
+| `open` | `<path>` | Open a file or directory in the active pane |
+| `detach` | — | Detach the TUI from its persistent session |
+| `quit` | — | Close the active pane and its unique buffer, or quit from the last pane |
+| `quit!` | — | Discard a unique buffer and close its pane, or force quit from the last pane |
+| `quit-all` | — | Quit if all buffers are saved and no terminal is running |
+| `quit-all!` | — | Quit and discard unsaved buffers, but never terminate terminals |
+| `quit-all!!` | — | Discard unsaved buffers, terminate this workspace's terminals and quit |
+| `quit-here` | — | Quit and hand the active directory to the shell wrapper |
+| `quit-here!` | — | Discard changes, quit, and hand the active directory to the shell wrapper |
+| `reload` | — | Reload the active buffer |
+| `resize` | — | Preview pane resizing and extension; Enter applies, Escape cancels |
+| `write-quit` | — | Write the active buffer, then close its pane or quit if it is the last pane |
+| `write-buffer-close` | — | Write and close the active buffer without changing the pane layout |
 
 ### Scoped actions
 
-Use an action name or null in `keys.bind.<mode>`. Named modes also support
+Use an action name or null in `key-tables.<table>.bind`. Named modes also support
 the applicable shared actions above. These additional actions belong to the
-indicated buffer owner; raw UI input remains under `keys.ui`.
+indicated buffer owner; the keys of prompts, menus and other controls are
+in their control tables.
 
 #### global
 
@@ -500,17 +611,20 @@ indicated buffer owner; raw UI input remains under `keys.ui`.
 - `media-back`: normal, select
 - `media-copy-selection`: normal, select
 - `media-fit`: normal, select
+- `media-leave`: normal, select
 - `media-move-down`: normal, select
 - `media-move-up`: normal, select
 - `media-pan-left`: normal, select
 - `media-pan-right`: normal, select
 - `media-select-all`: normal, select
+- `media-selection-clear`: normal, select
 - `media-zoom-in`: normal, select
 - `media-zoom-out`: normal, select
 
 #### pdf-pages
 
 - `media-back`: normal, select
+- `media-leave`: normal, select
 - `media-show-page`: normal, select
 
 #### directory
@@ -732,29 +846,75 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `open-command-palette` | prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `move-left` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan horizontally, or extend the media selection in Select mode | atomic operation |
 | `move-right` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan horizontally, or extend the media selection in Select mode | atomic operation |
+| `move-left-on-line` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-right-on-line` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan vertically, change PDF page at fit, or extend the media selection | atomic operation |
 | `move-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the cursor in captured output; media: Pan vertically, change PDF page at fit, or extend the media selection | atomic operation |
 | `move-line-start` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-line-end` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-line-end-down` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-first-non-whitespace` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-first-non-blank` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-first-non-blank-down` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `goto-counted-line` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Go to the start of the captured line the count names; directory-tree: Do nothing | atomic operation |
+| `extend-by-count` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any | terminal: Extend the selection of captured output; directory-tree: Do nothing | atomic operation |
+| `move-to-pasted-text` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `move-to-undone-change` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `move-file-start` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
 | `move-file-end` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
+| `move-last-line` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `move-word-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-word-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-word-end` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-long-word-end` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-word-or-empty-row-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-word-or-empty-row-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-long-word-or-empty-row-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-long-word-or-empty-row-backward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-word-end-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `move-long-word-end-forward` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
+| `goto-next-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
+| `goto-previous-paragraph-boundary` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `goto-next-paragraph` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `goto-previous-paragraph` | selection | repeats | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `find-next-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-previous-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-till-next-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
 | `find-till-previous-char` | character input, selection | not accepted | false | true | one character | none | one Unicode scalar; replaces the character operand | terminal: Find the supplied character within captured output | atomic operation |
+| `find-next-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-previous-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-till-next-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `find-till-previous-char-on-line` | character input, selection | interpreted as an address or extent | false | true | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `repeat-find` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `repeat-find-reverse` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `view-page-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
 | `view-page-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
 | `view-page-up-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
 | `view-page-down-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
+| `insert-counted` | text, mode, selection | interpreted as an address or extent | false | false | none | none | before, after, line-start, line-end, above or below |  | mode action |
+| `block-switch-corner` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `block-switch-corner-horizontal` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `block-extend-line-end` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `block-cut` | register, text, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-change` | register, text, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-yank` | register, selection, mode | not accepted | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-put` | register, text, selection, mode | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-replace` | character input, text, selection, mode | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-insert` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-append` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Enters Insert on the block's top row and owns copying that row's insertion to the other rows when Insert ends. |
+| `block-lowercase` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-uppercase` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-toggle-case` | text, selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-indent` | text, selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `block-unindent` | text, selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Reads the rectangle rather than its projected ranges, then leaves the block for Normal at its top-left corner. |
+| `number-increment` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-decrement` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-increment-progressive` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `number-decrement-progressive` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: Finds a number at or after each caret, or starting inside each selected row, rather than editing the selection's own text. |
+| `select-last-visual` | selection, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores a remembered area and the mode that owned it, which no single selection or mode step expresses. |
+| `insert-at-last-insert` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `append-after` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-start` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
 | `insert-line-end` | mode, selection | not accepted | false | false | none | none | palette argument, if any |  | mode action |
@@ -764,7 +924,16 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `surround-add` | character input, text | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `surround-replace` | character input, text | not accepted | false | false | two characters | none | two Unicode scalars (old, new); replaces both operands |  | atomic operation |
 | `surround-delete` | character input, text | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `lowercase` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `uppercase` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `move-word-end-backward` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
+| `move-long-word-end-backward` | selection | repeats | false | true | none | none | palette argument, if any |  | atomic operation |
 | `toggle-case` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `cut-characters` | text, selection, register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
+| `cut-characters-for-change` | text, selection, register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
+| `toggle-case-characters` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `replace-characters` | character input, text, selection | interpreted as an address or extent | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `yank-lines` | register | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | atomic operation |
 | `selection-undo` | selection, mode | repeats | false | false | none | none | palette argument, if any | terminal: Restore the previous or next terminal review selection | decision: Restores the selection and mode together from the chosen history entry. |
 | `selection-redo` | selection, mode | repeats | false | false | none | none | palette argument, if any | terminal: Restore the previous or next terminal review selection | decision: Restores the selection and mode together from the chosen history entry. |
 | `undo` | text | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -773,13 +942,16 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `yank-line` | register | not accepted | true | false | none | none | palette argument, if any | terminal: Copy whole review rows to the selected register, preserving selection and mode; directory: Copy selected entry lines and record a directory copy payload | atomic operation |
 | `paste-after-or-replace` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any |  | decision: Chooses insertion or replacement independently for each selection range. |
 | `paste-after` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
-| `replace-with-register` | text | not accepted | true | false | none | none | palette argument, if any | directory: Replace listing text from a text register; directory move/copy payloads are refused because entries cannot replace a text selection | atomic operation |
+| `replace-with-register` | text | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Replace listing text from a text register; directory move/copy payloads are refused because entries cannot replace a text selection | atomic operation |
 | `paste-before` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | atomic operation |
-| `indent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `unindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `paste-before-or-replace` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | decision: Chooses insertion or replacement independently for each selection range. |
+| `reindent` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `indent` | text | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `unindent` | text | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `toggle-comments` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `cut-selection` | register, text, selection | not accepted | true | false | none | none | palette argument, if any | directory: Record selected entries as a move payload without removing files; delete or change the listing selection | decision: Chooses linewise register content or directory move payload and coordinates deletion; independent yank/delete steps cannot retain that ownership. |
 | `cut-selection-for-change` | register, text, selection | not accepted | true | false | none | none | palette argument, if any | directory: Record selected entries as a move payload without removing files; delete or change the listing selection | decision: Chooses operative-span register content or directory move payload and coordinates deletion; independent yank/delete steps cannot retain that ownership. |
+| `cut-selection-or-lines-for-change` | register, text, selection | not accepted | true | false | none | none | palette argument, if any | directory: Record selected entries as a move payload without removing files; delete or change the listing selection | decision: Chooses whole lines or operative-span register content, or a directory move payload, and coordinates deletion; independent yank/delete steps cannot retain that ownership. |
 | `delete-selection` | text | not accepted | false | false | none | none | palette argument, if any |  | decision: Delete and change place the caret and treat whole rows differently. |
 | `delete-selection-for-change` | text | not accepted | false | false | none | none | palette argument, if any |  | decision: Delete and change place the caret and treat whole rows differently. |
 | `select-line` | selection | repeats | false | false | none | none | palette argument, if any | terminal: Select or extend captured output with whole-line extent, preserving mode | atomic operation |
@@ -792,7 +964,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `selection-collapse` | selection | not accepted | false | false | none | none | palette argument, if any | terminal: Collapse the review selection; media: Retain the native media selection; this surface has no document caret to collapse | atomic operation |
 | `selection-flip` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `syntax-extend-selection` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
-| `syntax-shrink-selection` | selection, mode | repeats | false | false | none | none | palette argument, if any |  | decision: Restores selection and mode from expansion history that is not visible between program steps. |
+| `syntax-shrink-selection` | selection, mode | repeats | false | false | none | none | palette argument, if any |  | decision: Restores selection and mode from syntax selection history that is not visible between program steps. |
 | `select-syntax-parent` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-syntax-child` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-previous-syntax-sibling` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -817,10 +989,24 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `select-inside-single-quotes` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-backticks` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-inside-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-around-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-inside-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `select-around-long-word` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-inside-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
+| `select-around-tag` | selection, mode | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | decision: A tag's contents are characterwise, so a linewise Visual selection moves to the buffer type's characterwise Select role. |
+| `select-word-for-change` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-long-word-for-change` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-word-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-long-word-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-word-for-delete` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-long-word-for-delete` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-lines-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-lines-down-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-lines-up-for-operator` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-lines-for-delete` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-inside-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-word-keep-indent` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-inside-long-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-long-word` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
+| `select-around-long-word-keep-indent` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-inside-paragraph` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-paragraph` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `select-around-closest-delimiter` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -857,9 +1043,16 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `insert-text` | text, selection | not accepted | false | false | none | none | nonempty literal text (up to 4096 bytes); inserts at each caret |  | atomic operation |
 | `join-selections` | prompt, text | not accepted | false | false | none | none | literal delimiter (may be empty); replaces the prompt |  | atomic operation |
 | `join-lines` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `join-lines-down` | text | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `format-table` | text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search` | prompt, search state, selection, mode | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | decision: Owns the search prompt and enters Select only when its accepted search succeeds (decision 30). |
 | `search-regex` | prompt, search state, selection, mode | not accepted | false | false | none | none | nonempty pattern; replaces the prompt |  | decision: Owns the regular-expression search prompt and its selection-mode completion (decision 30). |
+| `search-cursor-forward` | prompt, search state, selection, presentation | interpreted as an address or extent | false | true | none | none | nonempty pattern; replaces the prompt |  | decision: Accepts a regular-expression prompt operand and resumes the motion in its captured mode. |
+| `search-cursor-backward` | prompt, search state, selection, presentation | interpreted as an address or extent | false | true | none | none | nonempty pattern; replaces the prompt |  | decision: Accepts a regular-expression prompt operand and resumes the motion in its captured mode. |
+| `search-cursor-word-forward` | search state, selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-word-backward` | search state, selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-repeat` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
+| `search-cursor-reverse` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `search-next` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search-previous` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `search-extend-next` | selection, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -873,11 +1066,13 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `media-actual-size` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `media-pan-left` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `media-pan-right` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `media-move-up` | presentation, selection | repeats | false | true | none | none | palette argument, if any |  | decision: Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the native viewport owns that decision (decision 31). |
-| `media-move-down` | presentation, selection | repeats | false | true | none | none | palette argument, if any |  | decision: Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the native viewport owns that decision (decision 31). |
+| `media-move-up` | presentation, selection | repeats | false | true | none | none | palette argument, if any |  | decision: Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the zoom the window reports decides (decision 31). |
+| `media-move-down` | presentation, selection | repeats | false | true | none | none | palette argument, if any |  | decision: Pans zoomed or non-PDF media, but changes PDF pages at fit zoom; the zoom the window reports decides (decision 31). |
 | `media-copy-selection` | register | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `media-back` | presentation, mode, selection | not accepted | false | false | none | none | palette argument, if any | media: Enter Normal mode, then fit media, clear selection or leave preview; pdf-pages: Collapse a Select-mode page selection, otherwise open the parent explorer | decision: Fits zoomed media, otherwise clears native selection, otherwise leaves preview; authoritative native state chooses the branch (decision 31). |
+| `media-back` | presentation, mode, selection | not accepted | false | false | none | none | palette argument, if any | media: Enter Normal mode, then fit media, clear selection or leave preview; pdf-pages: Collapse a Select-mode page selection, otherwise open the parent explorer | decision: Fits zoomed media, otherwise clears native selection, otherwise leaves preview; the zoom and selection the window reports decide (decision 31). |
 | `media-select-all` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `media-selection-clear` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `media-leave` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `view-align-center` | presentation | not accepted | false | false | none | none | palette argument, if any | media: Center the image or PDF in its pane | atomic operation |
 | `view-align-top` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `view-align-bottom` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -970,8 +1165,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `git-review-approve` | presentation, background work, file, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `git-review-cancel` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-back` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `git-review-next` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `git-review-previous` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `git-review-next` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `git-review-previous` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-left` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-right` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `git-review-enter` | presentation, background work, file, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
@@ -1030,6 +1225,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `terminal-undo-paste` | terminal input | repeats | false | false | none | none | palette argument, if any | terminal: Ask the child to erase the last text Runyte sent, if it has not been submitted | atomic operation |
 | `terminal-enter-input` | mode, presentation | not accepted | false | false | none | none | palette argument, if any | terminal: Return to live output and send subsequent input to the child | mode action |
 | `terminal-paste` | terminal input | interpreted as an address or extent | true | false | none | none | palette argument, if any | terminal: Send register text to the child without changing mode | atomic operation |
+| `terminal-send-key` | terminal input | not accepted | false | false | none | none | one key spelled as in a binding; without it, the variable or key that ends the binding | terminal: Send the key to the child as typing it would, without changing mode | atomic operation |
 | `terminal-clipboard-paste-text` | terminal input | interpreted as an address or extent | false | false | none | none | palette argument, if any | terminal: Send system clipboard text to the child without changing mode | atomic operation |
 | `terminal-search` | prompt, search state, selection, presentation | not accepted | false | false | none | none | nonempty pattern; replaces the prompt | terminal: Prompt for a case-insensitive search of captured output | atomic operation |
 | `terminal-search-regex` | prompt, search state, selection, presentation | not accepted | false | false | none | none | nonempty pattern; replaces the prompt | terminal: Prompt for a regular-expression search of captured output | atomic operation |
@@ -1083,10 +1279,10 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `list-accept` | presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-open-actions` | presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-backspace` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-next` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-previous` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-page-down` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `list-page-up` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-next` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-previous` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-page-down` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
+| `list-page-up` | selection | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-first` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-last` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `list-toggle-preview` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1111,15 +1307,20 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `clipboard-paste-before` | text, selection | interpreted as an address or extent | false | false | none | none | palette argument, if any |  | atomic operation |
 | `clipboard-yank` | register | not accepted | false | false | none | none | palette argument, if any | terminal: Copy the captured review selection to the system clipboard; media: Copy selected PDF text or an image region | atomic operation |
 | `clipboard-paste` | text, selection | not accepted | false | false | none | none | palette argument, if any |  | decision: Chooses image insertion or text paste from clipboard content. |
+| `insert-register` | character input, text, selection | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `register-select` | character input, register | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `macro-record` | character input, macro | not accepted | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
 | `macro-record-default` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-stop-recording` | macro | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `macro-replay-or-last` | character input, macro, text, background work | repeats | false | false | one character | none | one Unicode scalar; replaces the character operand |  | atomic operation |
+| `macro-replay-last` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `repeat-last-change` | macro, text, background work | repeats | true | false | none | none | palette argument, if any |  | atomic operation |
+| `repeat-last-change-command` | macro, text, background work | repeats | true | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-replay-default` | macro, text, background work | repeats | false | false | none | none | palette argument, if any |  | atomic operation |
 | `macro-list` | presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `shell-pipe` | prompt, background work, text | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
+| `match-pair` | selection | not accepted | false | true | none | none | palette argument, if any |  | atomic operation |
 | `match-bracket` | selection | not accepted | false | true | none | none | palette argument, if any |  | atomic operation |
 | `cd` | file, configuration, prompt, background work, presentation, application | not accepted | false | false | none | cd [path] | palette argument, if any |  | atomic operation |
 | `init` | file, configuration, background work, presentation, application | not accepted | false | false | none | init [directory] | palette argument, if any |  | atomic operation |
@@ -1211,15 +1412,276 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | --- | --- | --- |
 | `selection-has-text` | At least one range has different anchor and head offsets; a caret is false | Buffer types with ordinary text selections, including generated buffer types and terminal review; excludes media, directory-tree and UI owners |
 | `multiple-selections` | Two or more selection ranges | Buffer types with ordinary text selections, including generated buffer types and terminal review; excludes media, directory-tree and UI owners |
-| `register-empty` | Pending selected register has no text or directory entries; after consumption, tests the unnamed register | Everywhere programs execute; excludes UI owners |
+| `selection-linewise` | The selection takes whole lines, because of the mode or of the action that made it; false without an ordinary text selection | Everywhere programs execute; excludes UI owners |
+| `register-empty` | Pending selected register has no text or directory entries; after consumption, tests the unnamed register | Everywhere programs execute; lists test the unnamed register |
 | `read-only` | The active buffer type's text cannot be edited, including terminal and media surfaces | Everywhere programs execute; excludes UI owners |
 | `{mode: <name>}` | Role membership for normal/select/insert/replace; exact named mode otherwise | Everywhere programs execute; excludes UI owners |
 | `{buffer-type: <type>}` | Exact buffer-types key; unknown names are rejected | Everywhere programs execute; excludes UI owners |
-| `recording-macro` | A macro is currently being recorded | Everywhere programs execute; excludes UI owners |
+| `recording-macro` | A macro is currently being recorded | Everywhere programs execute |
+| `list-filter-empty` | Nothing has been typed to filter the list | list and session-manager |
 | `tree-entry-expanded` | The selected tree entry is expanded | directory-tree |
 | `tree-entry-is-directory` | The selected tree entry is a directory | directory-tree |
 | `tree-entry-is-root` | The selected tree entry is the tree root | directory-tree |
+| `media-at-fit` | The image or PDF page is not zoomed beyond fitting its pane | media |
+| `media-has-selection` | PDF text or an image region is selected | media |
 <!-- action-reference:end -->
 
+### More about some actions
+
+The tables above give each action one line. This section has the details for
+the actions that need more than that. Most of them were added for the
+[Vim preset](vim-preset.md), so the Vim key is given where there is one. You
+can bind them with the Runyte preset too.
+
+<a id="notes-on-visual-block"></a>
+
+#### Edit a rectangle of text
+
+These actions work in a mode with
+[`selection-extent: block`](key-binding-reference.md#selection-extent), such as
+the one `Ctrl-v` enters in the Vim preset. In other modes they fail. The
+rectangle is measured in columns on the screen, over one or more lines.
+
+| Action | Vim key | What it does |
+| --- | --- | --- |
+| `block-insert`, `block-append` | `I`, `A` | You type on the top line, before or after the rectangle. When you leave Insert, Runyte copies the text to the other lines |
+| `block-change` | `c` | Cuts the rectangle, and then works like `block-insert` |
+| `block-cut`, `block-yank` | `d`, `y` | Cuts or copies the rectangle. `paste-after` and `paste-before` put it back as a rectangle |
+| `block-put` | `p` | Replaces the rectangle with the register, and keeps the old text in the unnamed register |
+| `block-replace` | `r` | Fills the rectangle with one character |
+| `block-indent`, `block-unindent` | `>`, `<` | Moves the text from the left edge on by one indentation level, or by as many as the count |
+
+For example, to comment out two lines with the Vim preset, put the caret at the
+start of the first one and press `Ctrl-v j I`, type `# ` and press `Esc`:
+
+```text
+one            # one
+two            # two
+```
+
+- Lines too short to reach the rectangle are skipped, except by `block-append`
+  and `block-put`, which add spaces to them first. After `$`, `block-append`
+  adds the text at the end of each line instead.
+- `block-unindent` removes only blanks that start at the left edge.
+- If you start a new line or move to another line while typing, nothing is
+  copied to the other lines.
+- A tab or a wide character that is only partly inside the rectangle becomes
+  spaces when you cut it.
+- What `block-put` does depends on the register. A rectangle goes in line by
+  line, and text from within one line goes on every line. Text that spans
+  several lines goes in at the top left corner, and whole lines go below the
+  rectangle.
+
+<a id="notes-on-editing-actions"></a>
+
+#### Change a number
+
+`number-increment` adds the count to the number at the caret, or to the next one
+on the line. `number-decrement` subtracts it. In the Vim preset they are `Ctrl-a`
+and `Ctrl-x`:
+
+| Text | Keys | Result |
+| --- | --- | --- |
+| `port = 8080` | `Ctrl-a` | `port = 8081` |
+| `x = 3` | `5 Ctrl-x` | `x = -2` |
+| `007` | `Ctrl-a` | `008` |
+| `0xff` | `Ctrl-a` | `0x100` |
+
+They read decimal, hexadecimal (`0x`) and binary (`0b`) numbers. A `-` right
+before a decimal number counts as its sign, so `Ctrl-a` on the `12` in
+`2026-12-13` gives `2026-11-13`.
+
+With a selection, they change the first number in each selected line. The
+`-progressive` actions add the count on the first line, twice the count on the
+second, and so on. With the Vim preset, `V 2 j g Ctrl-a` on three lines with `0`
+gives `1`, `2` and `3`.
+
+#### Insert text several times
+
+`insert-counted` enters Insert. When you leave, the text you typed is there as
+many times as the count. With the Vim preset, `3 i`, `-` and `Esc` insert `---`.
+The argument says where to start:
+
+| Argument | Vim key | Where you type |
+| --- | --- | --- |
+| `before`, `after` | `i`, `a` | Before or after the caret |
+| `line-start`, `line-end` | `I`, `A` | Before the first character that isn't a blank, or at the end of the line |
+| `below`, `above` | `o`, `O` | On a new line below or above |
+
+The text is inserted only once if you move the caret, delete text that was
+there before, or press `Ctrl-o`. In a large file, pressing a key such as `Enter`
+or `Backspace` while you type can also stop the copies, see [Limits](#action-limits).
+One undo removes all the copies.
+
+`insert-register` asks for a register name and inserts its text while you stay
+in Insert. In the Vim preset it is `Ctrl-r`.
+
+#### Cut and copy without selecting
+
+These actions work from the caret, and a count says how much to take:
+
+| Action | Vim key | What it does |
+| --- | --- | --- |
+| `cut-characters` | `x` | Cuts as many characters as the count, but stops at the end of the line |
+| `cut-characters-for-change` | `s` | The same, for a binding that then enters Insert |
+| `replace-characters` | `r` | Replaces characters. Changes nothing if the line has fewer than the count |
+| `toggle-case-characters` | `~` | Switches the case of characters and moves past them |
+| `yank-lines` | `Y` | Copies whole lines, without moving the caret |
+| `join-lines-down` | `J` | Joins lines as Vim does: no space before `)`, and blanks at the end of a line stay. The count includes the caret's own line |
+
+Two actions cut the selection for a binding that then enters Insert. They
+differ when whole lines are selected. Both leave an empty line to type on:
+
+- `cut-selection-for-change` cuts the lines as ordinary text, so you can paste
+  them inside another line. On an empty line it also removes the line break.
+- `cut-selection-or-lines-for-change` cuts them as lines, so they paste as
+  lines, like Vim's `cc`.
+
+#### Indent
+
+`indent` and `unindent` move the selected lines by one level, or by as many as
+the count. They rewrite the whole indentation in your
+[`editor.indent`](configuration.md#indentation-overrides) style, so mixed tabs
+and spaces are cleaned up. Empty lines stay empty. In Insert they move the
+current line to the next or previous level instead, and ignore the count. In
+the Vim preset they are `>` and `<`, and `Ctrl-t` and `Ctrl-d` in Insert.
+
+`reindent` works out the indentation from the code. It knows Rust, JSON and
+Python, and keeps the indentation of lines it can't work out, such as those
+with a syntax error. In the Vim preset it is `=`.
+
+<a id="notes-on-motions"></a>
+
+#### Move as Vim does
+
+Runyte's own motions and Vim's differ in small ways, so there are actions for
+both:
+
+| Action | Vim key | How it differs from Runyte's action |
+| --- | --- | --- |
+| `move-left-on-line`, `move-right-on-line` | `h`, `l` | Stays on the line, where `move-left` and `move-right` cross to the line above or below |
+| `move-word-or-empty-row-forward`, `move-word-or-empty-row-backward` | `w`, `b` | Also stops on empty lines, unlike `move-word-forward` and `move-word-backward` |
+| `move-word-end-forward` | `e` | Reads words as Vim does, where `move-word-end` reads them Runyte's way |
+| `move-first-non-blank` | `^` | On a line with only blanks it goes to the last one, where `move-first-non-whitespace` goes to the start |
+| `move-last-line` | `G` | Goes to the first character that isn't a blank in the last line, or in the line the count names |
+| `goto-next-paragraph-boundary`, `goto-previous-paragraph-boundary` | `}`, `{` | Goes to the empty line between paragraphs, where `goto-next-paragraph` goes to the start of one |
+
+`W`, `B` and `E` run the `move-long-word-` actions, which work the same way on
+WORDs. The [Vim preset](vim-preset.md#keys) chapter says
+which characters make a word.
+
+Some actions use a count, or the edit before them:
+
+| Action | Vim key | Where it goes |
+| --- | --- | --- |
+| `move-line-end-down` | `$` | The end of the line. A count of 2 goes to the end of the next line |
+| `move-first-non-blank-down` | `g U U` uses it | The same, for the first character that isn't a blank |
+| `goto-counted-line` | `20 z z` uses it | The line the count names, in the same column. Does nothing without a count |
+| `extend-by-count` | `3 v` uses it | Extends the selection to as many characters or lines as the count |
+| `move-to-pasted-text` | `p` uses it | After a paste, to the text it put in |
+| `move-to-undone-change` | `u` uses it | After undo or redo, to where the change began |
+
+#### Find a character or a bracket
+
+`find-next-char-on-line` and the other three `-on-line` actions stay on the
+line, and a count picks which match to use. The `till` ones stop just before
+the character. `repeat-find` repeats the last find, and `repeat-find-reverse`
+repeats it the other way. If the character isn't there, nothing moves. In the
+Vim preset these are `f`, `F`, `t`, `T`, `;` and `,`.
+
+`match-pair` takes the first `()`, `[]` or `{}` bracket on the line, starting at
+the caret, and goes to its partner. It reads only the text, so it works in any
+file, but it also counts brackets inside strings. `match-bracket` uses the syntax tree and tells them apart.
+
+<a id="notes-on-search"></a>
+
+#### Search by moving the caret
+
+Runyte's `search` selects what it finds. The `search-cursor-` actions move the
+caret to the start of a match instead, and keep the mode you are in. In Select
+they extend the selection.
+
+| Action | Vim key | What it does |
+| --- | --- | --- |
+| `search-cursor-forward`, `search-cursor-backward` | `/`, `?` | Asks for a [regular expression](key-bindings.md#regular-expressions). Press `Enter` without typing to use the last one again |
+| `search-cursor-word-forward`, `search-cursor-word-backward` | `*`, `#` | Searches for the word at the caret, or the next one on the line |
+| `search-cursor-repeat`, `search-cursor-reverse` | `n`, `N` | Goes to the next match, in the same or the opposite direction |
+
+They search the whole text and wrap around at the end. A count picks a later
+match.
+
+<a id="notes-on-selections-and-text-objects"></a>
+
+#### Select text for an operator
+
+An operator such as Vim's `d` waits for something to act on. These actions
+select it, following Vim's rules for each operator:
+
+| Action | Vim keys | What it selects |
+| --- | --- | --- |
+| `select-word-for-operator` | `y w`, `> w` | Up to the next word. The last word stops at the end of its line |
+| `select-word-for-delete` | `d w` | The same. If that covers several lines and would leave only blanks on them, it takes those lines whole |
+| `select-word-for-change` | `c w` | Up to the end of the word |
+| `select-lines-for-operator` | `d d`, `y y` | As many whole lines as the count |
+| `select-lines-down-for-operator`, `select-lines-up-for-operator` | `d j`, `d k` | The caret's line, and as many lines below or above as the count. Fails when there is none |
+| `select-lines-for-delete` | `2 D` uses it | Extends a selection over several lines to whole lines, if only blanks would be left on them |
+| `select-around-word-keep-indent` | `d a w` | The word and the space beside it, but not the line's indentation |
+
+The `-long-word-` actions do the same for WORDs. The [Vim
+preset](vim-preset.md#keys) chapter has examples of the rules.
+
+#### Select an HTML or XML tag
+
+`select-inside-tag` selects what is between an opening and a closing tag, and
+`select-around-tag` takes the tags too. A count of 2 picks the tag around that
+one. If you run `select-inside-tag` again, it adds the tags, and then goes on
+to the tag around them. In the Vim preset these are `i t` and `a t`.
+
+They read only the text, so they work in any file. Tags without a partner are
+skipped. When there is nothing between the tags, `select-inside-tag` selects the
+opening tag. Tag names can have only ASCII letters, digits and `:`, `_`, `.`, `-`.
+
+#### Go back to the last selection or insert
+
+`select-last-visual` selects again what you last selected in Select or Visual
+mode in this buffer, and `insert-at-last-insert` enters Insert where you last
+stopped typing. Both places
+move along when you edit the text before them. Reloading the file forgets them.
+In the Vim preset they are `g v` and `g i`.
+
+<a id="notes-on-modes-macros-and-repeat"></a>
+
+#### Repeat a change or a macro
+
+There are two actions for [repeating a
+change](key-bindings.md#repeating-a-change):
+
+| | `repeat-last-change` | `repeat-last-change-command` |
+| --- | --- | --- |
+| Used for `.` in | The Runyte preset | The Vim preset |
+| The last command changed nothing, such as a cut on an empty line | Repeats the change before it | Repeats that command |
+| A count before `.` | Replaces the count you typed before the change | Also replaces a count typed in the middle, such as the 2 in `d 2 w` |
+| A count before `.`, when the change started in Select or Visual | Goes to the first key of the change, such as the `x` in `x d` | Is ignored |
+
+`macro-replay-or-last` asks for the macro's register, and `@` there means the
+one you replayed last. `macro-replay-last` replays that one without asking.
+
+<a id="action-limits"></a>
+
+#### Limits
+
+These keep one key from blocking the editor. Most actions that reach their
+limit change nothing. `insert-counted` keeps the copies it has already made, the
+`block-` actions that enter Insert keep what you typed on the top line, and the
+`number-` actions leave out only the number that is too long.
+
+| Action | Limit |
+| --- | --- |
+| `match-pair`, tags | 65,536 characters from the caret or selection |
+| `number-` actions | Lines of 65,536 characters, and decimal numbers of 38 digits |
+| `block-` actions | 4,096 lines, 65,536 columns, and about 262,000 characters in the lines of the rectangle |
+| `reindent` | Files of 4 MiB, and 16,384 selected lines |
+| `insert-counted` | A count of 10,000, and 1 MiB of text. With keys such as `Enter`, `Backspace` or `Tab` while you type, the limit depends on the size of the file and the count: `3 i` with one `Backspace` works up to about 10,000 characters |
+
 <!-- navigation -->
-[Contents](README.md) · [Previous: Custom key bindings](custom-key-bindings.md) · [Next: Migrating to 0.5](migrating-to-0.5.md)
+[Contents](README.md) · [Previous: Key binding reference](key-binding-reference.md) · [Next: Themes](themes.md)

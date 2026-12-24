@@ -3,7 +3,7 @@
 //! Path and word-completion tokenization, ordering, and candidate helpers.
 
 // Application-module dependencies:
-use super::{Buffer, Completion, HashSet, Offset, Ordering, is_word, previous_offset};
+use super::{Buffer, Completion, HashSet, Offset, Ordering, is_identifier, previous_offset};
 /// The characters of the row a listing name is shown as: the name, followed
 /// by the separator that marks a directory.
 ///
@@ -130,7 +130,7 @@ pub(super) fn word_token_before(buffer: &Buffer, head: Offset) -> String {
 pub(super) fn language_completion_prefix_start(buffer: &Buffer, head: Offset) -> Offset {
     let mut start = head;
     while let Some(previous) = previous_offset(buffer, start) {
-        if !buffer.char_at(previous).is_some_and(is_word) {
+        if !buffer.char_at(previous).is_some_and(is_identifier) {
             break;
         }
         start = previous;

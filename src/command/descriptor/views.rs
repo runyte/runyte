@@ -45,15 +45,31 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         C::MoveFileStart | C::MoveFileEnd => {
             views!(Terminal: "Move to the captured output boundary", Media: "Select a PDF page by address or move to its first or last page")
         }
+        C::ExtendByCount => {
+            views!(Terminal: "Extend the selection of captured output", DirectoryTree: "Do nothing")
+        }
+        C::GotoCountedLine => {
+            views!(Terminal: "Go to the start of the captured line the count names", DirectoryTree: "Do nothing")
+        }
         C::MoveLineStart
         | C::MoveLineEnd
+        | C::MoveLineEndDown
         | C::MoveFirstNonWhitespace
+        | C::MoveFirstNonBlank
         | C::MoveWordForward
         | C::MoveWordBackward
         | C::MoveWordEnd
         | C::MoveLongWordForward
         | C::MoveLongWordBackward
         | C::MoveLongWordEnd
+        | C::MoveLeftOnLine
+        | C::MoveRightOnLine
+        | C::MoveWordOrEmptyRowForward
+        | C::MoveWordOrEmptyRowBackward
+        | C::MoveLongWordOrEmptyRowForward
+        | C::MoveLongWordOrEmptyRowBackward
+        | C::MoveWordEndForward
+        | C::MoveLongWordEndForward
         | C::GotoNextParagraph
         | C::GotoPreviousParagraph => {
             views!(Terminal: "Move or extend the review selection within captured output")
@@ -101,13 +117,13 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         C::YankLine => {
             views!(Terminal: "Copy whole review rows to the selected register, preserving selection and mode", Directory: "Copy selected entry lines and record a directory copy payload")
         }
-        C::CutSelection | C::CutSelectionForChange => {
+        C::CutSelection | C::CutSelectionForChange | C::CutSelectionOrLinesForChange => {
             views!(Directory: "Record selected entries as a move payload without removing files; delete or change the listing selection")
         }
         C::PasteAfter => {
             views!(Directory: "Stage copies or moves from a directory register into the listing")
         }
-        C::DirectoryPaste | C::PasteBefore => {
+        C::DirectoryPaste | C::PasteBefore | C::PasteBeforeOrReplace => {
             views!(Directory: "Stage copies or moves from a directory register into the listing")
         }
         C::ReplaceWithRegister => {
@@ -118,6 +134,9 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         }
         C::TerminalPaste => {
             views!(Terminal: "Send register text to the child without changing mode")
+        }
+        C::TerminalSendKey => {
+            views!(Terminal: "Send the key to the child as typing it would, without changing mode")
         }
         C::TerminalClipboardPasteText => {
             views!(Terminal: "Send system clipboard text to the child without changing mode")

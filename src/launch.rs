@@ -429,8 +429,12 @@ impl LaunchArguments {
             "--include-hidden is available only with --session-list, --session-stop-all, or --context-list"
         );
         ensure!(
-            !parsed.json || parsed.mode == LaunchMode::ListContext,
-            "--json is available only with --context-list"
+            !parsed.json
+                || matches!(
+                    parsed.mode,
+                    LaunchMode::ListSessions | LaunchMode::ListContext
+                ),
+            "--json is available only with --session-list or --context-list"
         );
         ensure!(
             parsed.mode != LaunchMode::ListContext || parsed.json || parsed.help,
@@ -970,6 +974,29 @@ mod tests {
             ])
             .is_err()
         );
+    }
+
+    #[test]
+    fn session_listing_takes_json_alone_among_session_modes() {
+        for spelling in ["--session-list", "-l"] {
+            let parse = |extra: &[&str]| {
+                LaunchArguments::parse_from(
+                    std::iter::once(spelling)
+                        .chain(extra.iter().copied())
+                        .map(Into::into),
+                )
+            };
+            assert!(!parse(&[]).unwrap().json);
+            let parsed = parse(&["--json", "--include-hidden", "--config", "some.yaml"]).unwrap();
+            assert_eq!(parsed.mode, LaunchMode::ListSessions);
+            assert!(parsed.json && parsed.include_hidden);
+            assert!(parse(&["--json", "--json"]).is_err());
+            assert!(parse(&["--json", "file"]).is_err());
+        }
+        for mode in ["--session-stop-all", "--session-clean", "--mux", "--ide"] {
+            let error = LaunchArguments::parse_from([mode.into(), "--json".into()]).unwrap_err();
+            assert!(error.to_string().contains("--session-list"), "{error}");
+        }
     }
 
     #[test]

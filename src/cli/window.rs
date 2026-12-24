@@ -12,7 +12,7 @@ use crossterm::event::Event;
 use crossterm::event::EventStream;
 #[cfg(not(windows))]
 use futures_util::StreamExt;
-use ratatui::{Frame, Terminal, backend::CrosstermBackend};
+use ratatui::{Frame, Terminal};
 
 use crate::{
     app::App,
@@ -21,6 +21,7 @@ use crate::{
     key_hints::KeyHintState,
     media::ViewRequest,
     protocol::ClientRequest,
+    tui::frame_backend::TerminalBackend,
     ui::TerminalColorDepth,
     workspace::{FrameId, HostFrame, WorkspaceHost},
 };
@@ -40,6 +41,9 @@ pub trait WindowFrontend: Sync {
     fn take_close_request(&self) -> bool;
     fn begin_attachment(&self);
     fn update_media(&self, app: &mut App);
+    /// Delivers the media views the window has changed since the last call.
+    /// Nothing drawn depends on them, so no frame needs to follow.
+    fn update_media_views(&self, app: &mut App);
     fn capture_media(&self, snapshot: &HostFrame, app: &mut App, hints: &KeyHintState);
     fn render_frame(
         &self,
@@ -76,13 +80,13 @@ pub trait WindowEvents {
 }
 
 pub(super) enum Surface {
-    Terminal(Terminal<CrosstermBackend<io::Stdout>>),
+    Terminal(Terminal<TerminalBackend>),
     Window(Box<dyn WindowSurface>),
 }
 
 impl Surface {
     pub(super) fn new(
-        backend: CrosstermBackend<io::Stdout>,
+        backend: TerminalBackend,
         window: Option<&'static dyn WindowFrontend>,
     ) -> io::Result<Self> {
         match window {
@@ -176,6 +180,12 @@ impl TerminalInput {
 
     pub(super) async fn next(&mut self) -> Option<io::Result<Event>> {
         self.events.recv().await
+    }
+
+    /// The next event already read from the terminal, if there is one.
+    #[cfg(unix)]
+    pub(super) fn try_next(&mut self) -> Option<io::Result<Event>> {
+        self.events.try_recv().ok()
     }
 }
 

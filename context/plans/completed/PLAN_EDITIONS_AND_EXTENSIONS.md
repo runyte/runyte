@@ -1063,7 +1063,8 @@ available only as unsigned bundles built from source.
 - Moving Blitz from its Git pin to crates.io releases.
 - Finder "open with" events, file associations, Homebrew casks, Flatpak,
   AppImage, Windows signing, automatic updates and update checks.
-- Browser panes (`context/plans/proposed/PLAN_BROWSER_PANES.md`). That plan
+- Browser panes (`context/plans/proposed/PLAN_BROWSER_PANES.md`, withdrawn
+  and removed on 2026-12-06). That plan
   must place its CEF processes under the Phase 1 helper rules. CEF needs its
   own helper executables, which the rules allow with a recorded reason.
 - Any change to `runyte-1`, `runyte.context.v1`, the MCP tools or the private

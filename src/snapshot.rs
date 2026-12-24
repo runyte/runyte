@@ -31,12 +31,23 @@ use crate::{
 
 const ZERO_WIDTH_SCAN_LIMIT: usize = 256;
 
+/// Where a range's caret is drawn: on a visual block's last selected cluster.
+fn block_caret(block: Option<&Buffer>, range: Range) -> Offset {
+    block.map_or(range.head, |buffer| {
+        crate::block_selection::caret(buffer.text(), range)
+    })
+}
+
 /// Walk the normalized ranges in document order while a viewport row is drawn.
 /// Both heads and covered spans are ordered, including reversed ranges. A
 /// structured table can revisit a document offset, so those lookups reset at
 /// that offset rather than assuming the visual order is always monotonic.
 struct SelectionRoles<'a> {
     ranges: &'a [Range],
+    /// Set while a visual block is shown: each row is a half-open range, but
+    /// its caret belongs on the last selected cluster, as in Vim, rather than
+    /// on the cell after it.
+    block: Option<&'a Buffer>,
     primary: usize,
     covered: usize,
     head: usize,
@@ -61,7 +72,7 @@ impl<'a> SelectionRoles<'a> {
         replacing: bool,
         semantics: crate::jumplist::SelectionSemantics,
     ) -> Self {
-        let half_open = matches!(semantics, crate::jumplist::SelectionSemantics::HalfOpen);
+        let half_open = semantics.is_half_open();
         Self {
             ranges,
             primary,
@@ -73,6 +84,7 @@ impl<'a> SelectionRoles<'a> {
                 }
             }),
             head: ranges.partition_point(|range| range.head < first_offset),
+            block: None,
             last_offset: None,
             select_mode,
             pristine_search,
@@ -88,6 +100,19 @@ impl<'a> SelectionRoles<'a> {
         self
     }
 
+    /// A block caret never lies past its range's head, so the head index
+    /// `new` found is a lower bound that `role_at` advances on its first call.
+    fn with_block(mut self, block: Option<&'a Buffer>) -> Self {
+        self.block = block;
+        self
+    }
+
+    /// Where a range's caret is drawn. Block carets stay within their row,
+    /// so they keep the ranges' document order.
+    fn caret(&self, range: Range) -> Offset {
+        block_caret(self.block, range)
+    }
+
     fn role_at(&mut self, offset: Offset) -> TextRole {
         if self.last_offset.is_some_and(|last| offset < last) {
             self.covered = self.ranges.partition_point(|range| {
@@ -97,7 +122,9 @@ impl<'a> SelectionRoles<'a> {
                     range.to() < offset
                 }
             });
-            self.head = self.ranges.partition_point(|range| range.head < offset);
+            self.head = self
+                .ranges
+                .partition_point(|range| self.caret(*range) < offset);
         } else {
             while self.covered < self.ranges.len()
                 && if self.half_open {
@@ -108,7 +135,7 @@ impl<'a> SelectionRoles<'a> {
             {
                 self.covered += 1;
             }
-            while self.head < self.ranges.len() && self.ranges[self.head].head < offset {
+            while self.head < self.ranges.len() && self.caret(self.ranges[self.head]) < offset {
                 self.head += 1;
             }
         }
@@ -116,19 +143,20 @@ impl<'a> SelectionRoles<'a> {
         let head = self
             .ranges
             .get(self.head)
-            .is_some_and(|range| range.head == offset);
+            .is_some_and(|range| self.caret(*range) == offset);
+        let primary_head = self.caret(self.ranges[self.primary]) == offset;
         if head && self.replacing {
-            return if self.ranges[self.primary].head == offset {
+            return if primary_head {
                 TextRole::ReplaceCaret
             } else {
                 TextRole::SecondaryCaret
             };
         }
-        if self.select_mode && self.ranges[self.primary].head == offset {
+        if self.select_mode && primary_head {
             return TextRole::PrimaryCaret;
         }
         if head && !self.pristine_search {
-            return if self.ranges[self.primary].head == offset {
+            return if primary_head {
                 TextRole::Caret
             } else {
                 TextRole::SecondaryCaret
@@ -137,6 +165,12 @@ impl<'a> SelectionRoles<'a> {
         if head && self.pristine_search && self.runyte && self.ranges[self.head].is_empty() {
             return TextRole::Selected;
         }
+        self.covering_role(offset)
+    }
+
+    /// What the last offset given to [`Self::role_at`] shows apart from any
+    /// caret on it.
+    fn covering_role(&self, offset: Offset) -> TextRole {
         let Some(range) = self.ranges.get(self.covered) else {
             return TextRole::Plain;
         };
@@ -166,6 +200,9 @@ pub struct EditorSnapshot {
     pub theme: Theme,
     pub inactive_theme: Option<Theme>,
     pub terminal_theme_colors: bool,
+    /// Whether a terminal frontend shows the active pane's primary caret with
+    /// its own cursor rather than painting the cell.
+    pub native_cursor: bool,
     /// Whether `:preview` documents follow `theme` rather than a fixed light page.
     pub preview_theme_colors: bool,
     pub mode: Mode,
@@ -680,6 +717,10 @@ pub struct VisibleRow {
     pub compared: Option<Change>,
     /// Severity assigned to this notification heading row, if any.
     pub notification_severity: Option<NotificationSeverity>,
+    /// What the primary caret's cell in this row shows without the caret:
+    /// selected or ordinary text. Present only while
+    /// [`EditorSnapshot::native_cursor`] lets a frontend leave the caret out.
+    pub under_caret: Option<TextRole>,
     pub runs: Vec<TextRun>,
 }
 
@@ -697,7 +738,8 @@ pub enum TextRunKind {
         scope: Option<Scope>,
         diagnostic: Option<Severity>,
         directory: bool,
-        /// This run contains display-only markers for buffer whitespace.
+        /// This run contains display-only markers for buffer whitespace, or a
+        /// carriage return that is not part of a line ending.
         whitespace: bool,
         /// Which of a Git list's two line counts this run stands in, so
         /// a frontend can paint it in the palette Git changes already use.
@@ -727,6 +769,18 @@ pub enum TextRole {
     ReplaceCaret,
     Caret,
     SecondaryCaret,
+}
+
+impl TextRole {
+    /// Whether this role draws one of the carets.
+    pub(crate) const fn is_caret(self) -> bool {
+        self.is_primary_caret() || matches!(self, Self::SecondaryCaret)
+    }
+
+    /// Whether this role draws the caret of the primary selection.
+    pub(crate) const fn is_primary_caret(self) -> bool {
+        matches!(self, Self::Caret | Self::PrimaryCaret | Self::ReplaceCaret)
+    }
 }
 
 /// Owned status and prompt values for the bottom two rows.
@@ -916,7 +970,11 @@ impl App {
             matches!(self.prompt_kind, PromptKind::SettingValue(_)) || self.mode == Mode::Command;
         let live_pending_display = self.live_pending_display();
         let message = if let Some(interaction) = self.tree_interaction() {
-            interaction
+            // A prefix typed at the tree's question follows the question.
+            match self.pending_control_display() {
+                Some(pending) => format!("{interaction} · {pending}"),
+                None => interaction,
+            }
         } else if matches!(self.prompt_kind, PromptKind::SettingValue(_)) {
             String::new()
         } else if self.mode == Mode::Command {
@@ -1028,6 +1086,7 @@ impl App {
                 .map(|strip| strip.snapshot.clone()),
             theme: self.theme.clone(),
             terminal_theme_colors: self.config.editor.terminal_theme_colors,
+            native_cursor: self.config.editor.native_cursor,
             preview_theme_colors: self.config.editor.preview_theme_colors,
             mode: self.mode,
             resize: self.resize_snapshot(&panes),
@@ -1071,7 +1130,10 @@ impl App {
                     ExternalFileStatus::Synchronized
                 },
                 read_only: terminal.is_none() && buffer.is_read_only(),
-                cursor: terminal.map_or_else(|| active.cursor(buffer), |(cursor, _, _)| cursor),
+                cursor: terminal.map_or_else(
+                    || self.shown_cursor(self.active_pane),
+                    |(cursor, _, _)| cursor,
+                ),
                 soft_wrap: self.config.editor.soft_wrap,
                 line_count: terminal.map_or_else(|| buffer.len_lines(), |(_, lines, _)| lines),
                 selection_count: terminal.map_or(active.selection.len(), |(_, _, count)| count),
@@ -1241,7 +1303,7 @@ impl App {
             };
         }
         let buffer = &self.buffers[prepared.buffer_id];
-        let cursor = self.panes[&prepared.pane_id].cursor(buffer);
+        let cursor = self.shown_cursor(prepared.pane_id);
         let cursor_screen_row = prepared.rows.iter().position(|row| {
             row.document_row == Some(cursor.row)
                 && row.segment.is_none_or(|segment| {
@@ -1480,8 +1542,7 @@ impl App {
         if context.row >= buffer.len_lines() {
             return SnapshotRow::Placeholder;
         }
-        let pane = &self.panes[&prepared.pane_id];
-        let cursor = pane.cursor(buffer);
+        let cursor = self.shown_cursor(prepared.pane_id);
         let cursor_segment = context.segment.is_none_or(|segment| {
             crate::wrap::segment_contains(
                 buffer,
@@ -1492,7 +1553,8 @@ impl App {
                 self.indentation_for(prepared.buffer_id).tab_width,
             )
         });
-        let mut runs = self.snapshot_text_runs(prepared, buffer, highlights, context);
+        let (mut runs, under_caret) =
+            self.snapshot_text_runs(prepared, buffer, highlights, context);
         if let Some(lines) = context.folded_lines {
             let used_cells = runs
                 .iter()
@@ -1567,7 +1629,7 @@ impl App {
             document_row: context.row,
             continuation: context.continuation,
             folded: context.folded,
-            cursor_row: context.row == buffer.offset_to_row(pane.head()),
+            cursor_row: context.row == cursor.row,
             diagnostic_sign: self.row_severity(prepared.buffer_id, context.row),
             change: self
                 .diff_session(prepared.pane_id)
@@ -1579,6 +1641,7 @@ impl App {
             notification_severity: buffer
                 .notification_row_at(context.row)
                 .and_then(|row| row.severity),
+            under_caret,
             runs,
         })
     }
@@ -1628,7 +1691,7 @@ impl App {
         buffer: &Buffer,
         highlights: &[Span],
         context: RowContext,
-    ) -> Vec<TextRun> {
+    ) -> (Vec<TextRun>, Option<TextRole>) {
         let tab_width = self.indentation_for(prepared.buffer_id).tab_width;
         let pane = &self.panes[&prepared.pane_id];
         let active = prepared.pane_id == self.active_pane;
@@ -1658,6 +1721,7 @@ impl App {
         let pristine_search = self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
             && self.pristine_search_selection(prepared.pane_id);
         let replacing = self.awaiting_character_command() == Some(EditorCommand::ReplaceChar);
+        let block = self.visual_block_shown(prepared.pane_id).then_some(buffer);
         let preview = self.search_preview_for(prepared.pane_id, prepared.buffer_id);
         let first_offset =
             row_start.saturating_add(context.segment.map_or(prepared.scroll_col, |segment| {
@@ -1676,13 +1740,11 @@ impl App {
             replacing,
             pane.selection_semantics(),
         )
-        .with_lone_range_shown(self.motion_policy() != crate::keymap::mode_graph::Motions::Move);
+        .with_lone_range_shown(self.motion_policy() != crate::keymap::mode_graph::Motions::Move)
+        .with_block(block);
         let linewise_primary = pane.selection.mode_imposed_linewise().then(|| {
             let range = pane.selection.primary();
-            let last = if pane.selection_semantics()
-                == crate::jumplist::SelectionSemantics::HalfOpen
-                && !range.is_empty()
-            {
+            let last = if pane.selection_semantics().is_half_open() && !range.is_empty() {
                 range.to() - 1
             } else {
                 range.to()
@@ -1694,10 +1756,7 @@ impl App {
         });
         let linewise_row_selected = pane.selection.mode_imposed_linewise()
             && pane.selection.ranges().iter().any(|range| {
-                let last = if pane.selection_semantics()
-                    == crate::jumplist::SelectionSemantics::HalfOpen
-                    && !range.is_empty()
-                {
+                let last = if pane.selection_semantics().is_half_open() && !range.is_empty() {
                     range.to() - 1
                 } else {
                     range.to()
@@ -1705,40 +1764,54 @@ impl App {
                 (buffer.offset_to_row(range.from())..=buffer.offset_to_row(last))
                     .contains(&context.row)
             });
-        let mut role_at = |offset: Offset| {
-            let role = if !active {
-                TextRole::Plain
-            } else if let Some(preview) = preview {
-                preview.role_at(offset)
-            } else {
-                let raw = selection_roles.role_at(offset);
-                if linewise_row_selected
-                    && offset < buffer.row_end_offset(context.row, true)
-                    && !matches!(
-                        raw,
-                        TextRole::Caret
-                            | TextRole::PrimaryCaret
-                            | TextRole::SecondaryCaret
-                            | TextRole::ReplaceCaret
-                    )
+        // A linewise selection covers its rows whole, and a network page names
+        // the parts of a row that nothing else covers.
+        let text_role = |offset: Offset, role: TextRole| {
+            let role = if linewise_row_selected && offset < buffer.row_end_offset(context.row, true)
+            {
+                if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
+                    && linewise_primary
+                        .is_some_and(|(first, last)| (first..=last).contains(&context.row))
                 {
-                    if self.motion_policy() == crate::keymap::mode_graph::Motions::Extend
-                        && linewise_primary
-                            .is_some_and(|(first, last)| (first..=last).contains(&context.row))
-                    {
-                        TextRole::PrimarySelected
-                    } else {
-                        TextRole::Selected
-                    }
+                    TextRole::PrimarySelected
                 } else {
-                    raw
+                    TextRole::Selected
                 }
+            } else {
+                role
             };
             if role == TextRole::Plain {
                 self.network_role_at(pane.buffer, offset).unwrap_or(role)
             } else {
                 role
             }
+        };
+        let under_caret = std::cell::Cell::new(None);
+        let mut role_at = |offset: Offset| {
+            if !active {
+                return self
+                    .network_role_at(pane.buffer, offset)
+                    .unwrap_or(TextRole::Plain);
+            }
+            if let Some(preview) = preview {
+                let role = preview.role_at(offset);
+                return if role == TextRole::Plain {
+                    self.network_role_at(pane.buffer, offset).unwrap_or(role)
+                } else {
+                    role
+                };
+            }
+            let role = selection_roles.role_at(offset);
+            if !role.is_caret() {
+                return text_role(offset, role);
+            }
+            if self.config.editor.native_cursor && role.is_primary_caret() {
+                under_caret.set(Some(text_role(
+                    offset,
+                    selection_roles.covering_role(offset),
+                )));
+            }
+            role
         };
         let label_at = |offset: Offset| {
             active
@@ -1756,18 +1829,19 @@ impl App {
                 0
             };
             let ranges = pane.selection.ranges();
-            let first_head = ranges.partition_point(|range| range.head < row_start);
+            let first_head = ranges.partition_point(|range| block_caret(block, *range) < row_start);
             let row_end = row_start + buffer.text().line(context.row).len_chars();
             let heads = ranges[first_head..]
                 .iter()
-                .take_while(|range| range.head <= row_end)
-                .filter_map(|range| {
-                    let position = buffer.position_of(range.head);
+                .map(|range| block_caret(block, *range))
+                .take_while(|&head| head <= row_end)
+                .filter_map(|head| {
+                    let position = buffer.position_of(head);
                     if position.row != context.row {
                         return None;
                     }
                     let (line, x) = layout.position(position.col);
-                    (line == index && x >= scroll).then_some((x.saturating_sub(scroll), range.head))
+                    (line == index && x >= scroll).then_some((x.saturating_sub(scroll), head))
                 })
                 .collect::<Vec<_>>();
             let mut heads = heads.iter().peekable();
@@ -1800,8 +1874,8 @@ impl App {
                     }
                 }
                 let whitespace = offset.is_some()
-                    && self.config.editor.render_whitespace
-                    && matches!(atom.ch, ' ' | '\t');
+                    && (atom.ch == '\r'
+                        || self.config.editor.render_whitespace && matches!(atom.ch, ' ' | '\t'));
                 let kind = offset.and_then(&label_at).map_or_else(
                     || TextRunKind::Text {
                         role,
@@ -1825,6 +1899,8 @@ impl App {
                     } else {
                         " ".repeat(atom.width)
                     }
+                } else if atom.ch == '\r' {
+                    crate::grapheme::RETURN.chars().take(atom.width).collect()
                 } else if whitespace {
                     "·".to_owned()
                 } else {
@@ -1839,7 +1915,7 @@ impl App {
                 }
                 next_cell = atom.x + atom.width;
             }
-            return runs;
+            return (runs, under_caret.get());
         }
 
         let mut runs = Vec::new();
@@ -1949,8 +2025,8 @@ impl App {
             let scope = scope_at(row_start + col);
             let diagnostic = flagged_at(row_start + col);
             let count = counts.as_ref().and_then(|columns| columns.kind_at(col));
-            let whitespace =
-                self.config.editor.render_whitespace && matches!(character, ' ' | '\t');
+            let whitespace = character == '\r'
+                || self.config.editor.render_whitespace && matches!(character, ' ' | '\t');
             if (role != current_role
                 || scope != current_scope
                 || diagnostic != current_diagnostic
@@ -1994,7 +2070,11 @@ impl App {
                 if width > remaining {
                     break;
                 }
-                current.push(if whitespace { '·' } else { character });
+                if character == '\r' {
+                    current.push_str(crate::grapheme::RETURN);
+                } else {
+                    current.push(if whitespace { '·' } else { character });
+                }
                 visual_col += width;
             }
             drawn_end = col + 1;
@@ -2079,7 +2159,7 @@ impl App {
                 });
             }
         }
-        runs
+        (runs, under_caret.get())
     }
 
     fn snapshot_inline_diagnostic(
@@ -2290,6 +2370,7 @@ fn prompt_prefix(kind: crate::app::PromptKind) -> String {
     use crate::app::{PromptKind, SearchMode};
     match kind {
         PromptKind::Command => ":".to_owned(),
+        PromptKind::CursorSearch { backward } => if backward { "?" } else { "/" }.to_owned(),
         PromptKind::Search(SearchMode::Insensitive) => "search: ".to_owned(),
         PromptKind::Search(SearchMode::Sensitive) => "search (case-sensitive): ".to_owned(),
         PromptKind::Search(SearchMode::Regex) => "search (regex): ".to_owned(),
@@ -2427,6 +2508,55 @@ mod tests {
     };
 
     #[test]
+    fn a_block_walk_draws_each_caret_on_its_rows_last_selected_cluster_after_a_backward_jump() {
+        let mut buffer = Buffer::scratch();
+        buffer.apply(&crate::text::Transaction::insert(0, "abcd\na\nabcd\n"));
+        // A block over columns 1..=2; the middle row ends before it, so its
+        // range is an empty point at that row's end.
+        let forward = Selection::new(
+            vec![Range::new(1, 3), Range::point(6), Range::new(8, 10)],
+            2,
+        );
+        let reversed = Selection::new(
+            vec![Range::new(3, 1), Range::point(6), Range::new(10, 8)],
+            2,
+        );
+        for (selection, carets) in [(&forward, [2, 6, 9]), (&reversed, [1, 6, 8])] {
+            let mut roles = SelectionRoles::new(
+                selection.ranges(),
+                selection.primary_index(),
+                0,
+                true,
+                false,
+                false,
+                SelectionSemantics::HalfOpen,
+            )
+            .with_block(Some(&buffer));
+            for offset in (0..14).chain(4..14) {
+                let role = roles.role_at(offset);
+                let expected = if offset == carets[2] {
+                    TextRole::PrimaryCaret
+                } else if carets.contains(&offset) {
+                    TextRole::SecondaryCaret
+                } else if selection
+                    .ranges()
+                    .iter()
+                    .any(|range| range.from() <= offset && offset < range.to())
+                {
+                    if selection.ranges()[2].from() <= offset {
+                        TextRole::PrimarySelected
+                    } else {
+                        TextRole::Selected
+                    }
+                } else {
+                    TextRole::Plain
+                };
+                assert_eq!(role, expected, "{selection:?} at {offset}");
+            }
+        }
+    }
+
+    #[test]
     fn selection_role_walk_matches_range_semantics_at_boundaries_and_after_a_backward_jump() {
         let selections = [
             Selection::new(
@@ -2440,7 +2570,11 @@ mod tests {
             Selection::new(vec![Range::point(3), Range::point(8)], 0),
         ];
         for selection in &selections {
-            for semantics in [SelectionSemantics::Runyte, SelectionSemantics::HalfOpen] {
+            for semantics in [
+                SelectionSemantics::Runyte,
+                SelectionSemantics::HalfOpen,
+                SelectionSemantics::ExclusiveMotion,
+            ] {
                 for select_mode in [false, true] {
                     for pristine in [false, true] {
                         for replacing in [false, true] {
@@ -3245,11 +3379,12 @@ mod tests {
 
     #[test]
     fn configured_character_binding_keeps_count_and_operand_progress() {
-        let config: Config =
-            serde_yaml::from_str("keys:\n  bind:\n    normal:\n      'F12': surround-replace\n")
-                .unwrap();
-        let compiled = crate::keymap::configured::compile(
-            config.keys.as_ref().unwrap(),
+        let config: Config = serde_yaml::from_str(
+            "key-tables:\n  text-normal:\n    bind:\n      'F12': surround-replace\n",
+        )
+        .unwrap();
+        let compiled = crate::keymap::configured::compile_configuration(
+            &config,
             crate::keymap::default_keymap(),
         );
         assert!(compiled.errors.is_empty(), "{:?}", compiled.errors);

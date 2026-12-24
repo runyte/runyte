@@ -81,9 +81,15 @@ fn every_removed_program_hint_parses_and_loads_in_its_former_contexts() {
         }
         assert!(count > 0, "untested hint {name}");
     }
-    let source =
-        serde_yaml::to_value(std::collections::BTreeMap::from([("bind", assignments)])).unwrap();
-    let result = configured::compile(&source, map);
+    let tables = assignments
+        .into_iter()
+        .map(|(mode, keys)| (mode, std::collections::BTreeMap::from([("bind", keys)])))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let source = serde_yaml::from_value(
+        serde_yaml::to_value(std::collections::BTreeMap::from([("key-tables", tables)])).unwrap(),
+    )
+    .unwrap();
+    let result = configured::compile_configuration(&source, map);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     for (name, scope, mode, key) in cases {
         assert!(
@@ -117,8 +123,11 @@ fn removed_mode_actions_are_rejected_without_installing_any_prefix() {
             format!("{{action: {name}, arg: normal}}"),
             format!("{{if: read-only, then: [{name}], else: [yank]}}"),
         ] {
-            let result = configured::compile(
-                &serde_yaml::from_str(&format!("bind: {{normal: {{F6: {binding}}}}}")).unwrap(),
+            let result = configured::compile_configuration(
+                &serde_yaml::from_str(&format!(
+                    "key-tables: {{text-normal: {{bind: {{F6: {binding}}}}}}}"
+                ))
+                .unwrap(),
                 default_keymap(),
             );
             assert!(

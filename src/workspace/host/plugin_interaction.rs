@@ -110,7 +110,7 @@ impl WorkspaceHost {
                     .collect(),
             )
         });
-        self.app.plugins.input = Some(Surface {
+        self.app.open_plugin_input(Surface {
             validation: Default::default(),
             picker,
             confirmation,

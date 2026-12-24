@@ -46,3 +46,39 @@ fn scoped_matching_handles_many_disjoint_selections() {
         assert_eq!(pair, [Range::point(i * 3), Range::point(i * 3 + 1)]);
     }
 }
+
+/// A word search drops matches on the bytes around them alone, so those bytes
+/// must never place a boundary inside a word where the word classes see one.
+#[test]
+fn a_boundary_judged_inside_an_ascii_word_divides_no_word_classes() {
+    let alphabet = [
+        'a', '1', ' ', '\u{301}', '\u{FE0F}', '\u{20E3}', '\u{600}', '日',
+    ];
+    let mut inside = 0;
+    for mut index in 0..alphabet.len().pow(5) {
+        let source = (0..5)
+            .map(|_| {
+                let character = alphabet[index % alphabet.len()];
+                index /= alphabet.len();
+                character
+            })
+            .collect::<String>();
+        let text = crate::text::Text::from_str(&source);
+        for (offset, (byte, _)) in source.char_indices().enumerate().skip(1) {
+            if inside_ascii_word(&source, byte) {
+                inside += 1;
+                assert_eq!(
+                    crate::word_class::at(&text, offset - 1),
+                    crate::word_class::at(&text, offset),
+                    "{offset} in {source:?}"
+                );
+            }
+        }
+    }
+    assert!(inside > 0);
+    assert!(inside_ascii_word("ab", 1));
+    assert!(inside_ascii_word("xa_1", 2));
+    for at in [0, 2] {
+        assert!(!inside_ascii_word("ab", at), "an end of the text");
+    }
+}

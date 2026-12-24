@@ -39,7 +39,7 @@ fn destination_inventory_is_identity_only_and_visits_require_current_host_and_in
     let response = super::handle_workspace_request(
         &mut host,
         crate::protocol::ClientRequest::DestinationInventory,
-        false,
+        None,
         false,
     )
     .unwrap()
@@ -61,7 +61,7 @@ fn destination_inventory_is_identity_only_and_visits_require_current_host_and_in
             incarnation: incarnation.clone(),
             destination,
         },
-        false,
+        None,
         false,
     )
     .unwrap()
@@ -73,7 +73,7 @@ fn destination_inventory_is_identity_only_and_visits_require_current_host_and_in
             incarnation: "0".repeat(64),
             destination,
         },
-        true,
+        Some(ATTACHMENT),
         true,
     )
     .unwrap()
@@ -89,7 +89,7 @@ fn destination_inventory_is_identity_only_and_visits_require_current_host_and_in
             incarnation: incarnation.clone(),
             destination: crate::protocol::OpenDestination::Buffer(u64::MAX),
         },
-        true,
+        Some(ATTACHMENT),
         true,
     )
     .unwrap()
@@ -104,7 +104,7 @@ fn destination_inventory_is_identity_only_and_visits_require_current_host_and_in
             incarnation,
             destination,
         },
-        true,
+        Some(ATTACHMENT),
         true,
     )
     .unwrap()
@@ -115,33 +115,42 @@ fn destination_inventory_is_identity_only_and_visits_require_current_host_and_in
     ));
 }
 
+const ATTACHMENT: crate::protocol::AttachmentHealth = crate::protocol::AttachmentHealth {
+    id: 7,
+    window: true,
+    drawn: Some(false),
+};
+
 fn control(host: &mut WorkspaceHost, request: ClientRequest) -> WorkspaceReply {
     assert!(is_workspace_request(&request));
-    handle_workspace_request(host, request, false, false).unwrap()
+    handle_workspace_request(host, request, None, false).unwrap()
 }
 
 #[test]
 fn health_is_read_only_and_lifecycle_requests_stay_with_the_host_loop() {
     let (_root, mut host) = fixture("host-health");
     assert!(!is_workspace_request(&ClientRequest::Shutdown));
-    assert!(handle_workspace_request(&mut host, ClientRequest::Shutdown, false, false).is_none());
+    assert!(handle_workspace_request(&mut host, ClientRequest::Shutdown, None, false).is_none());
     let reply = control(&mut host, ClientRequest::Health);
     assert!(!reply.publish_frame);
     assert!(matches!(reply.response, HostResponse::Health {
         protocol: crate::protocol::VERSION,
         pid,
         interactive_attached: false,
+        attachment: None,
         pending_wait_requests: 0,
         live_terminals: 0,
         ..
     } if pid == std::process::id()));
-    let reply = handle_workspace_request(&mut host, ClientRequest::Health, true, false).unwrap();
+    let reply = handle_workspace_request(&mut host, ClientRequest::Health, Some(ATTACHMENT), false)
+        .unwrap();
     assert!(matches!(
         reply.response,
         HostResponse::Health {
             interactive_attached: true,
+            attachment: Some(attachment),
             ..
-        }
+        } if *attachment == ATTACHMENT
     ));
 }
 

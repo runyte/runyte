@@ -1,0 +1,2671 @@
+{
+  "source": {
+    "v0.5.0": "f858457f7b5ce45a6f9db81edee49f66475c3340",
+    "candidate": "5846dcd43e67bddd0fb3efa65e5d0cf8140e8463"
+  },
+  "platform": "Linux-7.3.6-arch1-2-x86_64-with-glibc2.44",
+  "cpu": "AMD Ryzen AI 9 365",
+  "runs": 10,
+  "warmups": 1,
+  "load_before": [
+    1.1708984375,
+    1.455078125,
+    0.8525390625
+  ],
+  "method": "benchmarks.startup.measure; stock release binaries; alternating binary order; 120x40 PTY; whole-file edit/save/quit verification; isolated user storage; build lock held",
+  "binaries": {
+    "v0.5.0": {
+      "sha256": "8870451f21653f2f83292df3ce6068f0d4d1ccb2644f971bbdbd3bc8f010a663"
+    },
+    "candidate": {
+      "sha256": "d2ce60b8c945ba18b1316b9f5c7854133238ba1785dfe3fdd9440fcffbbd6e86"
+    }
+  },
+  "samples": [
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 70.84224978461862
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 70.46398590318859
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 62.09763209335506
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 52.17127199284732
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 55.19273900426924
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 64.89305291324854
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 59.75971603766084
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 51.37326312251389
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 62.05684505403042
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 61.46578793413937
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 61.16183497942984
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 49.2637490388006
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 49.13450498133898
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 60.5611689388752
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 63.81434411741793
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 52.39172698929906
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 52.188714034855366
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 60.00011903233826
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 65.11725578457117
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 54.22393884509802
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 54.63550705462694
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 73.04939883761108
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 58.97709704004228
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 47.83825599588454
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 59.65059902518988
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 59.61640505120158
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 65.20372885279357
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 49.45098306052387
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 56.13319622352719
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 68.77447501756251
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 79.11809301003814
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 52.339139161631465
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 52.09177080541849
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 64.4128960557282
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 62.91705998592079
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 49.04972412623465
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 49.0163320209831
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 66.35753903537989
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 62.14245711453259
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 55.81084592267871
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 52.53733182325959
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 79.5509519521147
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 69.8774280026555
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 78.01053090952337
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 70.2381799928844
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 65.73650590144098
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 91.92017698660493
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 53.68553102016449
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 57.916393969208
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 79.41179792396724
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 65.367880044505
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 83.52424716576934
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 56.506199995055795
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 68.202885100618
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 77.9716270044446
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 55.183510994538665
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 58.02126205526292
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 66.92560203373432
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 65.86966710165143
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 55.198339046910405
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 110.59032380580902
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 121.77333887666464
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 123.23742383159697
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 114.16664882563055
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 110.61757593415678
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 124.54118696041405
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 124.38676599413157
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 119.268957991153
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 119.25630387850106
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 122.84731795080006
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 123.47867991775274
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 113.10113687068224
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 120.91264291666448
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 128.02998814731836
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 123.34878486581147
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 117.9116340354085
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 113.30243805423379
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 135.7184110675007
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 127.51578679308295
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 109.1678380034864
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 50.59576500207186
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 63.36345314048231
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 67.88200815208256
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 51.03649804368615
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 49.47107005864382
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 66.04694202542305
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 76.01154502481222
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 59.38349408097565
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 48.74893603846431
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 62.55930406041443
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 65.55217690765858
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 68.91386699862778
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 49.99165399931371
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 61.78514217026532
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 64.05053101480007
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 55.33569888211787
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 48.273718915879726
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 72.14714493602514
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 61.541492119431496
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 63.593316823244095
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 48.046279000118375
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 61.6081771440804
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 76.09431212767959
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 56.20909808203578
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 56.439514039084315
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 64.80660894885659
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 63.17226099781692
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 47.88802983239293
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 50.875794142484665
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 63.157974975183606
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 60.522336047142744
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 49.00006088428199
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 49.196792067959905
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 67.55594303831458
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 59.60353999398649
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 55.15462695620954
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 53.968545980751514
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 68.62932001240551
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 61.77786807529628
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 57.506219018250704
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 59.00956899859011
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 70.0762930791825
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 71.95749692618847
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 55.262950947508216
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 56.426309049129486
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 71.3542380835861
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 68.86818213388324
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 56.06600805185735
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 56.26977304928005
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 83.09794194065034
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 67.8485850803554
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 53.986879996955395
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 53.70864481665194
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 70.17046213150024
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 68.07621498592198
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 53.71399596333504
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 58.37360699661076
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 70.90952806174755
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 69.39100893214345
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 57.9308511223644
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 112.69314610399306
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 129.29424620233476
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 151.85591392219067
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 112.21491312608123
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 113.65825007669628
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 125.90185808949172
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 122.42249492555857
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 117.8200610447675
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 125.45125582255423
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 138.13622808083892
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 127.02541006729007
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 113.17813186906278
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 117.1025859657675
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 124.0212949924171
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 125.55841798894107
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 110.72373599745333
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 112.3935510404408
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 134.09994402900338
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 124.88450598903
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 114.01588493026793
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 101.92156885750592
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 121.48538418114185
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 110.76135700568557
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 118.35969099774957
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 100.95346998423338
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 109.80195505544543
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 112.57091606967151
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 114.39755605533719
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 108.4977809805423
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 121.77867908030748
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 110.61811703257263
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 97.33100701123476
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 96.93390689790249
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 126.5289019793272
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 114.76924805901945
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 95.24551802314818
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 98.41598686762154
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 121.48769898340106
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 116.01180513389409
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 108.29543904401362
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 95.86356487125158
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 120.00616011209786
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 121.8506540171802
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 97.22482692450285
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 106.84173298068345
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 115.89728901162744
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 116.1373418290168
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 120.02997612580657
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 95.51554801873863
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 115.98319094628096
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 114.5271509885788
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 98.39199110865593
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 105.39619298651814
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 111.12924199551344
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 118.21252293884754
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 112.9893958568573
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 101.75684816204011
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 114.67862711288035
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 123.60682198777795
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 103.54746994562447
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 109.5919688232243
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 123.65944194607437
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 119.7065650485456
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 104.51364517211914
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 117.61419288814068
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 119.16642403230071
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 116.80574482306838
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 106.03769402951002
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 101.58797912299633
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 134.83862904831767
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 115.53545505739748
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 103.52472704835236
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 106.79055703803897
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 116.09890009276569
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 125.9982199408114
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 104.00087712332606
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 104.51762308366597
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 114.33483799919486
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 118.53518197312951
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 106.42721992917359
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 159.16843782179058
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 182.0211170706898
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 188.33658611401916
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 161.95682506076992
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 159.99599103815854
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 179.9828060902655
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 180.83302187733352
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 158.9803018141538
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 159.98390899039805
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 171.66226799599826
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 184.4391841441393
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 170.43536086566746
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 174.57905784249306
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 225.58199218474329
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 184.16824215091765
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 158.72112289071083
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 178.0930869281292
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 185.05369499325752
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 175.0323548913002
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 159.26141291856766
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 95.0266548898071
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 117.30441707186401
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 111.73888295888901
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 102.04745596274734
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 121.38944398611784
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 111.09067895449698
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 111.2653398886323
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 108.93309395760298
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 100.57725897058845
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 112.26758291013539
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 113.53998607955873
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 95.54916201159358
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 100.69290804676712
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 119.64594083838165
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 116.12148210406303
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 96.75312601029873
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 94.91063514724374
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 111.79305613040924
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 119.68031502328813
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 97.23188006319106
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 99.13430409505963
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 121.07978900894523
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 110.85064592771232
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 105.51203112117946
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 98.72410981915891
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 112.34067101031542
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 112.84231906756759
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 123.03019291721284
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 106.68808198533952
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 111.64103890769184
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 116.96114880032837
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 102.64586703851819
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 95.19717702642083
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 137.68396410159767
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 109.33652613312006
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 98.13119913451374
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 94.53543601557612
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 109.73622091114521
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 117.24847089499235
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 97.60143794119358
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 99.13767990656197
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 122.5698939524591
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 117.96234012581408
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 133.14094301313162
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 106.40079015865922
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 120.0162700843066
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 129.24077501520514
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 105.4708540905267
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 105.62256094999611
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 115.82946102134883
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 117.95537709258497
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 115.37960101850331
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 102.22766688093543
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 121.44154193811119
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 126.52904191054404
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 108.66498691029847
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 100.74069793336093
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 120.61860784888268
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 116.5323790628463
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 103.25101995840669
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 167.25866007618606
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 175.62393215484917
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 176.16534396074712
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 179.99960808083415
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 165.91919003985822
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 176.21725285425782
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 188.10129188932478
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 161.3460718654096
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 166.563126957044
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 174.8612909577787
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 181.1347221955657
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 171.76607390865684
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 163.45513495616615
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 170.0929740909487
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 175.74664391577244
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 160.77283886261284
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 158.51818886585534
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 189.77090599946678
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 172.1786439884454
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 163.56525290757418
+    }
+  ],
+  "quiet_checks": [
+    {
+      "preset": "runyte",
+      "fixture": "short.txt",
+      "busy_cores": 0.22,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.txt",
+      "busy_cores": 0.18,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.txt",
+      "busy_cores": 0.18,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.txt",
+      "busy_cores": 0.24,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "busy_cores": 0.15,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "runyte",
+      "fixture": "medium.lua",
+      "busy_cores": 0.6,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "runyte",
+      "fixture": "long.lua",
+      "busy_cores": 0.17,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "runyte",
+      "fixture": "huge.lua",
+      "busy_cores": 0.21,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.txt",
+      "busy_cores": 0.17,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.txt",
+      "busy_cores": 0.17,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.txt",
+      "busy_cores": 0.4,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.txt",
+      "busy_cores": 0.22,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "busy_cores": 0.22,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "vim",
+      "fixture": "medium.lua",
+      "busy_cores": 0.21,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "vim",
+      "fixture": "long.lua",
+      "busy_cores": 0.17,
+      "waited_seconds": 1.0,
+      "quiet": true
+    },
+    {
+      "preset": "vim",
+      "fixture": "huge.lua",
+      "busy_cores": 0.19,
+      "waited_seconds": 1.0,
+      "quiet": true
+    }
+  ],
+  "load_after": [
+    1.4248046875,
+    1.341796875,
+    0.91552734375
+  ],
+  "fresh_storage_samples": [
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 49.861768959090114
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 64.61707083508372
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 64.40936797298491
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 46.896668151021004
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 51.02446489036083
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 60.36476884037256
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 71.81595987640321
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 59.89290704019368
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 56.574609130620956
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 69.54835588112473
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 64.13971912115812
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 73.27854307368398
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 49.99683401547372
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 66.58090092241764
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 71.82184094563127
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 62.63222196139395
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 53.10355196706951
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 60.17394782975316
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 64.17212006635964
+    },
+    {
+      "preset": "runyte",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 50.293864915147424
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 1,
+      "ready_to_edit": 405.4098960477859
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 1,
+      "ready_to_edit": 625.7451178971678
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 2,
+      "ready_to_edit": 637.7316201105714
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 2,
+      "ready_to_edit": 408.4280068054795
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 3,
+      "ready_to_edit": 390.72463591583073
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 3,
+      "ready_to_edit": 635.2298140991479
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 4,
+      "ready_to_edit": 627.398130018264
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 4,
+      "ready_to_edit": 402.20006299205124
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 5,
+      "ready_to_edit": 395.1499748509377
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 5,
+      "ready_to_edit": 634.6204129513353
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 6,
+      "ready_to_edit": 632.0337769575417
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 6,
+      "ready_to_edit": 396.4309738948941
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 7,
+      "ready_to_edit": 439.87622181884944
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 7,
+      "ready_to_edit": 641.6670139878988
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 8,
+      "ready_to_edit": 629.289461998269
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 8,
+      "ready_to_edit": 397.763391956687
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 9,
+      "ready_to_edit": 413.8987308833748
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 9,
+      "ready_to_edit": 629.407495027408
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "v0.5.0",
+      "round": 10,
+      "ready_to_edit": 634.1128239873797
+    },
+    {
+      "preset": "vim",
+      "fixture": "short.lua",
+      "binary": "candidate",
+      "round": 10,
+      "ready_to_edit": 395.5413850490004
+    }
+  ],
+  "compiler": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "build": "contrib/agent cargo build --release --locked -p runyte; stock release profile; no probes",
+  "package_version": "0.5.0 in both source revisions; candidate is pre-bump 0.6 source",
+  "fresh_storage_method": "short.lua only; new isolated home/config/cache/state for every process, including warm-ups; no verified-keymap marker can be reused; same alternating order and whole-file edit/save/quit verification"
+}

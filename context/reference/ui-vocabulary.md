@@ -10,6 +10,10 @@ them, regardless of which extensibility direction is chosen.
   `Opening workspace…` and is replaced once by the first complete editor frame;
   it never previews unhighlighted document text or changes layout while work is
   pending.
+- **Session host wait** — the Runyte screen of a Unix client that has waited two
+  seconds for a session host to start or to answer, and is attached to none,
+  usually while switching sessions. It names the destination, and Esc or Ctrl-C
+  stops the wait. The client draws it itself, without a theme or an editor.
 - **Startup refusal** — a diagnostic retained in the native window until close
   when startup cannot continue. It is presentation only, with no replacement
   editor or workspace services. Invalid configuration uses default presentation
@@ -104,6 +108,16 @@ them, regardless of which extensibility direction is chosen.
   it keeps its mode or pending-replacement colour; other carets use the theme's
   secondary caret colour. Changing which selection is primary moves that
   colour to the new primary caret without changing the ranges.
+- **Native cursor** — the cursor of the terminal a frontend runs in, as opposed
+  to a caret painted into a cell. A prompt, a filter or the focused directory
+  tree always uses it. With `editor.native_cursor`, off by default, it also
+  stands in for the active pane's primary caret in buffers and integrated
+  terminals, while no prompt, list, dialog or focused tree takes the keyboard.
+  Completion, signature, hover and key hints are passive and leave it there,
+  unless they cover its cell. The cell under it is then drawn as the text it
+  is, selected or not; secondary carets stay painted. Where it does not apply,
+  the caret is painted. Runyte sends no cursor shape. Desktop windows have no
+  native cursor and paint every caret.
 - **Global status line** — the first global row below the editor area. It owns
   mode, workspace directory, active-buffer state, cursor/progress, selection
   count, Git/LSP summaries, long-running action progress, and unread
@@ -326,6 +340,13 @@ them, regardless of which extensibility direction is chosen.
 - **Input overlay** — a bounded input surface used when editing a value needs
   choices, preview, or inline validation. It owns input until save or cancel,
   but is not a buffer.
+- **Control** — a prompt, picker, action menu, confirmation, popup, pane
+  preview, or the desktop window's own input: what the code calls a UI owner
+  (`keymap::ui::Owner`). A control is not a mode. While it is open it reads
+  keys from its **control table**, one of 38 built-in tables under
+  `key-tables` that belong to the editor and inherit only each other; a
+  table can serve several controls of one kind. User-facing text says
+  control and control table, never UI owner.
 - **Completing prompt** — an interaction-line prompt whose typed value is
   matched against the filesystem as it is edited, offering its rows in a
   bounded hint list above the line. The rows are a completion of the value
@@ -482,7 +503,13 @@ is open the selection follows that command, and if it has gone, completion
 refuses instead of taking the row's new occupant.
 
 Key hints and help keep their own presentation, dimming by capability with a
-reason, and the manual still documents the full registry.
+reason, and the manual still documents the full registry. A key hint has 44
+cells. It shows the action's registry description, or the shorter wording in
+`src/command/descriptor/hints.rs` where the description does not fit. An
+unavailable action keeps its wording and adds the reason after ` · `, in full or
+shortened, as in `Open the changed-file list · no Git`. Every action in the
+preset's menus needs a wording that fits beside its reason; an action without
+one shows its capitalized name.
 
 ## Key legend
 
@@ -498,8 +525,10 @@ The session manager is the first list with a legend.
   chords in a scope of its own (`BindingScope::SessionManager`) that inherits
   the generic keys rather than the editor's. Dispatch and the legend both
   read them there, so the legend cannot name a key the list does not answer.
-  Enter, Tab, Backspace, printable filter text, and the empty-filter session
-  digits are the list's fixed grammar, not bindings.
+  Printable filter text and the empty-filter session digits are the list's
+  fixed grammar, not bindings; the other list keys, Enter included, are
+  entries of `list` or `session-manager` and may be sequences of up to four
+  keys.
 - **Current state only.** An entry appears only while its key acts: `Delete
   clear filter` only while there is a filter, `1-9 attach` only while the
   filter is empty in a persistent editor, `Ctrl-t preview` only on a list with
@@ -639,7 +668,9 @@ publication and accepts digits for numbered running rows while its filter is
 empty. Explorer `Tab s`, the manager
 directory chooser, a terminal's validated reported directory, and Git worktree
 open/create visit or start an exact directory's session through the native
-handoff. Direct `-a`
+handoff. The chooser's recent-root rows are the exception: each is frozen from
+one catalog row when the chooser opens and opens that row's exact identity,
+like the manager, never its path or cached name. Direct `-a`
 attachment uses the host's exact publication. The Windows strip uses the bound
 host's exact publication for current emphasis and click comparison, keeping
 same-project publications distinct. It observes the native catalog asynchronously
@@ -980,7 +1011,7 @@ The message names the captured resource and consequences. Remapped selection,
 acceptance and cancellation keys are rendered from the same UI registry.
 
 Action discovery uses the shared **Actions** picker with an **inspect** primary
-action and a **Current view and mode** filter. Selecting a row opens the
+action and a **Current buffer type and mode** filter. Selecting a row opens the
 read-only `[key discovery]` buffer; it does not execute the action. Describe key
 uses a cancellable input capture and opens that same generated buffer. Opening
 the result leaves directory-tree input focus. Details are bounded projections

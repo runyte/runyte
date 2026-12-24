@@ -154,7 +154,7 @@ impl App {
     /// listing showing dotfiles opens a finder that offers them.
     pub(super) fn open_explorer_finder(&mut self) -> Result<()> {
         if !self.active_buffer().is_directory() {
-            self.action_failed("the active view is not a directory buffer");
+            self.action_failed("the active pane is not showing a directory buffer");
             return Ok(());
         }
         let directory = self
@@ -206,7 +206,7 @@ impl App {
         }
         let scan_id = self.next_file_scan_id;
         self.next_file_scan_id = self.next_file_scan_id.wrapping_add(1).max(1);
-        self.picker = Some(match kind {
+        self.set_picker(match kind {
             FilePickerKind::Files => FilePicker::new(scan_id, root.clone(), scope.clone()),
             FilePickerKind::Contents => FilePicker::grep(scan_id, root.clone(), scope.clone()),
         });

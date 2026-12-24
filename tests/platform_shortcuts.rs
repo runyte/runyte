@@ -74,10 +74,17 @@ fn command_copy_uses_platform_spelling_in_registry_help_and_hints() {
 #[test]
 fn native_clipboard_defaults_keep_control_c_for_the_terminal() {
     let keymap = default_keymap();
-    assert!(!keymap.terminal_clipboard_key(KeyStroke::ctrl('c')));
-    assert!(keymap.terminal_clipboard_key(KeyStroke::ctrl('C')));
+    let terminal = keymap
+        .mode_graph()
+        .and_then(|graph| graph.id("terminal-insert"));
+    let taken = |key| {
+        keymap.terminal_input_route_named(terminal, key, false)
+            == runyte::keymap::terminal_input::Route::EditorGrammar
+    };
+    assert!(!taken(KeyStroke::ctrl('c')));
+    assert!(taken(KeyStroke::ctrl('C')));
     assert_eq!(
-        keymap.terminal_clipboard_key(KeyStroke::parse("Cmd-c").unwrap()),
+        taken(KeyStroke::parse("Cmd-c").unwrap()),
         cfg!(target_os = "macos")
     );
     let paste = native_window::lookup(KeyStroke::ctrl('V')).unwrap();

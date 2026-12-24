@@ -4,7 +4,16 @@ use super::{Binding, BindingAvailability, BindingTarget, Keymap};
 use serde_yaml::{Mapping, Value};
 use std::collections::BTreeMap;
 
-const HEADER: &str = "# Effective Runyte keymap; load on top of the same preset, platform and fast-pane setting.\n# Planned/unsupported bindings and preset teaching metadata are omitted.\n# Unchanged UI/list rows stay implicit until decision 54's post-0.5 list executor; structural UI ownership remains external.\n# Plugin registrations and bindings are excluded; retain plugins[].bindings separately.\n";
+const HEADER: &str = "# Effective Runyte keymap; load on top of the same preset, platform and fast-pane setting.\n# Planned/unsupported bindings and preset teaching metadata are omitted.\n# Structural UI ownership remains external.\n# Keys plugins register and plugins[].bindings are excluded; table entries naming plugin commands are kept.\n";
+
+/// A binding's keys as written: with the variables they use, as the export
+/// loads them back under the variables it writes.
+fn keys(binding: &Binding) -> String {
+    match &binding.authored {
+        Some(authored) => authored.to_string(),
+        None => binding.sequence.to_string(),
+    }
+}
 
 fn value(binding: &Binding) -> Result<Value, String> {
     if let Some(mac) = &binding.macro_binding {
@@ -20,33 +29,20 @@ fn value(binding: &Binding) -> Result<Value, String> {
         },
     );
     record.insert("description".into(), binding.description.to_string().into());
+    if let Some(when) = binding.when {
+        record.insert("when".into(), when.name().into());
+    }
     Ok(record.into())
 }
 
-fn list_owner(map: &Keymap, owner: &str) -> bool {
-    let tables = map.overrides.1.as_ref().expect("named map");
-    tables.graph.id(owner).is_some_and(|id| {
-        tables
-            .contexts(id)
-            .iter()
-            .any(|(mode, scope)| *mode == crate::command::Mode::List || scope.is_merge_review())
-    })
-}
-
 fn implicit_reason(binding: &Binding, preset: &[Binding], map: &Keymap) -> Option<String> {
-    if !preset.iter().any(|b| {
-        b.binding_mode == binding.binding_mode
-            && b.sequence == binding.sequence
-            && b.program == binding.program
-            && b.macro_binding == binding.macro_binding
-            && b.description == binding.description
-    }) {
+    if !preset
+        .iter()
+        .any(|row| super::named::same_row(row, binding))
+    {
         return None;
     }
     let owner = binding.binding_mode.as_deref()?;
-    if list_owner(map, owner) {
-        return Some("single-action UI owner (decision 54)".into());
-    }
     let tables = map.overrides.1.as_ref()?;
     let id = tables.graph.id(owner)?;
     let value = value(binding).ok()?;
@@ -64,6 +60,8 @@ fn implicit_reason(binding: &Binding, preset: &[Binding], map: &Keymap) -> Optio
 
 /// Render a fragment against the same built-in preset. No compiler or runtime
 /// state is changed; keys hidden by inheritance remain in their owning table.
+/// The tables are written under `key-tables`, each with its mode properties and
+/// then its keys under `bind`.
 pub fn yaml(map: &Keymap) -> Result<String, String> {
     let tables = map
         .overrides
@@ -85,6 +83,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
     // Without the defaults there is nothing to resurrect: a removal `bind`
     // made is written from `removed` below, and a tombstone for a dropped
     // default would remove what a specialized buffer type keeps.
+    let mut tombstones = std::collections::HashSet::new();
     for binding in preset.iter().filter(|_| !map.defaults_disabled) {
         let Some(owner) = binding.binding_mode.as_deref() else {
             continue;
@@ -96,14 +95,21 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         {
             bind.entry(owner.into())
                 .or_default()
-                .insert(binding.sequence.to_string(), Value::Null);
+                .insert(keys(binding), Value::Null);
+            tombstones.insert((owner, &binding.sequence));
         }
     }
     for (owner, sequences) in &tables.removed {
         if tables.plugin_modes.contains(owner) {
             continue;
         }
-        for sequence in sequences {
+        // A removal of a preset entry written with a variable is already
+        // written as the preset wrote it; the same keys spelled out a second
+        // time would be a duplicate entry.
+        for sequence in sequences
+            .iter()
+            .filter(|sequence| !tombstones.contains(&(owner.as_str(), *sequence)))
+        {
             bind.entry(owner.clone())
                 .or_default()
                 .insert(sequence.to_string(), Value::Null);
@@ -119,18 +125,43 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         {
             continue;
         }
-        let list = list_owner(map, owner);
         if binding.retained_default || implicit_reason(binding, &preset, map).is_some() {
             continue;
         }
-        let serialized = if list {
+        // Loading a row in full gives it the standing of the preset's. One
+        // that was bound again on purpose keeps its own.
+        let serialized = if binding.configured_actions
+            && binding.when.is_none()
+            && preset
+                .iter()
+                .any(|row| super::named::same_row(row, binding))
+        {
             super::program_yaml(&binding.program)?
         } else {
             value(binding)?
         };
         bind.entry(owner.into())
             .or_default()
-            .insert(binding.sequence.to_string(), serialized);
+            .insert(keys(binding), serialized);
+    }
+    // Each table's menu titles, as `{ menu: TITLE }` on the prefix.
+    for namespace in &map.namespaces {
+        let Some(owner) = namespace.table.as_deref() else {
+            continue;
+        };
+        if tables.plugin_modes.contains(owner) || tables.graph.id(owner).is_none() {
+            continue;
+        }
+        let mut menu = Mapping::new();
+        menu.insert("menu".into(), namespace.description.to_string().into());
+        let prefix = match &namespace.authored {
+            Some(authored) => authored.to_string(),
+            None => namespace.sequence.to_string(),
+        };
+        bind.entry(owner.into())
+            .or_default()
+            .entry(prefix)
+            .or_insert(menu.into());
     }
     let count: usize = bind.values().map(BTreeMap::len).sum();
     let limit = super::actions::max_bindings();
@@ -141,7 +172,7 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
     }
     let mut keys = Mapping::new();
     if map.defaults_disabled {
-        keys.insert("defaults".into(), false.into());
+        keys.insert("preset".into(), Value::Null);
     }
     if !map.macros.is_empty() {
         keys.insert(
@@ -154,23 +185,71 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
             ),
         );
     }
-    keys.insert("leader".into(), map.leader.to_string().into());
-    keys.insert("window".into(), map.window.to_string().into());
+    // Every variable as written, so that the keys written with them load
+    // back where they are, and a variable written with another still moves
+    // with it when the export is edited.
     keys.insert(
-        "bind".into(),
-        serde_yaml::to_value(bind).map_err(|e| e.to_string())?,
+        "variables".into(),
+        Value::Mapping(
+            map.variables()
+                .iter()
+                .map(|(name, variable)| (name.into(), variable.written.to_string().into()))
+                .collect(),
+        ),
     );
-    keys.insert("ui".into(), map.ui.export());
-    keys.insert("pointer".into(), map.pointer.export());
     let mut document = Mapping::new();
+    let mut written = BTreeMap::<String, Mapping>::new();
+    for (name, properties) in modes {
+        let Value::Mapping(properties) =
+            serde_yaml::to_value(properties).map_err(|e| e.to_string())?
+        else {
+            return Err("mode properties are no mapping".into());
+        };
+        written.insert(name, properties);
+    }
+    for (name, entries) in bind {
+        if entries.is_empty() {
+            continue;
+        }
+        written.entry(name).or_default().insert(
+            "bind".into(),
+            serde_yaml::to_value(entries).map_err(|e| e.to_string())?,
+        );
+    }
+    // The control tables a person wrote, each entry as written.
+    for (name, entries) in map.ui.export() {
+        written
+            .entry(name.into())
+            .or_default()
+            .insert("bind".into(), Value::Mapping(entries));
+    }
     document.insert(
-        "modes".into(),
-        serde_yaml::to_value(modes).map_err(|e| e.to_string())?,
+        "key-tables".into(),
+        serde_yaml::to_value(written).map_err(|e| e.to_string())?,
     );
-    document.insert(
-        "buffer-types".into(),
-        serde_yaml::to_value(&tables.buffer_types).map_err(|e| e.to_string())?,
-    );
+    // The effective pointer tables, built-in entries included, with null for
+    // a built-in entry that was removed.
+    document.insert("pointer".into(), map.pointer.export());
+    // `default` first: the roles every buffer type below takes from it.
+    let mut buffer_types = serde_yaml::Mapping::new();
+    let default = super::mode_graph::DEFAULT_ROLES;
+    for (kind, roles) in tables
+        .buffer_types
+        .iter()
+        .filter(|(kind, _)| *kind == default)
+        .chain(
+            tables
+                .buffer_types
+                .iter()
+                .filter(|(kind, _)| *kind != default),
+        )
+    {
+        buffer_types.insert(
+            kind.as_str().into(),
+            serde_yaml::to_value(roles).map_err(|e| e.to_string())?,
+        );
+    }
+    document.insert("buffer-types".into(), buffer_types.into());
     document.insert("keys".into(), keys.into());
     Ok(format!(
         "{HEADER}{}",
@@ -181,6 +260,91 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every key of every table: what it runs, what it says, and the action
+    /// that names it, with the titles of the menus.
+    fn every_key(map: &Keymap) -> std::collections::BTreeSet<String> {
+        let graph = map.mode_graph().unwrap();
+        let mut rows = std::collections::BTreeSet::new();
+        for (id, mode) in graph.modes() {
+            for binding in map.bindings_for_named_mode(id) {
+                rows.insert(format!(
+                    "{} | {} | {} | {:?} | {}",
+                    mode.name(),
+                    binding.sequence,
+                    binding.target.name(),
+                    super::super::program_yaml(&binding.program),
+                    binding.description
+                ));
+            }
+        }
+        for menu in &map.namespaces {
+            rows.insert(format!(
+                "menu {:?} | {} | {} | {:?}",
+                menu.table, menu.sequence, menu.description, menu.capability
+            ));
+        }
+        rows
+    }
+
+    /// An export loads back to the same keys, as the guide says to load it:
+    /// as it is from the Runyte preset, and with `preset: vim` added from the
+    /// Vim preset. Each fast-pane setting with its own, with the variables as
+    /// the presets have them and moved, and with a variable of one's own.
+    #[test]
+    fn an_export_loads_back_to_the_same_keys_with_each_preset() {
+        const MOVED: &str =
+            "variables: {Leader: F12, Window: Ctrl-q, Git: Leader G, Tools: Leader F5}";
+        const OWN: &str =
+            "key-tables: {text-normal: {bind: {Tools x: select-all, Tools: {menu: Mine}}}}";
+        for (source, preset) in [
+            ("{}".to_owned(), None),
+            ("keys: {preset: vim}".to_owned(), Some("vim")),
+            (format!("keys: {{{MOVED}}}\n{OWN}"), None),
+            (
+                format!("keys: {{preset: vim, {MOVED}}}\n{OWN}"),
+                Some("vim"),
+            ),
+        ] {
+            let source = source.as_str();
+            for fast in [false, true] {
+                let built_in = super::super::keymap_for(fast);
+                let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+                let first = super::super::configured::compile_configuration(&config, &built_in);
+                assert!(first.errors.is_empty(), "{:?}", first.errors);
+                let mut document: Value =
+                    serde_yaml::from_str(&yaml(&first.keymap).unwrap()).unwrap();
+                if source.contains(MOVED) {
+                    // Variables are written with their keys, and keys with
+                    // the variables they were written with.
+                    let variables = &document["keys"]["variables"];
+                    assert_eq!(variables["Leader"], Value::from("F12"));
+                    assert_eq!(variables["Tools"], Value::from("Leader F5"));
+                    assert_eq!(variables["Git"], Value::from("Leader G"));
+                    assert_eq!(variables["LspGoto"], Value::from("Lsp g"));
+                    let text = &document["key-tables"]["text-normal"]["bind"];
+                    assert!(text.get("Tools x").is_some(), "{text:?}");
+                    assert!(text.get("Tools").is_some(), "{text:?}");
+                    let modal = &document["key-tables"]["modal"]["bind"];
+                    assert!(modal.get("Git g").is_some(), "{modal:?}");
+                    assert_eq!(modal["Git"]["menu"], Value::from("Git"));
+                }
+                if let Some(preset) = preset {
+                    document["keys"]["preset"] = preset.into();
+                }
+                let config: crate::config::Config = serde_yaml::from_value(document).unwrap();
+                let second = super::super::configured::compile_configuration(&config, &built_in);
+                assert!(second.errors.is_empty(), "{:?}", second.errors);
+                let (before, after) = (every_key(&first.keymap), every_key(&second.keymap));
+                let lost = before.difference(&after).take(5).collect::<Vec<_>>();
+                let gained = after.difference(&before).take(5).collect::<Vec<_>>();
+                assert!(
+                    lost.is_empty() && gained.is_empty(),
+                    "{source} fast={fast}: lost {lost:#?}, gained {gained:#?}"
+                );
+            }
+        }
+    }
     fn executable_program(
         program: &super::super::program::Program,
     ) -> super::super::program::Program {
@@ -255,6 +419,52 @@ mod tests {
             })
             .collect()
     }
+    /// An export of the keys in effect reloads, on top of the preset it was
+    /// made from, to the same keymap with nothing to report: its rows that
+    /// are the preset's own are the preset's.
+    #[test]
+    fn an_export_reloads_without_errors_or_advice_under_each_preset() {
+        for (preset, fast) in [
+            ("runyte", false),
+            ("runyte", true),
+            ("vim", false),
+            ("vim", true),
+        ] {
+            let base = super::super::keymap_for(fast);
+            let config: crate::config::Config =
+                serde_yaml::from_str(&format!("keys: {{preset: {preset}}}")).unwrap();
+            let original = super::super::configured::compile_configuration(&config, &base);
+            assert!(
+                original.errors.is_empty(),
+                "{preset}: {:?}",
+                original.errors
+            );
+            let exported = yaml(&original.keymap).unwrap();
+            let mut document: serde_yaml::Value = serde_yaml::from_str(&exported).unwrap();
+            // The export does not say what it was made from; the guide asks
+            // for `preset:` to be written when it is not the default.
+            document["keys"]["preset"] = serde_yaml::Value::from(preset);
+            let config: crate::config::Config = serde_yaml::from_value(document).unwrap();
+            let loaded = super::super::configured::compile_configuration(&config, &base);
+            assert!(
+                loaded.errors.is_empty(),
+                "{preset} {fast}: {:?}",
+                loaded.errors
+            );
+            assert!(
+                loaded.advice.is_empty(),
+                "{preset} {fast}: {} advice lines, first {:?}",
+                loaded.advice.len(),
+                loaded.advice.iter().take(3).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                executable(&original.keymap),
+                executable(&loaded.keymap),
+                "{preset} {fast}"
+            );
+        }
+    }
+
     fn round_trip(source: &str, fast: bool) {
         let preset = super::super::keymap_for(fast);
         let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
@@ -290,13 +500,64 @@ mod tests {
             original.keymap.pointer.masks(),
             loaded.keymap.pointer.masks()
         );
+        // The control tables read back to the same keys.
+        for owner in super::super::ui::Owner::ALL {
+            let keys = |map: &Keymap| {
+                map.ui()
+                    .keys(owner)
+                    .collect::<std::collections::HashSet<_>>()
+            };
+            assert_eq!(
+                keys(&original.keymap),
+                keys(&loaded.keymap),
+                "{}",
+                owner.name()
+            );
+        }
         assert_eq!(first, yaml(&loaded.keymap).unwrap());
+    }
+    #[test]
+    fn a_list_entry_the_leader_leaves_out_exports_as_removed_and_reloads_quietly() {
+        let source = "keys: {variables: {Leader: F12 x}}\n";
+        round_trip(source, false);
+        let preset = super::super::keymap_for(false);
+        let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+        let original = super::super::configured::compile_configuration(&config, &preset);
+        assert!(
+            original
+                .advice
+                .iter()
+                .any(|line| line.starts_with("Leader in table list would be F12 x")),
+            "{:?}",
+            original.advice
+        );
+        let exported = yaml(&original.keymap).unwrap();
+        assert!(exported.contains("      Leader: null\n"), "{exported}");
+        let config: crate::config::Config = serde_yaml::from_str(&exported).unwrap();
+        let loaded = super::super::configured::compile_configuration(&config, &preset);
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        assert!(
+            !loaded.advice.iter().any(|line| line.contains("F12 x")),
+            "{:?}",
+            loaded.advice
+        );
+    }
+    #[test]
+    fn a_removed_entry_written_with_a_variable_exports_once() {
+        round_trip("key-tables: {list: {bind: {Leader: null}}}\n", false);
+    }
+    #[test]
+    fn buffer_types_with_default_and_null_roles_round_trip() {
+        round_trip(
+            "key-tables: {my-insert: {inherits: text-insert}}\nbuffer-types: {default: {insert: my-insert}, git-merge-detail: {normal: git-merge-detail-normal, select: git-merge-detail-select, insert: null}}\n",
+            false,
+        );
     }
     #[test]
     fn mode_motion_shorthand_and_explicit_properties_round_trip_without_diagnostics() {
         round_trip("editor: {selecting_motions: false}\n", false);
         round_trip(
-            "modes: {normal: {motions: extend, selection-extent: linewise}, help: {motions: move}}\n",
+            "key-tables: {text-normal: {motions: extend, selection-extent: linewise, leave-on-failure: true, insert-exit-previous: true, include-empty-row-break: true, stop-at-final-line-break: true, collapse-on-prompt-cancel: true, escape-runs-after-count: true}, help-normal: {motions: move, leave-on-failure: false, insert-exit-previous: false, include-empty-row-break: false, stop-at-final-line-break: false, collapse-on-prompt-cancel: false, escape-runs-after-count: false}}\n",
             false,
         );
     }
@@ -304,7 +565,7 @@ mod tests {
     #[test]
     fn explicit_mode_property_resets_round_trip() {
         round_trip(
-            "modes: {normal: {display-name: null}, insert: {unbound-keys: null}}",
+            "key-tables: {text-normal: {display-name: null}, text-insert: {unbound-keys: null, insert-exit-previous: null}}",
             false,
         );
     }
@@ -312,9 +573,136 @@ mod tests {
     #[test]
     fn macro_bindings_and_definitions_round_trip() {
         round_trip(
-            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\n  bind:\n    normal:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
+            "keys:\n  macros:\n    hello: {keys: 'ihello<Esc>', description: Greeting}\nkey-tables:\n  text-normal:\n    bind:\n      F6: {macro: hello}\n      F7: {macro-keys: 'miw*n'}\n",
             false,
         );
+    }
+
+    /// Every kind of row in every list and merge review table.
+    const OWNERS: &str = r#"
+key-tables:
+  list:
+    after-each: [list-first]
+    bind:
+      F2: [list-next, list-accept]
+      F3: { steps: [list-accept, view-align-center], description: Open and center }
+      F4: { if: list-filter-empty, then: [list-close], else: [list-clear-filter] }
+      F7: { action: list-next, count: 5 }
+      F8: { action: list-next, continue-on-failure: true }
+      Down: list-previous
+      PageDown: null
+      # Bound again as the preset has them.
+      Ctrl-Enter: list-accept
+      Ctrl-n: { action: list-next }
+  session-manager:
+    bind:
+      F2: [list-next, list-accept]
+      F3: { steps: [list-first], description: Top }
+      Ctrl-o: list-next
+      Ctrl-e: null
+  git-merge-review-normal:
+    bind:
+      F2: [git-review-next, git-review-enter]
+      F3: { steps: [git-review-approve], description: Merge }
+      Down: git-review-previous
+      Left: null
+      Ctrl-c: git-review-cancel
+  git-merge-detail-normal:
+    bind:
+      F2: { action: git-review-next, count: 5 }
+      Down: git-review-previous
+      Left: null
+  git-merge-input-normal:
+    bind:
+      F2: { if: recording-macro, then: [], else: [git-review-next] }
+      Down: git-review-previous
+      Up: null
+"#;
+
+    #[test]
+    fn list_and_review_rows_round_trip_with_their_standing() {
+        use super::super::{BindingRole, BindingScope, Mode};
+        type Standing = BTreeMap<(String, String), (BindingRole, bool, bool, String)>;
+        let standing = |map: &Keymap| -> Standing {
+            let lists = [BindingScope::Global, BindingScope::SessionManager]
+                .map(|scope| (Mode::List, scope));
+            let reviews = [
+                BindingScope::GitMergeReview,
+                BindingScope::GitMergeDetail,
+                BindingScope::GitMergeInput,
+            ]
+            .map(|scope| (Mode::Normal, scope));
+            lists
+                .into_iter()
+                .chain(reviews)
+                .flat_map(|(mode, scope)| {
+                    map.bindings_for_scope(mode, scope)
+                        .filter(move |binding| mode == Mode::List || binding.scope == scope)
+                        .map(move |binding| {
+                            (
+                                (scope.name().into(), binding.sequence.to_string()),
+                                (
+                                    binding.role,
+                                    binding.configured_actions,
+                                    mode == Mode::List
+                                        && map
+                                            .list_sequence_is_configured(scope, &binding.sequence),
+                                    serde_yaml::to_string(
+                                        &super::super::program_yaml(&binding.program).unwrap(),
+                                    )
+                                    .unwrap()
+                                        + &binding.description,
+                                ),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        };
+        for fast in [false, true] {
+            let preset = super::super::keymap_for(fast);
+            for source in ["{}", OWNERS] {
+                round_trip(source, fast);
+                let config: crate::config::Config = serde_yaml::from_str(source).unwrap();
+                let original = super::super::configured::compile_configuration(&config, &preset);
+                let exported = yaml(&original.keymap).unwrap();
+                let config: crate::config::Config = serde_yaml::from_str(&exported).unwrap();
+                let loaded = super::super::configured::compile_configuration(&config, &preset);
+                assert_eq!(standing(&original.keymap), standing(&loaded.keymap));
+                // The whole table is there, and says what each key does.
+                assert!(exported.contains("Ctrl-Alt-Shift-Enter"), "{exported}");
+                let document: Value = serde_yaml::from_str(&exported).unwrap();
+                let row = &document["key-tables"]["list"]["bind"]["Esc"];
+                assert_eq!(row["steps"][0], "list-close");
+                assert!(row["description"].is_string());
+                // An entry with a condition keeps it.
+                let row = &document["key-tables"]["list"]["bind"]["Leader"];
+                assert_eq!(row["steps"][0], "list-close");
+                assert_eq!(row["when"], "input-empty");
+            }
+        }
+        // Writing the key alone is a choice of it; that is not the preset's row.
+        let config: crate::config::Config = serde_yaml::from_str(OWNERS).unwrap();
+        let map = super::super::configured::compile_configuration(&config, &preset_map()).keymap;
+        for (key, configured) in [
+            ("Ctrl-Enter", true),
+            ("Alt-Enter", false),
+            ("Ctrl-n", true),
+            ("Ctrl-p", false),
+        ] {
+            assert_eq!(
+                map.list_sequence_is_configured(
+                    BindingScope::Global,
+                    &crate::input::KeyStroke::parse(key).unwrap().into()
+                ),
+                configured,
+                "{key}"
+            );
+        }
+    }
+
+    fn preset_map() -> std::sync::Arc<Keymap> {
+        super::super::keymap_for(false)
     }
 
     #[test]
@@ -366,7 +754,7 @@ mod tests {
         let argument = format!("\"{}\"", "a".repeat(1100));
         let config = serde_yaml::to_string(
             &serde_yaml::from_str::<Value>(&format!(
-                "keys: {{bind: {{normal: {{F2: {{action: open, arg: '{argument}'}}}}}}}}"
+                "key-tables: {{text-normal: {{bind: {{F2: {{action: open, arg: '{argument}'}}}}}}}}"
             ))
             .unwrap(),
         )
@@ -413,17 +801,24 @@ mod tests {
         round_trip(
             r#"
 keys:
-  defaults: false
-  bind:
-    normal:
+  preset: null
+key-tables:
+  text-normal:
+    bind:
       ':': open-command-palette
       F5: move-right
-    select:
+  text-select:
+    bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
-    insert:
+  text-insert:
+    bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
-    replace:
+  text-replace:
+    bind:
       Esc: [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
+  terminal-typing:
+    bind:
+      'Ctrl-\': [fit-selection-for-normal-mode, {action: mode-enter, arg: normal}]
 "#,
             false,
         );
@@ -433,14 +828,9 @@ keys:
     fn configured_programs_and_owner_overrides_round_trip() {
         round_trip(
             r#"
-modes:
-  review: { inherits: normal }
-keys:
-  leader: Ctrl-x
-  window: Ctrl-z
-  rebind: { 'Space f': 'F9' }
-  bind:
-    normal:
+key-tables:
+  text-normal:
+    bind:
       F2: move-right
       F3:
         description: 'A supplied program'
@@ -462,20 +852,44 @@ keys:
       Alt-F11: { action: write-config }
       Ctrl-Super-F12: move-left
       x: null
-    review:
+      Leader f: null
+      F9: open-file-picker
+      Tools z: select-all
+  review:
+    inherits: text-normal
+    bind:
       F2: move-left
       F3: null
-    insert:
+  text-insert:
+    bind:
       F2: { action: insert-text, arg: "hello\nworld" }
-    list:
+  list:
+    bind:
       F2: list-next
       Down: list-previous
       Up: null
-  ui:
-    context-launcher: {open-actions: []}
-    command-prompt: {cancel: [F12]}
-  pointer:
-    pane-move: [Alt-RightDrag]
+  context-launcher:
+    bind:
+      Tab: null
+  command-prompt:
+    bind:
+      F12: cancel
+      Any-F11: [first, next]
+  list-actions:
+    bind:
+      Ctrl-F2: { menu: Moves }
+      Ctrl-F2 F3: [next, next]
+  picker:
+    bind:
+      x: { steps: [cancel], when: input-empty }
+  confirmation:
+    bind:
+      Leader: null
+keys:
+  variables: { Leader: Ctrl-x, Window: Ctrl-z, Tools: Leader t }
+pointer:
+  pane: { Alt-LeftDrag: null, Alt-RightDrag: pane-move }
+  media: { Ctrl-LeftDrag: ignore }
 "#,
             false,
         );

@@ -168,3 +168,79 @@ the retained rejection checks now use the actual 0.5 candidate version.
 This is candidate evidence, not exact-release acceptance or authorization to
 publish. Stage 8b remains on hold for the maintainer's explicit release decision.
 No package version, tag or publication changes are part of 8a3.
+
+## 0.6 keymap boundary
+
+The 0.6 key tables (plan `PLAN_KEY_TABLES.md`, stage 6b) let a configuration
+bind a plugin command by its full name, `plugin.<id>.<command>`, with an
+optional `arg`, in the editor's Normal and Select tables. This is host
+configuration, not a wire change: no message, field, feature, schema or fixture
+changes, `runyte-1` is unchanged, and the registration acknowledgement carries
+the same values with or without such entries.
+
+- The name is resolved when the key is pressed, through the same captured
+  invocation, preflight, argument parsing, quotas and revisions as the
+  palette. A configuration naming a plugin command loads whether or not the
+  plugin runs. While it does not, the key reports the plugin's state and runs
+  none of its steps; it never reaches another binding.
+- A table entry naming a command, in a table some mode reads, counts as an
+  explicit binding, as a `plugins[].bindings` entry does: the command's
+  negotiated `default_binding` and its primary `Enter` are not installed while
+  the entry exists. A plugin cannot observe this. Where an entry gives the
+  same keys to the same command alone, in a table a registered key would be
+  placed in, the registered key yields to it there and stays elsewhere. `plugins[].bindings` keeps its syntax, admission and
+  all-or-nothing registration rules.
+- Aliases are refused in tables, since the plugin chooses them and they can
+  collide or change between versions.
+- Physical-input authority, which decides native handoff on Windows, is
+  carried only by the first step of an editor binding, as it already was in
+  list and merge review programs. A plugin command after another step, or run
+  from a repeated or replayed key, is submitted without it.
+- Commands of plugin views keep their keys in `plugins[].bindings`, which
+  scopes them to the view; per-plugin view tables are deferred.
+
+Coverage: `src/app/tests/plugin_table_commands.rs` (admission, dispatch,
+physical authority, hints, help, copy and export) and
+`src/workspace/host/tests/plugin_table_commands.rs` (real processes through
+start, stop, restart and refusal; default keys turned off and back on reload).
+
+### The 0.6 range
+
+The 0.6 boundary preparation widens the same sites the 0.5 preparation did to
+`>=0.3.0, <0.7.0`: the bundled examples and their checks, the MCP adapter's
+`SUPPORTED_HOSTS`, `RECOMMENDED_RANGE`, the documented configuration, the
+benchmark harness and the in-crate context fixtures. `STABLE_RANGE` and the
+retained SDK, schema and shared range fixture bytes are unchanged; the
+candidate preparation below only appends inventory profiles.
+`src/plugin/tests/compatibility.rs`
+and `docs/plugins/check_context.py` pin the new boundary: 0.6.0 and 0.6.99 are
+admitted, 0.7.0 is refused.
+
+### 0.6 candidate acceptance preparation
+
+The authorized ru-time update in
+[ru-time PR #3](https://github.com/runyte/ru-time/pull/3), pinned at
+`9b79bca238506ab645cad8e27b4f867f06af3f29`, declares
+`>=0.4.0, <0.7.0`. `python-v1-06` and `ru-time-v1-06` append this range to the
+immutable inventory, retaining the same SDK source, schema and fixture bytes.
+Every earlier inventory row, source pin and hash is unchanged.
+
+All three plugin CI jobs now select the 0.6.0 candidate together with that
+accepting pin. The three older plugin pins reject the actual 0.6 host version
+before registration, including the retained 0.5 pin; the new pin must run its
+full native workload. The guard requiring at least one accepting immutable
+profile remains: rejection-only cells cannot certify compatibility.
+
+ru-time's own native matrix retains the 0.4.0 floor and tests a 0.6.0 candidate
+from Runyte `d9a00db3e515c5766166837abdf838447f16b120`. Local Linux checks passed
+its standard-library and schema suites and both native tests against that
+candidate and an existing 0.5.0 host. Required Linux/macOS CI must still pass
+the immutable floor/newest matrix and Runyte's complete frozen-plugin matrix.
+
+This is candidate preparation, not exact-release acceptance or authorization
+to publish. The package version remains unchanged. The final 0.6 release
+commit must pass the release runbook's exact-mode gates; after publication,
+ru-time must re-pin its newest host to that release commit and rerun its matrix.
+Existing installations must regenerate their plugin configuration to admit
+0.6 and restart persistent hosts; widening the plugin's authored range does
+not widen an older configured range.

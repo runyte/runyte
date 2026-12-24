@@ -57,11 +57,19 @@ fn configured_key(config: &crate::config::Config, build: &str, target: &str) -> 
     if build.is_empty() {
         return None;
     }
-    Some(key_for(&config.to_yaml().ok()?, build, target))
+    let mut identity = config.to_yaml().ok()?;
+    // The configuration only names a preset of the person's own.
+    if let Some(preset) = &config.preset_file {
+        identity.push_str("\0preset\0");
+        identity.push_str(&preset.source);
+    }
+    Some(key_for(&identity, build, target))
 }
 
 fn key_for(yaml: &str, build: &str, target: &str) -> String {
-    crate::hash::sha256_hex(format!("runyte-keymap-flow-v1\0{target}\0{build}\0{yaml}").as_bytes())
+    // The number changes with the rules of the check: a build without a commit
+    // in its identity may share that with an older one.
+    crate::hash::sha256_hex(format!("runyte-keymap-flow-v4\0{target}\0{build}\0{yaml}").as_bytes())
 }
 
 fn valid_key(key: &str) -> bool {
@@ -109,6 +117,18 @@ mod tests {
         store.record(&last);
         assert_eq!(store.read().unwrap().len(), CAPACITY);
         assert_eq!(store.read().unwrap()[0], last);
+    }
+
+    #[test]
+    fn a_marker_of_older_rules_does_not_count() {
+        // Version 2 could record a configuration whose modes were rejected, and
+        // version 3 one whose mistakes had removed keys of the Vim preset.
+        for version in [1, 2, 3] {
+            let old = crate::hash::sha256_hex(
+                format!("runyte-keymap-flow-v{version}\0target\0build\0config").as_bytes(),
+            );
+            assert_ne!(key_for("config", "build", "target"), old);
+        }
     }
 
     #[test]
@@ -168,11 +188,11 @@ mod tests {
     fn identity_preserves_nested_mapping_order_and_target() {
         assert!(configured_key(&crate::config::Config::default(), "", "target").is_none());
         let first = serde_yaml::from_str::<crate::config::Config>(
-            "keys:\n  bind:\n    normal:\n      'Ctrl-x': move-left\n      'C-x': move-right\n",
+            "key-tables:\n  text-normal:\n    bind:\n      'Ctrl-x': move-left\n      'C-x': move-right\n",
         )
         .unwrap();
         let second = serde_yaml::from_str::<crate::config::Config>(
-            "keys:\n  bind:\n    normal:\n      'C-x': move-right\n      'Ctrl-x': move-left\n",
+            "key-tables:\n  text-normal:\n    bind:\n      'C-x': move-right\n      'Ctrl-x': move-left\n",
         )
         .unwrap();
         assert_ne!(Store::key(&first), Store::key(&second));

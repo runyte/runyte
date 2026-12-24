@@ -1,1 +1,2 @@
+# Videos need exactly what screenshots need, so the versions are pinned there.
 -r ../../runyte-screenshots/scripts/requirements.txt

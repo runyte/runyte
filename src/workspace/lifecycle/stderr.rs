@@ -75,12 +75,28 @@ impl Diagnostics {
         self.truncated |= retained < bytes.len();
     }
 
+    /// The retained text, safe to print: error messages reach the terminal, and
+    /// what a child writes must not be able to control it.
     fn text(self) -> String {
-        let mut text = String::from_utf8_lossy(&self.bytes).trim().to_owned();
+        let mut text = String::from_utf8_lossy(&self.bytes)
+            .trim()
+            .replace("\r\n", "\n")
+            .replace(controls_terminal, "\u{fffd}");
         if self.truncated {
             text.push_str(" [startup stderr truncated]");
         }
         text
+    }
+}
+
+fn controls_terminal(character: char) -> bool {
+    match character {
+        '\n' | '\t' => false,
+        // Bidirectional formatting reorders the text around it.
+        '\u{61c}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {
+            true
+        }
+        character => character.is_control(),
     }
 }
 
