@@ -18,6 +18,10 @@
 //! compete with one another. They are ignored by the ordinary debug suite and
 //! run serially in release mode by CI. The equivalent local command is:
 //! `cargo test --release --features startup-timing --test performance -- --ignored --test-threads=1`.
+//!
+//! A budget that CI enforces in release mode belongs in this file. A second
+//! test target, or the same target with another feature set, costs the job
+//! one more optimized build of the whole crate.
 
 use runyte::test_support::isolated_startup_config;
 
@@ -39,7 +43,7 @@ use runyte::{
     input::{KeyCode, KeyStroke, Modifiers},
     selection::Selection,
     snapshot::{EditorSnapshot, SnapshotRow, TextRunKind},
-    syntax::SyntaxEvents,
+    syntax::{DocumentSyntax, Registry, SyntaxEvents},
     text::{Text, Transaction},
     wrap,
 };
@@ -703,6 +707,110 @@ async fn syntax_highlighting_continues_past_the_old_line_limit() {
         "typing into a document over the former syntax limit",
         slowest_keystroke(&mut oversized, 0),
         budget(FRAME),
+    );
+}
+
+// -- Incremental reparse ----------------------------------------------------
+
+/// What an incremental reparse has to finish within: comfortably inside a
+/// redraw, so that typing never stalls.
+const REPARSE_BUDGET: Duration = Duration::from_millis(50);
+
+/// A realistic ~1 MB Rust fixture built from this crate's largest sources.
+///
+/// Fixture choice matters more than size here. Tree-sitter's subtree reuse
+/// depends on structural diversity, and repetitive source is pathological for
+/// it — reuse degrades as the number of near-identical copies grows:
+///
+/// | Fixture (release build)          | Full   | Incremental |
+/// | -------------------------------- | ------ | ----------- |
+/// | real source, 245 KB              |  24 ms |     0.3 ms  |
+/// | real source x16, 3.9 MB          | 312 ms |     3.0 ms  |
+/// | generated, varied, 3.1 MB        | 169 ms |    48 ms    |
+/// | 20k byte-identical fns, 1.26 MB  |  65 ms |   921 ms    |
+///
+/// So this concatenates the largest, most varied sources available and repeats
+/// them only a handful of times. A fixture of small files repeated 60x measures
+/// the degenerate corner instead of the property under test.
+///
+/// `tests/syntax.rs` builds the same fixture for a test that needs a document
+/// past the injection threshold.
+fn realistic_source() -> String {
+    let source_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut paths = vec![
+        source_root.join("app.rs"),
+        source_root.join("ui.rs"),
+        source_root.join("keymap.rs"),
+    ];
+    let mut app_modules = fs::read_dir(source_root.join("app"))
+        .expect("application module directory")
+        .map(|entry| entry.expect("application module entry").path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "rs"))
+        .collect::<Vec<_>>();
+    app_modules.sort();
+    paths.extend(app_modules);
+
+    let sample = paths
+        .iter()
+        .map(|path| {
+            fs::read_to_string(path)
+                .unwrap_or_else(|error| panic!("could not read {}: {error}", path.display()))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut source = String::new();
+    while source.len() < 1_000_000 {
+        source.push_str(&sample);
+        source.push('\n');
+    }
+    source
+}
+
+/// An incremental reparse must be far cheaper than a full parse.
+///
+/// The ratio checks that tree-sitter's subtree reuse is engaged; the absolute
+/// limit checks that reparsing remains responsive. This calls the parser
+/// directly, so it measures the reparse itself rather than the background
+/// dispatch that the highlighted-document cases above measure.
+/// `tests/syntax.rs` verifies incremental results against fresh parses without
+/// timing assertions.
+#[test]
+#[ignore = "run serially in the release performance job"]
+fn incremental_reparse_is_far_cheaper_than_a_full_parse() {
+    let source = realistic_source();
+    let registry = Registry::new();
+    let language = registry.language_for_name("rust").unwrap();
+    let mut text = Text::from_str(&source);
+
+    let started = Instant::now();
+    let mut syntax = DocumentSyntax::new(&text, language, &registry).expect("initial parse");
+    let full = started.elapsed();
+
+    // Edit early in the document, which leaves the most text to reuse.
+    let at = text.len_chars() / 20;
+    let mut worst = Duration::ZERO;
+    for index in 0..10 {
+        let before = text.clone();
+        let transaction = Transaction::insert(at + index, "x");
+        text.apply(&transaction);
+
+        let started = Instant::now();
+        assert!(
+            syntax.update(&before, &text, &transaction, &registry),
+            "reparse failed"
+        );
+        worst = worst.max(started.elapsed());
+    }
+
+    assert!(
+        worst * 5 < full,
+        "incremental reparse {worst:?} was not meaningfully cheaper than the \
+         {full:?} full parse; subtree reuse is probably not engaged"
+    );
+    within(
+        "the worst incremental reparse",
+        worst,
+        budget(REPARSE_BUDGET),
     );
 }
 
