@@ -1213,6 +1213,7 @@ impl Render for NativeView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
                 if view.composition.is_empty()
+                    && !closes_platform_window(&event.keystroke)
                     && let Some(mut key) = translate_key(&event.keystroke)
                 {
                     if event.is_held {
@@ -1744,6 +1745,20 @@ impl ScrollAccumulator {
         let kind = if events > 0. { kinds.0 } else { kinds.1 };
         (events != 0.).then(|| (kind, (events.abs() as usize).min(20)))
     }
+}
+
+/// Whether the platform, not the editor, owns this key as "close the window".
+///
+/// On Windows Alt-F4 closes a window only when the application leaves the key
+/// unhandled, so that the system turns it into a close request. That request
+/// reaches the editor as the same guarded quit the title bar's button makes.
+fn closes_platform_window(keystroke: &Keystroke) -> bool {
+    cfg!(windows)
+        && keystroke.key == "f4"
+        && keystroke.modifiers.alt
+        && !keystroke.modifiers.control
+        && !keystroke.modifiers.shift
+        && !keystroke.modifiers.platform
 }
 
 fn mouse_event(

@@ -199,7 +199,6 @@ use crate::workspace::{
 mod graphical;
 pub mod window;
 mod workspace_relaunch;
-#[cfg(not(windows))]
 use window::Events;
 use window::{Surface, WindowFrontend};
 
@@ -246,7 +245,7 @@ pub fn main(edition: Edition, window: Option<&'static dyn WindowFrontend>) -> Re
         };
         if arguments.window && !arguments.help && !arguments.version {
             let presentation = (|| {
-                if let Some(message) = edition.window_refusal(cfg!(windows)) {
+                if let Some(message) = edition.window_refusal() {
                     anyhow::bail!(message);
                 }
                 anyhow::ensure!(
@@ -1330,7 +1329,7 @@ async fn run(
 ) -> Result<()> {
     let mut arguments = LaunchArguments::parse()?;
     if arguments.window {
-        if let Some(message) = environment.edition.window_refusal(cfg!(windows)) {
+        if let Some(message) = environment.edition.window_refusal() {
             anyhow::bail!(message);
         }
         anyhow::ensure!(
@@ -1393,7 +1392,13 @@ async fn run(
 
     #[cfg(windows)]
     if arguments.mode == LaunchMode::Persistent {
-        if let Some(context) = crate::workspace::parent::ParentContext::from_environment()? {
+        // A window is a frontend of its own. Started from a terminal inside a
+        // session, it attaches by itself instead of asking the parent client
+        // to switch. The host refuses it while another client is attached to
+        // the same session.
+        if !arguments.window
+            && let Some(context) = crate::workspace::parent::ParentContext::from_environment()?
+        {
             let directory = std::env::current_dir()?;
             // With no selector the attachment uses the launch directory's own
             // workspace. Naming a directory may create one; this may not.
@@ -1438,6 +1443,7 @@ async fn run(
             startup,
             native_termination,
             native_preloaded_config,
+            window,
         )
         .await;
     }
@@ -2242,10 +2248,7 @@ async fn run(
     // This is a signal-restoration guard on Unix and a unit value elsewhere.
     #[allow(clippy::drop_non_drop)]
     drop(startup_signal_exit.take());
-    #[cfg(not(windows))]
     let mut terminal_events = Events::new(window)?;
-    #[cfg(windows)]
-    let mut terminal_events = crate::tui::windows_input::EventStream::new()?;
     let mut git_refresh_tick = tokio::time::interval(MAINTENANCE_INTERVAL);
     git_refresh_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut status_animation_tick = tokio::time::interval(STATUS_ANIMATION_INTERVAL);
@@ -2271,7 +2274,6 @@ async fn run(
         let hint_timeout = key_hints.time_until_expiry(Instant::now());
         let picker_pacing = app.picker_pacing_delay(Instant::now());
         let pointer_autoscroll = app.pointer_autoscroll_delay(Instant::now());
-        #[cfg(not(windows))]
         let mut applied_key_or_text = false;
         app.note_plugin_frontend(true);
         app.sync_plugin_observers();
@@ -2298,7 +2300,6 @@ async fn run(
                 }
             }
             input = terminal_events.next() => {
-                #[cfg(not(windows))]
                 if terminal_events.is_presentation_acknowledgement() {
                     app.acknowledge_frontend_paint(terminal_events.presented_frame(None));
                     continue;
@@ -2316,7 +2317,6 @@ async fn run(
                     Some(CrosstermEvent::FocusLost) => {
                         key_repeat_detector.observe(None, None, Instant::now());
                         if !app.cancel_frontend_input() {
-                            #[cfg(not(windows))]
                             { frame_pending |= terminal_events.input_barrier() != 0; }
                             continue;
                         }
@@ -2332,7 +2332,6 @@ async fn run(
                         let converted = convert_event(event)?;
                         let Some(input) = converted else {
                             key_repeat_detector.observe(key_kind, None, Instant::now());
-                            #[cfg(not(windows))]
                             { frame_pending |= terminal_events.input_barrier() != 0; }
                             continue;
                         };
@@ -2341,11 +2340,7 @@ async fn run(
                             Some(&input),
                             Instant::now(),
                         );
-                        #[cfg(not(windows))]
                         let input_frame = terminal_events.presented_frame(app.current_frame_id());
-                        #[cfg(windows)]
-                        let input_frame = app.current_frame_id();
-                        #[cfg(not(windows))]
                         if !terminal_events.accepts_input(&app, &input, frame_pending || app.finder_scan_refills() || app.plugin_presentation_pending()) {
                             frame_pending |= terminal_events.input_barrier() != 0;
                             continue;
@@ -2393,7 +2388,6 @@ async fn run(
                             // Passive motion from Crossterm's any-motion mode
                             // is not editor input. Preserve hints/status and
                             // avoid a full semantic/render cycle.
-                            #[cfg(not(windows))]
                             { frame_pending |= terminal_events.input_barrier() != 0; }
                             continue;
                         }
@@ -2432,7 +2426,6 @@ async fn run(
                                 }
                             }
                         }
-                        #[cfg(not(windows))]
                         {
                             applied_key_or_text = matches!(
                                 input,
@@ -2614,7 +2607,6 @@ async fn run(
                 break;
             }
         }
-        #[cfg(not(windows))]
         if terminal_events.defer_frame(applied_key_or_text, &mut frame_pending) {
             continue;
         }
@@ -6833,6 +6825,7 @@ async fn run_native_persistent(
     startup_trace: &mut StartupTrace,
     termination: &mut TerminationSignals,
     preloaded_config: Option<(Config, Option<PathBuf>)>,
+    window: Option<&'static dyn WindowFrontend>,
 ) -> Result<()> {
     anyhow::ensure!(
         arguments.targets.is_empty() && arguments.init.is_none(),
@@ -6961,6 +6954,7 @@ async fn run_native_persistent(
         &scope,
         &config.workspace.state,
         cwd_handoff.as_ref(),
+        window,
     )
     .await
 }
