@@ -154,12 +154,6 @@ windows-sys = { version = "0.61", features = [
 lto = true
 strip = true
 
-# The unit tests build many keymaps, and unoptimised they take about 40%
-# longer to run. Level 1 costs about a minute on a cold build and nothing on
-# an incremental one. Dependencies and ordinary debug builds are unaffected.
-[profile.test.package.runyte]
-opt-level = 1
-
 [[test]]
 name = "lsp_windows_transport"
 path = "tests/lsp_windows_transport.rs"
