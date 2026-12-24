@@ -310,3 +310,19 @@ process/job policy".
   reports "Copied image region", and the system clipboard then holds an image
   of the region's size.
 
+Automated, on the final tree: `cargo fmt --check` passes. Clippy with warnings
+denied passes for `--all-targets` and for the three desktop crates.
+`cargo test -p runyte-native -p runyte-desktop -p runyte-preview` passes 157
+tests with 4 ignored, 7 and 18. `cargo test -p runyte --lib` ran the 5,600
+unit tests with the inherited session variables removed: all passed except
+five shell-filter tests (`pipe::windows::tests::failures_bounds_and_whole_job_budget`
+and four in `workspace::host::pipe::tests`), which again failed only in the
+parallel run; both modules pass serially (20 passed). The change does not
+touch that code. The new session-window acceptance test passes, and the
+three `native_*` acceptance tests pass. The CI policy tests pass except the
+POSIX file-mode test of the plugin host helper, which cannot pass on Windows.
+
+Not exercised: a release build at the time of this entry, the main crate's
+integration tests under `tests/`, per-monitor DPI changes, input methods, and
+any window on CI.
+
