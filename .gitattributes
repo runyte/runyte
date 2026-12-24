@@ -5,3 +5,6 @@ benchmarks/*-milestones.patch whitespace=-blank-at-eol,-blank-at-eof
 tests/fixtures/*.tsv text eol=lf
 tests/fixtures/keymap/reference/*.txt text eol=lf
 tests/fixtures/control-router.txt text eol=lf
+
+# A PDF's cross-reference table holds byte offsets: never convert its line endings.
+*.pdf binary
