@@ -322,7 +322,20 @@ touch that code. The new session-window acceptance test passes, and the
 three `native_*` acceptance tests pass. The CI policy tests pass except the
 POSIX file-mode test of the plugin host helper, which cannot pass on Windows.
 
-Not exercised: a release build at the time of this entry, the main crate's
-integration tests under `tests/`, per-monitor DPI changes, input methods, and
-any window on CI.
+Release build: `cargo build --release --locked -p runyte-desktop` succeeds in
+about 29 minutes on the development machine, with Windows SDK 10.0.22621 and
+no `fxc.exe` on `PATH`, so the shader compiler was found through the patched
+lookup. The release window opens in `ide` mode, saves an edit that includes
+AltGr letters, and runs a command in an integrated terminal. The executable is
+about 105 MiB.
+
+CI on the pull request: the new `native (windows-latest)` job passed in about
+18 minutes without a cache. The Windows integration job caught one thing the
+local runs had skipped: `tests/input_boundary.rs` lists the source files that
+may name the terminal input library, and the scripted window of the new
+acceptance test was not on the list. It is now; every other integration test
+target passed there.
+
+Not exercised locally: the main crate's integration tests under `tests/`
+(CI runs them), per-monitor DPI changes, input methods, and any window on CI.
 
