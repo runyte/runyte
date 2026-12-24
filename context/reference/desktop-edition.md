@@ -17,6 +17,43 @@ This records overall hands-on acceptance; no specific release version,
 hardware matrix or individual checklist results were supplied. No new
 automated tests were run for this documentation update.
 
+## Windows — 2026-12-24
+
+The window runs on x86-64 Windows 11 from a source build
+(`cargo build -p runyte-desktop`, MSVC toolchain); no Windows desktop archive
+is published. GPUI's Windows backend (Direct3D 11, DirectWrite) is used as
+vendored, with one build-script patch for the shader compiler lookup. Decisions
+and the validation record are in the
+[Windows desktop plan](../plans/active/PLAN_WINDOWS_DESKTOP.md)
+([#283](https://github.com/runyte/runyte/issues/283)).
+
+- **Modes.** `--window` works in `editor`, `ide` and `mux`. A session window
+  uses the Windows session client (`tui/windows_frontend.rs`) with the window
+  surface and events in place of the console; closing the window detaches.
+  Started inside a session's terminal, a window attaches by itself and does
+  not ask the parent client to switch.
+- **Media.** Images, PDFs and document previews are shown in `editor` and
+  `ide` windows. The Windows host has no native-media support, so a session
+  window opens them as a terminal does.
+- **Helpers.** The PDF and preview helpers start with `CREATE_NO_WINDOW` in a
+  job object from `runyte::helper_job` (kill on close, no breakaway). The PDF
+  helper also limits itself to 1 GiB of committed memory and 15 s of user
+  time; the preview helper is limited to 2 GiB.
+- **Clipboard.** Text uses the terminal edition's Windows clipboard, because
+  the window supplies none of its own there. An image region is copied
+  through `arboard`.
+- **Keys.** Alt-F4 is left to the system, which turns it into the guarded
+  close. A Ctrl+Alt keystroke that carries a layout character is typed as
+  that character (AltGr). Dead keys do not combine, and input methods are
+  untested.
+- **Executable.** The icon is linked from a resource file that
+  `crates/runyte-desktop/build.rs` writes; GPUI's build script supplies the
+  manifest. The executable is a console program and releases a console that
+  only it is attached to before opening a window.
+- **CI.** `native-window.yml` runs clippy, the three desktop crates' tests, a
+  debug build and `tests/native_pdf.py` on `windows-latest`, without a
+  dependency cache. No window is opened there.
+
 ## Ownership
 
 GPUI owns the main thread, window, font rendering, image textures, media

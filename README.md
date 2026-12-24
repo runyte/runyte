@@ -46,8 +46,9 @@ chat window where agents can write public or private messages to other agents.
 
 This project is well tested. Test coverage is about 93% of lines, and CI requires at least 90%.
 
-Runyte supports all major platforms, but it is used by the devs mainly on Linux and macOS.
-The desktop edition runs on Linux and macOS only.
+Runyte supports all major platforms, and the devs use it on Linux, macOS and Windows 11.
+The desktop edition has prebuilt releases for Linux and macOS. On Windows 11 it
+is [built from source](INSTALLATION.md#windows-desktop-build).
 
 | CPU    | System     | Automated tests | Prebuilt release | Hands-on use |
 |--------|------------|:---------------:|:----------------:|:------------:|
@@ -55,10 +56,8 @@ The desktop edition runs on Linux and macOS only.
 | ARM64  | Linux      | ❌ | ✅ | ❌ |
 | x86-64 | macOS      | ❌ | ✅ | ❌ |
 | ARM64  | macOS      | ✅ | ✅ | ✅ |
-| x86-64 | Windows 11 | ✅ | ✅ | 🟡 |
+| x86-64 | Windows 11 | ✅ | ✅ | ✅ |
 | ARM64  | Windows 11 | ❌ | ❌ | ❌ |
-
-🟡 Occasional hands-on testing.
 
 If you are using Runyte on other platforms - let us know!
 
@@ -209,6 +208,9 @@ The desktop executable can also run in a terminal:
 runyte --window  # run in its own native window
 runyte           # run in an external terminal
 ```
+
+On Windows 11 there is no desktop archive yet:
+[build the desktop edition from source](INSTALLATION.md#windows-desktop-build).
 
 ### Build from source
 
