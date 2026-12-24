@@ -39,6 +39,54 @@ fn native_strokes_preserve_modal_sequences_and_modifiers() {
     }
 }
 
+/// Windows reports AltGr as Ctrl+Alt together with the character the layout
+/// assigns to it. The character is typed; a chord with no character stays one.
+#[cfg(windows)]
+#[test]
+fn altgr_characters_are_typed_on_windows() {
+    let chord = gpui::Modifiers {
+        control: true,
+        alt: true,
+        ..Default::default()
+    };
+    for (physical, produced, shift, expected) in [
+        ("z", "ż", false, KeyModifiers::NONE),
+        ("a", "Ą", true, KeyModifiers::SHIFT),
+        ("u", "€", false, KeyModifiers::NONE),
+    ] {
+        let key = Keystroke {
+            key: physical.into(),
+            key_char: Some(produced.into()),
+            modifiers: gpui::Modifiers { shift, ..chord },
+        };
+        let event = translate_key(&key).unwrap();
+        assert_eq!(
+            event.code,
+            KeyCode::Char(produced.chars().next().unwrap()),
+            "{produced}"
+        );
+        assert_eq!(event.modifiers, expected, "{produced}");
+    }
+
+    let unassigned = Keystroke {
+        key: "z".into(),
+        key_char: None,
+        modifiers: chord,
+    };
+    let event = translate_key(&unassigned).unwrap();
+    assert_eq!(event.code, KeyCode::Char('z'));
+    assert_eq!(event.modifiers, KeyModifiers::CONTROL | KeyModifiers::ALT);
+
+    let named = Keystroke {
+        key: "enter".into(),
+        key_char: Some("\r".into()),
+        modifiers: chord,
+    };
+    let event = translate_key(&named).unwrap();
+    assert_eq!(event.code, KeyCode::Enter);
+    assert_eq!(event.modifiers, KeyModifiers::CONTROL | KeyModifiers::ALT);
+}
+
 #[test]
 fn native_pointer_uses_the_same_cell_geometry_as_rendering() {
     let event = mouse_event(
