@@ -3,17 +3,19 @@
 
 | Event | Checks |
 | --- | --- |
-| PR targeting main, dev or exp | Full CI and Desktop edition |
-| Push to main | Full CI and Desktop edition on the exact pushed commit |
+| PR targeting main, dev or exp | Full CI and Desktop edition; the lifecycle burn-in only when the pull request changes a lifecycle path |
+| Push to main | Full CI and Desktop edition on the exact pushed commit, always with the lifecycle burn-in |
 | Push to dev or exp | Development checks on Linux: formatting, Clippy and ordinary tests |
-| Manual CI or Desktop edition dispatch | Full selected workflow on the selected ref |
+| Manual CI or Desktop edition dispatch | Full selected workflow on the selected ref; a CI dispatch always includes the lifecycle burn-in |
 | Manual Development checks dispatch | Slim checks on the selected ref, with development-only check names |
 
 The legacy `feat/windows-support` push still runs full CI. Full checks retain
-Windows acceptance, both 10× lifecycle stress jobs, performance budgets, plugin
-contracts and frozen compatibility, installers, release/MSRV builds, desktop
-packaging and GUI acceptance. Main push checks are required by the release
-procedure; PR results cannot replace them.
+Windows acceptance, performance budgets, plugin contracts and frozen
+compatibility, installers, release/MSRV builds, desktop packaging and GUI
+acceptance. They include both 10× lifecycle stress jobs on every push and
+manual dispatch, and on a pull request under the condition described in
+[Lifecycle burn-in](#lifecycle-burn-in). Main push checks are required by the
+release procedure; PR results cannot replace them.
 
 Pushes to dev and exp don't test macOS. Pull requests do, so a macOS failure
 after a direct push shows up in the next pull request from that branch.
@@ -51,6 +53,48 @@ This dependency removes six redundant host builds but makes consumers wait for
 both conformance matrix entries. Assess elapsed time together with queue time
 and runner minutes: fewer builds do not necessarily shorten a run whose critical
 path is Native Windows.
+
+## Lifecycle burn-in
+
+The two `Lifecycle stress` jobs repeat four process and PTY integration suites
+ten times, on Linux and on macOS. They are not required checks. Across 11 runs
+they took a median of 18.9 runner minutes on macOS and 12.6 on Linux, about
+31.5 per run ([#324](https://github.com/runyte/runyte/issues/324)).
+
+| Event | Burn-in |
+| --- | --- |
+| Push that starts CI, including every push to main | Always |
+| Manual CI dispatch | Always, on any selected ref |
+| Pull request | Only when the pull request changes a lifecycle path |
+
+The lifecycle paths are the `LIFECYCLE_PATHS` list in the `source` job of
+`.github/workflows/ci.yml`, which is the only copy. It names the workflow
+itself, the build inputs, the sources that own processes, PTYs, persistent
+sessions and the local transport, the test support and fixtures, and the four
+suites. An entry that ends with a slash is a directory and covers everything
+below it; any other entry is one file.
+
+The `source` job compares the merge commit under test with its base parent, so
+the whole pull request counts rather than its latest push, and a rename counts
+at both its old and its new path. The comparison needs two commits of history,
+which is why that job checks out with `fetch-depth: 2`.
+
+The decision fails open. The burn-in is skipped only when the `source` job
+reports `false`, which it does only for a pull request whose comparison
+succeeded and listed no lifecycle path. Any other event, a comparison Git
+cannot make, a failure of the deciding step and a missing answer all run the
+burn-in. A skipped burn-in appears as a skipped `Lifecycle stress` check.
+
+Of the 18 pull requests merged into main from 2026-12-10 to 2026-12-19, 7
+change no lifecycle path and would have skipped the burn-in. A lifecycle
+regression that enters through a path outside the list is found by the main
+push run, after the merge. To burn in a pull request that skipped it, dispatch
+CI manually on its branch; that run tests the branch head, not the merge
+commit.
+
+`.github/scripts/test_ci_policy.py` requires every entry to exist, so a module
+that moves must take its entry with it. Review the list when process, PTY or
+transport ownership moves to a module it does not name.
 
 ## Native Windows
 
