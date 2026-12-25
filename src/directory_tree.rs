@@ -130,7 +130,7 @@ impl DirectoryTree {
         self.sync_monitor();
     }
 
-    fn sync_monitor(&self) {
+    pub(crate) fn sync_monitor(&self) {
         let targets = if self.visible {
             self.expanded
                 .iter()

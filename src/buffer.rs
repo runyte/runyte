@@ -252,6 +252,8 @@ pub enum GeneratedViewIdentity {
     /// The explorer's own keys still reach it, to open a row or report the
     /// root.
     DriveList,
+    /// What the agent review shows while no change is open.
+    AgentReview,
     GitIndex,
     GitComparison {
         repository: PathBuf,

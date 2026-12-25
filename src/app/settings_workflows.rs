@@ -954,7 +954,7 @@ impl App {
         if self.quit_to_covered_terminal(force) {
             return;
         }
-        if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
+        if self.arranged_pane_ids().len() == 1 || self.is_last_docked_pane(self.active_pane) {
             if self.active_terminal().is_none() && self.buffers[buffer].is_commit_message() {
                 if self.buffers[buffer].dirty && !force {
                     self.action_warning(
@@ -964,6 +964,12 @@ impl App {
                     return;
                 }
                 self.abandon_commit_message(buffer);
+            }
+            // The review is not the last thing open: the person's own panes
+            // are behind it.
+            if self.reviewing() {
+                self.leave_agent_review();
+                return;
             }
             self.request_quit(force, ":q!");
             return;

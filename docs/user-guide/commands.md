@@ -159,6 +159,7 @@ The working directory starts where you launched Runyte.
 | `:focus` | | Toggle cursor focus fading in all buffer and terminal panes |
 | `:zen` | | Toggle a centred, full-screen writing mode |
 | `:zen-left` / `:zen-right` | | Toggle the same writing mode with the text against the left / right side |
+| `:agent-review` (`:review`) | | Go to the agent review, a second set of panes, or back to your own panes |
 | `:fullscreen` | | Toggle the active pane across the whole editor area, at its ordinary width |
 
 #### Quit and session commands

@@ -290,6 +290,7 @@ mod list_close;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 mod action_menus;
+mod arrangements;
 pub(crate) mod context_access;
 mod floating;
 mod git_comparison;
@@ -3202,6 +3203,8 @@ pub struct App {
     pub panes: HashMap<usize, Pane>,
     pub layout: Layout,
     floating: floating::FloatingPanes,
+    /// The agent review and whichever arrangement of panes isn't visible.
+    review: arrangements::AgentReview,
     placement_preview: Option<pane_move::PlacementPreview>,
     pub active_pane: usize,
     /// Sidebar focus is independent of the ordinary pane layout.
@@ -4212,6 +4215,7 @@ impl App {
             panes,
             layout: Layout::Pane(0),
             floating: floating::FloatingPanes::default(),
+            review: arrangements::AgentReview::default(),
             placement_preview: None,
             diffs: Vec::new(),
             pending_diff: None,

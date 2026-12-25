@@ -32,6 +32,7 @@ const fn editor(command: EditorCommand) -> Option<&'static str> {
 
         // Panes.
         C::ToggleFullscreen => "Toggle fullscreen for the active pane",
+        C::AgentReview => "Switch to or from the agent review",
         C::SwapWindow => "Swap with the previous pane",
         C::EqualizeWindows => "Equalize pane sizes",
 

@@ -236,6 +236,7 @@ const TREE: &[C] = &[
 /// refused with a message: the pane behind the tree is not what the person is
 /// looking at.
 pub(crate) const TREE_PASSES: &[C] = &[
+    C::AgentReview,
     C::ToggleFullscreen,
     C::ToggleZen,
     C::ToggleZenLeft,

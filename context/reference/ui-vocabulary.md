@@ -1029,6 +1029,21 @@ The status line's editing-mode label comes from the effective mode's
 resolved label alongside the retained editing-role styling value, so attached
 terminal and desktop frontends use the same label.
 
+## Arrangements and the agent review
+
+An **arrangement** is a set of panes with its split layout, floating panes,
+focus, mode, maximized pane and directory-tree visibility. There are two: the
+**person's arrangement** and the **agent review**. One is visible and the other
+is **parked**. A parked arrangement keeps all of its panes; an edit still moves
+their selections, and a program that ends still leaves them. Pane lists, pane
+counts, `pane-only`, `pane-close` and the pane markers in the open list use the
+visible arrangement only. Clients and agents are told about its panes only.
+
+A terminal can have one pane in each arrangement. Its size is that of the pane
+in the visible arrangement, and going from one to the other resizes it once.
+The **terminal area** is the review's pane below the diff. It shows the terminal
+the review was opened from, and it closes when that program ends.
+
 ## Floating panes
 
 A **docked pane** belongs to the split layout. A **floating pane** has an

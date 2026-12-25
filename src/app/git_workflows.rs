@@ -994,7 +994,7 @@ impl App {
         // Only selections inside a projection are at risk. A selection in a
         // source file survives a refresh, which touches its gutter marks
         // rather than its text.
-        self.panes.values().any(|pane| {
+        self.arranged_panes().any(|(_, pane)| {
             let buffer = &self.buffers[pane.buffer];
             is_refreshed_projection(buffer) && selection_is_deliberate(buffer, &pane.selection)
         })
@@ -1798,11 +1798,11 @@ impl App {
         if let Some(worktrees) = snapshot.worktrees {
             self.open_git_worktrees_result(worktrees, false);
         }
+        // A log in the parked arrangement wasn't part of the request either.
         let current_log_anchors = self
-            .panes
-            .values()
-            .filter(|pane| self.buffers[pane.buffer].is_git_log())
-            .filter_map(|pane| {
+            .arranged_panes()
+            .filter(|(_, pane)| self.buffers[pane.buffer].is_git_log())
+            .filter_map(|(_, pane)| {
                 let line = self.buffers[pane.buffer].offset_to_row(pane.head());
                 Self::git_log_line_to_row(line)
                     .and_then(|row| self.git_state.log_rows.get(row))

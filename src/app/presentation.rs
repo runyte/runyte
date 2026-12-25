@@ -434,25 +434,10 @@ impl App {
         self.directory_tree.poll();
         self.merge_ui.editor_area = Some(geometry.editor);
         self.reflow_merge_review();
-        self.areas.clear();
-        self.floating.editor = geometry.editor;
-        let tree_area = if self.directory_tree.visible
-            && self.maximized.is_none()
-            && geometry.editor.width >= 36
-        {
-            let width = self.tree_width(geometry.editor.width);
-            Some(Rect {
-                x: geometry.editor.x,
-                y: geometry.editor.y,
-                width,
-                height: geometry.editor.height,
-            })
-        } else {
-            if geometry.editor.width < 36 {
-                self.leave_directory_tree();
-            }
-            None
-        };
+        let tree_area = self.place_panes(geometry.editor);
+        if geometry.editor.width < 36 {
+            self.leave_directory_tree();
+        }
         self.directory_tree_geometry = tree_area.map(|area| (area, geometry.editor));
         let mut tree_rows = Vec::new();
         if let Some(area) = tree_area {
@@ -479,36 +464,6 @@ impl App {
                 .take(height)
                 .map(|row| row.path)
                 .collect();
-        }
-        let pane_area = if let Some(tree) = tree_area {
-            Rect {
-                x: geometry.editor.x.saturating_add(tree.width),
-                y: geometry.editor.y,
-                width: geometry.editor.width.saturating_sub(tree.width),
-                height: geometry.editor.height,
-            }
-        } else {
-            geometry.editor
-        };
-        if let Some(maximized) = self
-            .maximized
-            .filter(|maximized| self.panes.contains_key(&maximized.pane))
-        {
-            self.areas.insert(maximized.pane, geometry.editor);
-        } else {
-            self.layout.rectangles(pane_area, &mut self.areas);
-        }
-        for float in &self.floating.panes {
-            if float.visible {
-                self.areas.insert(
-                    float.pane,
-                    if float.maximized.is_some() {
-                        geometry.editor
-                    } else {
-                        super::floating::clamp(float.bounds, geometry.editor)
-                    },
-                );
-            }
         }
         self.resize_revision_comparisons();
         let pane_ids = self.visible_pane_ids();

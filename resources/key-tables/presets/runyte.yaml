@@ -9,6 +9,7 @@ keys:
   variables:
     Leader: Space
     Window: Ctrl-w
+    Agent: Leader a
     Buffers: Leader b
     Clipboard: Leader c
     Tree: Leader d
@@ -414,6 +415,8 @@ key-tables:
       Buffers c: close
       Buffers d: diff-disk
       Buffers n: new-buffer
+      Agent: {menu: Agent}
+      Agent r: agent-review
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
@@ -588,6 +591,10 @@ key-tables:
       Window z:
         steps:
           - toggle-zen
+        role: compatibility
+      Window r:
+        steps:
+          - agent-review
         role: compatibility
       Window t:
         steps:
@@ -1402,6 +1409,10 @@ key-tables:
       Window z:
         steps:
           - toggle-zen
+        role: compatibility
+      Window r:
+        steps:
+          - agent-review
         role: compatibility
   terminal-insert:
     motions: move

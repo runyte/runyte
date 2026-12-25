@@ -179,6 +179,7 @@ fn production_source() -> String {
         .join("\n")
 }
 
+mod arrangements;
 mod async_syntax;
 mod buffer_type_default;
 mod command_discovery;

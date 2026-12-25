@@ -2896,7 +2896,7 @@ impl App {
             ));
             return;
         }
-        if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
+        if self.arranged_pane_ids().len() == 1 || self.is_last_docked_pane(self.active_pane) {
             self.status("Cannot close the last pane. To quit runyte type :quit");
             return;
         }
@@ -2913,6 +2913,10 @@ impl App {
     /// that buffer has since gone away, the workspace explorer is the stable
     /// fallback rather than either generated comparison side.
     pub(super) fn close_temporary_comparison(&mut self, closing: usize) -> bool {
+        self.in_arrangement_of(closing, |app| app.close_arranged_comparison(closing))
+    }
+
+    fn close_arranged_comparison(&mut self, closing: usize) -> bool {
         let Some((index, other, return_buffer, compared_buffers)) =
             self.diffs.iter().enumerate().find_map(|(index, session)| {
                 let return_buffer = session.pane_close_return()?;
@@ -2974,8 +2978,13 @@ impl App {
     /// Unlike the user-facing close command, lifecycle callers may name an
     /// inactive pane and may run while a maximized view is showing the pane
     /// whose process just ended. The last pane remains an invariant of the editor.
+    /// The pane leaves the arrangement it belongs to, visible or not.
     pub(super) fn remove_pane(&mut self, closing: usize) -> bool {
-        if self.panes.len() == 1 || !self.panes.contains_key(&closing) {
+        self.in_arrangement_of(closing, |app| app.remove_arranged_pane(closing))
+    }
+
+    fn remove_arranged_pane(&mut self, closing: usize) -> bool {
+        if self.arranged_pane_ids().len() == 1 || !self.panes.contains_key(&closing) {
             return false;
         }
         if self.layout == Layout::Pane(closing) {
@@ -3182,12 +3191,17 @@ impl App {
             return;
         }
         let active = self.active_pane;
+        for pane in self.arranged_pane_ids() {
+            if pane != active {
+                self.panes.remove(&pane);
+                self.document_previews.remove(&pane);
+                self.areas.remove(&pane);
+                self.pane_opened_at.remove(&pane);
+                self.pane_activated_at.remove(&pane);
+            }
+        }
         self.floating.panes.clear();
-        self.panes.retain(|pane, _| *pane == active);
         self.layout = Layout::Pane(active);
-        self.areas.retain(|pane, _| *pane == active);
-        self.pane_opened_at.retain(|pane, _| *pane == active);
-        self.pane_activated_at.retain(|pane, _| *pane == active);
         self.previously_focused_pane = None;
         self.status("only window");
     }
@@ -3267,7 +3281,7 @@ impl App {
             }
             return;
         }
-        if view == MaximizedView::Fullscreen && self.panes.len() == 1 {
+        if view == MaximizedView::Fullscreen && self.arranged_pane_ids().len() == 1 {
             self.status("only one pane");
             return;
         }
