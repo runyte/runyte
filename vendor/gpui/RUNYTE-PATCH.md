@@ -104,6 +104,17 @@ Drop this change when GPUI itself requires a Taffy release without the affected
 Remove this patch when upstream GPUI draws on demand on Linux, or replace it
 with a fork if further GPUI changes accumulate.
 
+## Shader compiler lookup on Windows
+
+A release build compiles the Direct3D shaders with `fxc.exe` from the Windows
+SDK. GPUI 0.2.2 looks for it in `GPUI_FXC_PATH`, on `PATH`, and then in SDK
+version 10.0.26100 only, so a machine with any other SDK version failed with
+`Failed to find fxc.exe` outside a developer command prompt.
+
+- `build.rs`: the last step uses the newest SDK version under
+  `Windows Kits\10\bin` that has the compiler for the build machine's
+  architecture. The first two steps are unchanged.
+
 ## Native cell scene reuse
 
 - `src/window.rs`: `SceneCache` and `Window::paint_cached_scene` expose a

@@ -26,6 +26,9 @@ fn crossterm_is_confined_to_frontend_acquisition_and_adapters() {
     let windows_tests = source_root.join("tui/windows_input");
     let windows_console_tests = source_root.join("tui/windows_console_acceptance.rs");
     let windows_frontend = source_root.join("tui/windows_frontend.rs");
+    // A scripted desktop window: it produces the events a real window's
+    // frontend would acquire.
+    let windows_frontend_window = source_root.join("tui/windows_frontend_acceptance/window.rs");
     let mut sources = Vec::new();
     rust_sources_below(&source_root, &mut sources);
 
@@ -38,6 +41,7 @@ fn crossterm_is_confined_to_frontend_acquisition_and_adapters() {
             || source == windows_adapter
             || source == windows_console_tests
             || source == windows_frontend
+            || source == windows_frontend_window
             || source.starts_with(&windows_tests)
         {
             continue;

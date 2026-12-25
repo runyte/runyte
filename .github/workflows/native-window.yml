@@ -201,3 +201,44 @@ jobs:
           name: desktop-cargo-timings-${{ matrix.os }}
           path: target/**/cargo-timings/*.html
           retention-days: 7
+
+  windows:
+    name: native (windows-latest)
+    # A failed source resolver must fail required checks, not skip them green.
+    if: ${{ !cancelled() }}
+    needs: source
+    runs-on: windows-latest
+    # Every run compiles the desktop dependencies from nothing: this job keeps
+    # no dependency cache until its cost is measured, because the repository's
+    # cache budget is already full and a new cache would evict the others.
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      # Line tables keep file and line numbers in backtraces while linking
+      # far smaller MSVC debug information.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha || '0000000000000000000000000000000000000000' }}
+          persist-credentials: false
+      # The window itself needs a display and a graphics adapter, which a
+      # hosted runner does not promise. These steps cover what does not: the
+      # desktop crates compile and lint for MSVC, their tests pass, including
+      # the helper job objects, and the bundled PDF helper answers.
+      - name: Lint
+        run: cargo clippy --locked --timings -p runyte-native -p runyte-desktop -p runyte-preview --all-targets -- -D warnings
+      - name: Core and adapter tests
+        run: cargo test --locked --timings -p runyte-native -p runyte-desktop -p runyte-preview
+      - name: Build native binary
+        run: cargo build --locked --timings -p runyte-desktop
+      - name: Bundled PDF helper without Poppler
+        run: python tests/native_pdf.py --binary target/debug/runyte-desktop.exe
+      - name: Retain Cargo build timings
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-cargo-timings-windows-latest
+          path: target/**/cargo-timings/*.html
+          retention-days: 7
