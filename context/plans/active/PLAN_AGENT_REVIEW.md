@@ -131,16 +131,21 @@ state.
 A terminal has at most one presentation **in each arrangement**, so at most one
 is visible. `reveal_terminal_buffers` clears the other panes of the visible
 arrangement only. A parked pane keeps its terminal, also in a floating pane.
-When a terminal closes, it is removed from both arrangements.
+
+`remove_pane` works on the arrangement that the pane belongs to. Today it changes
+only the visible layout and floating state, so removing a parked pane would leave
+a layout that names a missing pane. When a terminal closes, its floating pane and
+the review's terminal area are removed from whichever arrangement has them,
+together with the parked floating state's own records of that terminal.
 
 Code that looks for "the pane of this terminal" can now find two.
 `begin_parent_wait`, `covered_terminal` and `send_target_terminal` do this
 today. They change to a helper, `pane_of_terminal`, that looks in the visible
 arrangement first. A file that a program opens with `$EDITOR` or `runyte
 --wait` during a review therefore covers the terminal in the review
-arrangement, and finishing it returns to the terminal there. If the terminal is
-only in the parked arrangement, the file opens in the active pane and finishing
-it returns to what that pane showed.
+arrangement, and finishing arrangement, and finishing it returns to the terminal there. If the terminal is
+only in the parked arrangement, the file covers its pane there, and a notice says
+which terminal waits for a file. The visible panes don't change.
 
 The one terminal has one size, one scrollback and one terminal review state,
 whichever arrangement shows it. Consequences:
@@ -216,8 +221,12 @@ workspace is a directory inside it. One refresh reads:
 default, even with `--no-optional-locks`, and would then compete for
 `index.lock` with the agent's own `git add` or commit. The option above
 prevents that. In return, a file whose time changed but whose content didn't is
-listed as modified without line counts. An entry with the same mode on both
-sides and no counts is therefore dropped.
+listed as modified:
+
+- A text file then has no line count record at all. Such an entry is dropped.
+- A binary file has the same `-`, `-` record as one that really changed. An
+  entry for a binary file with an unchanged mode is therefore dropped when the
+  status of the same refresh doesn't list the file.
 
 The comparison runs configured content filters on changed files, as every status
 read already does. It adds no other way to run a program.
@@ -351,7 +360,9 @@ ends.
 The first version shows one diff at a time. A `ReviewDiff` owns it: the path, the
 form, one or two panes, and its buffers. It has at most three buffers (left,
 right, unified), whose contents and identity are replaced when another file is
-opened, because buffer slots are never freed.
+opened, because buffer slots are never freed. When a buffer gets another file,
+every pane drops its jumps, saved positions and selection history for that buffer,
+as closing a buffer does. Otherwise a jump could land in the wrong file.
 
 - **Side by side** uses two panes and a `DiffSession`.
 - **Unified** uses one pane. The text is generated from the same two texts and
@@ -366,7 +377,8 @@ opened, because buffer slots are never freed.
 - `:q` on either side closes the whole diff. The area goes back to one pane with
   the page that says to choose a change.
 - When the person opens something else in one of its panes, the diff ends, as a
-  comparison does today. The next `Enter` in the tree uses the diff area again.
+  comparison does today, and the other pane of the pair closes. The remaining
+  pane is the diff area, and the next `Enter` in the tree replaces what it shows.
 
 ### Opening
 
@@ -522,7 +534,7 @@ Each step has tests in the same change. The important ones:
 - **Change sets**: real repositories with new, deleted, renamed, binary,
   untracked, unmerged, executable-bit, symbolic link, submodule and embedded
   repository changes; no commits; SHA-256 objects; unusual names; CRLF files; a
-  file with a new time and the same content; limits reached. The index file stays
+  text file and a binary file with a new time and the same content; limits reached. The index file stays
   the same byte for byte, and a held `index.lock` doesn't make the read fail. The
   Git configuration of the test must not matter.
 - **Updating**: the tree follows the refresh interval, `:git-refresh` and an
