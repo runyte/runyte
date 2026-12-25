@@ -190,6 +190,8 @@ mod config_write;
 mod cursor_search;
 mod diff_latency;
 mod directory_tree;
+#[cfg(windows)]
+mod drive_list;
 mod editing;
 mod editing_and_buffers;
 mod editor_mode;

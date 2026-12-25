@@ -790,7 +790,8 @@ pub struct EditorConfig {
     pub always_wrap_rendered_markdown: bool,
     /// Draw visible markers for spaces, tabs, and line terminators.
     pub render_whitespace: bool,
-    /// Maximum text width of the centred viewport used by `:zen`.
+    /// Maximum text width of the viewport used by `:zen`, `:zen-left` and
+    /// `:zen-right`.
     pub zen_width: usize,
     /// Default character width used by hard-wrap and reflow.
     pub hard_wrap_width: usize,

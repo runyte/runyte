@@ -16,7 +16,8 @@ path = "src/app_launcher.rs"
 required-features = ["app-launcher"]
 
 [features]
-# Built explicitly for macOS bundles; omitted from ordinary desktop builds.
+# Built explicitly for macOS bundles and the Windows desktop archive; omitted
+# from ordinary desktop builds.
 app-launcher = []
 
 [dependencies]

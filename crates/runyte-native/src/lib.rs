@@ -984,6 +984,9 @@ struct NativeView {
     routing: input_routing::Queue<input_routing::Action>,
     preview_routing_ready: bool,
     composition: String,
+    /// A key press left to the platform's text input, with the text it types
+    /// by itself. See [`platform_text`].
+    pending_text_key: Option<(KeyEvent, String)>,
     scroll: ScrollAccumulator,
     image_clipboard: Option<arboard::Clipboard>,
     viewports: std::collections::HashMap<(usize, PathBuf), viewport::Viewport>,
@@ -1074,6 +1077,7 @@ impl NativeView {
             frame,
             glyphs: Default::default(),
             composition: String::new(),
+            pending_text_key: None,
             scroll: ScrollAccumulator::default(),
             image_clipboard: None,
             viewports: Default::default(),
@@ -1219,6 +1223,13 @@ impl Render for NativeView {
                     if event.is_held {
                         key.kind = crossterm::event::KeyEventKind::Repeat;
                     }
+                    if let Some(text) = platform_text(&event.keystroke, &key) {
+                        // Left unhandled, so the platform turns the press into
+                        // text; `replace_text_in_range` forwards what arrives.
+                        view.pending_text_key = Some((key, text.to_owned()));
+                        return;
+                    }
+                    view.pending_text_key = None;
                     view.queue_input(Event::Key(key), input_routing::Action::Direct, cx);
                     cx.stop_propagation();
                 }
@@ -1622,6 +1633,56 @@ fn altgr_text(key: &Keystroke) -> Option<&String> {
         None
     }
 }
+/// The text a key press types by itself, when the press belongs to the
+/// platform's text input.
+///
+/// On Windows a key press becomes text only if the window leaves it
+/// unhandled: the system then combines a dead key with the letter after it,
+/// and lets an input method compose. A press that types a character is
+/// therefore not forwarded as a key. The text that comes back is forwarded
+/// instead; see [`committed_text`]. Chords, named keys and Space stay keys.
+fn platform_text<'a>(key: &'a Keystroke, translated: &KeyEvent) -> Option<&'a str> {
+    // Ctrl and Alt together are AltGr, which types a character as well.
+    if !cfg!(windows) || key.modifiers.platform || key.modifiers.control != key.modifiers.alt {
+        return None;
+    }
+    match translated.code {
+        KeyCode::Char(character) if character != ' ' => key.key_char.as_deref(),
+        _ => None,
+    }
+}
+/// The input event for text the platform committed.
+///
+/// Text that is exactly what the pending key press types by itself is that
+/// key press, with its modifiers and repeat state. On Windows any other
+/// single character was composed, by a dead key, an input method or Caps
+/// Lock, and is forwarded as a key too, so that it acts as one outside Insert
+/// mode: `f` followed by a composed `é` finds `é`. Longer text is pasted.
+fn committed_text(pending: Option<(KeyEvent, String)>, text: &str) -> Option<Event> {
+    if text.len() > runyte::input::MAX_TEXT_INPUT_BYTES {
+        return None;
+    }
+    if let Some((key, typed)) = pending
+        && typed == text
+    {
+        return Some(Event::Key(key));
+    }
+    let mut characters = text.chars();
+    match (characters.next(), characters.next()) {
+        (Some(character), None) if cfg!(windows) && !character.is_control() => {
+            let modifiers = if character.is_uppercase() {
+                KeyModifiers::SHIFT
+            } else {
+                KeyModifiers::NONE
+            };
+            Some(Event::Key(KeyEvent::new(
+                KeyCode::Char(character),
+                modifiers,
+            )))
+        }
+        _ => Some(Event::Paste(text.to_owned())),
+    }
+}
 fn translate_key(key: &Keystroke) -> Option<KeyEvent> {
     let mut held = key.modifiers;
     let code = match key.key.as_str() {
@@ -1880,6 +1941,7 @@ impl EntityInputHandler for NativeView {
         (!self.composition.is_empty()).then(|| 0..self.composition.encode_utf16().count())
     }
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        self.pending_text_key = None;
         self.composition.clear();
         cx.notify();
     }
@@ -1891,12 +1953,8 @@ impl EntityInputHandler for NativeView {
         cx: &mut Context<Self>,
     ) {
         self.composition.clear();
-        if text.len() <= runyte::input::MAX_TEXT_INPUT_BYTES {
-            self.queue_input(
-                Event::Paste(text.to_owned()),
-                input_routing::Action::Direct,
-                cx,
-            );
+        if let Some(event) = committed_text(self.pending_text_key.take(), text) {
+            self.queue_input(event, input_routing::Action::Direct, cx);
         }
         cx.notify();
     }
@@ -1908,6 +1966,8 @@ impl EntityInputHandler for NativeView {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // A composition began, so the pending key press became part of it.
+        self.pending_text_key = None;
         if text.len() <= 4096 {
             self.composition = text.to_owned();
         }

@@ -35,6 +35,7 @@ jobs:
       targets: ${{ steps.release.outputs.targets }}
       windows: ${{ steps.release.outputs.windows }}
       desktop: ${{ steps.release.outputs.desktop }}
+      windows_desktop: ${{ steps.release.outputs.windows_desktop }}
       macos_signed: ${{ steps.release.outputs.macos_signed }}
       terminal_prefix: ${{ steps.release.outputs.terminal_prefix }}
     steps:
@@ -99,6 +100,13 @@ jobs:
             windows=true
             targets="$(jq -c '. + [{"target":"x86_64-pc-windows-msvc","runner":"windows-latest"}]' <<< "$targets")"
           fi
+          # The Windows desktop archive needs the launcher that opens the
+          # window without a console window; a historical tag has none.
+          windows_desktop=false
+          if [[ "$windows" == true && "$desktop" == true ]] &&
+            grep -q 'windows_subsystem = "windows"' crates/runyte-desktop/src/app_launcher.rs; then
+            windows_desktop=true
+          fi
 
           {
             echo "tag=$REQUESTED_TAG"
@@ -107,6 +115,7 @@ jobs:
             echo "targets=$targets"
             echo "windows=$windows"
             echo "desktop=$desktop"
+            echo "windows_desktop=$windows_desktop"
             echo "macos_signed=$macos_signed"
             echo "terminal_prefix=$terminal_prefix"
           } >> "$GITHUB_OUTPUT"
@@ -303,6 +312,66 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  windows-desktop:
+    name: Build and accept Windows desktop
+    needs: validate
+    if: needs.validate.outputs.windows_desktop == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.validate.outputs.source_sha }}
+          persist-credentials: false
+      - name: Stable Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build desktop executables from the release tag
+        env:
+          SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          cargo build --release --locked -p runyte-desktop --features app-launcher --bins
+      # The executables are unsigned: SmartScreen may ask before the first start.
+      - name: Package and accept the extracted desktop archive
+        env:
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $packageName = "runyte-desktop-$env:VERSION-x86_64-pc-windows-msvc"
+          $archive = "$env:RUNNER_TEMP/runyte-desktop-$env:RELEASE_TAG-x86_64-pc-windows-msvc.zip"
+          python contrib/packaging/package.py windows --binary target/release/runyte-desktop.exe `
+            --launcher target/release/runyte-app-launcher.exe --output "$env:RUNNER_TEMP/$packageName"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -LiteralPath "$env:RUNNER_TEMP/$packageName" -DestinationPath $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/extracted"
+          # A step's job object forbids the detached session host a window starts.
+          python contrib/packaging/check_package.py "$env:RUNNER_TEMP/extracted/$packageName" --window `
+            --own-host --output "$env:RUNNER_TEMP/window-acceptance"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retain window captures
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-desktop-window-captures
+          path: ${{ runner.temp }}/window-acceptance/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Upload accepted desktop archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-windows-desktop
+          path: ${{ runner.temp }}/runyte-desktop-${{ needs.validate.outputs.tag }}-x86_64-pc-windows-msvc.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   macos-desktop:
     name: Build universal macOS desktop app
     needs: validate
@@ -481,8 +550,8 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [validate, build, desktop, macos-desktop]
-    if: always() && needs.validate.result == 'success' && needs.build.result == 'success' && (needs.desktop.result == 'success' || needs.desktop.result == 'skipped') && (needs['macos-desktop'].result == 'success' || (needs.validate.outputs.desktop != 'true' && needs['macos-desktop'].result == 'skipped'))
+    needs: [validate, build, desktop, windows-desktop, macos-desktop]
+    if: always() && needs.validate.result == 'success' && needs.build.result == 'success' && (needs.desktop.result == 'success' || needs.desktop.result == 'skipped') && (needs['macos-desktop'].result == 'success' || (needs.validate.outputs.desktop != 'true' && needs['macos-desktop'].result == 'skipped')) && (needs['windows-desktop'].result == 'success' || (needs.validate.outputs.windows_desktop != 'true' && needs['windows-desktop'].result == 'skipped'))
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     permissions:
@@ -508,6 +577,7 @@ jobs:
           TERMINAL_PREFIX: ${{ needs.validate.outputs.terminal_prefix }}
           WINDOWS: ${{ needs.validate.outputs.windows }}
           DESKTOP: ${{ needs.validate.outputs.desktop }}
+          WINDOWS_DESKTOP: ${{ needs.validate.outputs.windows_desktop }}
           MACOS_SIGNED: ${{ needs.validate.outputs.macos_signed }}
           VERSION: ${{ needs.validate.outputs.version }}
         shell: bash
@@ -527,13 +597,17 @@ jobs:
           done
           test "$(find dist -maxdepth 1 -type f -name "${TERMINAL_PREFIX}-v*.tar.xz" | wc -l)" -eq 4
           expected=4
+          zips=0
           if [[ "$WINDOWS" == true ]]; then
             test -f "dist/${TERMINAL_PREFIX}-${RELEASE_TAG}-x86_64-pc-windows-msvc.zip"
-            test "$(find dist -maxdepth 1 -type f -name 'runyte-*.zip' | wc -l)" -eq 1
-            expected=5
-          else
-            test "$(find dist -maxdepth 1 -type f -name 'runyte-*.zip' | wc -l)" -eq 0
+            zips=1
           fi
+          if [[ "$WINDOWS_DESKTOP" == true ]]; then
+            test -f "dist/runyte-desktop-${RELEASE_TAG}-x86_64-pc-windows-msvc.zip"
+            zips=$((zips + 1))
+          fi
+          test "$(find dist -maxdepth 1 -type f -name 'runyte-*.zip' | wc -l)" -eq "$zips"
+          expected=$((expected + zips))
 
           if [[ "$DESKTOP" == true ]]; then
             for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do

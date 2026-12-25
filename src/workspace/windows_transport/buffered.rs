@@ -88,13 +88,16 @@ impl BufferedLocalClient {
         geometry: FrameGeometry,
         directory_handoff: bool,
     ) -> Result<Self> {
-        Self::connect_for_workspace_open(metadata, geometry, directory_handoff, false).await
+        Self::connect_for_workspace_open(metadata, geometry, directory_handoff, false, false).await
     }
 
+    /// `native_media` announces a client that draws into a window showing
+    /// media and document previews; a console passes false.
     pub(crate) async fn connect_for_workspace_open(
         metadata: &EndpointMetadata,
         geometry: FrameGeometry,
         directory_handoff: bool,
+        native_media: bool,
         workspace_open: bool,
     ) -> Result<Self> {
         metadata.validate()?;
@@ -106,10 +109,12 @@ impl BufferedLocalClient {
         );
         let mut hello = client_hello(metadata, geometry, true, directory_handoff);
         if let ClientRequest::Hello {
+            native_media: capability,
             workspace_open: open,
             ..
         } = &mut hello
         {
+            *capability = native_media;
             *open = workspace_open;
         }
         let metadata = metadata.clone();

@@ -247,8 +247,21 @@ impl WindowsPlatform {
             .name("VSyncProvider".to_owned())
             .spawn(move || {
                 let vsync_provider = VSyncProvider::new();
+                // Runyte patch: windows are asked to paint only when a frame
+                // was requested. The first request after an idle period is
+                // served at once; while requests keep coming they are served
+                // one refresh interval apart, so frames never exceed the
+                // refresh rate. An idle thread still looks for a lost
+                // graphics device, once per `IDLE_DEVICE_CHECK_INTERVAL`.
+                let mut pacing = false;
                 loop {
-                    vsync_provider.wait_for_vsync();
+                    let requested = if pacing {
+                        vsync_provider.wait_for_vsync();
+                        FRAME_REQUESTS.take()
+                    } else {
+                        FRAME_REQUESTS.wait(IDLE_DEVICE_CHECK_INTERVAL)
+                    };
+                    pacing = requested;
                     if check_device_lost(&directx_device.device) {
                         handle_gpu_device_lost(
                             &mut directx_device,
@@ -261,6 +274,9 @@ impl WindowsPlatform {
                     let Some(all_windows) = all_windows.upgrade() else {
                         break;
                     };
+                    if !requested {
+                        continue;
+                    }
                     for hwnd in all_windows.read().iter() {
                         unsafe {
                             let _ = RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE);

@@ -2,9 +2,14 @@
 
 Status: active. Tracking issue:
 [#283](https://github.com/runyte/runyte/issues/283). Steps 1 to 8 below are
-implemented on the branch `feat/windows-desktop`, proposed for `main`.
-Packaging, a published Windows desktop archive, media in a session window,
-dead keys and input methods remain open.
+merged to `main` (#352). Dead keys and input methods followed
+([#354](https://github.com/runyte/runyte/issues/354)), then media in a session
+window ([#355](https://github.com/runyte/runyte/issues/355)). Still open, each
+with its own issue under #283: the CI job's cache (#362), an installer (#363)
+and how an input method's composition is shown (#370). Idle processor use
+(#360) is resolved by drawing on demand, CI opens a window with the
+acceptance harness (#356), and the release archive (#357) is a zip with a
+launcher.
 
 The [editions plan](../completed/PLAN_EDITIONS_AND_EXTENSIONS.md) left a
 Windows desktop edition out of scope and said it needs its own plan. This is
@@ -112,7 +117,8 @@ ones; revise in place and keep the date.
   sessions. A window is a frontend of its own, so `--window` skips that route
   on Windows and attaches by itself. The host still allows one interactive
   client per session and refuses the window while another is attached.
-- **2026-12-24 — No native media in a session window yet.** The Windows host
+- **2026-12-24 — No native media in a session window yet.** Superseded on
+  2026-12-25 by the entry "A session window shows media" below. The Windows host
   ignores a client's `native_media` capability and has no media requests,
   views or actions, and the Windows client announces `native_media: false`. In
   a window attached to a session an image or PDF therefore opens as it does
@@ -203,27 +209,121 @@ ones; revise in place and keep the date.
   Windows. On a Windows development machine a single session runs `cargo`
   directly, one build at a time. This is a local exception, not a change to
   the rule for Linux and macOS.
+- **2026-12-25 — Character keys belong to the platform's text input on
+  Windows.** GPUI offers a key press to the application first and passes only
+  an unhandled press to `TranslateMessage`, which is what combines a dead key
+  with the next letter and what starts an input method's composition. The
+  adapter handled every press, so neither worked, and Caps Lock was ignored
+  because GPUI computes a key's character without it. The adapter now leaves
+  a press unhandled when it types a character (no modifier, Shift, or AltGr;
+  not Space or a named key) and remembers the key event it would have sent.
+  When the text arrives through the input handler, text equal to what the
+  press types by itself is forwarded as that remembered event, so ordinary
+  typing, modifiers and key repeat are unchanged. One other character was
+  composed and is forwarded as a key, so it acts as one in Normal mode. Longer
+  text, an input method's commit, is pasted as on the other platforms. Chords
+  never wait for a character message. With an input method on, its
+  composition takes the keys in every mode, as in a terminal.
+- **2026-12-25 — Frames are drawn on demand on Windows.** An idle window
+  woke about 240 times a second, visible or minimized, because GPUI's frame
+  thread asked every window to paint on every display refresh. The vendored
+  backend now uses the wake that the Linux patch added to GPUI's core: a
+  window that becomes dirty raises a request, and the frame thread sleeps
+  until one arrives. The request is one per process, not per window, because
+  the frame thread already paints every window and GPUI has one platform per
+  process. The lost-device check, which ran on every refresh, runs before
+  every frame and once a second while idle; a check on demand only would
+  leave a window that lost its device stale until the next input. Figures are
+  in the [desktop reference](../../reference/desktop-edition.md).
+- **2026-12-25 — A session window shows media.** The Windows host now does
+  what the Unix host does with a client's `native_media` capability
+  ([#355](https://github.com/runyte/runyte/issues/355)). The Windows client
+  announces it when it drives a window, for the first session and for every
+  session a switch or a return reaches. On attachment the host sets the
+  editor's native-media state from it and defers plugin presentation to the
+  frames the window acknowledges; when the interactive client disconnects it
+  clears both. So a console that attaches after a window gets the terminal's
+  view of a retained media buffer, and a window that attaches after a console
+  shows the pane again. The host applies `MediaNavigate`, `MediaView`,
+  `MediaPages` and `DismissDocumentPreview` for a window and drops them
+  without an error for a console, and it sends the editor's view requests
+  (`MediaAction`) ahead of the frame they name. The client forwards what the
+  window reports on every window event and hands each `MediaAction` to the
+  window. The session protocol is unchanged: every message already existed and
+  the shared transport already carried it. Applying the four requests and
+  building the view requests moved to `cli/host_requests.rs`, which both hosts
+  call, and `cli/attachment.rs` is now built on Windows as well. Three smaller
+  things follow the Unix host with it. `FrameDrawn` from a window is a paint
+  acknowledgement; input from a window that needs the person to have seen the
+  current frame, such as a plugin approval, is dropped when it was made
+  against an older one; and the host's health reports a window attachment as
+  `window: true` with `drawn`, where it used to report every client as a
+  console ([#356](https://github.com/runyte/runyte/issues/356) waits on
+  `drawn`). A console attachment behaves as before. Opening launch targets in
+  an already attached window (`OpenLaunchTargets`) is still not served on
+  Windows; that is separate from media.
+- **2026-12-25 — The window acceptance on Windows posts messages to its own
+  window and reads that window's pixels.**
+  ([#356](https://github.com/runyte/runyte/issues/356))
+  `tests/native_window_windows.py` needs only Python. It sends characters as
+  `WM_CHAR` and Enter and Esc as key messages, and reads the client area with
+  `PrintWindow`, which returns the Direct3D content without focus, on a
+  desktop in use and on a hosted runner. It therefore never moves the
+  pointer, takes focus or touches the clipboard. The cost is what it does
+  not cover: the system's own translation of key presses (layouts, dead
+  keys, input methods), pointer input and the clipboard stay hands-on
+  checks. Characters are posted, not key presses, because GPUI translates a
+  posted key press to a character message that is queued behind keys posted
+  after it; real presses cannot be overtaken that way.
+  - *The host is started by the harness on CI.* A window starts its host
+    outside every job object, and a runner step's job forbids that. With
+    `--own-host` the harness starts `--serve --detached-host` itself, as the
+    host's Rust tests do. The detached launch is then covered only by a run
+    on a desktop.
+  - *Readiness is the session list.* The harness waits for the attachment
+    that the session list reports as a drawn window, which the Windows host
+    reports since #355.
+  - *It detaches before it stops the session.* Stopping a session with a
+    window attached leaves that window on an error page
+    ([#385](https://github.com/runyte/runyte/issues/385)).
+- **2026-12-25 — The release archive is a zip with a launcher, unsigned.**
+  ([#357](https://github.com/runyte/runyte/issues/357)) The archive
+  `runyte-desktop-<tag>-x86_64-pc-windows-msvc.zip` holds the desktop
+  executable as `runyte.exe`, the name the terminal archive uses, so the two
+  archives give one command; `Runyte Desktop.exe`; the notices and the user
+  guide. It has no `runed.exe`: the plain editor comes with the terminal
+  archive.
+  - *A launcher, not a GUI-subsystem editor.* The editor also runs in a
+    terminal, where it must keep its console, and Windows decides the
+    subsystem per executable. `Runyte Desktop.exe` is the
+    `runyte-app-launcher` binary that the macOS bundle already uses, built
+    for the GUI subsystem: it starts the editor beside it with `--window`,
+    without a console and with the user's home folder as the working folder,
+    passes its arguments on, and does not wait. A start from Explorer or a
+    shortcut therefore shows no console window, not even briefly. A failure
+    to start the editor is shown in a message box, because the launcher has
+    no console to print to. It accepts `runyte-desktop.exe` beside it as
+    well, so it works from a build directory.
+  - *No signature.* The maintainer decided to publish the zip unsigned and
+    without an installer. SmartScreen may ask before the first run; the
+    installation guide says so. An installer with shortcuts and a file
+    association is [#363](https://github.com/runyte/runyte/issues/363).
+  - *Release job.* `release.yml` builds and checks the archive on
+    `windows-latest` for a tag whose launcher source supports Windows, so
+    older tags can still be published again without it. The check unpacks
+    the zip and runs `check_package.py`, which drives the window acceptance
+    against the packaged editor and through the launcher.
 
 ## Open questions
 
-- Does GPUI's Windows frame source idle without periodic wakeups, or does it
-  need an on-demand patch like the Linux one? A five-second idle sample used
-  about 0.08 s of processor time in a debug build; wakeups were not counted.
-- Dead keys. The adapter handles every key press itself, so Windows never
-  translates a dead key and the next letter into one character: the accent is
-  typed at once. GPUI expects unhandled keys to reach `TranslateMessage`. A fix
-  has to let the platform's text input own dead keys, and decide how the
-  composed character reaches Normal mode, where it must act as a key and not
-  as pasted text.
-- Input methods (IME). None is installed on the development machine, so
-  composition was not exercised. The same key-ownership question applies.
-- Native media in a session window: the Windows host needs the media
-  capability, requests and view reports that the Unix host has.
-- Packaging: a Windows desktop archive, a launcher or subsystem choice that
-  avoids the brief console window, a shortcut, and code signing.
-- A window acceptance harness for Windows, so CI can open a window.
-- Per-monitor DPI changes while running. The window was used at 125% scaling
-  on one monitor only.
+- Where an input method's candidate list opens and how its composition is
+  shown ([#370](https://github.com/runyte/runyte/issues/370)).
+- Packaging: an installer with a shortcut and a file association
+  ([#363](https://github.com/runyte/runyte/issues/363)), and code signing.
+- File arguments to a window launch in `mux` mode
+  ([#387](https://github.com/runyte/runyte/issues/387)).
+- A session stopped from outside while a window is attached
+  ([#385](https://github.com/runyte/runyte/issues/385)).
 
 ## Validation record
 
@@ -339,3 +439,105 @@ target passed there.
 Not exercised locally: the main crate's integration tests under `tests/`
 (CI runs them), per-monitor DPI changes, input methods, and any window on CI.
 
+### 2026-12-25 — scaling changes, dead keys and input methods
+
+Scaling. A `--window --ide` window was moved between a 125% monitor and a
+150% one, twice in each direction, and resized on the 150% one, by
+`SetWindowPos` without input. The window's DPI followed (120 and 144), the
+client area scaled by 1.2 with the same text grid, and captures at each stop
+show sharp text and intact borders. Typing after a change was not checked.
+
+Text input, with the change above, in a debug build driven by synthesized key
+presses on the Polish (programmers) layout and with the Microsoft Japanese
+IME:
+
+- Before the change: `n i h o n g o`, Space, Enter with the IME open typed
+  `nihongo`. The same keys in a plain text widget produced `日本語`.
+- After it, one Insert-mode run saved `abcąZą~x` and `日本語`: plain letters,
+  AltGr-a, Shift-z, the dead tilde followed by `a`, the dead tilde followed
+  by Space, and the IME composition committed with Enter.
+- In Normal mode `f` followed by the dead tilde and `a` selected up to the
+  first `ą`, and `d` deleted that selection.
+- 216 characters sent 4 ms apart arrived complete and in order.
+- With the IME open in Normal mode, `j` opened the candidate list instead of
+  moving the cursor.
+- The candidate list opened at the window's top-left corner in every case.
+
+Not exercised: Caps Lock, a terminal pane, the command line, a session
+window, and any input method other than the Japanese one.
+
+### 2026-12-25 — media in a session window
+
+A debug build opened a window on a session (`--window --mux DIRECTORY`,
+detached host, temporary configuration and state). It was driven by messages
+posted to that window and read back from captures of the window itself:
+
+- `:open photo.png` showed the image fitted to the pane; `+` twice zoomed it
+  from 332% to 519%.
+- `:open paper.pdf` (two pages) showed page 1; PageDown showed page 2 and the
+  status line counted it; `+` zoomed the page from 60% to 75%.
+- `:preview` on a Markdown buffer showed the rendered document, and `i`
+  returned to the source, where typed text arrived.
+- The session list reported the attachment as `"window": true, "drawn":
+  true`.
+- After the window was closed with the image active, the session ran on
+  with no attachment. A second window showed the image again and was again
+  reported as a drawn window.
+
+Not exercised by hand: pointer input in a media pane (Ctrl-wheel, panning),
+a console attached between the two windows (the scripted acceptance test
+covers it with a ConPTY console), a plugin view or approval prompt in a
+session window now that presentation is deferred there, and a release
+build.
+
+### 2026-12-25 — the window acceptance
+
+`tests/native_window_windows.py` ran against a debug build with media in a
+session window (#355) in place, so its readiness wait used the session
+list's drawn window:
+
+- From a process outside every job object, with the window starting its
+  host detached: the standalone and session scenarios passed.
+- From a shell whose job forbids breakaway, with `--own-host`: both passed.
+  Without `--own-host` that shell fails at the detached launch, as a runner
+  step does.
+- Before #355 the same scenarios passed three times in a row with a
+  readiness wait that did not ask for the drawn report.
+- On a hosted `windows-latest` runner both scenarios passed with
+  `--own-host` (workflow run 51804970984). An earlier run without it
+  (51777314568) passed the standalone scenario and failed the session
+  scenario at the detached launch.
+
+### 2026-12-25 — the release archive
+
+A debug build of `runyte-desktop` with the `app-launcher` feature was laid
+out with `contrib/packaging/package.py windows` and checked. A copy zipped
+and unzipped with the commands the release job uses passed the layout,
+version and PDF checks as well.
+
+- `check_package.py --window` accepted the layout, `runyte.exe --version`
+  and the PDF helper, and ran the window acceptance against the packaged
+  `runyte.exe`: the standalone, session and launcher scenarios passed, once
+  from outside every job object with a detached host and once with
+  `--own-host` from a shell whose job forbids breakaway.
+- In the launcher scenario `Runyte Desktop.exe` was started with `--ide`
+  and a file name. It exited with status 0, a window owned by the packaged
+  `runyte.exe` appeared, no console window appeared in the following 1.5 s,
+  and text typed in the window was saved to the named file.
+
+The launcher check first failed: in `ide` mode the editor said the named
+file was outside its own folder. The folder was compared in its resolved,
+extended-length spelling against the file's typed path. The comparison now
+ignores that prefix and ASCII case on Windows; the same refusal would have
+met a file dropped on the launcher or passed by "Open with".
+
+With `--mux` and a file name the launcher's window showed "persistent
+attachment does not accept file targets or --init". The Windows client
+refuses targets before it connects and the Windows host does not serve the
+request that opens them after attachment, which the Unix host has
+([#387](https://github.com/runyte/runyte/issues/387)). The installation
+guide states the limit.
+
+Not exercised: the release job itself (it runs for a tag), a release build
+of the archive, a start by double-click in Explorer, a file dropped on the
+launcher by hand, and SmartScreen on a downloaded copy.

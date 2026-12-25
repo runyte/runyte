@@ -1,0 +1,590 @@
+# Agent review
+
+Status: active. Tracking issue:
+[#373](https://github.com/runyte/runyte/issues/373). Nothing is implemented
+yet.
+
+`:agent-review`, with the alias `:review`, switches to a second pane
+arrangement for the same workspace. It has room for a tree of changes, the diff
+the person chooses, and the agent's terminal. The same command goes back.
+
+```text
+┌ Changes: uncommitted ────┬ emulator.rs ────────┬ emulator.rs ─────────┐
+│ ▾ src/terminal/          │ HEAD                │ working tree         │
+│     M emulator.rs +38 -4 │                     │                      │
+│     M mod.rs      +22 -9 │   (the diff chosen in the tree)            │
+│ ▸ docs/                  ├ [terminal #2] claude ──────────────────────┤
+│   A notes.md      +22 -0 │ > Working on the parser tests…             │
+└──────────────────────────┴────────────────────────────────────────────┘
+```
+
+## Principles
+
+- **The person decides what to look at.** Runyte lists every change. It doesn't
+  open a diff, move to the next change, rank, group by importance or hide
+  anything by itself, and it doesn't require a "reviewed" state.
+- **No agent detection.** Runyte doesn't know whether a terminal runs an agent,
+  which one, or whether it is waiting. Rules use only what the person did.
+- **The review follows the disk.** Agents write files, so the tree and the diff
+  show files as they are on disk, not unsaved text in Runyte.
+- **Going back restores the panes.** Splits, sizes, floating panes, zen or
+  fullscreen, focus and mode are as the person left them. The contents go on:
+  files may have changed and programs may have printed more.
+
+## Work items
+
+| Step | Issue | Result |
+| --- | --- | --- |
+| 1 | [#374](https://github.com/runyte/runyte/issues/374) | A second pane arrangement and the command |
+| 2 | [#375](https://github.com/runyte/runyte/issues/375) | The changes tree, `HEAD` against the working tree |
+| 3 | [#376](https://github.com/runyte/runyte/issues/376) | The live diff |
+| 4 | [#377](https://github.com/runyte/runyte/issues/377) | The terminal below the diff |
+| 5 | [#378](https://github.com/runyte/runyte/issues/378) | Feedback on selected lines |
+| 6 | [#379](https://github.com/runyte/runyte/issues/379) | Hunks in the tree |
+| 7 | [#380](https://github.com/runyte/runyte/issues/380) | Other comparisons |
+| 8 | [#381](https://github.com/runyte/runyte/issues/381) | Snapshots |
+
+Steps 1 to 4 are the first usable version. They are built on one integration
+branch, `feat/agent-review`, and proposed for `main` together, because a command
+that opens an empty arrangement is of no use by itself. Steps 5 to 8 are
+separate pull requests to `main`.
+
+## Terms
+
+"Review" already names terminal review and the Git merge review. New text and
+identifiers use these terms, and step 1 adds them to
+`context/reference/ui-vocabulary.md`:
+
+- **Agent review**: the feature. Never "review mode", which is the terminal's.
+- **Arrangement**: the panes, splits, floating panes, maximized view and focus
+  that belong together. The **main arrangement** and the **review
+  arrangement** are the two that exist.
+- **Review screen**: the review arrangement as the user guide and the issues
+  call it.
+- **Changes tree**: the sidebar of the review arrangement.
+- **Feedback buffer**: the editable text that is sent to a terminal.
+
+## Starting point (2026-12-25)
+
+- `App` in `src/app.rs` owns one `layout`, one `floating`, one `maximized`, an
+  `active_pane`, and one `panes` map. `visible_pane_ids` in
+  `src/app/floating.rs` is the one answer to which panes are shown.
+- Hidden floating panes are already in `panes` without being visible. Some
+  loops still go over every pane. `send_target_terminal` in
+  `src/app/terminal_workflows.rs`, for example, calls each of them visible.
+- `move_terminal_to_pane` removes a terminal from every other pane, so a terminal has
+  one presentation. Preparing a frame resizes only the terminals it shows.
+- The directory tree in `src/directory_tree.rs` reads directories lazily and
+  can't represent a deleted file. Its snapshot carries a path, an entry kind and
+  a label for each row.
+- `DiffSession` in `src/diff_view.rs` compares two live buffers. Comparisons of
+  larger files run in the background through `src/app/diff_work.rs`. Lines are
+  compared without their line endings.
+- `src/file_monitor.rs` watches the files and directories of open buffers, and
+  only those. Virtual buffers have no observation.
+- Automatic Git refresh starts at most once per `git.refresh_interval_seconds`
+  (60 by default; 0 turns it off) and only while `has_visible_git_state` finds
+  a visible pane with a file or a Git list.
+- `src/git/patch.rs` parses hunks for partial staging. It refuses new, deleted,
+  renamed and binary files on purpose.
+- The existing revision comparison compares two commits. It has no merge base
+  and no working tree.
+
+## 1. Two arrangements
+
+### Model
+
+A new `Arrangement` holds everything that belongs to one set of panes:
+
+- `layout`, `floating`, `maximized`, `active_pane` and
+  `previously_focused_pane`;
+- the editing mode and the binding mode;
+- the sidebar's visibility, focus, and the mode to return to from it.
+
+`App` keeps the fields of the visible arrangement where they are and stores the
+other one in `parked: Option<Parked>`, with which of the two it is. Switching
+exchanges them. The roughly 40 uses of `self.layout` keep working on the visible
+arrangement without a change.
+
+A switch also cancels what belongs to the moment and not to an arrangement:
+pane moves, resize drafts, drags, prompts, a pending operator or key sequence,
+jump labels, completion, hover and search previews.
+
+Both arrangements' panes stay in the one `panes` map. This is needed: edits
+move the selections of every pane that shows a buffer, and pane numbers must
+not be reused. The cost is that code using `panes` also sees parked panes.
+Step 1 therefore reviews every such use (about 80 places) and puts it in one
+of three groups:
+
+| Group | Uses | Examples |
+| --- | --- | --- |
+| Keep a pane's state valid | All panes | Mapping selections through an edit, replacing a closed buffer, dropping an exited terminal |
+| Decide what the person sees or means | Panes of the visible arrangement | Which terminal to send to, focus movement, pane numbers, Git refresh, a deliberate selection that delays a refresh, the panes agents can list |
+| Count or remove panes | Panes of the visible arrangement | `only_window`, which keeps one pane and removes all others, and every "is this the last pane" test on `panes.len()` |
+
+Helpers name the groups, so later code has to choose: `arranged_pane_ids()` for
+the visible arrangement, with its hidden floating panes, and plain `panes` for
+state.
+
+### Terminals
+
+A terminal has at most one presentation **in each arrangement**, so at most one
+is visible. `reveal_terminal_buffers` clears the other panes of the visible
+arrangement only. A parked pane keeps its terminal, also in a floating pane.
+
+`remove_pane` works on the arrangement that the pane belongs to. Today it changes
+only the visible layout and floating state, so removing a parked pane would leave
+a layout that names a missing pane. When a terminal closes, its floating pane and
+the review's terminal area are removed from whichever arrangement has them,
+together with the parked floating state's own records of that terminal.
+
+Code that looks for "the pane of this terminal" can now find two.
+`begin_parent_wait`, `covered_terminal` and `send_target_terminal` do this
+today. They change to a helper, `pane_of_terminal`, that looks in the visible
+arrangement first. A file that a program opens with `$EDITOR` or `runyte
+--wait` during a review therefore covers the terminal in the review
+arrangement, and finishing it returns to the terminal there. If the terminal is
+only in the parked arrangement, the file covers its pane there, and a notice says
+which terminal waits for a file. The visible panes don't change.
+
+The one terminal has one size, one scrollback and one terminal review state,
+whichever arrangement shows it. Consequences:
+
+- A switch that shows it in another size resizes the program, as zen does.
+  Narrowing cuts retained lines that are longer than the new width. That is the
+  present behavior of every resize, and a review doesn't avoid it.
+- It must be resized once, to its real size. `move_terminal_to_pane` uses 80×24
+  for a pane that has no area yet, so the switch computes the new geometry
+  first.
+- A terminal that isn't shown by the visible arrangement keeps its size.
+
+### Command and keys
+
+- `:agent-review`, alias `:review`. The action is `agent-review`.
+- `Ctrl-w r` in every mode that has pane keys, including Insert in a terminal,
+  because the person usually starts in the agent's terminal.
+- `Space a` opens an **Agent** menu: `r` toggles the review. Later steps add
+  their actions to it.
+
+Both keys are free in the Runyte preset and in the Vim-style preset. The
+keymap register gets their rows.
+
+The command is refused, with the reason and without changing anything, in
+`editor` mode and when there is no Git repository. Repository discovery may
+still be running just after start; the refusal then says so.
+
+### Rules
+
+- The review arrangement is created on first use and kept until the session
+  ends. It isn't saved to disk, like the main arrangement.
+- Its first form is a diff area with a short read-only page that says to choose
+  a change, and the terminal area below when there is a terminal. Its panes are
+  ordinary panes. The person can resize, split, move, maximize and close them.
+- The first time, focus is in the changes tree. Later it is where the person
+  left it in the review.
+- The review remembers which panes are its diff area (one, or two side by side)
+  and its terminal area (one or none). When the person closes them, the next
+  action that needs one creates it again at its default place.
+- `:q` in the last pane of the review arrangement goes back instead of leaving
+  Runyte. `:qa` keeps its meaning and its checks cover buffers of both
+  arrangements.
+- Actions that open a file or a terminal work in the visible arrangement.
+- A persistent session keeps both arrangements in the host. Attaching shows the
+  one that was visible, and the session preview describes that one.
+
+## 2. Changes tree
+
+### Reading the changes
+
+A new read-only Git request returns a **change set**: the comparison it
+describes, the commit it used, and one entry for each file with its path, the
+old path of a rename, the kind of change, the old object, line counts or
+"binary", and the file mode. It covers the whole repository, also when the
+workspace is a directory inside it. One refresh reads:
+
+1. The changes and their line counts in **one** command, so that a file written
+   in between can't make them disagree:
+
+   ```text
+   git -c diff.autoRefreshIndex=false --literal-pathspecs diff
+       --no-ext-diff --no-textconv --no-color --find-renames -l1000
+       --ignore-submodules=dirty --raw --numstat --no-abbrev -z HEAD --
+   ```
+
+2. `git ls-files --others --exclude-standard -z` for untracked files. `git
+   status` is not used for these, because it shows a new directory as one row
+   and can be configured to show none.
+3. The status, which every refresh reads already, for unmerged files. A
+   comparison with `HEAD` reports them as ordinary modifications.
+
+**The request must not write the index.** `git diff` refreshes the index by
+default, even with `--no-optional-locks`, and would then compete for
+`index.lock` with the agent's own `git add` or commit. The option above
+prevents that. In return, a file whose time changed but whose content didn't is
+listed as modified:
+
+- A text file then has no line count record at all. Such an entry is dropped.
+- A binary file has the same `-`, `-` record as one that really changed. An
+  entry for a binary file with an unchanged mode is therefore dropped when the
+  status of the same refresh doesn't list the file.
+
+The comparison runs configured content filters on changed files, as every status
+read already does. It adds no other way to run a program.
+
+Special cases:
+
+- **No commit yet.** The empty tree of the repository's hash format takes the
+  place of `HEAD`.
+- **A file removed from the index but still on disk** is reported both as
+  deleted and as untracked. It becomes one modified row, with counts that Runyte
+  computes, or no row when the texts are the same.
+- **A file renamed without telling Git** is a deleted and an untracked file, and
+  has two rows.
+- **Untracked files** are counted under the limits the changed-file list has.
+  Past them a row has no counts. At most 10,000 are listed. A last row, which has
+  no path and can't be opened, gives the number left out.
+- **A symbolic link, a submodule or an untracked repository** has a row and its
+  own short text in place of a diff. A submodule is listed when its commit
+  changed. Changes inside it are not read.
+- **Unmerged files** have the conflict letter. `Enter` opens the diff against the
+  file with its conflict markers.
+- **A staged change undone in the working tree** has no row, because the file
+  equals `HEAD`. The changed-file list still shows it.
+
+All reads happen in the Git service, off the interface thread, under its
+existing output limit. If the limit is reached, the tree says that there are too
+many changes to list rather than show a part of them as if it were all.
+
+### Updating
+
+The tree is read when the review opens and then follows Runyte's automatic Git
+refresh. The change set becomes one more part of `RefreshSpec`, including its
+`covers`, `merge` and request key, and a visible changes tree counts in
+`has_visible_git_state`. Without the latter, a review with only virtual buffers
+and a terminal would never refresh. Then the existing rules hold:
+
+- `git.refresh_interval_seconds` limits how often it updates.
+- `:git-refresh` updates it at once.
+- With the interval at 0, it updates only when the review opens and on
+  `:git-refresh`.
+
+A new change set replaces the old one as a whole. The selection stays on the
+same path. If that path is gone, it moves to the nearest following row, then the
+nearest preceding one. Expanded directories are remembered by path. The scroll
+position keeps the selected row where it is on the screen. New directories
+start expanded, because the tree contains only changes.
+
+Before the first change set the tree says that it is reading changes. If the
+read fails, it keeps the old rows and shows the reason. Without changes it says
+`No uncommitted changes since 1a2b3c4`, with the commit, because an agent that
+commits its work leaves this comparison empty until step 7 adds others.
+
+### Model and presentation
+
+`ChangesTree` is a separate model in `src/changes_tree.rs`. It is built from a
+change set and never reads the filesystem. Both trees produce rows for one
+presentation:
+
+- `DirectoryTreeSnapshot` becomes a **sidebar tree** snapshot. A row gains an
+  optional status letter, line counts, and an unsaved marker, and its path becomes
+  optional. The terminal and
+  the desktop window draw both trees with the same code. The wire values change,
+  so the private protocol version increases.
+- Movement, page movement, expanding, search, `gw` labels, pointer input and
+  border resizing move from the directory tree to code that both use.
+- The changes tree has its own key table with the directory tree's keys for
+  movement, expanding, search and `Enter`. The filesystem keys (`n`, `d`, `m`,
+  `r`) and the keys for splits and numbered panes are not bound.
+- The sidebar shows one tree. In the review arrangement that is the changes
+  tree, and the actions that show or focus the sidebar apply to it. The
+  directory tree keeps its state and returns with the main arrangement.
+- Status letters and counts carry the meaning; color only supports them.
+- The sidebar's width is remembered for each tree. As today, the sidebar is
+  hidden on a narrow screen and in a maximized view.
+
+`[+]` marks a file that has unsaved edits in Runyte. `:agent-review` from a
+changed file selects its row and doesn't open it.
+
+## 3. Live diff
+
+### Sides
+
+Each side is a read-only virtual buffer with its own identity, so it can't be
+mistaken for the file and is never saved.
+
+- **Left**: the old object from the change set, read by its object ID. It is
+  empty for a new file. Its title has the short commit ID and not only `HEAD`,
+  because the branch can move before the next Git refresh.
+- **Right**: a **disk projection** of the file. It is empty for a deleted file.
+
+The right side isn't the ordinary buffer because Runyte keeps the text of an
+open file that changes on disk and marks it `[STALE]`. That protects edits, but
+it is the opposite of a live view.
+
+When a change set brings a different old object, for example after a commit, the
+left side is replaced as well. If the file no longer differs, the diff stays open
+and says so. It isn't closed under the reader.
+
+### Following the disk
+
+The file monitor gets a new kind of target for disk projections, because the one
+for open files doesn't fit:
+
+- It refuses a symbolic link and any path that leads out of the repository,
+  checked on every read. A file can be replaced by a link at any time.
+- It checks the size before reading and stops at the comparison limit. The
+  target for open files reads files of any size.
+- A file that has just shrunk is read once more after the debounce time. Many
+  programs empty a file and then write it, and showing the short text would lose
+  the reader's place.
+
+The open diff therefore follows a write within a moment, while the tree keeps the
+pace of the Git refresh. The counts in the tree can be older than the diff until
+that refresh.
+
+### Replacing text in place
+
+A new observation is compared with the text on screen in the background worker,
+which returns the new text, the alignment of the two sides, and a map from old
+rows to new ones. The interface applies all three together. Each caret and the
+first visible row move by that map, so the text being read stays where it is. A
+result for a projection that has changed again, or for a file no longer open in
+the diff, is dropped.
+
+The update waits while a pane shows a deliberate selection in the diff, and the
+title shows `[changed]`. The newest observation is applied when the selection
+ends.
+
+### The diff area
+
+The first version shows one diff at a time. A `ReviewDiff` owns it: the path, the
+form, one or two panes, and its buffers. It has at most three buffers (left,
+right, unified), whose contents and identity are replaced when another file is
+opened, because buffer slots are never freed. When a buffer gets another file,
+every pane drops its jumps, saved positions and selection history for that buffer,
+as closing a buffer does. Otherwise a jump could land in the wrong file.
+
+- **Side by side** uses two panes and a `DiffSession`.
+- **Unified** uses one pane. The text is generated from the same two texts and
+  the same alignment, with the usual three lines of context. It isn't a patch
+  from Git. This gives new, deleted and untracked files the same path, and a table
+  from each row to its side and line number that step 5 needs.
+- Switching between the forms keeps the position. The review starts side by
+  side, or unified when the area is too narrow for two readable panes. After the
+  person switches, their choice is kept for the session.
+- Positions are kept in the review by path and side, not in the panes, which
+  forget them when a buffer is closed. Returning to a file returns to its place.
+- `:q` on either side closes the whole diff. The area goes back to one pane with
+  the page that says to choose a change.
+- When the person opens something else in one of its panes, the diff ends, as a
+  comparison does today, and the other pane of the pair closes. The remaining
+  pane is the diff area, and the next `Enter` in the tree replaces what it shows.
+
+### Opening
+
+- `Enter` in the tree shows the selected file's diff in the diff area and focuses
+  it.
+- One key opens the real file at the same line. The file takes the whole diff
+  area. The jump back is a destination of its own kind that opens the diff
+  again at its position, because the comparison itself has ended.
+- These show a short text in place of a diff: binary, special and unreadable
+  files; files over the existing 4 MiB limit; a change of only the file mode; and
+  a change of only the line endings, which the line comparison doesn't see but
+  the counts in the tree include.
+- The old text comes from the Git object as stored. Runyte doesn't run content
+  filters for it. `git check-attr -z filter`, which runs none either, is read when
+  a file is opened. A file with a filter, such as Git LFS, shows a text that it
+  can't be compared, instead of a misleading diff.
+
+Diff buffers are private in the same cases as their file, decided again each time
+a buffer gets another file. An agent connected through MCP can't read through the
+review what it couldn't read otherwise.
+
+## 4. The terminal below the diff
+
+| `:agent-review` is run from | Terminal shown |
+| --- | --- |
+| Any terminal | That terminal |
+| Anything else | The terminal that last received feedback, if its program runs (from step 5) |
+| Anything else, and no feedback was sent yet | None. The diff area gets the full height |
+
+- The terminal area appears below the diff area, about a third of the height.
+- Running the command from another terminal later shows that one. This doesn't
+  change which terminal feedback goes to.
+- `Space a t` chooses another running terminal.
+- `Space a h` hides or shows the area. Hiding closes its pane and remembers its
+  share of the height; the program keeps running. It stays hidden until the
+  person shows it or opens the review from a terminal.
+- If the program exits, the area closes. No other terminal takes its place.
+- On a screen too short for both areas, the terminal area starts hidden.
+- Going back restores the main arrangement's focus and mode, so a person who
+  started in the agent's prompt is in it again.
+
+## 5. Feedback
+
+`agent-feedback` (`Space a c`) quotes the selection into the feedback buffer:
+
+````text
+src/terminal/emulator.rs:642-646 (working tree)
+```rust
+b"7" => {
+```
+````
+
+- It works in both sides and forms of a review diff and in an ordinary file. The
+  path is relative to the workspace, with `..` when it lies outside. The label says which side is quoted.
+  Deleted lines are quoted from the old side with its line numbers. A selection
+  that covers both sides of a unified diff is quoted as a `diff` block.
+- The code fence is longer than any run of backticks in the quoted text.
+- There is one feedback buffer for a workspace. Quoting again adds an entry and
+  puts the caret below it. In the review it opens in the terminal area's place;
+  elsewhere, in a split.
+- `Space a s` sends it. The recipient is the terminal shown in the review, or
+  else the one that last received feedback, or else one the person picks from
+  the running terminals, most recently used first. The title always names the
+  recipient, or says that sending will ask.
+- Sending pastes the text and does **not** press `Enter`. Then the terminal
+  returns, focused, so the person can check the text and submit it.
+- A successful send empties the buffer. One undo brings the text back. After a
+  failure the text stays.
+
+**Line breaks.** A program that hasn't turned on bracketed paste receives every
+line break as `Enter`. A shell would run quoted lines as commands. Feedback with
+more than one line is therefore refused for such a program, with the reason.
+`:terminal-send` keeps its present behavior.
+
+The remembered recipient belongs to the session and is forgotten when its
+program exits.
+
+## 6. Hunks in the tree
+
+Expanding a file lists its hunks. They come from the same two texts and the same
+alignment as the diff, not from `parse_hunks`, so every kind of text file has
+them. They are read in the background when a file is expanded. Expanded files
+are read again after a Git refresh that changed their entry; the file in the open
+diff follows the diff.
+
+A row shows the first new line, the counts, and the enclosing symbol when the
+file's syntax tree is available. `Enter` opens the diff there. A hunk is
+recognized after an update by its changed lines, then by the nearest position.
+
+`Enter` on a file still opens its diff. The expand key, `l`, shows its hunks.
+
+## 7. Comparisons
+
+A key in the changes tree opens a list of what to compare:
+
+| Choice | Old side | New side |
+| --- | --- | --- |
+| Uncommitted (default) | `HEAD` | Working tree |
+| Staged | `HEAD` | Index |
+| Since a branch | Merge base of `HEAD` and that branch | Working tree |
+| One commit | Its first parent | The commit |
+
+- The change set request takes the two sides as typed values that Runyte has
+  resolved to object IDs. A branch name is never passed on as a bare argument.
+- "Since a branch" suggests the branch that `refs/remotes/origin/HEAD` names,
+  and otherwise asks. With several merge bases it refuses and says why, instead
+  of choosing one.
+- The merge base is resolved again on each refresh, because either branch can
+  move.
+- A side that isn't the working tree doesn't change, so its buffer isn't
+  observed. A staged side follows the Git refresh.
+- The changes tree's title names the comparison, and it is kept for the session.
+
+"Since a branch" matters most for agents that commit their work: the default
+comparison is empty after a commit.
+
+## 8. Snapshots
+
+A snapshot records the working tree so that a later review can show what changed
+since. It is taken only when the person asks.
+
+The intended method uses a temporary index file: copy the index, add the working
+tree to the copy, and write a tree object. Neither the real index nor the
+working tree changes. This step starts with a short design of its own that must
+settle:
+
+- **Lifetime.** A tree without a reference can be removed by Git's garbage
+  collection. A private reference such as `refs/runyte/…` prevents that, but adds
+  something to the repository that needs an owner and removal. The object
+  database is shared by all worktrees.
+- **Cost and content.** Adding files writes their contents to the object
+  database, including large untracked files, and runs content filters.
+- **Limits** on count, size and age, and what happens to snapshots when a session
+  ends.
+
+If this has no good answer, #381 is closed with the reason. The other steps don't
+depend on it.
+
+## Verification
+
+Each step has tests in the same change. The important ones:
+
+- **Arrangements**: a round trip restores splits, focus, mode, zen, fullscreen,
+  and visible and hidden floating panes. Closing buffers, terminals and panes in
+  one arrangement keeps the other valid, and "only this pane" and "last pane"
+  ignore the parked one. `$EDITOR` from the shared terminal opens and finishes in
+  the visible arrangement. A property test applies random pane
+  operations and switches, and checks that every pane belongs to exactly one
+  arrangement and that no terminal is visible twice.
+- **Terminals**: a switch resizes only the terminals it shows, each once and
+  never to a default size; the size returns after going back; an exit while
+  parked is handled.
+- **Change sets**: real repositories with new, deleted, renamed, binary,
+  untracked, unmerged, executable-bit, symbolic link, submodule and embedded
+  repository changes; no commits; SHA-256 objects; unusual names; CRLF files; a
+  text file and a binary file with a new time and the same content; limits reached. The index file stays
+  the same byte for byte, and a held `index.lock` doesn't make the read fail. The
+  Git configuration of the test must not matter.
+- **Updating**: the tree follows the refresh interval, `:git-refresh` and an
+  interval of 0. Selection, expansion and scroll position survive. The diff keeps
+  its place, waits for a selection, survives a file that is emptied and
+  rewritten, and refuses a file replaced by a link out of the repository. A
+  visible review refreshes although no pane shows a file or a Git list.
+- **Feedback**: quoting from both sides and forms, fences, no `Enter`, refusal
+  without bracketed paste, the choice of recipient, and an exited recipient.
+- **Interface**: both editions draw the sidebar and all states, at narrow, short
+  and wide sizes. Protocol round trips and limits cover the new values.
+- **By hand**: a real agent in a small pane changes files during a review, on
+  Linux, macOS and Windows.
+
+A benchmark measures opening the review and one refresh with 10 and 5,000
+changed files, before and after. A frame must not read a file or wait for Git.
+
+## Documentation
+
+With step 4, before the first version reaches `main`: a user guide page for agent
+review, linked from the guide's index and from the page about agent access; the
+command reference; the sidebar section; the keymap register; the interface
+vocabulary; the process boundary note about what the monitor observes; and the
+changelog. Later steps update the same pages.
+
+## Not included
+
+- Judging, ranking or summarizing changes, or moving through them automatically.
+- Comments that are tracked, answered or resolved, and hosting-service reviews.
+- Several review diffs at once, in splits or numbered panes. This can follow the
+  first version if one diff turns out to be too few.
+- Staging or discarding from the changes tree. The changed-file list does this.
+- Changes in another worktree. The tree's title names the checkout, and that
+  worktree has its own session.
+- General named arrangements or tabs.
+
+## Decisions
+
+- 2026-12-25: The person navigates; Runyte never chooses what to review.
+- 2026-12-25: A second arrangement, not a fullscreen view or a pane. Agents
+  usually run in small panes, which can't hold a review, and a fullscreen view
+  would hide the agent.
+- 2026-12-25: The command is `:agent-review` with the alias `:review`, beside the
+  existing `:agent-channel`.
+- 2026-12-25: The changes tree follows `git.refresh_interval_seconds` instead of
+  having a pace of its own.
+- 2026-12-25: The terminal the review is opened from comes along. Otherwise it is
+  the one that last received feedback.
+- 2026-12-25: One diff at a time in the first version. Two panes that belong
+  together have no obvious meaning for "open in pane 3", and one diff keeps
+  ownership and buffer use simple.
+- 2026-12-25: Reading changes must never write the index, since agents use Git at
+  the same time.

@@ -375,7 +375,10 @@ fn native_media_and_preview_need_a_frontend_and_a_text_buffer() {
 fn pane_commands_follow_the_layout_and_the_maximized_view() {
     let mut app = App::new(Config::default(), None).unwrap();
     prepare(&mut app);
-    assert_offers(&mut app, &["zen", "vsplit", "hsplit", "quit"]);
+    assert_offers(
+        &mut app,
+        &["zen", "zen-left", "zen-right", "vsplit", "hsplit", "quit"],
+    );
     assert_hides(&mut app, &["window-close", "fullscreen", "resize"]);
 
     app.split_window(Axis::Horizontal).unwrap();
@@ -385,6 +388,12 @@ fn pane_commands_follow_the_layout_and_the_maximized_view() {
 
     app.execute_command("fullscreen").unwrap();
     assert_offers(&mut app, &["fullscreen"]);
+    assert_hides(&mut app, &["window-close", "resize"]);
+
+    // A side-aligned Zen view is a maximized view like the others: the other
+    // views stay on offer, to switch to, and the layout commands do not.
+    app.execute_command("zen-right").unwrap();
+    assert_offers(&mut app, &["zen", "zen-left", "zen-right", "fullscreen"]);
     assert_hides(&mut app, &["window-close", "resize"]);
 }
 

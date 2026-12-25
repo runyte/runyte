@@ -67,6 +67,29 @@ idle window kept waking at the refresh rate.
   nothing was drawn, and that commit applies the acknowledgement and window
   geometry of a configure that changed no size.
 
+## On-demand frames on Windows
+
+GPUI 0.2.2 runs a thread that waits for every display refresh and then asks
+every window to paint. An idle window therefore woke that thread and the main
+thread at the refresh rate, and stayed that way when minimized.
+
+- `src/platform/windows/vsync.rs`: `FRAME_REQUESTS` holds one pending frame
+  request for the process. GPUI has one platform per process, and the frame
+  thread asks every window to paint, so the request is not per window.
+- `src/platform/windows/window.rs`: `frame_waker` raises that request, through
+  the `WindowInvalidator` wake described above. Installing the frame callback
+  raises it too, for a window that became dirty before it could draw.
+- `src/platform/windows/platform.rs`: the frame thread sleeps until a request
+  is raised. The first request after an idle period is served at once; while
+  requests keep coming they are served one refresh interval apart, so frames
+  never exceed the refresh rate and a self-renewing next-frame callback cannot
+  spin. The thread looked for a lost graphics device on every refresh; it now
+  looks before every frame and once a second while idle.
+- `src/platform/windows/events.rs`: restoring a minimized window raises a
+  request, because a minimized window has no frame callback and drops the
+  requests made meanwhile. `WM_PAINT` from the system still draws a dirty
+  window, as before.
+
 ## Presentation without changes
 
 - `src/window.rs`: GPUI presents the retained scene again on every frame
@@ -101,8 +124,8 @@ Drop this change when GPUI itself requires a Taffy release without the affected
   unchanged. As a path dependency, GPUI's warnings are no longer capped, and
   the native CI build requires a warning-free build.
 
-Remove this patch when upstream GPUI draws on demand on Linux, or replace it
-with a fork if further GPUI changes accumulate.
+Remove this patch when upstream GPUI draws on demand on Linux and Windows, or
+replace it with a fork if further GPUI changes accumulate.
 
 ## Shader compiler lookup on Windows
 

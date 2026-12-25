@@ -67,6 +67,46 @@ fn scoped_terminal_prefix_executes_and_cancels_without_leaking_suffixes() {
     );
 }
 
+/// The side-aligned Zen views have no default key, so a configured binding is
+/// the only key that reaches them. The action names are accepted in a text
+/// pane, in terminal Normal and in live terminal Insert, where the bound keys
+/// stay with the editor instead of reaching the child.
+#[test]
+fn side_aligned_zen_actions_bind_in_text_and_terminal_tables() {
+    let source = "key-tables:\n  text-normal:\n    bind:\n      F7: toggle-zen-left\n      F8: toggle-zen-right\n  terminal-normal:\n    bind:\n      F7: toggle-zen-left\n      F8: toggle-zen-right\n  terminal-insert:\n    bind:\n      F7: toggle-zen-left\n      F8: toggle-zen-right\n";
+    let shown = |app: &App| app.maximized.map(|maximized| maximized.view);
+    let toggle_through = |app: &mut App| {
+        send(app, "F7");
+        assert_eq!(shown(app), Some(MaximizedView::ZenLeft), "{}", app.status);
+        // The other side switches rather than stacking or leaving Zen.
+        send(app, "F8");
+        assert_eq!(shown(app), Some(MaximizedView::ZenRight), "{}", app.status);
+        send(app, "F8");
+        assert_eq!(shown(app), None, "{}", app.status);
+    };
+
+    let config: Config = serde_yaml::from_str(source).unwrap();
+    let mut text = App::new(config, None).unwrap();
+    toggle_through(&mut text);
+    assert_eq!(text.mode, Mode::Normal);
+
+    for mode in [Mode::Insert, Mode::Normal] {
+        // The fixture starts in live Insert.
+        let (mut app, terminal) = terminal_app(source);
+        if mode == Mode::Normal {
+            app.set_editing_role(Mode::Normal);
+        }
+        let before = app.terminals.get(terminal).unwrap().input_generation();
+        toggle_through(&mut app);
+        assert_eq!(app.mode, mode);
+        assert_eq!(
+            app.terminals.get(terminal).unwrap().input_generation(),
+            before,
+            "{mode:?} forwarded a bound key to the child"
+        );
+    }
+}
+
 #[test]
 #[cfg(any(unix, windows))]
 fn explicit_session_action_in_standalone_reports_unavailable_without_child_input() {

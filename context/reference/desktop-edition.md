@@ -20,8 +20,8 @@ automated tests were run for this documentation update.
 ## Windows — 2026-12-24
 
 The window runs on x86-64 Windows 11 from a source build
-(`cargo build -p runyte-desktop`, MSVC toolchain); no Windows desktop archive
-is published. GPUI's Windows backend (Direct3D 11, DirectWrite) is used as
+(`cargo build -p runyte-desktop`, MSVC toolchain) and from the release
+archive described under **Archive** below. GPUI's Windows backend (Direct3D 11, DirectWrite) is used as
 vendored, with one build-script patch for the shader compiler lookup. Decisions
 and the validation record are in the
 [Windows desktop plan](../plans/active/PLAN_WINDOWS_DESKTOP.md)
@@ -32,9 +32,13 @@ and the validation record are in the
   surface and events in place of the console; closing the window detaches.
   Started inside a session's terminal, a window attaches by itself and does
   not ask the parent client to switch.
-- **Media.** Images, PDFs and document previews are shown in `editor` and
-  `ide` windows. The Windows host has no native-media support, so a session
-  window opens them as a terminal does.
+- **Media.** Images, PDFs and document previews are shown in every mode. A
+  session window announces `native_media` in its handshake, and the Windows
+  host (`cli/windows_host/clients.rs`) switches the editor's media state with
+  the attachment: on for a window, off when it detaches or a console attaches.
+  The media requests and the view requests sent back are the Unix host's
+  (`cli/host_requests.rs`), over the same protocol. The host reports a window
+  attachment as one in its health (`window`, `drawn`), as on Unix.
 - **Helpers.** The PDF and preview helpers start with `CREATE_NO_WINDOW` in a
   job object from `runyte::helper_job` (kill on close, no breakaway). The PDF
   helper also limits itself to 1 GiB of committed memory and 15 s of user
@@ -44,15 +48,41 @@ and the validation record are in the
   through `arboard`.
 - **Keys.** Alt-F4 is left to the system, which turns it into the guarded
   close. A Ctrl+Alt keystroke that carries a layout character is typed as
-  that character (AltGr). Dead keys do not combine, and input methods are
-  untested.
+  that character (AltGr). A key press that types a character is left
+  unhandled, so that the system combines dead keys and lets an input method
+  compose; the text that comes back is forwarded as that key press when it is
+  what the press types by itself, as a key when it is one other character, and
+  as pasted text when it is longer. The candidate list is not at the caret and
+  the composition is not drawn
+  ([#370](https://github.com/runyte/runyte/issues/370)).
+- **Frames.** The window is drawn on demand, as on Linux; see
+  [On-demand frames on Windows](#on-demand-frames-on-windows--2026-12-25).
 - **Executable.** The icon is linked from a resource file that
   `crates/runyte-desktop/build.rs` writes; GPUI's build script supplies the
   manifest. The executable is a console program and releases a console that
   only it is attached to before opening a window.
+- **Archive.** `contrib/packaging/package.py windows` lays out
+  `runyte-desktop-<tag>-x86_64-pc-windows-msvc`: the editor as `runyte.exe`,
+  `Runyte Desktop.exe`, the notices and the user guide. `Runyte Desktop.exe`
+  is `runyte-app-launcher` (feature `app-launcher`) built for the GUI
+  subsystem with the same icon. It starts the editor beside it
+  (`runyte-desktop.exe` or `runyte.exe`) with `--window --graphical-launch
+  --graphical-cwd <its working folder>` and its own arguments, with no
+  console, from the user's home folder, and exits without waiting; an editor
+  it cannot start is reported in a message box. A file argument opens in
+  `editor` and `ide` mode; in `mux` mode the launch is refused, because the
+  Windows host does not open launch targets after attachment
+  ([#387](https://github.com/runyte/runyte/issues/387)). The archive is not
+  signed and there is no installer
+  ([#363](https://github.com/runyte/runyte/issues/363)).
+  `contrib/packaging/check_package.py` checks the layout, the version and
+  the PDF helper, and with `--window` runs the window acceptance against the
+  packaged editor and through the launcher. The release workflow's
+  `windows-desktop` job does that on the unpacked zip before publishing.
 - **CI.** `native-window.yml` runs clippy, the three desktop crates' tests, a
-  debug build and `tests/native_pdf.py` on `windows-latest`, without a
-  dependency cache. No window is opened there.
+  debug build, `tests/native_pdf.py` and the window acceptance
+  `tests/native_window_windows.py` on `windows-latest`, without a dependency
+  cache.
 
 ## Ownership
 
@@ -275,6 +305,33 @@ This proves the X11 rendering/input path, including actual clipboard transfer;
 it does not establish macOS, Wayland, hardware-specific Vulkan, IME or touchpad
 pinch acceptance. The user guide records these limits and current media keys.
 
+`tests/native_window_windows.py` is the Windows counterpart, with a smaller
+scope. It needs only Python. In temporary project, configuration and state
+directories it opens a standalone window, types in Insert and Normal mode,
+saves, and closes the window; then it opens a window on a persistent session,
+types and saves, closes the window with an unsaved edit, attaches a second
+window, saves that edit, detaches and stops the session.
+
+```powershell
+cargo build -p runyte-desktop
+python tests\native_window_windows.py --binary target\debug\runyte-desktop.exe --output captures
+```
+
+It posts messages to its own window and reads pixels from that window, so it
+needs no focus and leaves the pointer, the clipboard and other windows alone;
+it can run on a desktop that is in use. In exchange it does not exercise what
+the system does before those messages: the translation of key presses to
+characters with layouts, dead keys and input methods, pointer input and the
+clipboard.
+
+A window starts its session host detached, outside every job object it is in.
+A shell or CI step whose job forbids breakaway makes that launch fail with
+"cannot create detached host under the current process/job policy". With
+`--own-host` the harness starts the host itself, as the host's Rust tests do,
+and the window attaches to it; CI runs it that way. The detached launch
+itself is then not exercised. Hosted `windows-latest` runners do open the
+window: both scenarios passed there on 2026-12-25.
+
 ## Measured acceptance — 2026-10-07
 
 On Linux, the default full suite and default/native all-target Clippy passed.
@@ -486,7 +543,8 @@ last refresh interval, otherwise one interval after the previous frame, or on
 the pending `wl_surface.frame` callback. Idle windows have no refresh timer and
 request no frame callbacks. The Vulkan surface on X11 uses its own X connection
 so that the driver's presentation thread cannot consume input events from
-GPUI's connection. macOS keeps GPUI's display-link frames.
+GPUI's connection. Windows draws on demand as well, since 2026-12-25 (below).
+macOS keeps GPUI's display-link frames.
 
 `tests/native_window.py --latency` measures key-to-pixel latency for 60
 isolated keystrokes in Insert mode at 120×40 cells (XTest press, `XGetImage`
@@ -729,6 +787,47 @@ construction, read-only mounting, contents and detachment also pass. The bundle
 uses `RunyteLauncher` beside `runyte` to keep filenames distinct on default
 case-insensitive filesystems. Signing, notarization, quarantine/Finder launch
 and real macOS window acceptance remain the joint manual Phase 8 work.
+
+## On-demand frames on Windows — 2026-12-25
+
+GPUI's Windows backend ran a thread that waited for every display refresh and
+then asked every window to paint, so an idle window woke that thread and the
+main thread at the refresh rate, minimized or not. The patched backend asks a
+window to paint only when a frame was requested: at once after an idle
+period, and one refresh interval apart while requests keep coming. The frame
+thread still looks for a lost graphics device, before every frame and once a
+second while idle. `vendor/gpui/RUNYTE-PATCH.md` has the exact changes
+([#360](https://github.com/runyte/runyte/issues/360)).
+
+Context switches per second of an idle `--window --ide` window, over 20
+seconds, on Windows 11 with an NVIDIA adapter at 60 Hz, in debug builds:
+
+| Thread | Before, visible | Before, minimized | After, visible | After, minimized |
+| --- | ---: | ---: | ---: | ---: |
+| GPUI main thread | 80.8 | 87.2 | 2.8 | 3.0 |
+| Frame thread (`VSyncProvider`) | 63.6 | 63.6 | 1.0 | 1.0 |
+| Graphics driver thread | 67.8 | 66.4 | 67.4 | 67.5 |
+| Two file watcher threads | 19.3 | 20.0 | 18.8 | 18.8 |
+| Other threads | 6.2 | 6.0 | 5.5 | 9.0 |
+| Process | 237.7 | 243.2 | 95.5 | 99.3 |
+
+Processor time fell from 11.8 ms to 2.0 ms per second while visible, and from
+18.7 ms to 0.7 ms while minimized.
+
+What remains is not the window's frame source. The graphics driver thread
+starts in the adapter vendor's Direct3D driver and wakes at about the refresh
+rate whether or not anything is drawn. The file watcher threads belong to the
+`notify` crate, whose Windows backend wakes every 100 ms; the terminal edition
+has them too. The main thread's remaining three wakeups a second were not
+traced.
+
+After the change the window repainted after being restored from minimized
+with content that changed meanwhile, and after a resize. Forty isolated key
+presses in Insert mode each changed the window's content by the first capture
+taken after the key (one capture takes 30 to 50 ms, so finer latency was not
+resolved), as in a build without the change, and a burst of 108 characters
+sent 4 ms apart ended with the complete line on screen. The keys were posted
+to the window as key messages.
 
 ## Graphical startup and refusals — 2026-11-06
 

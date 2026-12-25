@@ -69,12 +69,12 @@ pub(crate) fn admit(scope: BindingScope, mode: Mode, name: &str) -> Option<Bindi
                             .context_actions(scope)
                             .map(|action| (action.target.name(), action.target)),
                     );
-                    actions.extend(
-                        super::admission::keyless(scope)
-                            .iter()
-                            .map(|&command| (command.metadata().name, command.into())),
-                    );
                 }
+                actions.extend(
+                    super::admission::keyless(scope, mode)
+                        .iter()
+                        .map(|&command| (command.metadata().name, command.into())),
+                );
                 if !scope.owns_modal_input()
                     && mode != Mode::List
                     && !(scope == BindingScope::Terminal && mode == Mode::Insert)
@@ -142,7 +142,7 @@ pub(super) fn reference() -> String {
                 })
                 .chain(defaults.context_actions(scope).map(|action| action.target))
                 .chain(
-                    super::admission::keyless(scope)
+                    super::admission::keyless(scope, mode)
                         .iter()
                         .map(|&command| command.into()),
                 )

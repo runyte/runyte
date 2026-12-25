@@ -76,12 +76,9 @@ impl App {
             Some(area) => {
                 let (_, _, body) = self.pane_chrome(pane_id, *area);
                 let width = usize::from(body.width).max(1);
-                let width = if self.maximized_view(pane_id) == Some(crate::app::MaximizedView::Zen)
-                {
-                    width.min(self.config.editor.zen_width)
-                } else {
-                    width
-                };
+                let width = self
+                    .zen_layout(pane_id)
+                    .map_or(width, |layout| layout.width(width));
                 (width, usize::from(body.height).max(1))
             }
             _ => (80, 24),

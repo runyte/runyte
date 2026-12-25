@@ -14,7 +14,7 @@ import tempfile
 def check_layout(directory, repository):
     """Reject missing files and accidental extra executables in release packages."""
     def files(root):
-        return {str(p.relative_to(root)) for p in root.rglob('*') if p.is_file() or p.is_symlink()}
+        return {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() or p.is_symlink()}
     licenses = {'licenses/' + name for name in files(repository / 'licenses')}
     if (directory / 'Contents/MacOS').is_dir():
         expected = {'Contents/Info.plist', 'Contents/MacOS/runyte', 'Contents/MacOS/RunyteLauncher', 'Contents/MacOS/runed'}
@@ -24,6 +24,11 @@ def check_layout(directory, repository):
         expected |= {'Contents/Resources/' + name for name in licenses | {
             'Runyte.icns', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md',
             'assets/fonts/jetbrains-mono/README.md'}}
+    elif (directory / 'runyte.exe').is_file():
+        expected = licenses | {'runyte.exe', package.WINDOWS_LAUNCHER, 'README.md', 'INSTALLATION.md', 'LICENSE',
+            'NOTICE', 'THIRD_PARTY_NOTICES.md', 'config.example.yaml', 'docs/user-guide.md',
+            'assets/fonts/jetbrains-mono/README.md', 'contrib/runyte.ps1'}
+        expected |= {"docs/user-guide/" + name for name in files(repository / "docs/user-guide")}
     else:
         expected = licenses | {'runyte', 'runed', 'README.md', 'INSTALLATION.md', 'LICENSE', 'NOTICE',
             'THIRD_PARTY_NOTICES.md', 'config.example.yaml', 'docs/user-guide.md',
@@ -62,8 +67,12 @@ def check_macos_binaries(directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    parser.add_argument("--window", action="store_true", help="run preview acceptance on an isolated X11 display")
+    parser.add_argument("--window", action="store_true",
+                        help="run window acceptance: on an isolated X11 display, or on the Windows desktop")
     parser.add_argument("--output", type=Path, help="retain native-window failure diagnostics")
+    parser.add_argument("--own-host", action="store_true",
+                        help="Windows: let the window acceptance start the session host itself, where a "
+                             "job object forbids a detached one, as in a hosted CI job")
     args = parser.parse_args()
     directory = args.package.resolve()
     repository = Path(__file__).resolve().parents[2]
@@ -71,8 +80,9 @@ def main():
     if (directory / "Contents/MacOS").is_dir():
         check_macos_binaries(directory)
         directory /= "Contents/MacOS"
-    binary = directory / "runyte"
-    for executable in (binary,):
+    windows = (directory / "runyte.exe").is_file()
+    binary = directory / ("runyte.exe" if windows else "runyte")
+    for executable in (binary, directory / package.WINDOWS_LAUNCHER) if windows else (binary,):
         if not executable.is_file() or not os.access(executable, os.X_OK):
             parser.error(f"missing packaged executable: {executable}")
     repository = Path(__file__).resolve().parents[2]
@@ -84,6 +94,18 @@ def main():
             directory.mkdir(mode=0o700)
             env[variable] = str(directory)
         subprocess.run([str(binary), "--version"], env=env, cwd=temporary, check=True, timeout=15)
+        if windows:
+            # The Windows window acceptance isolates its own state and also
+            # starts the packaged launcher.
+            subprocess.run([sys.executable, str(repository / "tests/native_pdf.py"), "--binary", str(binary)],
+                           env=env, cwd=temporary, check=True, timeout=180)
+            if args.window:
+                output = ["--output", str(args.output.resolve())] if args.output else []
+                output += ["--own-host"] if args.own_host else []
+                subprocess.run([sys.executable, str(repository / "tests/native_window_windows.py"),
+                                "--binary", str(binary), "--launcher", str(binary.parent / package.WINDOWS_LAUNCHER),
+                                *output], env=env, cwd=temporary, check=True, timeout=600)
+            return
         # Real engine acceptance uses the packaged helper, not a build-tree copy.
         subprocess.run([sys.executable, str(repository / "crates/runyte-preview/check.py"), "--binary", str(binary)],
                        env=env, cwd=temporary,
