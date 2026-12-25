@@ -25,6 +25,7 @@ pub mod directory_tree;
 #[cfg(windows)]
 mod drive_list;
 pub mod external_open;
+pub mod feedback;
 pub mod file_monitor;
 pub mod file_picker;
 pub mod finder;
