@@ -433,3 +433,27 @@ IME:
 
 Not exercised: Caps Lock, a terminal pane, the command line, a session
 window, and any input method other than the Japanese one.
+
+### 2026-12-25 — media in a session window
+
+A debug build opened a window on a session (`--window --mux DIRECTORY`,
+detached host, temporary configuration and state). It was driven by messages
+posted to that window and read back from captures of the window itself:
+
+- `:open photo.png` showed the image fitted to the pane; `+` twice zoomed it
+  from 332% to 519%.
+- `:open paper.pdf` (two pages) showed page 1; PageDown showed page 2 and the
+  status line counted it; `+` zoomed the page from 60% to 75%.
+- `:preview` on a Markdown buffer showed the rendered document, and `i`
+  returned to the source, where typed text arrived.
+- The session list reported the attachment as `"window": true, "drawn":
+  true`.
+- After the window was closed with the image active, the session ran on
+  with no attachment. A second window showed the image again and was again
+  reported as a drawn window.
+
+Not exercised by hand: pointer input in a media pane (Ctrl-wheel, panning),
+a console attached between the two windows (the scripted acceptance test
+covers it with a ConPTY console), a plugin view or approval prompt in a
+session window now that presentation is deferred there, and a release
+build.
