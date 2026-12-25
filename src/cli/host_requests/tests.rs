@@ -327,6 +327,142 @@ fn malformed_native_paths_return_request_errors_without_partial_buffer_or_wait_c
     ));
 }
 
+fn open(host: &mut WorkspaceHost, path: &std::path::Path) {
+    let command = crate::command::parse_colon_command(&format!("open {}", path.display())).unwrap();
+    host.app_mut().execute(command).unwrap();
+}
+
+/// A window's reports of its media panes are applied for an attachment that
+/// shows media and are dropped, without an error, for one that does not.
+#[test]
+fn media_requests_are_heard_only_from_an_attachment_that_shows_media() {
+    let (root, mut host) = fixture("host-media-requests");
+    let paper = root.join("paper.pdf");
+    std::fs::write(&paper, b"%PDF fixture").unwrap();
+    let path = || encode_path(&paper);
+    let pages = |host: &WorkspaceHost| host.app().active_buffer().text().len_lines();
+
+    host.app_mut().set_native_media(true);
+    open(&mut host, &paper);
+    let pane = host.app().active_pane;
+    let counted = ClientRequest::MediaPages {
+        path: path(),
+        pages: 4,
+    };
+    let turned = ClientRequest::MediaNavigate {
+        pane,
+        path: path(),
+        delta: 2,
+    };
+    assert!(handle_media_request(&mut host, counted).unwrap());
+    assert_eq!(pages(&host), 4);
+    assert!(handle_media_request(&mut host, turned.clone()).unwrap());
+    assert_eq!(host.app().cursor_position().row, 2);
+    // A viewport report changes what a key will do, not what is drawn.
+    let viewed = ClientRequest::MediaView {
+        pane,
+        path: path(),
+        page: 3,
+        revision: 0,
+        zoom: 2.,
+        actual_zoom: None,
+        selected: false,
+    };
+    assert!(!handle_media_request(&mut host, viewed.clone()).unwrap());
+    // Requests of any other kind are not this function's to answer.
+    assert!(!handle_media_request(&mut host, ClientRequest::Health).unwrap());
+
+    host.app_mut().set_native_media(false);
+    for request in [
+        ClientRequest::MediaPages {
+            path: path(),
+            pages: 9,
+        },
+        turned,
+        viewed,
+    ] {
+        assert!(!handle_media_request(&mut host, request).unwrap());
+    }
+    assert_eq!(pages(&host), 4);
+    assert_eq!(host.app().cursor_position().row, 2);
+}
+
+/// A path that cannot be decoded is the request's own error. It changes
+/// nothing, and a console that sends one is not even examined.
+#[cfg(windows)]
+#[test]
+fn a_malformed_media_path_is_an_error_only_where_media_is_shown() {
+    let (root, mut host) = fixture("host-media-bad-path");
+    let paper = root.join("paper.pdf");
+    std::fs::write(&paper, b"%PDF fixture").unwrap();
+    host.app_mut().set_native_media(true);
+    open(&mut host, &paper);
+    let before = host.app().active_buffer().text().len_lines();
+    let malformed = || ClientRequest::MediaPages {
+        path: vec![0x41],
+        pages: 9,
+    };
+    assert!(handle_media_request(&mut host, malformed()).is_err());
+    assert_eq!(host.app().active_buffer().text().len_lines(), before);
+    host.app_mut().set_native_media(false);
+    assert!(!handle_media_request(&mut host, malformed()).unwrap());
+}
+
+#[test]
+fn a_dismissed_preview_redraws_only_when_it_is_the_one_shown() {
+    let (root, mut host) = fixture("host-preview-dismissal");
+    let notes = root.join("notes.md");
+    std::fs::write(&notes, "# Notes\n").unwrap();
+    host.app_mut().set_native_media(true);
+    open(&mut host, &notes);
+    let command = crate::command::parse_colon_command("preview").unwrap();
+    host.app_mut().execute(command).unwrap();
+    let pane = host.app().active_pane;
+    let generation = host.app().document_previews[&pane].generation;
+    let dismiss = |generation| ClientRequest::DismissDocumentPreview { pane, generation };
+    assert!(!handle_media_request(&mut host, dismiss(generation + 1)).unwrap());
+    assert!(host.app().document_previews.contains_key(&pane));
+    assert!(handle_media_request(&mut host, dismiss(generation)).unwrap());
+    assert!(host.app().document_previews.is_empty());
+}
+
+/// What a key asks of the window leaves with the frame that follows it, once.
+#[test]
+fn media_actions_drain_the_editor_requests_for_the_frame_that_follows() {
+    let (root, mut host) = fixture("host-media-actions");
+    let photo = root.join("photo.png");
+    std::fs::write(&photo, b"\x89PNG fixture").unwrap();
+    host.app_mut().set_native_media(true);
+    open(&mut host, &photo);
+    let pane = host.app().active_pane;
+    host.execute_frontend_input(
+        crate::input::InputEvent::Key(crate::input::KeyStroke::char('+')),
+        false,
+    )
+    .unwrap();
+    let frame = FrameId::from_raw(41);
+    let actions = media_actions(&mut host, frame);
+    let [
+        HostResponse::MediaAction {
+            frame: named,
+            pane: asked,
+            path,
+            action,
+            ..
+        },
+    ] = actions.as_slice()
+    else {
+        panic!("expected one view request, got {actions:?}")
+    };
+    assert_eq!((*named, *asked), (frame, pane));
+    assert_eq!(decode_path(path.clone()).unwrap(), photo);
+    assert_eq!(
+        crate::media::ViewAction::from(*action),
+        crate::media::ViewAction::ZoomIn
+    );
+    assert!(media_actions(&mut host, frame).is_empty());
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_native_path_bytes_still_open_non_utf8_filenames() {

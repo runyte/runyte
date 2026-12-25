@@ -581,7 +581,7 @@ async fn drop_joins_idle_stalled_write_and_full_response_queue_workers() {
 
 #[tokio::test]
 async fn real_native_buffered_client_authenticates_and_fully_writes_hello_before_startup() {
-    for workspace_open in [false, true] {
+    for (workspace_open, window) in [(false, false), (true, false), (true, true)] {
         let root = TestRuntimeRoot::new("buffered-native-client").unwrap();
         let project = root.create_private_dir("project").unwrap();
         let endpoint = EndpointLocation::new(
@@ -598,6 +598,7 @@ async fn real_native_buffered_client_authenticates_and_fully_writes_hello_before
                 &metadata,
                 FrameGeometry::default(),
                 true,
+                window,
                 workspace_open
             )
         );
@@ -611,7 +612,7 @@ async fn real_native_buffered_client_authenticates_and_fully_writes_hello_before
             .unwrap()
             .unwrap();
         assert!(
-            matches!(request, ClientRequest::Hello { directory_handoff: true, client_kind: ClientKind::Tui, role: ClientRole::Interactive, project_root_bytes, workspace_open: opened, .. } if project_root_bytes == metadata.project_root_bytes && opened == workspace_open)
+            matches!(request, ClientRequest::Hello { directory_handoff: true, client_kind: ClientKind::Tui, role: ClientRole::Interactive, project_root_bytes, workspace_open: opened, native_media, .. } if project_root_bytes == metadata.project_root_bytes && opened == workspace_open && native_media == window)
         );
         write_message(&mut server, &welcome()).await.unwrap();
         assert!(matches!(
