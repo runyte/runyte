@@ -471,7 +471,7 @@ pub(crate) fn automatic_workspace_refusal(
     };
     let outside = targets
         .iter()
-        .find(|target| !lexical(target).starts_with(typed));
+        .find(|target| !lexically_within(target, typed));
     Ok(if directory.parent().is_none() {
         Some("the filesystem root is not made one automatically".to_owned())
     } else if is(&std::env::temp_dir()) {
@@ -495,6 +495,31 @@ pub(crate) fn automatic_workspace_refusal(
 /// it was typed rather than where links lead: a target is inside the launch
 /// directory when it was named there, even through a link or before its
 /// directory exists.
+/// Whether `target` lies in `directory`, going by how the two are written.
+///
+/// On Windows a resolved directory carries an extended-length prefix and the
+/// case its names have on disk, while a target is spelled as it was typed,
+/// so the prefix and ASCII case are not compared there. Without that, a
+/// window launch that names a file judged every file to be outside the
+/// folder it is in.
+fn lexically_within(target: &Path, directory: &Path) -> bool {
+    let target = ordinary_spelling(&lexical(target));
+    let directory = ordinary_spelling(directory);
+    #[cfg(windows)]
+    {
+        let mut found = target.components();
+        directory.components().all(|expected| {
+            found
+                .next()
+                .is_some_and(|found| found.as_os_str().eq_ignore_ascii_case(expected.as_os_str()))
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        target.starts_with(directory)
+    }
+}
+
 fn lexical(path: &Path) -> PathBuf {
     let mut resolved = PathBuf::new();
     for component in path.components() {
@@ -1032,6 +1057,44 @@ mod tests {
 
             fs::remove_dir_all(temporary).unwrap();
         }
+    }
+
+    #[test]
+    fn a_target_is_inside_its_resolved_directory_however_the_two_are_spelled() {
+        let root = tempfile();
+        let directory = root.join("plain");
+        fs::create_dir(&directory).unwrap();
+        // The resolved spelling: on Windows it has an extended-length prefix.
+        let resolved = directory.canonicalize().unwrap();
+        let typed = super::ordinary_spelling(&resolved);
+        assert!(super::lexically_within(&typed.join("notes.txt"), &resolved));
+        assert!(super::lexically_within(
+            &typed.join("deeper").join("..").join("notes.txt"),
+            &resolved
+        ));
+        assert!(super::lexically_within(&resolved.join("notes.txt"), &typed));
+        assert!(!super::lexically_within(
+            &typed.join("..").join("notes.txt"),
+            &resolved
+        ));
+        assert!(!super::lexically_within(&root.join("plainer"), &resolved));
+        #[cfg(windows)]
+        {
+            let lower = PathBuf::from(typed.to_string_lossy().to_ascii_lowercase());
+            assert!(super::lexically_within(&lower.join("NOTES.txt"), &resolved));
+        }
+
+        let safety = crate::workspace_state::StartupSafety::capture_with_homes(&[], || None, &[]);
+        let refusal = super::automatic_workspace_refusal(
+            &resolved,
+            &super::lexical(&resolved),
+            Path::new(".runyte"),
+            &safety,
+            &[],
+            &[typed.join("notes.txt")],
+        )
+        .unwrap();
+        assert_eq!(refusal, None);
     }
 
     #[test]

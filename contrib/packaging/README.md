@@ -114,6 +114,44 @@ icon is unchanged. Manual acceptance must check the Dock and Cmd-Tab icons for
 these launch forms and for `Runyte.app`. Finder file-open events are not
 integrated; open documents inside the editor or pass paths when invoking the bundled binary from a terminal.
 
+## Windows
+
+On x86-64 Windows 11, build the editor and its launcher, then lay out the
+folder that a release compresses into
+`runyte-desktop-vX.Y.Z-x86_64-pc-windows-msvc.zip`:
+
+```powershell
+cargo build --release --locked -p runyte-desktop --features app-launcher --bins
+python contrib\packaging\package.py windows --binary target\release\runyte-desktop.exe `
+  --launcher target\release\runyte-app-launcher.exe --output $env:TEMP\runyte-desktop
+python contrib\packaging\check_package.py $env:TEMP\runyte-desktop --window
+```
+
+The helper refuses to replace an existing folder. It copies the editor as
+`runyte.exe`, the name the terminal edition and the user guide use, and the
+launcher as `Runyte Desktop.exe`, with the documentation, the example
+configuration, the PowerShell wrapper and the project, dependency and font
+notices. A zip archive holds no links and the editor is large, so there is no
+`runed.exe` copy; `runyte --editor` is the same program.
+
+The editor is a console program, because it also runs in a terminal. Started
+from Explorer it would show a console window before its own. The launcher is
+a program of the graphical subsystem that starts the editor beside it with no
+console window, in the account's home folder, with `--window
+--graphical-launch` and its original directory for relative file arguments,
+and then exits. It looks for `runyte-desktop.exe` first, the editor's name in
+a build directory, where `runyte.exe` is the terminal edition, and then for
+`runyte.exe`. A launch it cannot complete shows a message box, as it has no
+console to write to.
+
+`check_package.py` rejects missing and extra files, runs the packaged editor's
+version and PDF checks, and with `--window` runs
+`tests/native_window_windows.py` against the packaged editor and launcher: a
+standalone window, a session window, and a launch through the launcher that
+must open the window with no console window. Add `--own-host` in a shell or
+CI step whose job object forbids the detached session host a window starts.
+The executables are unsigned.
+
 ## Login shell environment
 
 LaunchServices starts an application with launchd's environment, which no

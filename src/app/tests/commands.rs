@@ -1106,7 +1106,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
             .iter()
             .filter(|exposure| **exposure == CommandExposure::SharedColon)
             .count(),
-        70
+        72
     );
     assert_eq!(
         exposures
@@ -1120,7 +1120,7 @@ fn command_inventory_classifies_every_command_and_current_binding() {
             .iter()
             .filter(|exposure| **exposure == CommandExposure::Bound)
             .count(),
-        EditorCommand::ALL.len() - INTERNAL_EDITOR_COMMANDS.len() - 169
+        EditorCommand::ALL.len() - INTERNAL_EDITOR_COMMANDS.len() - 171
     );
 
     for spec in COMMANDS {

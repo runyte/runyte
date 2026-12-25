@@ -439,6 +439,26 @@ of one name works. Moving between drives is refused: copy, check the copy,
 then delete the original. In commands, quote paths with spaces:
 `:open "C:\work files\note.txt"`.
 
+Some entries can't be opened by any program, such as `System Volume
+Information` in the root of a drive, or the page file. The explorer lists them
+but refuses to rename, move, copy or delete them.
+
+#### Drives on Windows
+
+At the root of a drive, such as `D:\`, `-` opens the drive list. It has one
+line per drive, and the drive you left is selected. `Enter` opens the drive on
+the current line. `-` in the list reports the filesystem root. `Space b b`
+shows the list as `[drives]`.
+
+The list is read-only: nothing in it can be created, renamed, copied, moved or
+deleted, and `:w` is refused. It is read again each time `-` opens it. A drive
+that is not ready, such as an empty card reader or a disconnected network
+drive, is listed too, and reports its error when you open it.
+
+A network share such as `\\server\share` is not on a drive, so `-` at the root
+of a share reports the filesystem root. To go to a drive from there, open it
+by name: `:open C:\`.
+
 ### Directory tree sidebar
 
 The directory tree is a sidebar on the left of the editor, like the file tree
@@ -728,13 +748,14 @@ pane is drawn. If the editor falls behind with input, the window shows "Some
 input was lost. Click to dismiss."
 
 On Windows the window comes from a desktop edition built from source. It shows
-images, PDFs and document previews in `ide` and `editor` modes. A window
-attached to a persistent session does not show them yet: there an image or PDF
-opens as it does in a terminal. `Alt-F4` always closes the window. Characters
-typed with AltGr work. A dead key types its accent at once and does not
-combine with the next letter, so on a layout that relies on dead keys paste
-such letters or type them in a terminal. Input methods (IME) are untested
-there.
+images, PDFs and document previews in every mode, including a window attached
+to a persistent session. `Alt-F4` always closes the window. Characters
+typed with AltGr or with a dead key work, and a composed character such as `é`
+also works as a key, for example after `f`. Input methods (IME) work, with two
+rough edges: the candidate list opens in the corner of the window, and the
+text being composed shows only in the input method's own window. While an
+input method is on, it receives the keys first, in every mode, as in a
+terminal. Switch it off outside text entry.
 
 ### Shell pipes
 

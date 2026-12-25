@@ -3,14 +3,11 @@
 //! Phase 1 gate: syntax highlighting.
 //!
 //! Covers per-language correctness for the bundled grammars, incremental
-//! reparse cost on a large file, and graceful degradation when a buffer has no
-//! usable grammar.
+//! reparses that match a fresh parse, and graceful degradation when a buffer
+//! has no usable grammar. The wall-clock cost of an incremental reparse on a
+//! large file is a release budget in `tests/performance.rs`.
 
-use std::{
-    fs,
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{fs, path::Path};
 
 use runyte::{
     selection::Range as SelectionRange,
@@ -21,14 +18,6 @@ use runyte::{
     },
     text::{Text, Transaction},
 };
-
-/// The frame budget for an incremental reparse. Documented here because the
-/// phase gate refers to it: a reparse must fit comfortably inside a redraw so
-/// typing never stalls.
-///
-/// Enforced by the serialized release performance job on Linux and macOS;
-/// concurrent debug and coverage suites cannot measure this wall-clock limit.
-const REPARSE_BUDGET: Duration = Duration::from_millis(50);
 
 fn parse(source: &str, language: &str) -> (Registry, Text, DocumentSyntax) {
     let registry = Registry::new();
@@ -3790,20 +3779,8 @@ fn multibyte_source_produces_character_offsets_not_byte_offsets() {
 
 /// A realistic ~1 MB Rust fixture built from this crate's largest sources.
 ///
-/// Fixture choice matters more than size here. Tree-sitter's subtree reuse
-/// depends on structural diversity, and repetitive source is pathological for
-/// it — reuse degrades as the number of near-identical copies grows:
-///
-/// | Fixture (release build)          | Full   | Incremental |
-/// | -------------------------------- | ------ | ----------- |
-/// | real source, 245 KB              |  24 ms |     0.3 ms  |
-/// | real source x16, 3.9 MB          | 312 ms |     3.0 ms  |
-/// | generated, varied, 3.1 MB        | 169 ms |    48 ms    |
-/// | 20k byte-identical fns, 1.26 MB  |  65 ms |   921 ms    |
-///
-/// So this concatenates the largest, most varied sources available and repeats
-/// them only a handful of times. A fixture of small files repeated 60x measures
-/// the degenerate corner instead of the property under test.
+/// `tests/performance.rs` builds the same fixture for the release budget on
+/// incremental reparsing, and records why its shape matters there.
 fn realistic_source() -> String {
     let source_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut paths = vec![
@@ -3833,51 +3810,6 @@ fn realistic_source() -> String {
         source.push('\n');
     }
     source
-}
-
-/// Phase 1 gate: an incremental reparse must be far cheaper than a full parse.
-///
-/// Both the ratio and the absolute budget run in the serialized release gate.
-/// The ratio checks that tree-sitter's subtree reuse is engaged; the absolute
-/// limit checks that reparsing remains responsive. Ordinary syntax tests still
-/// verify incremental results against fresh parses without timing assertions.
-#[test]
-#[ignore = "wall-clock budget; run serialized in release mode by CI"]
-fn incremental_reparse_is_far_cheaper_than_a_full_parse() {
-    let source = realistic_source();
-    let registry = Registry::new();
-    let language = registry.language_for_name("rust").unwrap();
-    let mut text = Text::from_str(&source);
-
-    let started = Instant::now();
-    let mut syntax = DocumentSyntax::new(&text, language, &registry).expect("initial parse");
-    let full = started.elapsed();
-
-    // Edit early in the document, which leaves the most text to reuse.
-    let at = text.len_chars() / 20;
-    let mut worst = Duration::ZERO;
-    for index in 0..10 {
-        let before = text.clone();
-        let transaction = Transaction::insert(at + index, "x");
-        text.apply(&transaction);
-
-        let started = Instant::now();
-        assert!(
-            syntax.update(&before, &text, &transaction, &registry),
-            "reparse failed"
-        );
-        worst = worst.max(started.elapsed());
-    }
-
-    assert!(
-        worst * 5 < full,
-        "incremental reparse {worst:?} was not meaningfully cheaper than the \
-         {full:?} full parse; subtree reuse is probably not engaged"
-    );
-    assert!(
-        worst <= REPARSE_BUDGET,
-        "worst incremental reparse {worst:?} exceeded the {REPARSE_BUDGET:?} budget"
-    );
 }
 
 #[test]

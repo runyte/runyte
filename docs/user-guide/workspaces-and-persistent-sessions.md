@@ -600,7 +600,11 @@ the process that asked cancels the request.
 Set `EDITOR='runyte --wait'` and `VISUAL='runyte --wait'` for programs in an
 integrated terminal, such as an AI agent or `git commit`. Their files open as
 buffers in the session the terminal belongs to. The file covers that terminal
-until you finish.
+until you finish. The installation guide has the steps to set both variables,
+what to restart afterwards and how to check the result, for
+[Linux](../../INSTALLATION.md#linux-setup),
+[macOS](../../INSTALLATION.md#macos-setup) and
+[Windows](../../INSTALLATION.md#windows-setup).
 
 | Command | Result |
 | --- | --- |
@@ -617,9 +621,17 @@ again and carry on.
 This works only in the terminals of a persistent session. From a terminal in
 `ide`, `--wait` is refused.
 
-New terminals in a persistent session add `--wait` to an inherited `EDITOR`
-or `VISUAL` that names plain `runyte`. Programs that were already running
-keep their old environment.
+On Linux and macOS, new terminals in a persistent session add `--wait` to an
+inherited `EDITOR` or `VISUAL` whose whole value is `runyte` or a path to it.
+On Windows nothing is added, so set both to `runyte --wait` yourself. On every
+system, any other value is left unchanged, including `runed` and a `runyte`
+command with options. Programs that were already running keep their old
+environment.
+
+`runed` never connects to a session and refuses `--wait`. With `EDITOR=runed`,
+a program in an integrated terminal starts a second, standalone Runyte inside
+the terminal pane. See
+[Why does `Ctrl-g` open a second Runyte?](../faq.md#why-does-ctrl-g-open-a-second-runyte)
 
 ### Change the shell directory on exit
 

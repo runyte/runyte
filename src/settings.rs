@@ -391,7 +391,7 @@ const DESCRIPTORS: &[SettingDescriptor] = &[
         id: SettingId::EditorZenWidth,
         key: "editor.zen_width",
         title: "Zen width",
-        description: "Maximum text width of the centered zen viewport",
+        description: "Maximum text width of the zen viewport",
         value_type: SettingType::Integer {
             minimum: 1,
             maximum: 1000,

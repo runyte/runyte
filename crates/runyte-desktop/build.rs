@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-//! Gives the Windows executable its icon.
+//! Gives the Windows executables their icon.
 //!
 //! GPUI's Windows backend loads icon resource 1 from the executable for every
 //! window it opens, and the shell shows the same resource for the file. The
@@ -50,6 +50,14 @@ fn main() {
         "cargo:rustc-link-arg-bin=runyte-desktop={}",
         output.display()
     );
+    // The launcher is what a person starts from Explorer, so it shows the
+    // same icon. It is a target only when its feature is enabled.
+    if env::var_os("CARGO_FEATURE_APP_LAUNCHER").is_some() {
+        println!(
+            "cargo:rustc-link-arg-bin=runyte-app-launcher={}",
+            output.display()
+        );
+    }
 }
 
 /// Width and height from a PNG's leading header chunk.

@@ -3,7 +3,10 @@
 //! Per-peer semantic ordering and wait ownership. Native peer proof outlives
 //! every accepted request; no metadata PID or control request is frontend input.
 
-use crate::cli::host_requests::{handle_workspace_request, is_workspace_request};
+use crate::cli::attachment::AttachmentFrames;
+use crate::cli::host_requests::{
+    handle_media_request, handle_workspace_request, is_workspace_request, media_actions,
+};
 use crate::{
     app::FrameGeometry,
     key_hints::KeyHintState,
@@ -75,6 +78,8 @@ pub(super) struct ConnectedPeer {
     pub(super) responses: ResponseSender,
     pub(super) interactive: bool,
     pub(super) directory_handoff: bool,
+    /// Whether the client draws into a window that shows media and previews.
+    pub(super) native_media: bool,
     pub(super) workspace_open: bool,
     pub(super) geometry: FrameGeometry,
 }
@@ -88,6 +93,9 @@ struct Peer {
     attachment_generation: Option<u64>,
     previous: Option<WorkspaceSelection>,
     directory_handoff: bool,
+    /// The interactive client is a window, as its handshake announced.
+    window: bool,
+    frames: AttachmentFrames,
     geometry: Option<FrameGeometry>,
     pending_ready_frames: Option<(crate::protocol::FrameId, crate::protocol::FrameId)>,
     last_frame: Option<crate::protocol::HostFrame>,
@@ -103,6 +111,9 @@ pub(super) struct Clients {
     active_ready: Option<u64>,
     hints: KeyHintState,
     publish_requested: bool,
+    /// A frame is owed but held back, as the host loop last saw it. A window's
+    /// approval of what it shows cannot be current while one is.
+    frame_pending: bool,
     last_detached: Instant,
     pub(super) renames: FuturesUnordered<RenameCompletion>,
     pending_switch: Option<SwitchReservation>,
@@ -120,6 +131,7 @@ impl Default for Clients {
             active_ready: None,
             hints: KeyHintState::default(),
             publish_requested: false,
+            frame_pending: false,
             last_detached: Instant::now(),
             renames: FuturesUnordered::new(),
             pending_switch: None,
@@ -139,6 +151,7 @@ impl Clients {
             responses,
             interactive,
             directory_handoff,
+            native_media,
             workspace_open,
             geometry,
         } = connection;
@@ -187,6 +200,8 @@ impl Clients {
                     attachment_generation,
                     previous: None,
                     directory_handoff,
+                    window: interactive && native_media,
+                    frames: AttachmentFrames::default(),
                     geometry: interactive.then_some(geometry),
                     pending_ready_frames: None,
                     last_frame: None,
@@ -203,6 +218,13 @@ impl Clients {
                 // This capability belongs to the accepted physical client,
                 // whose launcher pinned the private handoff parent.
                 host.app_mut().set_quit_directory_handoff(directory_handoff);
+                // So does the ability to show media: a window that replaces a
+                // console finds the retained media buffers drawn as panes, and
+                // a console that replaces a window finds the terminal's view
+                // of them. A window draws on its own thread, so what it has
+                // presented is what it acknowledges, not what was prepared.
+                host.app_mut().set_native_media(native_media);
+                host.defer_frontend_presentation(native_media);
                 host.app_mut().note_frontend_attached();
                 if workspace_open {
                     host.app_mut().note_workspace_opened();
@@ -217,13 +239,23 @@ impl Clients {
         self.active.is_some()
     }
 
-    /// Native clients are consoles; no graphical window attaches on Windows.
+    /// The interactive attachment: a console, or a window and whether it has
+    /// drawn a frame it was sent.
     pub(super) fn attachment(&self) -> Option<crate::protocol::AttachmentHealth> {
-        Some(crate::protocol::AttachmentHealth {
-            id: self.active?,
-            window: false,
-            drawn: None,
-        })
+        let id = self.active?;
+        let peer = self.peers.get(&id)?;
+        Some(peer.frames.health(id, peer.window))
+    }
+
+    /// Records whether the host loop is holding a frame back.
+    pub(super) fn note_frame_pending(&mut self, pending: bool) {
+        self.frame_pending = pending;
+    }
+
+    /// Whether a newer frame than the one a window acknowledged is on its
+    /// way, so that the acknowledged one no longer stands for what is current.
+    fn publication_pending(&self, host: &WorkspaceHost) -> bool {
+        self.frame_pending || host.finder_scan_refills() || host.plugin_presentation_pending()
     }
 
     pub(super) fn active_id(&self) -> Option<u64> {
@@ -636,6 +668,13 @@ impl Clients {
             .prepare_frame_with_hints(geometry, Some(&self.hints))
             .into();
         let frame_id = frame.id;
+        // The window applies each view request with the frame it names, so
+        // the requests travel first. A console is never asked for one.
+        for action in media_actions(host, frame_id) {
+            if !self.send(host, id, action) {
+                return;
+            }
+        }
         let Some(peer) = self.peers.get_mut(&id) else {
             return;
         };
@@ -672,6 +711,7 @@ impl Clients {
         match peer.responses.try_send(response) {
             Ok(()) => {
                 peer.input_barrier = None;
+                peer.frames.publish(frame_id);
                 peer.last_frame = Some(frame);
                 if self.active_ready != Some(id) {
                     peer.pending_ready_frames = Some(match peer.pending_ready_frames {
@@ -745,6 +785,11 @@ impl Clients {
             self.last_detached = Instant::now();
             host.cancel_pointer_drag();
             host.app_mut().set_quit_directory_handoff(false);
+            // No window is left to show media or to acknowledge a frame.
+            if host.app().native_media {
+                host.app_mut().set_native_media(false);
+                host.defer_frontend_presentation(false);
+            }
             host.note_plugin_frontend(false);
         }
         if let Some(peer) = self.peers.remove(&id) {
@@ -887,6 +932,7 @@ impl Clients {
                 | ClientRequest::MediaNavigate { .. }
                 | ClientRequest::MediaView { .. }
                 | ClientRequest::MediaPages { .. }
+                | ClientRequest::DismissDocumentPreview { .. }
                 | ClientRequest::FrameDrawn { .. }
                 | ClientRequest::Pointer { .. }
                 | ClientRequest::CancelPointer
@@ -900,6 +946,12 @@ impl Clients {
         match request {
             ClientRequest::FrameDrawn { frame } if interactive => {
                 let peer = self.peers.get_mut(&id).expect("active peer retained");
+                peer.frames.draw(frame);
+                // A console draws as it receives; only a window's paint is
+                // news to the host.
+                if peer.window {
+                    host.acknowledge_frontend_paint(Some(frame.into()));
+                }
                 if peer
                     .pending_ready_frames
                     .is_some_and(|(first, last)| frame >= first && frame <= last)
@@ -914,6 +966,17 @@ impl Clients {
                 repeated,
                 presented_frame,
             } if interactive => {
+                let input: crate::input::InputEvent = event.into();
+                // A window may be a frame behind. An answer to something it
+                // has not shown yet is dropped rather than applied.
+                if !host.accepts_frontend_input(
+                    &input,
+                    presented_frame.map(Into::into),
+                    self.publication_pending(host),
+                ) {
+                    return false;
+                }
+                host.acknowledge_frontend_input_frame(presented_frame.map(Into::into));
                 if !repeated && let Some(frame) = presented_frame {
                     host.context_frame_presented(frame.into());
                 }
@@ -921,18 +984,9 @@ impl Clients {
                     // Auto-repeat is useful editor input, but it is not a new
                     // physical approval gesture. Replayed input cannot accept
                     // a plugin confirmation or capture native handoff authority.
-                    super::super::dispatch_host_repeated_key_or_text(
-                        host,
-                        &mut self.hints,
-                        event.into(),
-                    );
+                    super::super::dispatch_host_repeated_key_or_text(host, &mut self.hints, input);
                 } else {
-                    super::super::dispatch_host_key_or_text(
-                        host,
-                        &mut self.hints,
-                        event.into(),
-                        false,
-                    );
+                    super::super::dispatch_host_key_or_text(host, &mut self.hints, input, false);
                 }
                 self.publish_requested = true;
                 false
@@ -942,6 +996,14 @@ impl Clients {
                 frame,
                 repetitions,
             } if interactive => {
+                if !host.accepts_frontend_input(
+                    &crate::input::InputEvent::Pointer(event.into()),
+                    Some(frame.into()),
+                    self.publication_pending(host),
+                ) {
+                    return false;
+                }
+                host.acknowledge_frontend_input_frame(Some(frame.into()));
                 self.hints.clear();
                 match host.execute(HostCommand::Pointer {
                     event: event.into(),
@@ -959,6 +1021,26 @@ impl Clients {
             }
             ClientRequest::CancelPointer if interactive => {
                 self.publish_requested |= host.cancel_frontend_input();
+                false
+            }
+            request @ (ClientRequest::MediaNavigate { .. }
+            | ClientRequest::MediaView { .. }
+            | ClientRequest::MediaPages { .. }
+            | ClientRequest::DismissDocumentPreview { .. })
+                if interactive =>
+            {
+                match handle_media_request(host, request) {
+                    Ok(changed) => self.publish_requested |= changed,
+                    Err(error) => {
+                        self.send(
+                            host,
+                            id,
+                            HostResponse::Error {
+                                message: error.to_string(),
+                            },
+                        );
+                    }
+                }
                 false
             }
             ClientRequest::Resize { geometry } if interactive => {

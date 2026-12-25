@@ -117,8 +117,10 @@ struct EntryFingerprint {
     symlink_target: Option<PathBuf>,
     readonly: bool,
     unix: Option<UnixFingerprint>,
+    /// `None` only for a listed entry that Windows refuses to open; see
+    /// [`EntryFingerprint::capture_listed`].
     #[cfg(windows)]
-    native: crate::windows_fs::Identity,
+    native: Option<crate::windows_fs::Identity>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -251,6 +253,23 @@ impl SourceFingerprint {
 
 impl EntryFingerprint {
     fn capture(path: &Path, purpose: &str) -> Result<Self> {
+        Self::capture_with(path, purpose, false)
+    }
+
+    /// Fingerprints an entry for a listing.
+    ///
+    /// Windows refuses to open some entries at all: directories whose access
+    /// list admits only the system, such as `System Volume Information` in
+    /// every drive root, and files the kernel holds exclusively, such as the
+    /// page file. Their name, kind, size and time still come from the
+    /// directory, so they are listed without a file identity. A plan refuses
+    /// to change such an entry, because nothing could verify it afterwards.
+    fn capture_listed(path: &Path) -> Result<Self> {
+        Self::capture_with(path, "directory entry", true)
+    }
+
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn capture_with(path: &Path, purpose: &str, listed: bool) -> Result<Self> {
         let metadata = fs::symlink_metadata(path)
             .with_context(|| format!("failed to inspect {purpose} {}", path.display()))?;
         let kind = entry_kind(metadata.file_type());
@@ -271,7 +290,15 @@ impl EntryFingerprint {
             readonly: metadata.permissions().readonly(),
             unix: unix_fingerprint(&metadata),
             #[cfg(windows)]
-            native: crate::windows_fs::Identity::read(path)?,
+            native: match crate::windows_fs::Identity::read(path) {
+                Ok(identity) => Some(identity),
+                Err(error) if listed && crate::windows_fs::refuses_open(&error) => None,
+                Err(error) => {
+                    return Err(error).with_context(|| {
+                        format!("failed to identify {purpose} {}", path.display())
+                    });
+                }
+            },
         })
     }
 
@@ -353,13 +380,21 @@ pub struct SnapshotEntry {
 impl SnapshotEntry {
     fn from_path(id: EntryId, root: &Path, path: PathBuf) -> Result<Self> {
         let absolute = root.join(&path);
-        let fingerprint = EntryFingerprint::capture(&absolute, "directory entry")?;
+        let fingerprint = EntryFingerprint::capture_listed(&absolute)?;
         Ok(Self {
             id,
             path,
             kind: fingerprint.kind,
             fingerprint,
         })
+    }
+
+    /// Whether a plan may rename, move, copy or delete this entry.
+    fn changeable(&self) -> bool {
+        #[cfg(windows)]
+        return self.fingerprint.native.is_some();
+        #[cfg(not(windows))]
+        true
     }
 
     pub fn display_name(&self) -> Result<String> {
@@ -1011,6 +1046,12 @@ impl FsPlan {
         }
         for original in expected.entries() {
             let entries = by_identity.remove(&original.id).unwrap_or_default();
+            let unchanged = matches!(entries.as_slice(), [entry] if entry.path == original.path);
+            ensure!(
+                unchanged || original.changeable(),
+                "cannot change {}: the system does not allow it to be opened",
+                original.path.display()
+            );
             let Some(primary) = entries
                 .iter()
                 .copied()

@@ -282,6 +282,10 @@ and the order of the push. Do not infer any of those from the commit history.
   and every redraw. A listing is reused only while the directory's own
   modification time says nothing has changed in it. Knows nothing about
   buffers, panes, or what makes a name worth offering.
+- `src/drive_list.rs`: the Windows drive list an explorer shows above a drive
+  root — the mounted letters read from the logical-drive bitmask without
+  opening any drive, the list's text, and which paths are a drive root. Knows
+  nothing about buffers or panes.
 - `src/fs_plan.rs`: confirmed filesystem plans, conflict detection, trash,
   and cycle-safe application.
 - `src/external_open.rs`: binary detection, the platform cache of programs

@@ -35,7 +35,7 @@ use crate::{
         EditorCommand, HelpInvocation, InvocationParameters, resolve_command,
     },
     config::{self, Config, RunMode, Theme, ThemeAppearance},
-    content_alignment::{ContentAlignment, ContentLayout},
+    content_alignment::{ContentAlignment, ContentLayout, Horizontal},
     diff::{Alignment, Side},
     diff_view::{DiffSession, DiffSide, MAX_DIFF_BYTES},
     directory_buffer::{DirectoryTransfer, ListingView},
@@ -481,14 +481,19 @@ pub struct MaximizedPane {
     pub view: MaximizedView,
 }
 
-/// Which of the two maximized presentations a pane is showing.
+/// Which of the maximized presentations a pane is showing.
 ///
 /// They differ only in the content layout the pane's text is given: the
-/// geometry each one takes is the same complete editor area.
+/// geometry each one takes is the same complete editor area. The three Zen
+/// views share one text width and differ only in where that column sits.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MaximizedView {
     /// `:zen`: the text is centred in a viewport `editor.zen_width` wide.
     Zen,
+    /// `:zen-left`: the same viewport against the left side of the pane.
+    ZenLeft,
+    /// `:zen-right`: the same viewport against the right side of the pane.
+    ZenRight,
     /// `:fullscreen`: the pane keeps the content layout it has in a split, so
     /// the only change is how much room it has.
     Fullscreen,
@@ -498,9 +503,28 @@ impl MaximizedView {
     /// Names the view as a status message refers to it.
     fn label(self) -> &'static str {
         match self {
-            Self::Zen => "zen mode",
+            Self::Zen | Self::ZenLeft | Self::ZenRight => "zen mode",
             Self::Fullscreen => "the full-screen view",
         }
+    }
+
+    /// Where a Zen view places its text column, or `None` for a view that
+    /// leaves the content layout alone.
+    ///
+    /// Every question about Zen is asked through this, so the three variants
+    /// cannot drift apart in anything but the side they name.
+    pub(crate) fn zen_alignment(self) -> Option<Horizontal> {
+        match self {
+            Self::Zen => Some(Horizontal::Center),
+            Self::ZenLeft => Some(Horizontal::Left),
+            Self::ZenRight => Some(Horizontal::Right),
+            Self::Fullscreen => None,
+        }
+    }
+
+    /// Whether this is one of the Zen views.
+    pub(crate) fn is_zen(self) -> bool {
+        self.zen_alignment().is_some()
     }
 }
 
@@ -3194,7 +3218,7 @@ pub struct App {
         crate::keymap::pointer_actions::Bindings,
     )>,
     /// The pane temporarily presented across the complete editor area by
-    /// `:zen` or `:fullscreen`, if either is active.
+    /// one of the Zen commands or `:fullscreen`, if any is active.
     maximized: Option<MaximizedPane>,
     /// Live side-by-side comparisons. A pane and a buffer belong to at most
     /// one of these, so a session is identified by either.

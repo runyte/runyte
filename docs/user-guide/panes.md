@@ -42,6 +42,7 @@ A terminal adds `v/s` and `f/z` (see
 | `:vsplit [path]` / `:hsplit [path]` (`:split`) | Split side by side / stacked, optionally opening a file |
 | `:wc` (`:window-close`) | Close the pane; the last pane is never closed this way |
 | `:resize` / `:move` / `:merge` | Resize, move or extend the pane from the keyboard |
+| `:zen-left` / `:zen-right` | Toggle Zen with the text against the left / right side |
 
 The key-hint popup after `Space w` lists every pane command.
 
@@ -207,6 +208,38 @@ text:
 - Both cover the directory tree for the moment, and Zen also hides the session
   strip.
 - Leave Zen or fullscreen before rearranging the split layout.
+
+#### Zen on one side
+
+`:zen-left` and `:zen-right` are Zen with the text against the left or the
+right side of the pane instead of in the centre. The text has the same width,
+up to `editor.zen_width` cells, and the blank space is all on the other side.
+
+| Command | Text column | Pane title tag |
+| --- | --- | --- |
+| `:zen` | Centred | `[zen]` |
+| `:zen-left` | Against the left side | `[zen-left]` |
+| `:zen-right` | Against the right side | `[zen-right]` |
+
+- Each command is a toggle. Run it again to restore the layout you had.
+- Running another Zen command, or `:fullscreen`, switches to that one.
+- Everything else is as in `:zen`. They work with one pane and in a terminal,
+  hide the session strip, and use the whole width when the pane is narrower
+  than `editor.zen_width`.
+- Line numbers and change marks stay at the left edge of the pane.
+- Neither has a default key. Bind the actions `toggle-zen-left` and
+  `toggle-zen-right` to add one (see
+  [Custom key bindings](custom-key-bindings.md)):
+
+```yaml
+key-tables:
+  text-normal:
+    bind:
+      F7: toggle-zen-left
+      F8: toggle-zen-right
+```
+
+The same two lines work in the `terminal-normal` and `terminal-insert` tables.
 
 ### Compact panes
 

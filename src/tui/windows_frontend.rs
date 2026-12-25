@@ -335,7 +335,7 @@ async fn run_switching_session(
     let startup_deadline = tokio::time::Instant::now() + INITIAL_FRAME_BUDGET;
     let mut attachment = tokio::time::timeout_at(
         startup_deadline,
-        connect_attachment(metadata, geometry, directory_handoff),
+        connect_attachment(metadata, geometry, directory_handoff, window.is_some()),
     )
     .await
     .context("native workspace attachment timed out before its first frame")??;
@@ -416,7 +416,7 @@ async fn run_switching_session(
                         drain_after_host_exit(&mut attachment.client).await?;
                         bail!("source workspace host exited during native switch")
                     }
-                    result = connect_attachment(&destination_metadata, loop_state.geometry, directory_handoff) => result,
+                    result = connect_attachment(&destination_metadata, loop_state.geometry, directory_handoff, loop_state.window.is_some()) => result,
                 };
                 let mut destination = match destination {
                     Ok(destination) => destination,
@@ -710,6 +710,9 @@ async fn record_previous_publication(
             Some(HostResponse::Detached { .. } | HostResponse::ShuttingDown) | None => {
                 bail!("destination workspace host ended before previous publication transfer")
             }
+            // A view request is not an answer to this transfer, and no page
+            // of the destination has been shown for it to apply to.
+            Some(HostResponse::MediaAction { .. }) => {}
             Some(response) => {
                 bail!("unexpected previous publication acknowledgement: {response:?}")
             }
@@ -772,7 +775,12 @@ async fn return_from_quit(
         }
         let candidate = tokio::time::timeout_at(
             deadline,
-            connect_attachment(&metadata, loop_state.geometry, directory_handoff),
+            connect_attachment(
+                &metadata,
+                loop_state.geometry,
+                directory_handoff,
+                loop_state.window.is_some(),
+            ),
         )
         .await;
         let Ok(Ok(mut candidate)) = candidate else {
@@ -800,10 +808,14 @@ async fn return_from_quit(
     Ok(None)
 }
 
+/// `native_media` tells the session that this client draws into a window,
+/// which shows images, PDFs and document previews in panes. Every session a
+/// window reaches is told so, whether by launch, by a switch or on return.
 async fn connect_attachment(
     metadata: &EndpointMetadata,
     geometry: crate::app::FrameGeometry,
     directory_handoff: bool,
+    native_media: bool,
 ) -> Result<Attachment> {
     // The same deadline bounds connection, Welcome and the first complete
     // decoded frame. A silent or half-speaking host never strands raw mode.
@@ -812,6 +824,7 @@ async fn connect_attachment(
             metadata,
             geometry,
             directory_handoff,
+            native_media,
             true,
         )
         .await?;
@@ -903,6 +916,22 @@ async fn run_attachment(
                         }
                         draw(terminal, current, depth)?;
                     }
+                    // A key that zooms, pans or selects in a media pane is
+                    // carried out by the window, with the frame the host names.
+                    Some(HostResponse::MediaAction { frame, pane, path, page, action, revision }) => {
+                        if let Some(window) = loop_state.window {
+                            window.receive_media_action(
+                                frame.into(),
+                                crate::media::ViewRequest {
+                                    pane,
+                                    path: decode_path(path)?,
+                                    page,
+                                    action: action.into(),
+                                    revision,
+                                },
+                            );
+                        }
+                    }
                     Some(HostResponse::TerminalDamage { damage }) => {
                         if apply_damage(current, &damage)? {
                             draw(terminal, current, depth)?;
@@ -967,6 +996,17 @@ async fn run_attachment(
                             return Ok(outcome);
                         }
                         continue;
+                    }
+                    // What the window did in its media and preview panes
+                    // since the last event: page turns, viewports, page
+                    // counts and dismissed previews. They precede the input
+                    // that follows them, which may depend on them.
+                    for request in window.attached_media_requests(current) {
+                        if let Some(outcome) = send_or_exit(client, exit, &request)
+                            .await?
+                            .attachment_outcome() {
+                            return Ok(outcome);
+                        }
                     }
                     if loop_state.input.is_presentation_acknowledgement() {
                         if let Some(frame) = loop_state.input.presented_frame(None)

@@ -626,6 +626,167 @@ fn terminal_zen_centres_resizes_and_restores_the_screen() {
 }
 
 #[test]
+fn terminal_zen_left_and_right_place_the_screen_against_one_side() {
+    // Each case is a pane width, the screen's first column and its width. The
+    // 17-cell pane is narrower than the Zen width, so it has no margin on
+    // either side.
+    for (view, cases) in [
+        (
+            MaximizedView::ZenLeft,
+            [(62, 1, 20), (17, 1, 15), (63, 1, 20)],
+        ),
+        (
+            MaximizedView::ZenRight,
+            [(62, 41, 20), (17, 1, 15), (63, 42, 20)],
+        ),
+    ] {
+        let (_root, mut app, _) = fixture();
+        let terminal = app.terminals.insert_test_session(60, 8);
+        app.active_mut().terminal = Some(terminal);
+        app.mode = Mode::Insert;
+        app.config.editor.zen_width = 20;
+        app.toggle_maximized(view);
+        for (width, x, columns) in cases {
+            let prepared = app.prepare_view(geometry(width));
+            let pane = prepared.pane(app.active_pane).unwrap();
+            assert_eq!(pane.area.width, width);
+            assert_eq!(
+                pane.body,
+                Rect {
+                    x,
+                    y: 1,
+                    width: columns,
+                    height: 8
+                },
+                "{view:?} at {width}"
+            );
+            assert_eq!(
+                app.terminals.get(terminal).unwrap().columns(),
+                usize::from(columns)
+            );
+            assert_eq!(
+                app.pane_cells(app.active_pane),
+                (usize::from(columns), 8),
+                "a terminal opened here starts at the Zen width"
+            );
+            app.apply_terminal_output(TerminalOutput::Bytes {
+                id: terminal,
+                bytes: b"\x1b[2J\x1b[Hzen".to_vec(),
+            });
+            let snapshot = app.snapshot(&prepared);
+            let terminal_pane = snapshot.pane(app.active_pane).unwrap();
+            assert_eq!(terminal_pane.body, pane.body);
+            assert_eq!(terminal_pane.title.maximized, Some(view));
+            let mut display =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 12)).unwrap();
+            display
+                .draw(|frame| {
+                    crate::ui::render_exact_colors_for_test(
+                        frame,
+                        &app,
+                        &snapshot,
+                        &crate::key_hints::KeyHintState::default(),
+                    )
+                })
+                .unwrap();
+            let cells = display.backend().buffer();
+            assert_eq!(cells[(x, 1)].symbol(), "z");
+            assert_eq!(cells[(x + 1, 1)].symbol(), "e");
+            assert_eq!(cells[(x + 2, 1)].symbol(), "n");
+            for column in (1..x).chain(x + columns..width - 1) {
+                assert_eq!(cells[(column, 1)].symbol(), " ", "{view:?} column {column}");
+            }
+            assert_eq!(app.mode, Mode::Insert);
+        }
+        app.toggle_maximized(view);
+        let prepared = app.prepare_view(geometry(62));
+        assert_eq!(
+            prepared.pane(app.active_pane).unwrap().body,
+            Rect {
+                x: 1,
+                y: 1,
+                width: 60,
+                height: 8
+            }
+        );
+        assert_eq!(app.terminals.get(terminal).unwrap().columns(), 60);
+    }
+}
+
+#[test]
+fn terminal_zen_variants_switch_without_leaving_zen() {
+    let (_root, mut app, _) = fixture();
+    let terminal = app.terminals.insert_test_session(60, 8);
+    app.active_mut().terminal = Some(terminal);
+    app.config.editor.zen_width = 20;
+    // Every step asks for a view other than the one showing, so each switches.
+    for (view, x) in [
+        (MaximizedView::ZenLeft, 1),
+        (MaximizedView::ZenRight, 41),
+        (MaximizedView::Zen, 21),
+        (MaximizedView::ZenLeft, 1),
+    ] {
+        app.toggle_maximized(view);
+        assert_eq!(app.maximized_view(app.active_pane), Some(view));
+        let prepared = app.prepare_view(geometry(62));
+        let body = prepared.pane(app.active_pane).unwrap().body;
+        assert_eq!((body.x, body.width), (x, 20), "{view:?}");
+        assert_eq!(app.terminals.get(terminal).unwrap().columns(), 20);
+    }
+    app.toggle_maximized(MaximizedView::ZenLeft);
+    assert_eq!(app.maximized_view(app.active_pane), None);
+    app.prepare_view(geometry(62));
+    assert_eq!(app.terminals.get(terminal).unwrap().columns(), 60);
+}
+
+#[test]
+fn terminal_zen_right_margin_does_not_forward_mouse_input() {
+    let (_root, mut app, _) = fixture();
+    let terminal = app.terminals.insert_test_session(20, 8);
+    app.active_mut().terminal = Some(terminal);
+    app.config.editor.zen_width = 20;
+    app.mode = Mode::Insert;
+    app.apply_terminal_output(TerminalOutput::Bytes {
+        id: terminal,
+        bytes: b"\x1b[?1000h\x1b[?1006h".to_vec(),
+    });
+    app.toggle_maximized(MaximizedView::ZenRight);
+    let view = app.prepare_view(geometry(62));
+    let generation = app.terminals.get(terminal).unwrap().input_generation();
+    // The screen is columns 41 to 60; everything left of it is margin.
+    for column in [1, 21, 40] {
+        app.handle_pointer(
+            PointerEvent {
+                kind: PointerEventKind::Down(PointerButton::Left),
+                column,
+                row: 1,
+                modifiers: Modifiers::NONE,
+            },
+            &view,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        app.terminals.get(terminal).unwrap().input_generation(),
+        generation
+    );
+    app.handle_pointer(
+        PointerEvent {
+            kind: PointerEventKind::Down(PointerButton::Left),
+            column: 41,
+            row: 1,
+            modifiers: Modifiers::NONE,
+        },
+        &view,
+    )
+    .unwrap();
+    assert_eq!(
+        app.terminals.get(terminal).unwrap().input_generation(),
+        generation + 1
+    );
+}
+
+#[test]
 fn terminal_zen_margins_do_not_forward_mouse_input() {
     let (_root, mut app, _) = fixture();
     let terminal = app.terminals.insert_test_session(20, 8);

@@ -339,7 +339,7 @@ section, only `focus.enabled` and `focus.inactive_theme` are on the page.
 | `editor.soft_wrap` | `true` | boolean | Wrap long lines visually without changing the text. |
 | `editor.always_wrap_rendered_markdown` | `true` | boolean | Always wrap rendered Markdown pages, including rendered scratchpads. When false, follow `editor.soft_wrap`. Does not affect Markdown source. |
 | `editor.render_whitespace` | `false` | boolean | Show `·` for spaces, `→` for tabs, and `¬` for line endings. |
-| `editor.zen_width` | `100` | 1–1000 | Maximum text width while `:zen` is active. |
+| `editor.zen_width` | `100` | 1–1000 | Maximum text width while `:zen`, `:zen-left` or `:zen-right` is active. |
 | `editor.hard_wrap_width` | `80` | 1–1000 | Width used by `Space p w` (hard wrap) and `Space p r` (reflow). |
 | `editor.scratch_markdown` | `true` | boolean | Treat the pathless scratch buffer as Markdown for `Space p r` and `?`. |
 | `editor.trim_trailing_whitespace` | `true` | boolean | Remove spaces and tabs at line ends when saving. |

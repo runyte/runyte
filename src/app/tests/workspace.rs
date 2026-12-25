@@ -3730,11 +3730,23 @@ fn session_strip_visibility_and_unknown_health_preserve_running_identity() {
     let strip = app.session_strip_snapshot().unwrap();
     assert_eq!(strip.entries.len(), 2);
     assert!(strip.entries.iter().all(|entry| entry.health_unknown));
+    for view in [
+        MaximizedView::Zen,
+        MaximizedView::ZenLeft,
+        MaximizedView::ZenRight,
+    ] {
+        app.maximized = Some(MaximizedPane {
+            pane: app.active_pane,
+            view,
+        });
+        assert!(app.session_strip_snapshot().is_none(), "{view:?}");
+    }
+    // Fullscreen keeps the pane's ordinary surroundings, the strip included.
     app.maximized = Some(MaximizedPane {
         pane: app.active_pane,
-        view: MaximizedView::Zen,
+        view: MaximizedView::Fullscreen,
     });
-    assert!(app.session_strip_snapshot().is_none());
+    assert!(app.session_strip_snapshot().is_some());
     app.maximized = None;
     app.config.workspace.session_strip = SessionStripVisibility::Hidden;
     assert!(app.session_strip_snapshot().is_none());
