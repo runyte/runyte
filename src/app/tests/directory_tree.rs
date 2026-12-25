@@ -1864,7 +1864,10 @@ fn focused_tree_refuses_exactly_what_help_leaves_out() {
     for &command in TREE_PASSES {
         if matches!(
             command,
-            EditorCommand::ToggleFullscreen | EditorCommand::ToggleZen
+            EditorCommand::ToggleFullscreen
+                | EditorCommand::ToggleZen
+                | EditorCommand::ToggleZenLeft
+                | EditorCommand::ToggleZenRight
         ) {
             continue; // these leave the tree first
         }

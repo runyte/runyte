@@ -234,7 +234,10 @@ use crate::workspace::{
 // Version 105 sends an edit's changed rows, revision and titles as editor damage.
 // Version 106 lets a terminal client show the primary caret with its own cursor.
 // Version 107 carries the option keys the window guard keeps from window bindings.
-pub const VERSION: u32 = 107;
+// Version 108 adds the side-aligned Zen views to a pane title's maximized
+// presentation. An older client cannot deserialize the new enum values, and an
+// older host owns command dispatch and does not know `:zen-left` or `:zen-right`.
+pub const VERSION: u32 = 108;
 pub const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const MAX_PATHS: usize = 32;
 pub const MAX_PATH_BYTES: usize = 32 * 1024;
@@ -1683,7 +1686,7 @@ mod tests {
 
     #[test]
     fn protocol_version_and_request_bounds_are_explicit() {
-        assert_eq!(VERSION, 107);
+        assert_eq!(VERSION, 108);
         let oversized_command = ClientRequest::Invoke {
             command: CommandRequest {
                 name: "open".to_owned(),

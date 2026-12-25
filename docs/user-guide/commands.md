@@ -158,6 +158,7 @@ The working directory starts where you launched Runyte.
 | `:merge` | | Preview merging docked neighbours into the active pane. `Enter` applies, `Esc` cancels |
 | `:focus` | | Toggle cursor focus fading in all buffer and terminal panes |
 | `:zen` | | Toggle a centred, full-screen writing mode |
+| `:zen-left` / `:zen-right` | | Toggle the same writing mode with the text against the left / right side |
 | `:fullscreen` | | Toggle the active pane across the whole editor area, at its ordinary width |
 
 #### Quit and session commands

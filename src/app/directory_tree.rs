@@ -244,7 +244,13 @@ impl App {
                 // Document edits and terminal commands cannot reach the
                 // covered pane. Help reads the same rule and leaves them out.
                 if crate::keymap::admission::TREE_PASSES.contains(&command) {
-                    if matches!(command, Command::ToggleFullscreen | Command::ToggleZen) {
+                    if matches!(
+                        command,
+                        Command::ToggleFullscreen
+                            | Command::ToggleZen
+                            | Command::ToggleZenLeft
+                            | Command::ToggleZenRight
+                    ) {
                         self.leave_directory_tree();
                     }
                     return Ok(false);

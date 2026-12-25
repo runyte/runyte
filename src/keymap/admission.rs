@@ -13,7 +13,7 @@
 //! admitted: they run the same in every view.
 
 use super::{BindingScope, BindingTarget};
-use crate::command::{CommandCategory, EditorCommand as C};
+use crate::command::{CommandCategory, EditorCommand as C, Mode};
 
 /// Whether a binding to `target` does anything in `scope`.
 pub fn admits(scope: BindingScope, target: BindingTarget) -> bool {
@@ -122,10 +122,21 @@ fn addresses_text(command: C) -> bool {
     )
 }
 
-/// Actions keys may name in a buffer type though no default key there does.
-pub(super) fn keyless(scope: BindingScope) -> &'static [C] {
-    match scope {
-        BindingScope::Media | BindingScope::PdfPages => &[C::MediaBack],
+/// Actions keys may name in a buffer type and mode though no default key
+/// there does.
+///
+/// A live terminal admits only what its default keys reach, and the
+/// side-aligned Zen views have no default key. They are named here so a
+/// terminal's Insert and Replace tables can bind them as they bind
+/// `toggle-zen`.
+pub(super) fn keyless(scope: BindingScope, mode: Mode) -> &'static [C] {
+    match (scope, mode) {
+        (BindingScope::Media | BindingScope::PdfPages, Mode::Normal | Mode::Select) => {
+            &[C::MediaBack]
+        }
+        (BindingScope::Terminal, Mode::Insert | Mode::Replace) => {
+            &[C::ToggleZenLeft, C::ToggleZenRight]
+        }
         _ => &[],
     }
 }
@@ -227,6 +238,8 @@ const TREE: &[C] = &[
 pub(crate) const TREE_PASSES: &[C] = &[
     C::ToggleFullscreen,
     C::ToggleZen,
+    C::ToggleZenLeft,
+    C::ToggleZenRight,
     C::OpenCommandPalette,
     C::FocusWindowLeft,
     C::FocusWindowRight,

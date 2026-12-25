@@ -137,11 +137,23 @@ fn native_strip_observation_keeps_rows_on_failure_and_respects_visibility() {
     app.config.workspace.session_strip = crate::config::SessionStripVisibility::Hidden;
     assert!(app.session_strip_snapshot().is_none());
     app.config.workspace.session_strip = crate::config::SessionStripVisibility::Always;
+    for view in [
+        MaximizedView::Zen,
+        MaximizedView::ZenLeft,
+        MaximizedView::ZenRight,
+    ] {
+        app.maximized = Some(MaximizedPane {
+            pane: app.active_pane,
+            view,
+        });
+        assert!(app.session_strip_snapshot().is_none(), "{view:?}");
+    }
+    // Fullscreen keeps the pane's ordinary surroundings, the strip included.
     app.maximized = Some(MaximizedPane {
         pane: app.active_pane,
-        view: MaximizedView::Zen,
+        view: MaximizedView::Fullscreen,
     });
-    assert!(app.session_strip_snapshot().is_none());
+    assert!(app.session_strip_snapshot().is_some());
     app.maximized = None;
     app.persistent_session = false;
     assert!(app.session_strip_snapshot().is_none());

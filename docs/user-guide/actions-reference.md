@@ -338,6 +338,8 @@ without the colon, such as `plugin.case.uppercase`, in Normal and Select; it is 
 | `toggle-soft-wrap` | normal, select | — | — | — | — | any | Toggle soft wrapping |
 | `toggle-whitespace` | normal, select | — | — | — | — | any | Toggle whitespace markers |
 | `toggle-zen` | normal, select | — | — | — | — | any | Toggle the centred, maximized writing view |
+| `toggle-zen-left` | normal, select | — | — | — | — | any | Toggle the left-aligned writing view |
+| `toggle-zen-right` | normal, select | — | — | — | — | any | Toggle the right-aligned writing view |
 | `toggle-fullscreen` | normal, select | — | — | — | — | any | Toggle the active pane across the whole editor area |
 
 ### File actions
@@ -785,6 +787,8 @@ in their control tables.
 - `terminal-undo-paste`: normal, select
 - `toggle-fullscreen`: insert
 - `toggle-zen`: insert
+- `toggle-zen-left`: insert
+- `toggle-zen-right`: insert
 
 #### git-worktrees
 
@@ -1090,6 +1094,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `toggle-markdown-render` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `toggle-focus` | presentation, configuration | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `toggle-zen` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
+| `toggle-zen-left` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
+| `toggle-zen-right` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
 | `toggle-fullscreen` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
 | `directory-open` | file, presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `directory-tree-toggle` | pane, presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |

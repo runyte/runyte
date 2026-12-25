@@ -4038,6 +4038,8 @@ fn pane_title_text(
     let read_only_marker = if read_only { " [RO]" } else { "" };
     let maximized_marker = match maximized {
         Some(MaximizedView::Zen) => " [zen]",
+        Some(MaximizedView::ZenLeft) => " [zen-left]",
+        Some(MaximizedView::ZenRight) => " [zen-right]",
         Some(MaximizedView::Fullscreen) => " [fullscreen]",
         None => "",
     };
@@ -6963,6 +6965,15 @@ mod tests {
             ),
             " [file] /tmp/x.rs [fullscreen] "
         );
+        for (view, title) in [
+            (MaximizedView::ZenLeft, " [file] /tmp/x.rs [zen-left] "),
+            (MaximizedView::ZenRight, " [file] /tmp/x.rs [zen-right] "),
+        ] {
+            assert_eq!(
+                pane_title_text("[file] /tmp/x.rs", false, false, false, Some(view), 40),
+                title
+            );
+        }
         assert_eq!(
             pane_title_text("[file] /tmp/x.rs", false, false, false, None, 40),
             " [file] /tmp/x.rs "
