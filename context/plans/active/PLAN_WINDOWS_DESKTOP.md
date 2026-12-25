@@ -457,3 +457,23 @@ a console attached between the two windows (the scripted acceptance test
 covers it with a ConPTY console), a plugin view or approval prompt in a
 session window now that presentation is deferred there, and a release
 build.
+
+### 2026-12-25 — the window acceptance
+
+`tests/native_window_windows.py` ran against a debug build with media in a
+session window (#355) in place, so its readiness wait used the session
+list's drawn window:
+
+- From a process outside every job object, with the window starting its
+  host detached: the standalone and session scenarios passed.
+- From a shell whose job forbids breakaway, with `--own-host`: both passed.
+  Without `--own-host` that shell fails at the detached launch, as a runner
+  step does.
+- Before #355 the same scenarios passed three times in a row with a
+  readiness wait that did not ask for the drawn report.
+- On a hosted `windows-latest` runner the standalone scenario passed
+  (workflow run 51777314568, before `--own-host` existed; the session
+  scenario failed there at the detached launch).
+
+Not exercised: the `--own-host` session scenario on a hosted runner; the
+pull request's own run is the first.
