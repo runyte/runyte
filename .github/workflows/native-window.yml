@@ -226,7 +226,10 @@ jobs:
       # The desktop crates compile and lint for MSVC, their tests pass,
       # including the helper job objects, and the bundled PDF helper answers.
       # The window acceptance then opens the window itself, on the runner's
-      # desktop session and whichever Direct3D device it offers.
+      # desktop session and whichever Direct3D device it offers. A step runs
+      # in a job object that forbids breakaway, so a window cannot start its
+      # detached session host here; --own-host starts the host from the
+      # harness instead.
       - name: Lint
         run: cargo clippy --locked --timings -p runyte-native -p runyte-desktop -p runyte-preview --all-targets -- -D warnings
       - name: Core and adapter tests
@@ -236,7 +239,7 @@ jobs:
       - name: Bundled PDF helper without Poppler
         run: python tests/native_pdf.py --binary target/debug/runyte-desktop.exe
       - name: Window acceptance
-        run: python tests/native_window_windows.py --binary target/debug/runyte-desktop.exe --output "$RUNNER_TEMP/window-acceptance"
+        run: python tests/native_window_windows.py --binary target/debug/runyte-desktop.exe --own-host --output "$RUNNER_TEMP/window-acceptance"
       - name: Retain window captures
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

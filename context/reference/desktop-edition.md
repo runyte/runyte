@@ -300,9 +300,15 @@ needs no focus and leaves the pointer, the clipboard and other windows alone;
 it can run on a desktop that is in use. In exchange it does not exercise what
 the system does before those messages: the translation of key presses to
 characters with layouts, dead keys and input methods, pointer input and the
-clipboard. A shell whose job object forbids breakaway cannot start a session
-host, and the session scenario fails there with the host's own message; the
-standalone scenario (`--scenario standalone`) still runs.
+clipboard.
+
+A window starts its session host detached, outside every job object it is in.
+A shell or CI step whose job forbids breakaway makes that launch fail with
+"cannot create detached host under the current process/job policy". With
+`--own-host` the harness starts the host itself, as the host's Rust tests do,
+and the window attaches to it; CI runs it that way. The detached launch
+itself is then not exercised. Hosted `windows-latest` runners do open the
+window: the standalone scenario passed there on 2026-12-25.
 
 ## Measured acceptance — 2026-10-07
 
