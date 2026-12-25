@@ -1,5 +1,5 @@
 use std::{
-    sync::LazyLock,
+    sync::{Condvar, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -18,6 +18,46 @@ static QPC_TICKS_PER_SECOND: LazyLock<u64> = LazyLock::new(|| {
     unsafe { QueryPerformanceFrequency(&mut frequency).unwrap() };
     frequency as u64
 });
+
+/// Runyte patch: how often the idle frame thread looks for a lost graphics
+/// device. A lost device is otherwise noticed with the next frame.
+pub(crate) const IDLE_DEVICE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Runyte patch: requests for a frame, raised on the main thread when a
+/// window has something to draw and taken by the thread that paces frames.
+/// One pending request covers every window, because that thread asks every
+/// window to paint.
+pub(crate) struct FrameRequests {
+    pending: Mutex<bool>,
+    raised: Condvar,
+}
+
+pub(crate) static FRAME_REQUESTS: FrameRequests = FrameRequests {
+    pending: Mutex::new(false),
+    raised: Condvar::new(),
+};
+
+impl FrameRequests {
+    pub(crate) fn raise(&self) {
+        *self.pending.lock().unwrap_or_else(|lock| lock.into_inner()) = true;
+        self.raised.notify_one();
+    }
+
+    /// Takes a pending request without waiting.
+    pub(crate) fn take(&self) -> bool {
+        std::mem::take(&mut *self.pending.lock().unwrap_or_else(|lock| lock.into_inner()))
+    }
+
+    /// Waits up to `timeout` for a request and takes it.
+    pub(crate) fn wait(&self, timeout: Duration) -> bool {
+        let pending = self.pending.lock().unwrap_or_else(|lock| lock.into_inner());
+        let (mut pending, _) = self
+            .raised
+            .wait_timeout_while(pending, timeout, |pending| !*pending)
+            .unwrap_or_else(|lock| lock.into_inner());
+        std::mem::take(&mut *pending)
+    }
+}
 
 const VSYNC_INTERVAL_THRESHOLD: Duration = Duration::from_millis(1);
 const DEFAULT_VSYNC_INTERVAL: Duration = Duration::from_micros(16_666); // ~60Hz

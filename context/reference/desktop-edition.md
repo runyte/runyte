@@ -51,6 +51,8 @@ and the validation record are in the
   as pasted text when it is longer. The candidate list is not at the caret and
   the composition is not drawn
   ([#370](https://github.com/runyte/runyte/issues/370)).
+- **Frames.** The window is drawn on demand, as on Linux; see
+  [On-demand frames on Windows](#on-demand-frames-on-windows--2026-12-25).
 - **Executable.** The icon is linked from a resource file that
   `crates/runyte-desktop/build.rs` writes; GPUI's build script supplies the
   manifest. The executable is a console program and releases a console that
@@ -491,7 +493,8 @@ last refresh interval, otherwise one interval after the previous frame, or on
 the pending `wl_surface.frame` callback. Idle windows have no refresh timer and
 request no frame callbacks. The Vulkan surface on X11 uses its own X connection
 so that the driver's presentation thread cannot consume input events from
-GPUI's connection. macOS keeps GPUI's display-link frames.
+GPUI's connection. Windows draws on demand as well, since 2026-12-25 (below).
+macOS keeps GPUI's display-link frames.
 
 `tests/native_window.py --latency` measures key-to-pixel latency for 60
 isolated keystrokes in Insert mode at 120×40 cells (XTest press, `XGetImage`
@@ -734,6 +737,47 @@ construction, read-only mounting, contents and detachment also pass. The bundle
 uses `RunyteLauncher` beside `runyte` to keep filenames distinct on default
 case-insensitive filesystems. Signing, notarization, quarantine/Finder launch
 and real macOS window acceptance remain the joint manual Phase 8 work.
+
+## On-demand frames on Windows — 2026-12-25
+
+GPUI's Windows backend ran a thread that waited for every display refresh and
+then asked every window to paint, so an idle window woke that thread and the
+main thread at the refresh rate, minimized or not. The patched backend asks a
+window to paint only when a frame was requested: at once after an idle
+period, and one refresh interval apart while requests keep coming. The frame
+thread still looks for a lost graphics device, before every frame and once a
+second while idle. `vendor/gpui/RUNYTE-PATCH.md` has the exact changes
+([#360](https://github.com/runyte/runyte/issues/360)).
+
+Context switches per second of an idle `--window --ide` window, over 20
+seconds, on Windows 11 with an NVIDIA adapter at 60 Hz, in debug builds:
+
+| Thread | Before, visible | Before, minimized | After, visible | After, minimized |
+| --- | ---: | ---: | ---: | ---: |
+| GPUI main thread | 80.8 | 87.2 | 2.8 | 3.0 |
+| Frame thread (`VSyncProvider`) | 63.6 | 63.6 | 1.0 | 1.0 |
+| Graphics driver thread | 67.8 | 66.4 | 67.4 | 67.5 |
+| Two file watcher threads | 19.3 | 20.0 | 18.8 | 18.8 |
+| Other threads | 6.2 | 6.0 | 5.5 | 9.0 |
+| Process | 237.7 | 243.2 | 95.5 | 99.3 |
+
+Processor time fell from 11.8 ms to 2.0 ms per second while visible, and from
+18.7 ms to 0.7 ms while minimized.
+
+What remains is not the window's frame source. The graphics driver thread
+starts in the adapter vendor's Direct3D driver and wakes at about the refresh
+rate whether or not anything is drawn. The file watcher threads belong to the
+`notify` crate, whose Windows backend wakes every 100 ms; the terminal edition
+has them too. The main thread's remaining three wakeups a second were not
+traced.
+
+After the change the window repainted after being restored from minimized
+with content that changed meanwhile, and after a resize. Forty isolated key
+presses in Insert mode each changed the window's content by the first capture
+taken after the key (one capture takes 30 to 50 ms, so finer latency was not
+resolved), as in a build without the change, and a burst of 108 characters
+sent 4 ms apart ended with the complete line on screen. The keys were posted
+to the window as key messages.
 
 ## Graphical startup and refusals — 2026-11-06
 

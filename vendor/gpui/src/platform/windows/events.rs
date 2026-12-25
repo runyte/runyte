@@ -185,6 +185,9 @@ impl WindowsWindowInner {
         let mut should_resize_renderer = false;
         if lock.restore_from_minimized.is_some() {
             lock.callbacks.request_frame = lock.restore_from_minimized.take();
+            // Runyte patch: a minimized window cannot draw, so a request made
+            // meanwhile was dropped. Ask again now that it can.
+            FRAME_REQUESTS.raise();
         } else {
             should_resize_renderer = true;
         }

@@ -5,9 +5,9 @@ Status: active. Tracking issue:
 merged to `main` (#352). Dead keys and input methods followed
 ([#354](https://github.com/runyte/runyte/issues/354)). Still open, each with
 its own issue under #283: media in a session window (#355), a window
-acceptance harness (#356), the release archive (#357), idle processor use
-(#360), the CI job's cache (#362), an installer (#363) and how an input
-method's composition is shown (#370).
+acceptance harness (#356), the release archive (#357), the CI job's cache
+(#362), an installer (#363) and how an input method's composition is shown
+(#370). Idle processor use (#360) is resolved by drawing on demand.
 
 The [editions plan](../completed/PLAN_EDITIONS_AND_EXTENSIONS.md) left a
 Windows desktop edition out of scope and said it needs its own plan. This is
@@ -221,12 +221,20 @@ ones; revise in place and keep the date.
   text, an input method's commit, is pasted as on the other platforms. Chords
   never wait for a character message. With an input method on, its
   composition takes the keys in every mode, as in a terminal.
+- **2026-12-25 — Frames are drawn on demand on Windows.** An idle window
+  woke about 240 times a second, visible or minimized, because GPUI's frame
+  thread asked every window to paint on every display refresh. The vendored
+  backend now uses the wake that the Linux patch added to GPUI's core: a
+  window that becomes dirty raises a request, and the frame thread sleeps
+  until one arrives. The request is one per process, not per window, because
+  the frame thread already paints every window and GPUI has one platform per
+  process. The lost-device check, which ran on every refresh, runs before
+  every frame and once a second while idle; a check on demand only would
+  leave a window that lost its device stale until the next input. Figures are
+  in the [desktop reference](../../reference/desktop-edition.md).
 
 ## Open questions
 
-- Does GPUI's Windows frame source idle without periodic wakeups, or does it
-  need an on-demand patch like the Linux one? A five-second idle sample used
-  about 0.08 s of processor time in a debug build; wakeups were not counted.
 - Where an input method's candidate list opens and how its composition is
   shown ([#370](https://github.com/runyte/runyte/issues/370)).
 - Native media in a session window: the Windows host needs the media
