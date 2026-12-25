@@ -148,7 +148,9 @@ console to write to.
 version and PDF checks, and with `--window` runs
 `tests/native_window_windows.py` against the packaged editor and launcher: a
 standalone window, a session window, and a launch through the launcher that
-must open the window with no console window. The executables are unsigned.
+must open the window with no console window. Add `--own-host` in a shell or
+CI step whose job object forbids the detached session host a window starts.
+The executables are unsigned.
 
 ## Login shell environment
 

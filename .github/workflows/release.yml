@@ -351,8 +351,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Compress-Archive -LiteralPath "$env:RUNNER_TEMP/$packageName" -DestinationPath $archive
           Expand-Archive -LiteralPath $archive -DestinationPath "$env:RUNNER_TEMP/extracted"
+          # A step's job object forbids the detached session host a window starts.
           python contrib/packaging/check_package.py "$env:RUNNER_TEMP/extracted/$packageName" --window `
-            --output "$env:RUNNER_TEMP/window-acceptance"
+            --own-host --output "$env:RUNNER_TEMP/window-acceptance"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Retain window captures
         if: always()

@@ -70,6 +70,9 @@ def main():
     parser.add_argument("--window", action="store_true",
                         help="run window acceptance: on an isolated X11 display, or on the Windows desktop")
     parser.add_argument("--output", type=Path, help="retain native-window failure diagnostics")
+    parser.add_argument("--own-host", action="store_true",
+                        help="Windows: let the window acceptance start the session host itself, where a "
+                             "job object forbids a detached one, as in a hosted CI job")
     args = parser.parse_args()
     directory = args.package.resolve()
     repository = Path(__file__).resolve().parents[2]
@@ -98,6 +101,7 @@ def main():
                            env=env, cwd=temporary, check=True, timeout=180)
             if args.window:
                 output = ["--output", str(args.output.resolve())] if args.output else []
+                output += ["--own-host"] if args.own_host else []
                 subprocess.run([sys.executable, str(repository / "tests/native_window_windows.py"),
                                 "--binary", str(binary), "--launcher", str(directory / package.WINDOWS_LAUNCHER),
                                 *output], env=env, cwd=temporary, check=True, timeout=600)

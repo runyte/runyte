@@ -35,7 +35,7 @@ fn arguments(
 /// `PATH` with the usual package-manager directories appended when absent,
 /// so Poppler and other tools remain discoverable even when no login shell
 /// environment could be read.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(unix, test)))]
 fn search_path(path: Option<&std::ffi::OsStr>) -> std::ffi::OsString {
     let mut path = path
         .filter(|path| !path.is_empty())
@@ -53,7 +53,7 @@ fn search_path(path: Option<&std::ffi::OsStr>) -> std::ffi::OsString {
 /// The environment the editor starts with: the account's login shell
 /// environment, or the inherited one when it cannot be read, with `PATH`
 /// extended as [`search_path`] describes.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(unix, test)))]
 fn editor_environment(
     mut environment: runyte::login_environment::Variables,
 ) -> runyte::login_environment::Variables {
@@ -280,6 +280,8 @@ mod tests {
         assert_eq!(windows_editor(directory.path()).unwrap(), built);
     }
 
+    // A colon-separated search path is a Unix one.
+    #[cfg(unix)]
     #[test]
     fn path_preserves_user_priority_and_adds_missing_package_managers() {
         assert_eq!(
@@ -300,6 +302,8 @@ mod tests {
         }
     }
 
+    // The login environment is read on Unix only.
+    #[cfg(unix)]
     #[test]
     fn editor_environment_keeps_every_variable_and_one_path() {
         let environment = editor_environment(vec![
