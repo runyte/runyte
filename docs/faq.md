@@ -24,6 +24,36 @@ starts Runyte, but other programs may also use it and expect `cmd.exe`. See the
 [terminal guide](user-guide/terminals.md#terminals) for more about terminal
 commands.
 
+## Why does `Ctrl-g` open a second Runyte?
+
+`Ctrl-g` in Claude Code or Codex runs the editor command named by `EDITOR` or
+`VISUAL`. In an integrated terminal of a persistent session, only
+`runyte --wait` sends the file to the session that terminal belongs to, where
+it opens as a buffer. Another Runyte command starts a separate editor inside
+the terminal pane instead:
+
+- `runed` always starts a standalone editor in `editor` mode. It never
+  connects to a session, and it refuses `--wait`.
+- `runyte` without `--wait` is an ordinary launch, not an external-editor
+  request to the session. On Linux and macOS, a new terminal in a persistent
+  session adds `--wait` to an inherited `EDITOR` or `VISUAL` whose whole value
+  is `runyte` or a path to it. On Windows nothing is added.
+- An old value can still be in use. A running program keeps the environment it
+  started with, and so does a running persistent session. On Windows, each new
+  integrated terminal inherits the environment of the session.
+
+To see what the agent receives, print the variable in the integrated terminal
+that runs it: `echo "$EDITOR"`, or `echo %EDITOR%` in `cmd.exe`.
+
+Set both variables to `runyte --wait`, following the steps for
+[Linux](../INSTALLATION.md#linux-setup), [macOS](../INSTALLATION.md#macos-setup)
+or [Windows](../INSTALLATION.md#windows-setup). Then restart what those steps
+list. On Windows this includes the persistent session.
+
+`runed` remains the right choice for standalone edits and for `sudoedit`. See
+[external editor requests](user-guide/workspaces-and-persistent-sessions.md#external-editor-requests---wait)
+for how a request is finished or cancelled.
+
 ## Why don't Alt-based keybindings work on macOS?
 
 On macOS, Runyte's `Alt` bindings use the **Option (`⌥`)** key. For example,

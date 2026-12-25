@@ -1,3 +1,4 @@
+// Modified by the Runyte project; see vendor/gpui/RUNYTE-PATCH.md.
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
 #![cfg_attr(any(not(target_os = "macos"), feature = "macos-blade"), allow(unused))]
 
@@ -345,15 +346,39 @@ mod windows {
             return path.trim().to_string();
         }
 
-        // Check the default path
-        if Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe")
-            .exists()
-        {
-            return r"C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\fxc.exe"
-                .to_string();
+        // Use the newest installed Windows SDK that ships the compiler for
+        // this machine.
+        let kits = std::env::var("ProgramFiles(x86)")
+            .unwrap_or_else(|_| r"C:\Program Files (x86)".to_string());
+        let architecture = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x64"
+        };
+        let mut compilers: Vec<(Vec<u32>, PathBuf)> =
+            fs::read_dir(Path::new(&kits).join(r"Windows Kits\10\bin"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|entry| {
+                    let version = entry
+                        .file_name()
+                        .to_str()?
+                        .split('.')
+                        .map(|part| part.parse().ok())
+                        .collect::<Option<Vec<u32>>>()?;
+                    let compiler = entry.path().join(architecture).join("fxc.exe");
+                    compiler.exists().then_some((version, compiler))
+                })
+                .collect();
+        compilers.sort();
+        if let Some((_, compiler)) = compilers.pop() {
+            return compiler.to_string_lossy().into_owned();
         }
 
-        panic!("Failed to find fxc.exe");
+        panic!(
+            "Failed to find fxc.exe: install a Windows SDK, or set GPUI_FXC_PATH to the compiler"
+        );
     }
 
     fn compile_shader_for_module(

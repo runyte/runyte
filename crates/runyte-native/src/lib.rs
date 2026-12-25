@@ -1213,6 +1213,7 @@ impl Render for NativeView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, _, cx| {
                 if view.composition.is_empty()
+                    && !closes_platform_window(&event.keystroke)
                     && let Some(mut key) = translate_key(&event.keystroke)
                 {
                     if event.is_held {
@@ -1608,7 +1609,21 @@ fn modifiers(value: gpui::Modifiers) -> KeyModifiers {
     }
     modifiers
 }
+/// The character Windows assigns to AltGr with this key, if any.
+///
+/// Windows reports AltGr as Ctrl+Alt, and GPUI then supplies the character the
+/// layout gives that combination: on a Polish layout AltGr-z is "ż". That is
+/// typed text, as it is in a terminal, not a Ctrl-Alt chord. A layout with no
+/// character there supplies none, and the chord stays a chord.
+fn altgr_text(key: &Keystroke) -> Option<&String> {
+    if cfg!(windows) && key.modifiers.control && key.modifiers.alt && !key.modifiers.platform {
+        key.key_char.as_ref()
+    } else {
+        None
+    }
+}
 fn translate_key(key: &Keystroke) -> Option<KeyEvent> {
+    let mut held = key.modifiers;
     let code = match key.key.as_str() {
         "enter" => KeyCode::Enter,
         "escape" => KeyCode::Esc,
@@ -1630,7 +1645,11 @@ fn translate_key(key: &Keystroke) -> Option<KeyEvent> {
             KeyCode::F(value[1..].parse().ok()?)
         }
         _ => {
-            let text = if key.modifiers.control || key.modifiers.alt || key.modifiers.platform {
+            let text = if let Some(text) = altgr_text(key) {
+                held.control = false;
+                held.alt = false;
+                text
+            } else if key.modifiers.control || key.modifiers.alt || key.modifiers.platform {
                 &key.key
             } else {
                 key.key_char.as_ref().unwrap_or(&key.key)
@@ -1647,7 +1666,7 @@ fn translate_key(key: &Keystroke) -> Option<KeyEvent> {
             })
         }
     };
-    Some(KeyEvent::new(code, modifiers(key.modifiers)))
+    Some(KeyEvent::new(code, modifiers(held)))
 }
 /// Lines the host scrolls for one scroll event.
 const LINES_PER_SCROLL_EVENT: f32 = 3.0;
@@ -1744,6 +1763,20 @@ impl ScrollAccumulator {
         let kind = if events > 0. { kinds.0 } else { kinds.1 };
         (events != 0.).then(|| (kind, (events.abs() as usize).min(20)))
     }
+}
+
+/// Whether the platform, not the editor, owns this key as "close the window".
+///
+/// On Windows Alt-F4 closes a window only when the application leaves the key
+/// unhandled, so that the system turns it into a close request. That request
+/// reaches the editor as the same guarded quit the title bar's button makes.
+fn closes_platform_window(keystroke: &Keystroke) -> bool {
+    cfg!(windows)
+        && keystroke.key == "f4"
+        && keystroke.modifiers.alt
+        && !keystroke.modifiers.control
+        && !keystroke.modifiers.shift
+        && !keystroke.modifiers.platform
 }
 
 fn mouse_event(

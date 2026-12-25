@@ -37,6 +37,12 @@ On Windows, download the x86-64 ZIP from
 [Windows instructions](../../INSTALLATION.md#windows). Read
 [Windows support](#windows-support) below for what works differently there.
 
+To put `runyte` on `PATH` and make it the editor that Git and AI agents open,
+follow the setup steps for
+[Linux](../../INSTALLATION.md#linux-setup),
+[macOS](../../INSTALLATION.md#macos-setup) or
+[Windows](../../INSTALLATION.md#windows-setup).
+
 Then go to a project and start it:
 
 ```sh
@@ -147,6 +153,7 @@ When one of these fails, recoverable edits are preserved.
 | --- | --- |
 | Configuration | Defaults to `%APPDATA%\runyte\config.yaml`. A nonempty `XDG_CONFIG_HOME` takes precedence, and `--config` selects an explicit file. |
 | Terminals | Use ConPTY and start `%COMSPEC%`, falling back to `cmd.exe`. Command lines use native Windows quoting. See [Windows terminals](terminals.md#windows-terminals). |
+| `EDITOR` and `VISUAL` | Set them as persistent user variables, and restart a running persistent session after changing them. `--wait` is not added to a plain `runyte` value. See [Windows setup](../../INSTALLATION.md#windows-setup). |
 | `:pipe` | Runs Windows PowerShell, not `/bin/sh`. See [Shell pipes](files-and-buffers.md#shell-pipes). |
 | `:quit-here` | Needs the PowerShell 5.1 wrapper [runyte.ps1](../../contrib/runyte.ps1). See [change the shell directory on exit](workspaces-and-persistent-sessions.md#change-the-shell-directory-on-exit). |
 | Git | Enabled when `git.exe` or `git.com` is found on an absolute `PATH` entry accepted by `PATHEXT`. Without Git, Git commands are disabled with a reason and editing still works. Restart Runyte after installing Git or changing `PATH`. |
@@ -159,6 +166,7 @@ When one of these fails, recoverable edits are preserved.
 | Plugins | Can request the `processes` capability for managed native helper processes. |
 | `workspace.state_anchor` | Chooses where retained state lives. See [Windows state anchor](configuration.md#windows-state-anchor). |
 | External programs | Programs for binary files open differently. See [Opening binary files on Windows](files-and-buffers.md#opening-binary-files-on-windows). |
+| The window | Available in a desktop edition [built from source](../../INSTALLATION.md#windows-desktop-build). `Alt-F4` closes the window and cannot be bound. In a window attached to a persistent session, images, PDFs and document previews are not shown: they open as in a terminal. Dead keys do not combine. See [the window's known limitations](files-and-buffers.md#known-limitations). |
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Overview](overview.md) · [Next: First steps](first-steps.md)

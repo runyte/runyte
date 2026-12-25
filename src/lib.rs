@@ -33,6 +33,8 @@ pub mod hash;
 pub mod headless;
 pub mod help;
 pub(crate) mod help_document;
+#[cfg(windows)]
+pub mod helper_job;
 pub mod indentation;
 pub mod input;
 pub mod input_grammar;
