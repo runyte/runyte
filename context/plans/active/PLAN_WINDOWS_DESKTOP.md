@@ -462,20 +462,65 @@ IME:
 Not exercised: Caps Lock, a terminal pane, the command line, a session
 window, and any input method other than the Japanese one.
 
+### 2026-12-25 — media in a session window
+
+A debug build opened a window on a session (`--window --mux DIRECTORY`,
+detached host, temporary configuration and state). It was driven by messages
+posted to that window and read back from captures of the window itself:
+
+- `:open photo.png` showed the image fitted to the pane; `+` twice zoomed it
+  from 332% to 519%.
+- `:open paper.pdf` (two pages) showed page 1; PageDown showed page 2 and the
+  status line counted it; `+` zoomed the page from 60% to 75%.
+- `:preview` on a Markdown buffer showed the rendered document, and `i`
+  returned to the source, where typed text arrived.
+- The session list reported the attachment as `"window": true, "drawn":
+  true`.
+- After the window was closed with the image active, the session ran on
+  with no attachment. A second window showed the image again and was again
+  reported as a drawn window.
+
+Not exercised by hand: pointer input in a media pane (Ctrl-wheel, panning),
+a console attached between the two windows (the scripted acceptance test
+covers it with a ConPTY console), a plugin view or approval prompt in a
+session window now that presentation is deferred there, and a release
+build.
+
+### 2026-12-25 — the window acceptance
+
+`tests/native_window_windows.py` ran against a debug build with media in a
+session window (#355) in place, so its readiness wait used the session
+list's drawn window:
+
+- From a process outside every job object, with the window starting its
+  host detached: the standalone and session scenarios passed.
+- From a shell whose job forbids breakaway, with `--own-host`: both passed.
+  Without `--own-host` that shell fails at the detached launch, as a runner
+  step does.
+- Before #355 the same scenarios passed three times in a row with a
+  readiness wait that did not ask for the drawn report.
+- On a hosted `windows-latest` runner the standalone scenario passed
+  (workflow run 51777314568, before `--own-host` existed; the session
+  scenario failed there at the detached launch).
+
+Not exercised: the `--own-host` session scenario on a hosted runner; the
+pull request's own run is the first.
+
 ### 2026-12-25 — the release archive
 
 A debug build of `runyte-desktop` with the `app-launcher` feature was laid
 out with `contrib/packaging/package.py windows`, zipped and unzipped with the
 commands the release job uses, and checked from the unpacked copy:
 
-- `check_package.py` accepted the layout, `runyte.exe --version` and the PDF
-  helper.
-- `tests/native_window_windows.py --launcher` started `Runyte Desktop.exe`
-  with `--ide` and a file name. The launcher exited with status 0, a window
-  owned by the packaged `runyte.exe` appeared, no console window appeared in
-  the following 1.5 s, and text typed in the window was saved to the named
-  file.
-- The standalone scenario passed against the packaged `runyte.exe`.
+- `check_package.py --window` accepted the layout, `runyte.exe --version`
+  and the PDF helper, and ran the window acceptance against the packaged
+  `runyte.exe`: the standalone, session and launcher scenarios passed, once
+  from outside every job object with a detached host and once with
+  `--own-host` from a shell whose job forbids breakaway.
+- In the launcher scenario `Runyte Desktop.exe` was started with `--ide`
+  and a file name. It exited with status 0, a window owned by the packaged
+  `runyte.exe` appeared, no console window appeared in the following 1.5 s,
+  and text typed in the window was saved to the named file.
 
 The launcher check first failed: in `ide` mode the editor said the named
 file was outside its own folder. The folder was compared in its resolved,
