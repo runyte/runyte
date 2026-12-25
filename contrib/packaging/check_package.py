@@ -103,7 +103,7 @@ def main():
                 output = ["--output", str(args.output.resolve())] if args.output else []
                 output += ["--own-host"] if args.own_host else []
                 subprocess.run([sys.executable, str(repository / "tests/native_window_windows.py"),
-                                "--binary", str(binary), "--launcher", str(directory / package.WINDOWS_LAUNCHER),
+                                "--binary", str(binary), "--launcher", str(binary.parent / package.WINDOWS_LAUNCHER),
                                 *output], env=env, cwd=temporary, check=True, timeout=600)
             return
         # Real engine acceptance uses the packaged helper, not a build-tree copy.
