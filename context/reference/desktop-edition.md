@@ -20,8 +20,8 @@ automated tests were run for this documentation update.
 ## Windows — 2026-12-24
 
 The window runs on x86-64 Windows 11 from a source build
-(`cargo build -p runyte-desktop`, MSVC toolchain); no Windows desktop archive
-is published. GPUI's Windows backend (Direct3D 11, DirectWrite) is used as
+(`cargo build -p runyte-desktop`, MSVC toolchain) and from the release
+archive described under **Archive** below. GPUI's Windows backend (Direct3D 11, DirectWrite) is used as
 vendored, with one build-script patch for the shader compiler lookup. Decisions
 and the validation record are in the
 [Windows desktop plan](../plans/active/PLAN_WINDOWS_DESKTOP.md)
@@ -61,6 +61,24 @@ and the validation record are in the
   `crates/runyte-desktop/build.rs` writes; GPUI's build script supplies the
   manifest. The executable is a console program and releases a console that
   only it is attached to before opening a window.
+- **Archive.** `contrib/packaging/package.py windows` lays out
+  `runyte-desktop-<tag>-x86_64-pc-windows-msvc`: the editor as `runyte.exe`,
+  `Runyte Desktop.exe`, the notices and the user guide. `Runyte Desktop.exe`
+  is `runyte-app-launcher` (feature `app-launcher`) built for the GUI
+  subsystem with the same icon. It starts the editor beside it
+  (`runyte-desktop.exe` or `runyte.exe`) with `--window --graphical-launch
+  --graphical-cwd <its working folder>` and its own arguments, with no
+  console, from the user's home folder, and exits without waiting; an editor
+  it cannot start is reported in a message box. A file argument opens in
+  `editor` and `ide` mode; in `mux` mode the launch is refused, because the
+  Windows host does not open launch targets after attachment
+  ([#387](https://github.com/runyte/runyte/issues/387)). The archive is not
+  signed and there is no installer
+  ([#363](https://github.com/runyte/runyte/issues/363)).
+  `contrib/packaging/check_package.py` checks the layout, the version and
+  the PDF helper, and with `--window` runs the window acceptance against the
+  packaged editor and through the launcher. The release workflow's
+  `windows-desktop` job does that on the unpacked zip before publishing.
 - **CI.** `native-window.yml` runs clippy, the three desktop crates' tests, a
   debug build, `tests/native_pdf.py` and the window acceptance
   `tests/native_window_windows.py` on `windows-latest`, without a dependency

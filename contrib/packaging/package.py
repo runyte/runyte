@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Register a Linux launcher or package the native editor with document preview."""
+"""Register a Linux launcher or package the desktop edition for Linux, macOS or Windows."""
 import argparse
 import os
 from pathlib import Path
 import plistlib
-import pwd
 import re
 import shutil
 import subprocess
@@ -35,6 +34,7 @@ def desktop_string(value):
 
 
 def account_home():
+    import pwd  # Unix only; Windows packaging never asks for a home.
     home = Path(pwd.getpwuid(os.geteuid()).pw_dir)
     if not home.is_absolute():
         raise ValueError("account home directory must be absolute")
@@ -102,6 +102,35 @@ def bundle_linux(binary, destination):
     for name in ("package.py", "README.md"):
         shutil.copyfile(HERE / name, integration / name)
     shutil.copytree(HERE / "icons", integration / "icons")
+    return destination
+
+
+# The file a person starts from Explorer. `runyte.exe` beside it is the same
+# desktop executable under the name the terminal edition and the user guide
+# use, as in the Linux package.
+WINDOWS_LAUNCHER = "Runyte Desktop.exe"
+
+
+def bundle_windows(binary, destination, launcher):
+    """A directory to compress into the Windows desktop archive."""
+    destination = destination.expanduser().absolute()
+    if destination.exists():
+        raise ValueError(f"package already exists: {destination}; choose a new output directory")
+    destination.mkdir(parents=True)
+    shutil.copy2(binary, destination / "runyte.exe")
+    shutil.copy2(launcher, destination / WINDOWS_LAUNCHER)
+    repository = HERE.parents[1]
+    for name in ("README.md", "INSTALLATION.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "config.example.yaml"):
+        shutil.copyfile(repository / name, destination / name)
+    shutil.copytree(repository / "licenses", destination / "licenses")
+    font_notices = destination / "assets/fonts/jetbrains-mono"
+    font_notices.mkdir(parents=True)
+    shutil.copyfile(repository / "assets/fonts/jetbrains-mono/README.md", font_notices / "README.md")
+    (destination / "docs").mkdir()
+    shutil.copyfile(repository / "docs/user-guide.md", destination / "docs/user-guide.md")
+    shutil.copytree(repository / "docs/user-guide", destination / "docs/user-guide")
+    (destination / "contrib").mkdir()
+    shutil.copyfile(repository / "contrib/runyte.ps1", destination / "contrib/runyte.ps1")
     return destination
 
 
@@ -186,14 +215,16 @@ def disk_image(app, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("platform", choices=("linux", "macos", "dmg"))
+    parser.add_argument("platform", choices=("linux", "macos", "dmg", "windows"))
     parser.add_argument("--app", type=Path, help="existing Runyte.app for a disk image")
     parser.add_argument("--binary", type=Path,
                         help="existing runyte-desktop binary")
-    parser.add_argument("--launcher", type=Path, help="universal macOS runyte-app-launcher")
+    parser.add_argument("--launcher", type=Path,
+                        help="runyte-app-launcher: universal for macos, runyte-app-launcher.exe for windows")
     parser.add_argument("--data-dir", type=Path,
                         help="Linux XDG data directory (default: XDG_DATA_HOME or ~/.local/share)")
-    parser.add_argument("--output", type=Path, help="new Linux package directory or macOS .app directory")
+    parser.add_argument("--output", type=Path,
+                        help="new Linux or Windows package directory, or macOS .app directory")
     arguments = parser.parse_args()
     if arguments.platform == "dmg":
         if arguments.app is None or arguments.output is None:
@@ -203,7 +234,7 @@ def main():
         print(disk_image(arguments.app, arguments.output))
         return
     if arguments.binary is None or arguments.app is not None:
-        parser.error("linux and macos require --binary and do not use --app")
+        parser.error("linux, macos and windows require --binary and do not use --app")
     binary = arguments.binary.expanduser().resolve(strict=True)
     if not binary.is_file() or not os.access(binary, os.X_OK):
         parser.error("--binary must name an executable regular file")
@@ -218,14 +249,16 @@ def main():
         root = arguments.data_dir or Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
         print(install_linux(binary, root))
     else:
+        platform = arguments.platform
         if arguments.data_dir is not None or arguments.output is None:
-            parser.error("macos requires --output and does not use --data-dir")
+            parser.error(f"{platform} requires --output and does not use --data-dir")
         if arguments.launcher is None:
-            parser.error("macos requires --launcher")
+            parser.error(f"{platform} requires --launcher")
         launcher = arguments.launcher.expanduser().resolve(strict=True)
         if not launcher.is_file() or not os.access(launcher, os.X_OK):
             parser.error("--launcher must name an executable regular file")
-        print(bundle_macos(binary, arguments.output, launcher))
+        bundle = bundle_windows if platform == "windows" else bundle_macos
+        print(bundle(binary, arguments.output, launcher))
 
 
 if __name__ == "__main__":

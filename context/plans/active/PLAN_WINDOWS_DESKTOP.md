@@ -5,10 +5,11 @@ Status: active. Tracking issue:
 merged to `main` (#352). Dead keys and input methods followed
 ([#354](https://github.com/runyte/runyte/issues/354)), then media in a session
 window ([#355](https://github.com/runyte/runyte/issues/355)). Still open, each
-with its own issue under #283: the release archive (#357), the CI job's cache
-(#362), an installer (#363) and how an input method's composition is shown
-(#370). Idle processor use (#360) is resolved by drawing on demand, and CI
-opens a window with the acceptance harness (#356).
+with its own issue under #283: the CI job's cache (#362), an installer (#363)
+and how an input method's composition is shown (#370). Idle processor use
+(#360) is resolved by drawing on demand, CI opens a window with the
+acceptance harness (#356), and the release archive (#357) is a zip with a
+launcher.
 
 The [editions plan](../completed/PLAN_EDITIONS_AND_EXTENSIONS.md) left a
 Windows desktop edition out of scope and said it needs its own plan. This is
@@ -285,13 +286,44 @@ ones; revise in place and keep the date.
   - *It detaches before it stops the session.* Stopping a session with a
     window attached leaves that window on an error page
     ([#385](https://github.com/runyte/runyte/issues/385)).
+- **2026-12-25 — The release archive is a zip with a launcher, unsigned.**
+  ([#357](https://github.com/runyte/runyte/issues/357)) The archive
+  `runyte-desktop-<tag>-x86_64-pc-windows-msvc.zip` holds the desktop
+  executable as `runyte.exe`, the name the terminal archive uses, so the two
+  archives give one command; `Runyte Desktop.exe`; the notices and the user
+  guide. It has no `runed.exe`: the plain editor comes with the terminal
+  archive.
+  - *A launcher, not a GUI-subsystem editor.* The editor also runs in a
+    terminal, where it must keep its console, and Windows decides the
+    subsystem per executable. `Runyte Desktop.exe` is the
+    `runyte-app-launcher` binary that the macOS bundle already uses, built
+    for the GUI subsystem: it starts the editor beside it with `--window`,
+    without a console and with the user's home folder as the working folder,
+    passes its arguments on, and does not wait. A start from Explorer or a
+    shortcut therefore shows no console window, not even briefly. A failure
+    to start the editor is shown in a message box, because the launcher has
+    no console to print to. It accepts `runyte-desktop.exe` beside it as
+    well, so it works from a build directory.
+  - *No signature.* The maintainer decided to publish the zip unsigned and
+    without an installer. SmartScreen may ask before the first run; the
+    installation guide says so. An installer with shortcuts and a file
+    association is [#363](https://github.com/runyte/runyte/issues/363).
+  - *Release job.* `release.yml` builds and checks the archive on
+    `windows-latest` for a tag whose launcher source supports Windows, so
+    older tags can still be published again without it. The check unpacks
+    the zip and runs `check_package.py`, which drives the window acceptance
+    against the packaged editor and through the launcher.
 
 ## Open questions
 
 - Where an input method's candidate list opens and how its composition is
   shown ([#370](https://github.com/runyte/runyte/issues/370)).
-- Packaging: a Windows desktop archive, a launcher or subsystem choice that
-  avoids the brief console window, a shortcut, and code signing.
+- Packaging: an installer with a shortcut and a file association
+  ([#363](https://github.com/runyte/runyte/issues/363)), and code signing.
+- File arguments to a window launch in `mux` mode
+  ([#387](https://github.com/runyte/runyte/issues/387)).
+- A session stopped from outside while a window is attached
+  ([#385](https://github.com/runyte/runyte/issues/385)).
 
 ## Validation record
 
@@ -475,3 +507,37 @@ list's drawn window:
   `--own-host` (workflow run 51804970984). An earlier run without it
   (51777314568) passed the standalone scenario and failed the session
   scenario at the detached launch.
+
+### 2026-12-25 — the release archive
+
+A debug build of `runyte-desktop` with the `app-launcher` feature was laid
+out with `contrib/packaging/package.py windows` and checked. A copy zipped
+and unzipped with the commands the release job uses passed the layout,
+version and PDF checks as well.
+
+- `check_package.py --window` accepted the layout, `runyte.exe --version`
+  and the PDF helper, and ran the window acceptance against the packaged
+  `runyte.exe`: the standalone, session and launcher scenarios passed, once
+  from outside every job object with a detached host and once with
+  `--own-host` from a shell whose job forbids breakaway.
+- In the launcher scenario `Runyte Desktop.exe` was started with `--ide`
+  and a file name. It exited with status 0, a window owned by the packaged
+  `runyte.exe` appeared, no console window appeared in the following 1.5 s,
+  and text typed in the window was saved to the named file.
+
+The launcher check first failed: in `ide` mode the editor said the named
+file was outside its own folder. The folder was compared in its resolved,
+extended-length spelling against the file's typed path. The comparison now
+ignores that prefix and ASCII case on Windows; the same refusal would have
+met a file dropped on the launcher or passed by "Open with".
+
+With `--mux` and a file name the launcher's window showed "persistent
+attachment does not accept file targets or --init". The Windows client
+refuses targets before it connects and the Windows host does not serve the
+request that opens them after attachment, which the Unix host has
+([#387](https://github.com/runyte/runyte/issues/387)). The installation
+guide states the limit.
+
+Not exercised: the release job itself (it runs for a tag), a release build
+of the archive, a start by double-click in Explorer, a file dropped on the
+launcher by hand, and SmartScreen on a downloaded copy.
