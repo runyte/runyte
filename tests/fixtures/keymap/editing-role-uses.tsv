@@ -79,6 +79,7 @@ src/input_grammar.rs	unbound	2	role adapter: graphless legacy input-policy fallb
 src/key_hints.rs	literal_input	2	role adapter: public editing-role identity, lookup or destination selection
 src/key_hints.rs	observe_at_named	4	role adapter: public editing-role identity, lookup or destination selection
 src/key_spelling.rs	prefix_spelling	4	role adapter: public editing-role identity, lookup or destination selection
+src/keymap/admission.rs	keyless	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	mode_name	4	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	mode_slice	8	role adapter: registry construction, admission or mode-flow validation
 src/keymap/actions.rs	is_default	2	role adapter: registry construction, admission or mode-flow validation
