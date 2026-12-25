@@ -69,10 +69,10 @@ pub fn admits_command(scope: BindingScope, command: C) -> bool {
         command,
         C::DirectoryTreeSearch | C::DirectoryTreeSearchNext | C::DirectoryTreeSearchPrevious
     ) {
-        return scope == BindingScope::DirectoryTree;
+        return scope.is_tree();
     }
     if command == C::FitSelectionForNormalMode {
-        return scope != BindingScope::DirectoryTree;
+        return !scope.is_tree();
     }
     match scope {
         BindingScope::Media => {
@@ -80,6 +80,9 @@ pub fn admits_command(scope: BindingScope, command: C) -> bool {
                 && !MEDIA_REFUSED_VIEWS.contains(&command)
         }
         BindingScope::DirectoryTree => TREE.contains(&command) || TREE_PASSES.contains(&command),
+        BindingScope::ChangesTree => {
+            CHANGES_TREE.contains(&command) || TREE_PASSES.contains(&command)
+        }
         BindingScope::Terminal => !(addresses_text(command) && !TERMINAL.contains(&command)),
         _ => true,
     }
@@ -226,6 +229,39 @@ const TREE: &[C] = &[
     C::GotoWindowCenter,
     C::GotoWindowBottom,
     C::ToggleHiddenFiles,
+    C::DirectoryTreeSearch,
+    C::DirectoryTreeSearchNext,
+    C::DirectoryTreeSearchPrevious,
+    C::ShowHelp,
+];
+
+/// What the focused changes tree handles itself. It has no filesystem actions
+/// and one place to open a file, so it takes fewer than [`TREE`].
+const CHANGES_TREE: &[C] = &[
+    C::ExtendByCount,
+    C::GotoCountedLine,
+    C::ToggleDirectoryTree,
+    C::FocusDirectoryTree,
+    C::DirectoryTreeUp,
+    C::DirectoryTreeDown,
+    C::DirectoryTreeCollapse,
+    C::DirectoryTreeSelectParent,
+    C::DirectoryTreeExpand,
+    C::DirectoryTreeSelectFirstChild,
+    C::DirectoryTreeFirst,
+    C::DirectoryTreeLast,
+    C::DirectoryTreePageUp,
+    C::DirectoryTreePageDown,
+    C::DirectoryTreeOpen,
+    C::DirectoryTreeClose,
+    C::DirectoryTreeRefresh,
+    C::CloseWindow,
+    C::GotoWord,
+    C::HalfPageUp,
+    C::HalfPageDown,
+    C::GotoWindowTop,
+    C::GotoWindowCenter,
+    C::GotoWindowBottom,
     C::DirectoryTreeSearch,
     C::DirectoryTreeSearchNext,
     C::DirectoryTreeSearchPrevious,

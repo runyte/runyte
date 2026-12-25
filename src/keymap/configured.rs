@@ -2694,7 +2694,7 @@ mod tests {
         for (leader, reason) in [
             (
                 "g",
-                "g b runs goto-window-bottom in table directory-tree-normal, which hides the menu g b (Buffers) there",
+                "g b runs goto-window-bottom in table changes-tree-normal, which hides the menu g b (Buffers) there",
             ),
             (
                 "z",

@@ -104,7 +104,7 @@ impl App {
         if self.directory_tree.focused {
             return PromptOwner::Tree {
                 root: self.directory_tree.root.clone(),
-                selected: self.directory_tree.selected.clone(),
+                selected: self.sidebar_selection(),
             };
         }
         if let Some(id) = self.active_terminal() {

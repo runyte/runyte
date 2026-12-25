@@ -440,7 +440,11 @@ impl App {
         }
         self.directory_tree_geometry = tree_area.map(|area| (area, geometry.editor));
         let mut tree_rows = Vec::new();
-        if let Some(area) = tree_area {
+        if let Some(area) = tree_area
+            && self.reviewing()
+        {
+            tree_rows = self.prepare_changes_tree(area);
+        } else if let Some(area) = tree_area {
             let rows = self.directory_tree.rows();
             let height = self.tree_body_height(area);
             self.directory_tree.viewport_rows = height;
@@ -1099,7 +1103,11 @@ impl App {
             return scope;
         }
         if self.directory_tree.focused {
-            return BindingScope::DirectoryTree;
+            return if self.reviewing() {
+                BindingScope::ChangesTree
+            } else {
+                BindingScope::DirectoryTree
+            };
         }
         // A terminal pane's buffer is the document behind it, not what the
         // keys are acting on. Reading its scope would give a pane showing a
@@ -1196,6 +1204,7 @@ impl App {
                 | BindingScope::PdfPages
                 | BindingScope::Terminal
                 | BindingScope::DirectoryTree
+                | BindingScope::ChangesTree
         ) {
             return String::new();
         }
@@ -1216,7 +1225,7 @@ impl App {
     /// document and the palette's own mode cannot leak into the answer.
     pub(super) fn open_help(&mut self) {
         let topic = if self.directory_tree.focused {
-            HelpTopic::DirectoryTree
+            HelpTopic::for_context(self.key_binding_scope())
         } else if self.active_terminal().is_some() {
             HelpTopic::Terminal
         } else if self.active_buffer().is_notifications() {

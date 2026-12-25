@@ -44,11 +44,14 @@ impl Condition {
             | Self::RecordingMacro => true,
             Self::SelectionHasText | Self::MultipleSelections => !matches!(
                 scope,
-                BindingScope::Media | BindingScope::DirectoryTree | BindingScope::SessionManager
+                BindingScope::Media
+                    | BindingScope::DirectoryTree
+                    | BindingScope::ChangesTree
+                    | BindingScope::SessionManager
             ),
             Self::MediaAtFit | Self::MediaHasSelection => scope == BindingScope::Media,
             Self::ListFilterEmpty => false,
-            _ => scope == BindingScope::DirectoryTree,
+            _ => scope.is_tree(),
         }
     }
 
@@ -279,7 +282,10 @@ impl StepOptions {
 pub(crate) fn supports_exclusive(scope: BindingScope) -> bool {
     !matches!(
         scope,
-        BindingScope::Media | BindingScope::Terminal | BindingScope::DirectoryTree
+        BindingScope::Media
+            | BindingScope::Terminal
+            | BindingScope::DirectoryTree
+            | BindingScope::ChangesTree
     )
 }
 
@@ -627,17 +633,17 @@ pub const CONDITION_DESCRIPTORS: &[(&str, &str, &str)] = &[
     (
         "tree-entry-expanded",
         "The selected tree entry is expanded",
-        "directory-tree",
+        "directory-tree and changes-tree",
     ),
     (
         "tree-entry-is-directory",
         "The selected tree entry is a directory",
-        "directory-tree",
+        "directory-tree and changes-tree",
     ),
     (
         "tree-entry-is-root",
         "The selected tree entry is the tree root",
-        "directory-tree",
+        "directory-tree and changes-tree",
     ),
     (
         "media-at-fit",

@@ -14,7 +14,8 @@
 
 use super::{
     App, Axis, Buffer, ContentAlignment, GeneratedViewIdentity, Layout, MaximizedPane, Mode, Pane,
-    Rect, TerminalId, binding_modes::ActiveMode, floating::FloatingPanes,
+    Rect, TerminalId, binding_modes::ActiveMode, changes_tree::ReviewChanges,
+    floating::FloatingPanes,
 };
 
 /// The share of the height above the review's terminal, on the scale of
@@ -38,6 +39,7 @@ struct Arrangement {
     tree_focused: bool,
     tree_previous_mode: Mode,
     tree_previous_binding_mode: Option<String>,
+    tree_width: Option<(usize, u16)>,
 }
 
 impl Arrangement {
@@ -54,6 +56,7 @@ pub(super) struct AgentReview {
     parked: Option<Arrangement>,
     /// The pane below the diff that shows an agent's terminal.
     terminal_pane: Option<usize>,
+    pub(super) changes: ReviewChanges,
 }
 
 impl App {
@@ -170,6 +173,10 @@ impl App {
             &mut self.directory_tree_previous_binding_mode,
             &mut parked.tree_previous_binding_mode,
         );
+        swap(
+            &mut self.directory_tree.width_override,
+            &mut parked.tree_width,
+        );
         // The screen is the same for both.
         self.floating.editor = parked.floating.editor;
         self.review.visible = !self.review.visible;
@@ -186,6 +193,7 @@ impl App {
             return;
         }
         let terminal = self.active_terminal();
+        self.select_active_file_when_read();
         if self.review.parked.is_none() {
             self.review.parked = Some(self.new_review_arrangement());
         }
@@ -193,6 +201,7 @@ impl App {
         if let Some(terminal) = terminal {
             self.show_review_terminal(terminal);
         }
+        self.request_git_refresh();
         self.status("agent review");
     }
 
@@ -225,10 +234,11 @@ impl App {
             previously_focused_pane: None,
             mode: Mode::Normal,
             binding_mode: None,
-            tree_visible: false,
-            tree_focused: false,
+            tree_visible: true,
+            tree_focused: true,
             tree_previous_mode: Mode::Normal,
             tree_previous_binding_mode: None,
+            tree_width: None,
         }
     }
 
@@ -264,7 +274,15 @@ impl App {
         };
         self.end_pane_interactions(arriving);
         self.exchange_arrangements();
-        self.directory_tree.sync_monitor();
+        self.directory_tree.covered = self.reviewing();
+        if !self.reviewing() && self.directory_tree.visible {
+            let show_hidden = self
+                .directory_tree
+                .show_hidden(self.config.editor.show_hidden_files);
+            self.directory_tree.show(show_hidden);
+        } else {
+            self.directory_tree.sync_monitor();
+        }
         self.place_panes(self.floating.editor);
         if !self.directory_tree.focused {
             if let Some(terminal) = self.active_terminal() {

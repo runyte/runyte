@@ -142,7 +142,7 @@ pub(super) fn indices(
                 && binding.visible_in(mode, scope)
                 && admitted(binding)
                 && !shadowed.contains(&binding.sequence)
-                && !(scope == BindingScope::DirectoryTree
+                && !(scope.is_tree()
                     && shadowed
                         .iter()
                         .any(|sequence| binding.sequence.starts_with(sequence)))

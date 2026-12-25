@@ -10,9 +10,9 @@ use crate::{
     key_hints::{KeyHintRow, KeyHintState, key_hint_description, key_hint_keys, key_hint_layout},
     layout::Rect,
     snapshot::{
-        DirectoryTreeSnapshot, EditorSnapshot, OverlayAction, OverlayKind, OverlayLayout,
-        OverlayPreview, OverlaySnapshot, PaneSnapshot, SnapshotRow, StatusSnapshot, TextRole,
-        TextRunKind,
+        DirectoryTreeRowSnapshot, DirectoryTreeSnapshot, EditorSnapshot, OverlayAction,
+        OverlayKind, OverlayLayout, OverlayPreview, OverlaySnapshot, PaneSnapshot, RowSize,
+        SnapshotRow, StatusSnapshot, TextRole, TextRunKind,
     },
     terminal::{Cell as TerminalCell, TerminalView},
     workspace::HostFrame,
@@ -2537,6 +2537,52 @@ fn draw_fs_confirmation(frame: &mut Frame<'_>, app: &TuiApp<'_>, editor_area: Re
     }
 }
 
+/// One row of a sidebar tree. The unsaved marker follows the name, and the size
+/// of a change is at the right edge. The size gives way to the name.
+fn tree_row_line(
+    theme: &TuiTheme,
+    row: &DirectoryTreeRowSnapshot,
+    label: String,
+    style: Style,
+    width: usize,
+) -> Line<'static> {
+    let marked = |color| {
+        if row.selected { style } else { style.fg(color) }
+    };
+    let mut used = UnicodeWidthStr::width(label.as_str());
+    let mut spans = vec![Span::styled(label, style)];
+    if row.unsaved {
+        // The marker matters more than the end of a long name.
+        while used + 4 > width && used > 0 {
+            let Some(last) = spans[0].content.to_mut().pop() else {
+                break;
+            };
+            used -= UnicodeWidthChar::width(last).unwrap_or(0);
+        }
+        spans.push(Span::styled(" [+]", marked(theme.warning)));
+        used += 4;
+    }
+    let size = match &row.size {
+        RowSize::None => Vec::new(),
+        RowSize::Label(label) => vec![(label.clone(), theme.muted)],
+        RowSize::Lines { added, removed } => [
+            (*added > 0).then(|| (format!("+{added}"), theme.change_added)),
+            (*removed > 0).then(|| (format!("-{removed}"), theme.change_removed)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+    };
+    let size_width = size.iter().map(|(text, _)| text.width() + 1).sum::<usize>();
+    if size_width > 0 && used + size_width <= width {
+        spans.push(Span::styled(" ".repeat(width - used - size_width), style));
+        for (text, color) in size {
+            spans.push(Span::styled(format!(" {text}"), marked(color)));
+        }
+    }
+    Line::from(spans)
+}
+
 fn draw_directory_tree(frame: &mut Frame<'_>, theme: &TuiTheme, tree: &DirectoryTreeSnapshot) {
     let area = to_tui_rect(tree.area);
     if area.width < 2 || area.height < 2 {
@@ -2595,7 +2641,9 @@ fn draw_directory_tree(frame: &mut Frame<'_>, theme: &TuiTheme, tree: &Directory
         .rows
         .iter()
         .map(|row| {
+            let status = row.status.map(|status| format!("{status} "));
             let marker = match row.kind {
+                _ if status.is_some() => status.as_deref().unwrap_or_default(),
                 crate::fs_plan::EntryKind::Directory if row.loading => "… ",
                 crate::fs_plan::EntryKind::Directory if row.expanded => "▾ ",
                 crate::fs_plan::EntryKind::Directory => "▸ ",
@@ -2628,7 +2676,7 @@ fn draw_directory_tree(frame: &mut Frame<'_>, theme: &TuiTheme, tree: &Directory
             } else {
                 style
             };
-            Line::from(Span::styled(label, style))
+            tree_row_line(theme, row, label, style, usize::from(entries.width))
         })
         .collect::<Vec<_>>();
     frame.render_widget(
@@ -6291,8 +6339,11 @@ mod tests {
             legend: Vec::new(),
             rows: vec![crate::snapshot::DirectoryTreeRowSnapshot {
                 jump_label: [None, None],
-                path: "/project/file".into(),
+                path: Some("/project/file".into()),
                 label: "file".into(),
+                status: None,
+                size: Default::default(),
+                unsaved: false,
                 depth: 0,
                 kind: crate::fs_plan::EntryKind::File,
                 expanded: false,
@@ -6345,8 +6396,11 @@ mod tests {
                     Some(('a', LabelPart::Prefix)),
                     Some(('s', LabelPart::Suffix)),
                 ],
-                path: std::path::PathBuf::from("/project/目录"),
+                path: Some(std::path::PathBuf::from("/project/目录")),
                 label: "目录".into(),
+                status: None,
+                size: Default::default(),
+                unsaved: false,
                 depth: 1,
                 kind: crate::fs_plan::EntryKind::Directory,
                 expanded: false,

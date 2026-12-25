@@ -13,6 +13,7 @@ impl BindingScope {
             Self::PdfPages => "pdf-pages",
             Self::Directory => "directory",
             Self::DirectoryTree => "directory-tree",
+            Self::ChangesTree => "changes-tree",
             Self::Settings => "settings",
             Self::GitStatus => "git-status",
             Self::GitBranches => "git-branches",
@@ -94,7 +95,7 @@ pub(crate) fn admit(scope: BindingScope, mode: Mode, name: &str) -> Option<Bindi
                 // Inherited document defaults are not terminal/tree capabilities.
                 // Runtime refusal and configured admission must agree even when
                 // a refused document key remains inherited.
-                if matches!(scope, BindingScope::Terminal | BindingScope::DirectoryTree) {
+                if scope == BindingScope::Terminal || scope.is_tree() {
                     actions.retain(|_, target| super::admission::admits(scope, *target));
                 }
                 actions.retain(|_, target| match target {
@@ -230,7 +231,7 @@ pub(super) fn validate_keys(
 
     if matches!(mode, Mode::Normal | Mode::Select)
         && !scope.is_merge_review()
-        && scope != BindingScope::DirectoryTree
+        && !scope.is_tree()
         && first.modifiers.is_empty()
         && matches!(first.code, KeyCode::Char('1'..='9'))
     {
@@ -285,7 +286,7 @@ pub(super) fn validate_keys(
     }
     if (matches!(mode, Mode::Normal | Mode::Select)
                         && !scope.is_merge_review()
-                        && scope != BindingScope::DirectoryTree
+                        && !scope.is_tree()
                         && first.code == KeyCode::Tab
                         && first.modifiers.is_empty()
                         && base.ui().lookup_unconditional(super::ui::Owner::ContextLauncher, first).is_some())

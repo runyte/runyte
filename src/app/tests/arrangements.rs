@@ -78,7 +78,7 @@ fn a_review_leaves_the_persons_panes_as_they_were() {
     seed(&mut app, "one\ntwo\nthree\n");
     app.split_window(Axis::Horizontal).unwrap();
     app.new_float();
-    app.focus_placement(1);
+    app.focus_placement(0);
     set_cursor(&mut app, 1, 2);
     app.toggle_maximized(MaximizedView::Zen);
     let before = draw(&mut app);
@@ -141,9 +141,10 @@ fn the_agents_terminal_comes_along_and_keeps_its_own_pane() {
     ctrl_w(&mut app, 'r');
     assert!(app.reviewing());
     // It has its real size before the first frame, not a guessed one.
-    assert_eq!(size(&app, id), wide);
+    let beside_the_changes = size(&app, id);
+    assert!(beside_the_changes > narrow && beside_the_changes < wide);
     let shown = draw(&mut app);
-    assert_eq!(size(&app, id), wide);
+    assert_eq!(size(&app, id), beside_the_changes);
     assert_eq!(shown.len(), 2);
     let below = app.find_pane(|pane| pane.terminal == Some(id)).unwrap();
     assert!(shown.contains(&below));
@@ -222,8 +223,9 @@ fn an_edit_and_a_closed_buffer_reach_the_parked_panes() {
     set_cursor(&mut app, 1, 0);
     let buffer = app.active().buffer;
     app.toggle_agent_review();
+    app.leave_directory_tree();
     app.switch_buffer(buffer);
-    set_cursor(&mut app, 0, 0);
+    app.active_mut().replace_selection(Selection::point(0));
     press(&mut app, 'i');
     press(&mut app, 'X');
     key(&mut app, KeyCode::Enter, Modifiers::NONE);
@@ -261,6 +263,7 @@ fn closing_panes_in_a_review_never_touches_the_persons_panes() {
     assert_eq!(app.arranged_pane_ids().len(), 1);
 
     // `:q` in it goes back rather than leaving Runyte.
+    app.leave_directory_tree();
     app.execute_command("q").unwrap();
     assert!(!app.should_quit);
     assert!(!app.reviewing());
@@ -339,4 +342,11 @@ fn both_keys_open_the_review_and_a_drag_does_not_survive_it() {
     assert!(app.placement_preview.is_some());
     app.toggle_agent_review();
     assert!(app.placement_preview.is_none());
+}
+
+#[test]
+fn temporary_print_guide_reference() {
+    if let Some(path) = std::env::var_os("RUNYTE_TMP_GUIDE") {
+        fs::write(path, crate::command::discovery::guide_reference()).unwrap();
+    }
 }

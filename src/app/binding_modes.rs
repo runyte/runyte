@@ -84,11 +84,11 @@ impl App {
             maximized: self.maximized,
             diffs: self.diffs.iter().map(|diff| diff.id()).collect(),
             pending_diff: self.pending_diff,
-            tree_selection: self.directory_tree.selected.clone(),
+            tree_selection: self.sidebar_selection(),
             tree_state: (
                 self.directory_tree.visible,
                 self.directory_tree.focused,
-                self.directory_tree.selected_expanded(),
+                self.sidebar_entry_expanded(),
                 self.directory_tree.legend_visible,
             ),
             input_overlay: self.has_input_overlay(),

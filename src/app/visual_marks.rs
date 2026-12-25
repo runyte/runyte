@@ -13,7 +13,9 @@ impl App {
             && !self.directory_tree.focused
             && !matches!(
                 self.key_binding_scope(),
-                crate::keymap::BindingScope::Media | crate::keymap::BindingScope::DirectoryTree
+                crate::keymap::BindingScope::Media
+                    | crate::keymap::BindingScope::DirectoryTree
+                    | crate::keymap::BindingScope::ChangesTree
             )
     }
 

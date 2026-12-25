@@ -182,6 +182,7 @@ fn production_source() -> String {
 mod arrangements;
 mod async_syntax;
 mod buffer_type_default;
+mod changes_tree;
 mod command_discovery;
 mod commands;
 mod compact_panes;

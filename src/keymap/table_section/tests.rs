@@ -628,18 +628,12 @@ fn a_moved_leader_lists_each_conflict_once() {
     );
     assert_eq!(compiled.errors.len(), 1, "{:?}", compiled.errors);
     let error = &compiled.errors[0];
-    // The directory tree's `Ctrl-n r` is one conflict, named by its table.
-    assert_eq!(
-        error
-            .matches("Ctrl-n is executable and prefixes Ctrl-n r in ")
-            .count(),
-        1,
-        "{error}"
-    );
-    assert!(
-        error.contains("Ctrl-n is executable and prefixes Ctrl-n r in table directory-tree-normal"),
-        "{error}"
-    );
+    // `Ctrl-n r` is one conflict in each sidebar tree, named by its table.
+    let conflict = "Ctrl-n is executable and prefixes Ctrl-n r in table ";
+    assert_eq!(error.matches(conflict).count(), 2, "{error}");
+    for table in ["changes-tree-normal", "directory-tree-normal"] {
+        assert!(error.contains(&format!("{conflict}{table}")), "{error}");
+    }
     // No mode or buffer type is spelled as the code names it.
     assert!(
         !error.contains("DirectoryTree") && !error.contains(" NOR "),

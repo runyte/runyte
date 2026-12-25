@@ -740,11 +740,11 @@ impl App {
             stashes: self.panes.iter().any(|(pane, value)| {
                 visible_panes.contains(pane) && self.buffers[value.buffer].is_git_stash()
             }),
-            changes: false,
+            changes: self.reviewing(),
         }
     }
 
-    fn request_git_refresh(&mut self) -> bool {
+    pub(super) fn request_git_refresh(&mut self) -> bool {
         let Some(repository) = self.git.repository().cloned() else {
             return false;
         };
@@ -949,21 +949,22 @@ impl App {
                     .is_some_and(|pane| pane.terminal.is_none())
             })
             .collect::<Vec<_>>();
-        visible_panes.iter().any(|pane| {
-            let Some(pane) = self.panes.get(pane) else {
-                return false;
-            };
-            let buffer = &self.buffers[pane.buffer];
-            is_refreshed_projection(buffer)
-                || (buffer.kind == BufferKind::File
-                    && buffer.path.as_deref().is_some_and(|path| {
-                        self.workspace_contains_path(path)
-                            && self
-                                .git
-                                .repository()
-                                .is_some_and(|repository| repository.contains(path))
-                    }))
-        })
+        self.reviewing()
+            || visible_panes.iter().any(|pane| {
+                let Some(pane) = self.panes.get(pane) else {
+                    return false;
+                };
+                let buffer = &self.buffers[pane.buffer];
+                is_refreshed_projection(buffer)
+                    || (buffer.kind == BufferKind::File
+                        && buffer.path.as_deref().is_some_and(|path| {
+                            self.workspace_contains_path(path)
+                                && self
+                                    .git
+                                    .repository()
+                                    .is_some_and(|repository| repository.contains(path))
+                        }))
+            })
     }
 
     /// Whether replacing a Git projection right now would destroy work the
@@ -1786,6 +1787,9 @@ impl App {
         }
         self.refresh_git_status_buffer();
         self.check_network_roots();
+        if let Some(changes) = snapshot.changes {
+            self.apply_change_set(changes);
+        }
         if let Some(branches) = snapshot.branches {
             self.refresh_git_branches_from(branches, "");
         }

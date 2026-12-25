@@ -265,7 +265,8 @@ impl ChangesTree {
         self.rebuild();
     }
 
-    fn select_path(&mut self, path: &Path) {
+    /// Selects the row of a path, if it has one.
+    pub fn select_path(&mut self, path: &Path) {
         if let Some(row) = self
             .rows
             .iter()

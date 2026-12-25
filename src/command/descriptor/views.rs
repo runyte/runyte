@@ -46,10 +46,10 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
             views!(Terminal: "Move to the captured output boundary", Media: "Select a PDF page by address or move to its first or last page")
         }
         C::ExtendByCount => {
-            views!(Terminal: "Extend the selection of captured output", DirectoryTree: "Do nothing")
+            views!(Terminal: "Extend the selection of captured output", DirectoryTree: "Do nothing", ChangesTree: "Do nothing")
         }
         C::GotoCountedLine => {
-            views!(Terminal: "Go to the start of the captured line the count names", DirectoryTree: "Do nothing")
+            views!(Terminal: "Go to the start of the captured line the count names", DirectoryTree: "Do nothing", ChangesTree: "Do nothing")
         }
         C::MoveLineStart
         | C::MoveLineEnd
@@ -78,16 +78,16 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
             views!(Terminal: "Move the review cursor by a page of captured output", Media: "Move to the previous or next PDF page")
         }
         C::HalfPageUp | C::HalfPageDown => {
-            views!(Terminal: "Move the review cursor by half a page of captured output", Media: "Move to the previous or next PDF page", DirectoryTree: "Move the selected tree row by half a page")
+            views!(Terminal: "Move the review cursor by half a page of captured output", Media: "Move to the previous or next PDF page", DirectoryTree: "Move the selected tree row by half a page", ChangesTree: "Move the selected tree row by half a page")
         }
         C::GotoWindowTop | C::GotoWindowCenter | C::GotoWindowBottom => {
-            views!(Terminal: "Move the review cursor within the visible captured output", DirectoryTree: "Select the tree row at the top, middle or bottom of the view")
+            views!(Terminal: "Move the review cursor within the visible captured output", DirectoryTree: "Select the tree row at the top, middle or bottom of the view", ChangesTree: "Select the tree row at the top, middle or bottom of the view")
         }
         C::GotoFile => {
             views!(Terminal: "Open a path or URL inferred from the review selection and terminal directory")
         }
         C::GotoWord => {
-            views!(Terminal: "Label visible captured output words and jump to one", DirectoryTree: "Label visible tree entries and select one")
+            views!(Terminal: "Label visible captured output words and jump to one", DirectoryTree: "Label visible tree entries and select one", ChangesTree: "Label visible tree entries and select one")
         }
         C::FindNextChar | C::FindPreviousChar | C::FindTillNextChar | C::FindTillPreviousChar => {
             views!(Terminal: "Find the supplied character within captured output")
@@ -104,9 +104,11 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         C::TerminalSearchRegex => {
             views!(Terminal: "Prompt for a regular-expression search of captured output")
         }
-        C::DirectoryTreeSearch => views!(DirectoryTree: "Prompt to search visible tree entries"),
+        C::DirectoryTreeSearch => {
+            views!(DirectoryTree: "Prompt to search visible tree entries", ChangesTree: "Prompt to search visible tree entries")
+        }
         C::DirectoryTreeSearchNext | C::DirectoryTreeSearchPrevious => {
-            views!(DirectoryTree: "Select the next or previous matching tree entry")
+            views!(DirectoryTree: "Select the next or previous matching tree entry", ChangesTree: "Select the next or previous matching tree entry")
         }
         C::TerminalSearchNext | C::TerminalSearchPrevious => {
             views!(Terminal: "Select the next or previous terminal review search match")
@@ -154,9 +156,13 @@ pub(super) const fn editor_views(command: C) -> &'static [ViewBehavior] {
         C::Save | C::ForceSave => {
             views!(Directory: "Review and apply edits to the directory listing as filesystem operations", CommitMessage: "Review staged changes and submit the commit message")
         }
-        C::CloseWindow => views!(DirectoryTree: "Close the directory tree and restore pane focus"),
+        C::CloseWindow => {
+            views!(DirectoryTree: "Close the directory tree and restore pane focus", ChangesTree: "Close the changes tree and restore pane focus")
+        }
         C::ToggleHiddenFiles => views!(DirectoryTree: "Show or hide hidden tree entries"),
-        C::ShowHelp => views!(DirectoryTree: "Open directory-tree help"),
+        C::ShowHelp => {
+            views!(DirectoryTree: "Open directory-tree help", ChangesTree: "Open changes-tree help")
+        }
         // Other actions use their canonical description in every admitted view.
         // Admission remains exhaustive in keymap::admission; this list only
         // documents differing implementations and deliberately grants nothing.

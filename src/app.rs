@@ -291,6 +291,7 @@ pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 mod action_menus;
 mod arrangements;
+mod changes_tree;
 pub(crate) mod context_access;
 mod floating;
 mod git_comparison;

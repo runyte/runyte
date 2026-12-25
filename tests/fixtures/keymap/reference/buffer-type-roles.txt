@@ -1,4 +1,5 @@
 [runyte, fast_pane_keys false, macos windows linux other]
+changes-tree: normal=changes-tree-normal select=changes-tree-select insert=text-insert replace=text-replace
 commit-message: normal=commit-message-normal select=commit-message-select insert=text-insert replace=text-replace
 diff: normal=diff-normal select=diff-select insert=text-insert replace=text-replace
 directory: normal=directory-normal select=directory-select insert=text-insert replace=text-replace
@@ -27,6 +28,7 @@ terminal: normal=terminal-normal select=terminal-select insert=terminal-insert r
 text: normal=text-normal select=text-select insert=text-insert replace=text-replace
 workspace-search: normal=workspace-search-normal select=workspace-search-select insert=text-insert replace=text-replace
 [runyte, fast_pane_keys true, macos windows linux other]
+changes-tree: normal=changes-tree-normal select=changes-tree-select insert=text-insert replace=text-replace
 commit-message: normal=commit-message-normal select=commit-message-select insert=text-insert replace=text-replace
 diff: normal=diff-normal select=diff-select insert=text-insert replace=text-replace
 directory: normal=directory-normal select=directory-select insert=text-insert replace=text-replace
@@ -55,6 +57,7 @@ terminal: normal=terminal-normal select=terminal-select insert=terminal-insert r
 text: normal=text-normal select=text-select insert=text-insert replace=text-replace
 workspace-search: normal=workspace-search-normal select=workspace-search-select insert=text-insert replace=text-replace
 [vim, fast_pane_keys false, macos windows linux other]
+changes-tree: normal=changes-tree-normal select=changes-tree-select insert=text-insert replace=text-replace
 commit-message: normal=commit-message-normal select=commit-message-select insert=text-insert replace=text-replace
 diff: normal=diff-normal select=diff-select insert=text-insert replace=text-replace
 directory: normal=directory-normal select=directory-select insert=text-insert replace=text-replace
@@ -83,6 +86,7 @@ terminal: normal=terminal-normal select=terminal-select insert=terminal-insert r
 text: normal=text-normal select=text-select insert=text-insert replace=text-replace
 workspace-search: normal=workspace-search-normal select=workspace-search-select insert=text-insert replace=text-replace
 [vim, fast_pane_keys true, macos windows linux other]
+changes-tree: normal=changes-tree-normal select=changes-tree-select insert=text-insert replace=text-replace
 commit-message: normal=commit-message-normal select=commit-message-select insert=text-insert replace=text-replace
 diff: normal=diff-normal select=diff-select insert=text-insert replace=text-replace
 directory: normal=directory-normal select=directory-select insert=text-insert replace=text-replace
