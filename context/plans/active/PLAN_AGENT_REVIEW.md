@@ -143,7 +143,7 @@ Code that looks for "the pane of this terminal" can now find two.
 today. They change to a helper, `pane_of_terminal`, that looks in the visible
 arrangement first. A file that a program opens with `$EDITOR` or `runyte
 --wait` during a review therefore covers the terminal in the review
-arrangement, and finishing arrangement, and finishing it returns to the terminal there. If the terminal is
+arrangement, and finishing it returns to the terminal there. If the terminal is
 only in the parked arrangement, the file covers its pane there, and a notice says
 which terminal waits for a file. The visible panes don't change.
 
