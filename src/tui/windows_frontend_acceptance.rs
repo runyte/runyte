@@ -82,6 +82,9 @@ const PARENT_ATTACH_CLIENT: &str = "cli::windows_frontend_acceptance::parent_att
 const PARENT_ATTACH_HOST: &str = "cli::windows_frontend_acceptance::parent_attach_host_fixture";
 const TIMEOUT: Duration = Duration::from_secs(20);
 
+#[path = "windows_frontend_acceptance/window.rs"]
+mod window;
+
 fn root() -> PathBuf {
     PathBuf::from(std::env::var_os(ROOT_ENV).expect("fixture root was passed to this process"))
 }
@@ -1367,6 +1370,7 @@ fn switch_return_frontend_fixture() {
             true,
             &scope,
             &configured_state,
+            None,
             None,
         ))
         .unwrap();

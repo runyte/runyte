@@ -22,7 +22,7 @@ provides the terminal frontend, so you can use one desktop installation for both
 
 | | Terminal edition | Desktop edition |
 | --- | --- | --- |
-| Platforms | Linux, macOS, Windows 11 | Linux, macOS |
+| Platforms | Linux, macOS, Windows 11 | Linux, macOS; Windows 11 from source |
 | Prebuilt archives | Linux/macOS x86-64 and ARM64; Windows x86-64 | Linux x86-64 and ARM64; macOS universal (Apple silicon and Intel) |
 | Linux archive requirement | glibc 2.35 or newer | glibc 2.39 or newer; Vulkan driver and desktop libraries |
 | Source-build toolchain | Rust 1.89 or newer and a C compiler | Current stable Rust, at least 1.92; platform dependencies below |
@@ -170,7 +170,9 @@ and validation limits.
 
 ## Desktop edition
 
-The desktop edition supports Linux and macOS. There is no Windows desktop edition.
+Prebuilt desktop packages are published for Linux and macOS. On Windows 11
+the desktop edition is not published yet: build it from source, as
+[Windows desktop build](#windows-desktop-build) describes.
 
 ### Install script (desktop edition)
 
@@ -369,6 +371,35 @@ run `xcodebuild -downloadComponent MetalToolchain`, then retry. See the
 [upstream macOS build guidance](https://zed.dev/docs/development/macos) for Xcode
 setup details. Terminal-only builds need the command-line C toolchain, not the
 Metal toolchain.
+
+### Windows desktop build
+
+The desktop edition builds for x86-64 Windows 11 with the MSVC toolchain. No
+Windows desktop archive is published yet, and the window has had less hands-on
+use there than on Linux. Install:
+
+- the stable Rust MSVC toolchain, Visual Studio Build Tools with C++ support,
+  and the Windows SDK, as for the [terminal edition](#windows);
+- Python 3, which one dependency's build script runs. The `python.exe` alias
+  that opens the Microsoft Store does not count.
+
+A release build compiles the window's shaders with `fxc.exe` from the Windows
+SDK, and finds the newest installed SDK by itself. If the build reports
+`Failed to find fxc.exe`, set `GPUI_FXC_PATH` to that file.
+
+```powershell
+cargo build --release --locked -p runyte-desktop
+.\target\release\runyte-desktop.exe --window --ide
+```
+
+To install the build, copy `target\release\runyte-desktop.exe` to a folder on
+your user `PATH` under the name `runyte.exe`. It also runs in a terminal, so
+it can replace a terminal-edition `runyte.exe`. Started from the desktop, for
+example through a shortcut whose target ends in `--window`, it briefly shows a
+console window and then closes it.
+
+[The window on Windows](docs/user-guide/install-and-run.md#windows-support)
+lists what works differently there.
 
 ### Install a source build
 

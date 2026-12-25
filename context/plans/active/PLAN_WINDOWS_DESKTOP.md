@@ -1,0 +1,341 @@
+# Desktop edition window on Windows
+
+Status: active. Tracking issue:
+[#283](https://github.com/runyte/runyte/issues/283). Steps 1 to 8 below are
+implemented on the branch `feat/windows-desktop`, proposed for `main`.
+Packaging, a published Windows desktop archive, media in a session window,
+dead keys and input methods remain open.
+
+The [editions plan](../completed/PLAN_EDITIONS_AND_EXTENSIONS.md) left a
+Windows desktop edition out of scope and said it needs its own plan. This is
+that plan. It started as an experiment: get `runyte-desktop --window` to open
+a working GPUI window on Windows, then close the gaps listed below. Current
+behavior is recorded in the
+[desktop edition reference](../../reference/desktop-edition.md#windows--2026-12-24).
+
+## Starting point (2026-12-24)
+
+- `Edition::window_refusal` in `src/cli/edition.rs` refuses `--window` for the
+  desktop edition on Windows; `src/cli.rs` calls it at two sites.
+- The vendored GPUI 0.2.2 (`vendor/gpui`) retains its Windows backend
+  (Direct3D 11, DirectWrite). The local patches touch Linux frame scheduling
+  and shared scene code only; `PlatformWindow::frame_waker` defaults to `None`
+  on Windows, so GPUI's own frame source applies there.
+- `crates/runyte-native` compiles out its `arboard` clipboard on Windows and
+  returns no system clipboard from `Window::system_clipboard`.
+- `crates/runyte-native/src/helper.rs` owns helper cleanup through Unix
+  process groups only. `pdf.rs::restrict_helper` and the preview helper's
+  memory cap use `setrlimit`, so on Windows the helpers run without resource
+  limits.
+- `icon.rs` installs a window icon on Linux (X11) and macOS only.
+- `libc` is an unconditional dependency of `runyte-native`; its uses are
+  already inside `cfg(unix)`.
+- No CI job builds `runyte-desktop` on Windows. The first local build showed
+  that the three desktop crates compile for `x86_64-pc-windows-msvc` without
+  source changes.
+- The standalone loop in `src/cli.rs` read its input from the console reader
+  on Windows whether or not a window was attached, and a bare launch or
+  `--mux` took the console-only persistent path before reaching the window.
+
+## Sequence
+
+1. Build `runyte-desktop` for `x86_64-pc-windows-msvc` and fix compile errors
+   in the desktop crates.
+2. Lift the Windows refusal and open a window: first paint, typing, resize,
+   close.
+3. Integrated terminals (ConPTY) inside the window.
+4. Clipboard: text first, then images.
+5. Helper ownership and limits for PDF and document preview.
+6. Window and executable icon.
+7. Persistent-session (mux) attachment from a window.
+8. Tests, CI job, user-guide and reference updates.
+
+All eight steps are done; see the decisions and the validation record.
+Packaging, installers and code signing are out of scope of this plan's first
+delivery: on Windows the desktop edition is built from source.
+
+## Decisions
+
+Each entry records what was decided and why. Later entries may revise earlier
+ones; revise in place and keep the date.
+
+- **2026-12-24 — Experiment before parity.** Work proceeds on `exp` toward a
+  working window first. The refusal is lifted on `exp` as soon as a window
+  opens, even while the gaps below remain, because nothing on `exp` ships.
+  Merging beyond `exp` requires steps 3–8.
+  *Revised the same day:* with steps 3–8 done and the window accepted in
+  hands-on use by the maintainer, the work is proposed for `main` as one pull
+  request from `feat/windows-desktop`. `exp` was identical to `main` when the
+  work started, so nothing else rides along.
+- **2026-12-24 — Keep GPUI 0.2.2 and its Windows backend.** No GPUI upgrade or
+  alternative backend is considered unless the vendored backend fails in a way
+  a local patch cannot reasonably fix. Any Windows patch to `vendor/gpui` is
+  recorded in `vendor/gpui/RUNYTE-PATCH.md`.
+- **2026-12-24 — No new dependencies without approval.** The port reuses what
+  the workspace already has (`windows` APIs reachable through existing
+  dependencies, `src/windows_process.rs`, `src/clipboard/windows.rs`). A
+  needed new dependency is raised with the maintainer first, as `AGENTS.md`
+  requires.
+- **2026-12-24 — Clipboard through the existing Windows clipboard code.** The
+  window should supply the terminal edition's native Windows clipboard
+  (`src/clipboard/windows.rs`) rather than enabling `arboard` on Windows, to
+  keep one Windows clipboard implementation. To be confirmed against the code
+  when step 4 starts.
+- **2026-12-24 — Helpers must be owned and limited before untrusted input is
+  accepted as supported.** PDF and preview helpers on Windows need a job
+  object for tree cleanup and memory/CPU limits equivalent to the Unix
+  `setrlimit` values. Until then, media and preview on Windows are
+  experimental and must not be documented as supported.
+- **2026-12-24 — One input source type on every platform.** `cli::window::Events`
+  is no longer Unix-only. Its terminal variant wraps the Crossterm reader on
+  Unix and `tui::windows_input::EventStream` on Windows, and the standalone
+  loop uses the same frame-identity, admission and deferral calls everywhere.
+  For a terminal those calls return the values the Windows loop hard-coded
+  before, so the terminal edition's behavior on Windows is unchanged.
+- **2026-12-24 — The window is standalone-only on Windows for now.**
+  *Superseded the same day by the next entry.* A bare `--window` stayed
+  standalone even under `mode: mux`, and `--window --mux` was refused.
+- **2026-12-24 — A window attaches to Windows sessions through the existing
+  Windows client.** `tui/windows_frontend.rs` was a console-only client. It now
+  takes the same `cli::window::Surface` and `Events` the standalone loop uses,
+  and an optional `WindowFrontend`. With a window it draws host frames into the
+  window surface, sends a presentation acknowledgement (`FrameDrawn`) for each
+  painted frame, reports the frame an input was made against, asks the host
+  for an input barrier when the window requests one and adopts the frame the
+  host answers with, and turns the window's close request into `Detach`. With a
+  console its behavior is unchanged: the values it used to hard-code are what
+  the terminal variants of those calls return. No second client was written,
+  and the host protocol is unchanged. `--window --mux` and a bare `--window`
+  under `mode: mux` now start or attach to a session.
+- **2026-12-24 — A window does not take the parent-client route.** A terminal
+  launch inside a session asks the client that owns the terminal to switch
+  sessions. A window is a frontend of its own, so `--window` skips that route
+  on Windows and attaches by itself. The host still allows one interactive
+  client per session and refuses the window while another is attached.
+- **2026-12-24 — No native media in a session window yet.** The Windows host
+  ignores a client's `native_media` capability and has no media requests,
+  views or actions, and the Windows client announces `native_media: false`. In
+  a window attached to a session an image or PDF therefore opens as it does
+  in a terminal ("Open with"), and `:preview` has no native pane. Standalone
+  `ide` and `editor` windows show media. Closing the gap is host work
+  (`cli/windows_host`), left for a follow-up.
+- **2026-12-24 — Alt-F4 belongs to the platform on Windows.** The window does
+  not forward Alt-F4 to the editor, so the system turns it into a close
+  request, which reaches the editor as the same guarded quit the title bar's
+  button makes. Before this the editor received it as an unbound key and the
+  window stayed open. The key cannot be bound in the window on Windows.
+- **2026-12-24 — Helpers are owned by a job object, and the PDF helper limits
+  itself.** `src/helper_job.rs` (public, Windows only) provides the job:
+  kill-on-close, no breakaway, optional per-process committed-memory and
+  user-time limits. `helper::Process` creates the job before starting a helper,
+  assigns the child, and terminates the job on drop. Because assignment follows
+  process start, and the PDF helper begins work from its arguments, that helper
+  also applies the same limits to itself in `restrict_helper` through a nested
+  job, as it calls `setrlimit` on Unix. Limits: PDF 1 GiB and 15 s; preview
+  2 GiB and no time limit, because one preview helper serves many requests.
+  The memory limit is on committed memory, not address space, so it is not
+  identical to `RLIMIT_AS`. The code lives in the main crate because
+  `windows-sys` is already its dependency; `runyte-native` gains none.
+- **2026-12-24 — Helpers start with `CREATE_NO_WINDOW`.** A helper started
+  from a window must not open a console of its own.
+- **2026-12-24 — Clipboard needed no change.** With no window clipboard
+  supplied, `clipboard::live_clipboard` falls back to the terminal edition's
+  Windows clipboard. Ctrl-Shift-v into a terminal and Ctrl-Shift-c from a
+  buffer were exercised against the real clipboard. Image copy from a media
+  pane is unverified.
+- **2026-12-24 — PDFs are binary to Git.** `.gitattributes` gains
+  `*.pdf binary`. With `core.autocrlf=true`, Git converted the line endings of
+  `crates/runyte-native/src/tests/fixtures/two_pages.pdf` on checkout (937
+  bytes in the repository, 982 on disk), which invalidated its
+  cross-reference offsets. Hayro then rejected it, failing
+  `pdf::tests::hayro_renders_the_authored_fixture_and_extracts_real_words` and
+  `pdf_helper_returns_a_real_page_before_editor_startup`, and the same file
+  showed the Poppler-fallback error in the window.
+- **2026-12-24 — User documentation is unchanged for now.** *Superseded the
+  same day:* the window was accepted in hands-on use, so `README.md`,
+  `INSTALLATION.md` and the user guide now describe the Windows window as
+  available from a source build, with its limits. The README platform table
+  marks x86-64 Windows 11 as in hands-on use, at the maintainer's request.
+- **2026-12-24 — The executable icon is a resource written by the build
+  script, with no new dependency.** GPUI's Windows backend loads icon resource
+  1 from the executable. `crates/runyte-desktop/build.rs` writes a compiled
+  resource file (`.res`) holding the 16 to 256 pixel PNGs from
+  `contrib/packaging/icons` as `RT_ICON` entries and one `RT_GROUP_ICON` with
+  id 1, and passes it to the MSVC linker, which accepts `.res` input directly.
+  PNG-compressed icon images are valid since Windows Vista. No resource
+  compiler and no build dependency is involved. The manifest (DPI awareness
+  and the rest) already comes from GPUI's own build script. GNU-toolchain
+  targets get no icon; they are not a supported build.
+- **2026-12-24 — The executable stays a console program and releases a
+  console of its own.** `runyte-desktop.exe` also runs in a terminal and as
+  its own helper, so it keeps the console subsystem. When it opens a window
+  and its console has no other process attached (a launch from the desktop),
+  it calls `FreeConsole` before the window opens. A launch from a shell keeps
+  the shell's console. The console window is visible for a moment on a
+  desktop launch; removing that needs a separate launcher or a GUI-subsystem
+  executable and belongs with packaging.
+- **2026-12-24 — AltGr characters are typed text.** Windows reports AltGr as
+  Ctrl+Alt, and GPUI 0.2.2 never recognizes it as AltGr (its layout check
+  compares an identifier that still holds its terminating NUL), so it delivers
+  a Ctrl+Alt keystroke together with the character the layout assigns. The
+  adapter used the key and dropped the character, which lost every Polish
+  diacritic. `translate_key` now treats a Ctrl+Alt keystroke that carries a
+  layout character as that character, on Windows only. A Ctrl+Alt chord with
+  no character stays a chord. A binding on Ctrl+Alt plus a key that the active
+  layout assigns to AltGr cannot fire there, as in other Windows programs.
+- **2026-12-24 — The shader compiler is found in any installed SDK.** A
+  release build compiles the Direct3D shaders with `fxc.exe`. GPUI looked on
+  `PATH` and in SDK 10.0.26100 only. `vendor/gpui/build.rs` now takes the
+  newest SDK under `Windows Kits\10\bin` that has the compiler; the patch
+  record lists the change.
+- **2026-12-24 — CI builds and tests the desktop crates on Windows without a
+  dependency cache.** `native-window.yml` gains a `windows-latest` job:
+  clippy, tests, a debug build and `tests/native_pdf.py`. It restores and
+  saves no cache because the repository's Actions cache is at its budget. It
+  is not a required check. No window is opened on CI: there is no Windows
+  window acceptance harness (`tests/native_window.py` is X11-only).
+- **2026-12-24 — One pull request per issue, each from `main`.** The Windows
+  window (#283), the PATH and EDITOR documentation (#348) and the CI latency
+  work (#324) are independent, so they are separate branches from `main`, not
+  a stack.
+- **2026-12-24 — Local builds run cargo directly on Windows.** `contrib/agent`
+  depends on Perl `flock` and POSIX process groups and does not run on
+  Windows. On a Windows development machine a single session runs `cargo`
+  directly, one build at a time. This is a local exception, not a change to
+  the rule for Linux and macOS.
+
+## Open questions
+
+- Does GPUI's Windows frame source idle without periodic wakeups, or does it
+  need an on-demand patch like the Linux one? A five-second idle sample used
+  about 0.08 s of processor time in a debug build; wakeups were not counted.
+- Dead keys. The adapter handles every key press itself, so Windows never
+  translates a dead key and the next letter into one character: the accent is
+  typed at once. GPUI expects unhandled keys to reach `TranslateMessage`. A fix
+  has to let the platform's text input own dead keys, and decide how the
+  composed character reaches Normal mode, where it must act as a key and not
+  as pasted text.
+- Input methods (IME). None is installed on the development machine, so
+  composition was not exercised. The same key-ownership question applies.
+- Native media in a session window: the Windows host needs the media
+  capability, requests and view reports that the Unix host has.
+- Packaging: a Windows desktop archive, a launcher or subsystem choice that
+  avoids the brief console window, a shortcut, and code signing.
+- A window acceptance harness for Windows, so CI can open a window.
+- Per-monitor DPI changes while running. The window was used at 125% scaling
+  on one monitor only.
+
+## Validation record
+
+### 2026-12-24 — first window on Windows
+
+Windows 11 Home 26200, GTX 1050 and Intel UHD 630, MSVC 14.41, Windows SDK
+10.0.22621, Rust 1.97.1, debug build. Driven with synthetic key input and
+screen captures of the real window; state, account and local-data roots were
+redirected with the `RUNYTE_TEST_*` fixture variables and an explicit
+temporary `--config`.
+
+- `--window --editor FILE`: first paint with bundled fonts and syntax
+  highlighting; insert, `:w` (file contents verified on disk), `:q!`.
+- `--window --ide FILE`: workspace status and Git branch shown; `:terminal`
+  starts `cmd.exe` through ConPTY; typed commands run and their output is
+  drawn; a second terminal opens.
+- Clipboard: Ctrl-Shift-v pastes system clipboard text into a terminal;
+  Ctrl-Shift-c copies the selection to the system clipboard.
+- A PNG opens in an `[image]` pane and is drawn. A PDF with a standard font
+  opens in a `[pdf]` pane and is rasterized by the helper. `:preview` of a
+  Markdown buffer is drawn by the `--helper preview --serve` child, and that
+  child exits when the window closes.
+- Maximize and restore re-lay out the grid; a click places the caret on the
+  clicked cell; the wheel scrolls; Ctrl-= enlarges the font.
+- The first-run language-server permission prompt appears and takes input.
+- `python tests/native_pdf.py --binary …\runyte-desktop.exe` passes with
+  Poppler absent, before and after the helper job changes.
+- A startup refusal (project state inside per-user storage) shows the error
+  view; Alt-F4 closes it.
+- Alt-F4 on an editor window closes it after the change above; `:qa!` with
+  running terminals is refused, as designed.
+
+Automated: `cargo fmt --check` passes. Clippy with warnings denied passes for
+`--all-targets` and for the three desktop crates with `--all-targets`.
+`cargo test -p runyte-native` passes 156 tests with 4 ignored,
+`-p runyte-desktop` passes 7 and `-p runyte-preview` passes 18. In the main
+crate, `cargo test -p runyte --lib` ran 5,531 tests with 67 ignored: 5,524
+passed and 7 failed, and all 7 pass when rerun as described next.
+
+- Four shell-filter tests (`pipe::windows::tests::failures_bounds_and_whole_job_budget`
+  and three in `workspace::host::pipe::tests`) failed only in the parallel
+  run on this 8-thread machine; both modules pass serially (20 passed).
+- Three `cli::windows_frontend_acceptance::native_*` tests failed with
+  `detached host configured layout changed before publication` because the
+  test shell was itself running inside a Runyte terminal and its children
+  inherited `RUNYTE_INTERNAL_WINDOWS_LAYOUT` and `RUNYTE_PARENT_CONTEXT`.
+  With those variables removed, all three pass. A test run started from
+  inside a Runyte session on Windows must clear them; the fixtures do not.
+
+Not yet exercised on Windows at that point: drag resize, IME, high-DPI
+changes, pointer selection in media and previews, image clipboard, persistent
+sessions, a launch without a console, release builds, the main crate's
+integration tests, and any window acceptance harness (`tests/native_window.py`
+is X11-only). The next entry covers most of these.
+
+### 2026-12-24 — sessions, icon, console, input and clipboard
+
+Same machine and method. Processes that start a detached host were launched
+outside the test shell's job object, which forbids breakaway and otherwise
+makes host start fail with "cannot create detached host under the current
+process/job policy".
+
+- The maintainer used the window hands-on and accepted it; a copy with
+  `Space c y` was pasted into another program.
+- `--window --mux`: starts a detached host and attaches; a buffer edit and an
+  integrated terminal work; Alt-F4 closes the window and the host stays; a
+  second window reattaches and shows the same terminal; maximize and restore
+  re-lay out; `:qa!` ends the window and the host. An image opens the "Open
+  with" picker, as recorded under the decisions.
+- Icon: the title bar shows the Runyte icon, and the shell's icon lookup for
+  the executable returns it.
+- Console: a window started with a console of its own has none afterwards,
+  while a control console program keeps its console. In that window Git
+  status is shown, `:terminal` starts `cmd.exe`, and no stray console window
+  appears.
+- AltGr: `zażółćąęśńź€` typed with left Ctrl plus right Alt, as a keyboard
+  sends it, and with plain Ctrl+Alt, is inserted and saved correctly. Before
+  the fix every such character was dropped.
+- Dead key: the Polish layout's tilde followed by `a` inserts `~a`, not `ą`.
+  Recorded as an open question.
+- Resizing through several sizes down to an odd one re-lays out the grid; the
+  window ran at 125% scaling (120 DPI).
+- Image clipboard: a Shift-dragged region of an image pane copied with `y`
+  reports "Copied image region", and the system clipboard then holds an image
+  of the region's size.
+
+Automated, on the final tree: `cargo fmt --check` passes. Clippy with warnings
+denied passes for `--all-targets` and for the three desktop crates.
+`cargo test -p runyte-native -p runyte-desktop -p runyte-preview` passes 157
+tests with 4 ignored, 7 and 18. `cargo test -p runyte --lib` ran the 5,600
+unit tests with the inherited session variables removed: all passed except
+five shell-filter tests (`pipe::windows::tests::failures_bounds_and_whole_job_budget`
+and four in `workspace::host::pipe::tests`), which again failed only in the
+parallel run; both modules pass serially (20 passed). The change does not
+touch that code. The new session-window acceptance test passes, and the
+three `native_*` acceptance tests pass. The CI policy tests pass except the
+POSIX file-mode test of the plugin host helper, which cannot pass on Windows.
+
+Release build: `cargo build --release --locked -p runyte-desktop` succeeds in
+about 29 minutes on the development machine, with Windows SDK 10.0.22621 and
+no `fxc.exe` on `PATH`, so the shader compiler was found through the patched
+lookup. The release window opens in `ide` mode, saves an edit that includes
+AltGr letters, and runs a command in an integrated terminal. The executable is
+about 105 MiB.
+
+CI on the pull request: the new `native (windows-latest)` job passed in about
+18 minutes without a cache. The Windows integration job caught one thing the
+local runs had skipped: `tests/input_boundary.rs` lists the source files that
+may name the terminal input library, and the scripted window of the new
+acceptance test was not on the list. It is now; every other integration test
+target passed there.
+
+Not exercised locally: the main crate's integration tests under `tests/`
+(CI runs them), per-monitor DPI changes, input methods, and any window on CI.
+

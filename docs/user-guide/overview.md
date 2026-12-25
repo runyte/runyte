@@ -33,7 +33,8 @@ you are away. See [Workspaces and persistent sessions](workspaces-and-persistent
 There are also two **editions**:
 
 - terminal edition - run Runyte in your terminal of choice
-- desktop edition - run Runyte in its own native window (Linux and macOS)
+- desktop edition - run Runyte in its own native window (Linux and macOS;
+  on Windows 11 from a source build)
 
 The desktop edition replaces the need for a separate terminal emulator, and it
 can show images and PDFs. Both editions share the same editor, configuration,
