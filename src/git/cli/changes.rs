@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::super::{
-    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, RepositoryStatus,
+    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, RepositoryStatus, ReviewBase,
+    ReviewBaseSource,
     changes::{parse_changes, parse_untracked},
 };
 use super::*;
@@ -13,6 +14,73 @@ use crate::diff::align_text;
 const MAX_UNINDEXED_COMPARISONS: usize = 64;
 
 impl GitCliProvider {
+    /// The old text of a changed file, as Git stores it.
+    pub(super) fn read_review_base(
+        &self,
+        repository: &Repository,
+        path: &Path,
+        source: &ReviewBaseSource,
+        limit: usize,
+    ) -> Result<ReviewBase> {
+        if let Some(filter) = self.content_filter(repository, path)? {
+            return Ok(ReviewBase::Filtered(filter));
+        }
+        let (ReviewBaseSource::Object(id) | ReviewBaseSource::Commit(id)) = source;
+        if !valid_object_id(id) {
+            return Err(GitError::Malformed {
+                command: "git cat-file".to_owned(),
+                detail: "invalid object identity".to_owned(),
+            });
+        }
+        let object = match source {
+            ReviewBaseSource::Object(object) => object.clone(),
+            ReviewBaseSource::Commit(commit) => {
+                let arguments = [
+                    OsStr::new("--literal-pathspecs"),
+                    OsStr::new("ls-tree"),
+                    OsStr::new("--full-tree"),
+                    OsStr::new("-z"),
+                    OsStr::new(commit),
+                    OsStr::new("--"),
+                    path.as_os_str(),
+                ];
+                let entries =
+                    self.run_read_bounded(repository.workdir(), &arguments, self.max_output_bytes)?;
+                match tree_object(&entries) {
+                    Some(object) => object,
+                    None => return Ok(ReviewBase::Absent),
+                }
+            }
+        };
+        let arguments = ["cat-file", "blob", &object];
+        let content = match self.run_read_bounded(repository.workdir(), &arguments, limit) {
+            Ok(content) => content,
+            Err(GitError::TooLarge { .. }) => return Ok(ReviewBase::TooLarge),
+            Err(error) => return Err(error),
+        };
+        if crate::external_open::is_binary(&content, true) {
+            return Ok(ReviewBase::Binary);
+        }
+        Ok(String::from_utf8(content).map_or(ReviewBase::Binary, ReviewBase::Text))
+    }
+
+    /// The filter that changes a file's content on its way into Git.
+    fn content_filter(&self, repository: &Repository, path: &Path) -> Result<Option<String>> {
+        let arguments = [
+            OsStr::new("check-attr"),
+            OsStr::new("-z"),
+            OsStr::new("filter"),
+            OsStr::new("--"),
+            path.as_os_str(),
+        ];
+        let output =
+            self.run_read_bounded(repository.workdir(), &arguments, self.max_output_bytes)?;
+        // The path, the attribute and its value, each ended by a zero byte.
+        let value = output.split(|byte| *byte == 0).nth(2).unwrap_or_default();
+        let value = String::from_utf8_lossy(value).into_owned();
+        Ok((!matches!(value.as_str(), "" | "unspecified" | "unset")).then_some(value))
+    }
+
     /// What differs between a commit and the working tree.
     ///
     /// `head` and `status` come from the same refresh, so everything it shows

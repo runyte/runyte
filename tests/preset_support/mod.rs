@@ -181,6 +181,10 @@ pub fn assert_preferred(mut rows: Vec<String>) {
             "terminal-floating-next",
             "previous-destination",
             "agent-review",
+            "agent-review-form",
+            "agent-review-open-file",
+            "agent-review-terminal",
+            "agent-review-hide-terminal",
         ]
         .iter()
         .any(|name| line.split('|').nth(2) == Some(*name))

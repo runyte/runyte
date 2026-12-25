@@ -3470,6 +3470,9 @@ impl App {
             return;
         }
         let buffer = self.active().buffer;
+        if self.close_review_diff_in(self.active_pane) {
+            return;
+        }
         if matches!(
             self.buffers[buffer].generated_view_identity(),
             Some(crate::buffer::GeneratedViewIdentity::GitRevisionFile { side: Some(_), .. })
@@ -3930,6 +3933,7 @@ impl App {
             Some(ListAction::Destination(destination)) => {
                 self.visit_open_destination(destination);
             }
+            Some(ListAction::ReviewTerminal(terminal)) => self.choose_review_terminal(terminal),
             Some(ListAction::PluginCommand {
                 command,
                 buffer,

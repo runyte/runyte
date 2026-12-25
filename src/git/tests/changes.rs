@@ -3,7 +3,9 @@
 //! The change set, read from real repositories.
 
 use super::*;
-use crate::git::{ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState};
+use crate::git::{
+    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, ReviewBase, ReviewBaseSource,
+};
 use std::{
     fs,
     sync::atomic::AtomicU64,
@@ -334,4 +336,108 @@ fn links_and_the_executable_bit_are_reported() {
     let outside = file(&changes, "outside");
     assert_eq!(outside.entry, ChangedEntry::SymbolicLink);
     assert_eq!(outside.size, ChangeSize::Unknown);
+}
+
+fn base(fixture: &Fixture, path: &str, source: ReviewBaseSource, limit: usize) -> ReviewBase {
+    let path = Path::new(path);
+    let provider = &fixture.git;
+    provider
+        .review_base(&fixture.repository, path, &source, limit)
+        .unwrap()
+}
+
+fn object(fixture: &Fixture, path: &str) -> ReviewBaseSource {
+    let changes = fixture.changes();
+    ReviewBaseSource::Object(file(&changes, path).old_object.clone().unwrap())
+}
+
+#[test]
+fn the_old_text_of_a_change_is_read_without_touching_the_index() {
+    let fixture = Fixture::with(&[
+        ("src/a [1].txt", b"one\ntwo\n"),
+        ("image", b"\0\x01\x02"),
+        ("kept.txt", b"kept\n"),
+    ]);
+    fixture.write("src/a [1].txt", b"one\nthree\n");
+    fixture.write("image", b"\0\x01\x03");
+    let index = fixture.index();
+    let text = object(&fixture, "src/a [1].txt");
+    let read = |source, limit| base(&fixture, "src/a [1].txt", source, limit);
+    assert_eq!(
+        read(text.clone(), 100),
+        ReviewBase::Text("one\ntwo\n".into())
+    );
+    assert_eq!(read(text.clone(), 8), ReviewBase::Text("one\ntwo\n".into()));
+    assert_eq!(read(text, 7), ReviewBase::TooLarge);
+    let image = object(&fixture, "image");
+    assert_eq!(base(&fixture, "image", image, 100), ReviewBase::Binary);
+
+    // A file that no longer differs is looked up in the commit.
+    let head = fixture.git.head_oid(&fixture.repository).unwrap().unwrap();
+    let commit = ReviewBaseSource::Commit(head);
+    let kept = base(&fixture, "kept.txt", commit.clone(), 100);
+    assert_eq!(kept, ReviewBase::Text("kept\n".into()));
+    let missing = base(&fixture, "missing.txt", commit, 100);
+    assert_eq!(missing, ReviewBase::Absent);
+    assert_eq!(fixture.index(), index);
+}
+
+#[test]
+fn a_file_with_a_content_filter_has_no_old_text_to_compare() {
+    let fixture = Fixture::with(&[
+        (".gitattributes", b"*.bin filter=lfs\n*.txt -filter\n"),
+        ("large.bin", b"version https://git-lfs.example/spec/v1\n"),
+        ("plain.txt", b"plain\n"),
+    ]);
+    fixture.write("large.bin", b"the real content\n");
+    fixture.write("plain.txt", b"changed\n");
+    let large = object(&fixture, "large.bin");
+    let filtered = ReviewBase::Filtered("lfs".into());
+    assert_eq!(base(&fixture, "large.bin", large, 100), filtered);
+    let plain = object(&fixture, "plain.txt");
+    let text = ReviewBase::Text("plain\n".into());
+    assert_eq!(base(&fixture, "plain.txt", plain, 100), text);
+}
+
+#[test]
+fn an_option_is_not_accepted_as_an_object() {
+    let fixture = Fixture::with(&[("a", b"a\n")]);
+    for source in [
+        ReviewBaseSource::Object("--batch".into()),
+        ReviewBaseSource::Commit("HEAD".into()),
+    ] {
+        let git = &fixture.git;
+        git.review_base(&fixture.repository, Path::new("a"), &source, 100)
+            .unwrap_err();
+    }
+}
+
+/// Timing, not a check. A refresh reads this once, away from the interface.
+#[test]
+#[ignore = "manual timing, run with --nocapture"]
+fn reading_many_changes_cost() {
+    for count in [10, 5_000] {
+        let fixture = Fixture::new(&[]);
+        for index in 0..count {
+            let path = format!("src/{}/file_{index}.rs", index % 50);
+            fixture.write(&path, b"one\ntwo\nthree\n");
+        }
+        fixture.commit();
+        for index in 0..count {
+            let path = format!("src/{}/file_{index}.rs", index % 50);
+            fixture.write(&path, b"one\nTWO\nthree\n");
+        }
+        let mut samples = (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                assert_eq!(fixture.changes().files.len(), count);
+                start.elapsed()
+            })
+            .collect::<Vec<_>>();
+        samples.sort_unstable();
+        eprintln!(
+            "{count} changed files: status and change set {:?}",
+            samples[2]
+        );
+    }
 }

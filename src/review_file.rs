@@ -118,11 +118,15 @@ enum Message {
     Stop,
 }
 
+/// The worker's two ends: what it is told, and what it read, with the
+/// generation of the request it answers.
+type Worker = (Sender<Message>, Receiver<(u64, ReviewContent)>);
+
 /// Follows one file. A caller learns through the shared `wake` that
 /// [`take`](Self::take) has something.
 pub struct ReviewFileWatch {
     wake: Arc<Notify>,
-    worker: Option<(Sender<Message>, Receiver<(u64, ReviewContent)>)>,
+    worker: Option<Worker>,
     generation: u64,
     target: Option<ReviewTarget>,
 }
@@ -182,7 +186,7 @@ impl Drop for ReviewFileWatch {
     }
 }
 
-fn spawn(wake: Arc<Notify>) -> (Sender<Message>, Receiver<(u64, ReviewContent)>) {
+fn spawn(wake: Arc<Notify>) -> Worker {
     let (messages, receiver) = mpsc::channel();
     let (sender, results) = mpsc::channel();
     let own = messages.clone();

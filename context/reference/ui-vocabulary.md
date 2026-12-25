@@ -1043,6 +1043,17 @@ A terminal can have one pane in each arrangement. Its size is that of the pane
 in the visible arrangement, and going from one to the other resizes it once.
 The **terminal area** is the review's pane below the diff. It shows the terminal
 the review was opened from, and it closes when that program ends.
+`agent-review-terminal` shows another one there, and
+`agent-review-hide-terminal` hides the area or shows it again.
+
+The **diff area** shows the diff of one file, side by side or unified, or a
+short text in its place. The old side is an object read from Git. The new side
+is a **disk projection**: a read-only copy that follows the file, where an
+ordinary buffer would keep its text and be marked `[STALE]`. A diff has at most
+three buffers, which are used again for the next file. An update waits while
+text is selected in the diff, and the title then ends in `[changed]`. The diff
+**ends** when something else is shown in one of its panes, and the next one
+opens in that pane.
 
 ## Floating panes
 

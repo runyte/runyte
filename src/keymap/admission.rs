@@ -273,6 +273,10 @@ const CHANGES_TREE: &[C] = &[
 /// looking at.
 pub(crate) const TREE_PASSES: &[C] = &[
     C::AgentReview,
+    C::AgentReviewForm,
+    C::AgentReviewOpenFile,
+    C::AgentReviewTerminal,
+    C::AgentReviewHideTerminal,
     C::ToggleFullscreen,
     C::ToggleZen,
     C::ToggleZenLeft,

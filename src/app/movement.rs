@@ -899,7 +899,13 @@ pub(super) fn is_refreshed_projection(buffer: &Buffer) -> bool {
         || buffer.is_git_log()
         || buffer.is_git_blame()
         || buffer.is_git_stash()
+        // The review's diff follows the file by itself and waits for a
+        // selection by itself.
         || buffer.is_diff()
+            && !matches!(
+                buffer.generated_view_identity(),
+                Some(crate::buffer::GeneratedViewIdentity::AgentReviewFile { .. })
+            )
 }
 
 /// Whether a selection represents something the person chose rather than

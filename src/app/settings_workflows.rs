@@ -954,6 +954,9 @@ impl App {
         if self.quit_to_covered_terminal(force) {
             return;
         }
+        if self.close_review_diff_in(self.active_pane) {
+            return;
+        }
         if self.arranged_pane_ids().len() == 1 || self.is_last_docked_pane(self.active_pane) {
             if self.active_terminal().is_none() && self.buffers[buffer].is_commit_message() {
                 if self.buffers[buffer].dirty && !force {

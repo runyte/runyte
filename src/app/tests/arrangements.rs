@@ -343,10 +343,3 @@ fn both_keys_open_the_review_and_a_drag_does_not_survive_it() {
     app.toggle_agent_review();
     assert!(app.placement_preview.is_none());
 }
-
-#[test]
-fn temporary_print_guide_reference() {
-    if let Some(path) = std::env::var_os("RUNYTE_TMP_GUIDE") {
-        fs::write(path, crate::command::discovery::guide_reference()).unwrap();
-    }
-}

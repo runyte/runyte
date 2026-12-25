@@ -420,6 +420,10 @@ key-tables:
       Buffers n: new-buffer
       Agent: {menu: Agent}
       Agent r: agent-review
+      Agent d: agent-review-form
+      Agent e: agent-review-open-file
+      Agent t: agent-review-terminal
+      Agent h: agent-review-hide-terminal
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open

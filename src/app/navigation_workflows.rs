@@ -163,6 +163,39 @@ impl App {
         self.list_actions = actions;
     }
 
+    /// Offers the running terminals for the area below the reviewed diff.
+    pub(super) fn open_review_terminal_list(&mut self) {
+        if !self.reviewing() {
+            self.action_failed("open the agent review first");
+            return;
+        }
+        let (rows, actions) = self
+            .destination_rows(DestinationScope::Terminals)
+            .into_iter()
+            .filter_map(|row| {
+                let OpenDestination::Terminal(terminal) = row.destination else {
+                    return None;
+                };
+                let live = self.terminals.get(terminal)?.live();
+                live.then_some((row, ListAction::ReviewTerminal(terminal)))
+            })
+            .unzip::<_, _, Vec<_>, Vec<_>>();
+        if rows.is_empty() {
+            self.status(format!(
+                "no running terminals · {} starts one",
+                self.binding_label(super::EditorCommand::OpenTerminal)
+            ));
+            return;
+        }
+        let order = (0..rows.len()).collect::<Vec<_>>();
+        let (items, header) = self.destination_items(rows, &order);
+        self.list = Some(
+            ListPicker::fuzzy("terminal below the diff", items)
+                .with_column_header(header.0, "", header.1),
+        );
+        self.list_actions = actions;
+    }
+
     /// The destinations `scope` lists, most recently activated first.
     ///
     /// The terminal list keeps the ones that can still be typed into ahead of

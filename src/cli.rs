@@ -2310,7 +2310,7 @@ async fn run(
         let context_delay = app.context_delay();
         tokio::select! {
             _ = directory_tree_wake.notified() => {
-                if !app.app_mut().directory_tree.poll() {
+                if !app.app_mut().poll_followed_files() {
                     continue;
                 }
             }
@@ -3075,7 +3075,7 @@ async fn run_host_server(
         let context_delay = host.context_delay();
         tokio::select! {
             _ = directory_tree_wake.notified() => {
-                changed = host.app_mut().directory_tree.poll();
+                changed = host.app_mut().poll_followed_files();
             }
             Some(event) = services.context_events.recv() => { host.handle_context_event(event); changed |= host.plugin_presentation_pending(); }
             _ = context_timeout(context_delay) => { host.sync_context(); changed |= host.plugin_presentation_pending(); }

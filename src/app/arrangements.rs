@@ -15,7 +15,7 @@
 use super::{
     App, Axis, Buffer, ContentAlignment, GeneratedViewIdentity, Layout, MaximizedPane, Mode, Pane,
     Rect, TerminalId, binding_modes::ActiveMode, changes_tree::ReviewChanges,
-    floating::FloatingPanes,
+    floating::FloatingPanes, live_diff::ReviewDiff,
 };
 
 /// The share of the height above the review's terminal, on the scale of
@@ -55,7 +55,12 @@ pub(super) struct AgentReview {
     /// The arrangement that isn't visible. `None` until the first review.
     parked: Option<Arrangement>,
     /// The pane below the diff that shows an agent's terminal.
-    terminal_pane: Option<usize>,
+    pub(super) terminal_pane: Option<usize>,
+    /// The terminal that comes back when the person shows the area again.
+    hidden_terminal: Option<TerminalId>,
+    /// The share of the height above the terminal, as the person left it.
+    diff_share: Option<u16>,
+    pub(super) diff: ReviewDiff,
     pub(super) changes: ReviewChanges,
 }
 
@@ -199,7 +204,7 @@ impl App {
         }
         self.switch_arrangement();
         if let Some(terminal) = terminal {
-            self.show_review_terminal(terminal);
+            self.show_review_terminal(terminal, false);
         }
         self.request_git_refresh();
         self.status("agent review");
@@ -243,7 +248,7 @@ impl App {
     }
 
     /// The page the diff area shows while no change is open.
-    fn review_page(&mut self) -> usize {
+    pub(super) fn review_page(&mut self) -> usize {
         let identity = GeneratedViewIdentity::AgentReview;
         let existing = self.buffers.iter().enumerate().find_map(|(index, buffer)| {
             (!self.closed_buffers.contains(&index)
@@ -288,7 +293,7 @@ impl App {
             if let Some(terminal) = self.active_terminal() {
                 self.note_terminal_focused(terminal);
                 self.settle_terminal_focus(terminal);
-            } else if !matches!(self.mode, Mode::Normal | Mode::Select) {
+            } else if self.accepts_text_input() {
                 // The mode was kept for a terminal that has ended meanwhile.
                 self.set_editing_role(Mode::Normal);
             }
@@ -316,22 +321,85 @@ impl App {
         }
     }
 
+    /// Makes the diff area above whatever the review shows.
+    pub(super) fn new_review_diff_area(&mut self) -> usize {
+        let page = self.review_page();
+        let pane = self.new_pane(page);
+        self.maximized = None;
+        let below = std::mem::replace(&mut self.layout, Layout::Pane(pane));
+        self.layout = Layout::Split {
+            axis: Axis::Vertical,
+            ratio: DIFF_SHARE,
+            first: Box::new(Layout::Pane(pane)),
+            second: Box::new(below),
+        };
+        self.place_panes(self.floating.editor);
+        pane
+    }
+
+    /// The pane below the diff, if it shows a terminal.
+    fn review_terminal_area(&self) -> Option<usize> {
+        self.review.terminal_pane.filter(|pane| {
+            self.arranged_pane_ids().contains(pane) && self.terminal_of_pane(*pane).is_some()
+        })
+    }
+
+    pub(super) fn choose_review_terminal(&mut self, terminal: TerminalId) {
+        if !self.reviewing() || self.terminals.get(terminal).is_none() {
+            self.action_failed("that terminal is gone");
+            return;
+        }
+        self.maximized = None;
+        self.review.hidden_terminal = None;
+        self.show_review_terminal(terminal, true);
+    }
+
+    /// Hides the terminal below the diff, or shows it again. Its program
+    /// keeps running.
+    pub(super) fn toggle_review_terminal(&mut self) {
+        if !self.reviewing() {
+            self.action_failed("open the agent review first");
+            return;
+        }
+        if let Some(pane) = self.review_terminal_area() {
+            let terminal = self.terminal_of_pane(pane);
+            self.review.diff_share = share_above(&self.layout, pane).or(self.review.diff_share);
+            if self.remove_pane(pane) {
+                self.review.hidden_terminal = terminal;
+                self.review.terminal_pane = None;
+                self.status("terminal hidden");
+            } else {
+                self.action_failed("this is the last pane of the review");
+            }
+            return;
+        }
+        let hidden = self
+            .review
+            .hidden_terminal
+            .take()
+            .filter(|terminal| self.terminals.get(*terminal).is_some());
+        match hidden {
+            Some(terminal) => self.choose_review_terminal(terminal),
+            None => self.open_review_terminal_list(),
+        }
+    }
+
     /// Shows a terminal below the diff, unless the review shows it already.
-    fn show_review_terminal(&mut self, terminal: TerminalId) {
+    /// On a screen too short for both it stays hidden, unless `asked` for.
+    fn show_review_terminal(&mut self, terminal: TerminalId, asked: bool) {
         if self
             .arranged_panes()
             .any(|(_, pane)| pane.terminal == Some(terminal))
         {
             return;
         }
-        let area = self.review.terminal_pane.filter(|pane| {
-            self.arranged_pane_ids().contains(pane) && self.terminal_of_pane(*pane).is_some()
-        });
-        let pane = match area {
+        self.review.hidden_terminal = None;
+        let pane = match self.review_terminal_area() {
             Some(pane) => pane,
             None => {
                 let height = self.floating.editor.height;
-                if (1..MIN_HEIGHT_FOR_TERMINAL).contains(&height) {
+                if !asked && (1..MIN_HEIGHT_FOR_TERMINAL).contains(&height) {
+                    self.review.hidden_terminal = Some(terminal);
                     return;
                 }
                 let page = self.review_page();
@@ -339,7 +407,7 @@ impl App {
                 let above = std::mem::replace(&mut self.layout, Layout::Pane(pane));
                 self.layout = Layout::Split {
                     axis: Axis::Vertical,
-                    ratio: DIFF_SHARE,
+                    ratio: self.review.diff_share.unwrap_or(DIFF_SHARE),
                     first: Box::new(above),
                     second: Box::new(Layout::Pane(pane)),
                 };
@@ -399,4 +467,22 @@ impl App {
         }
         tree
     }
+}
+
+/// The share of the height that a pane at the bottom of a split leaves to
+/// what is above it.
+fn share_above(layout: &Layout, pane: usize) -> Option<u16> {
+    let Layout::Split {
+        axis,
+        ratio,
+        first,
+        second,
+    } = layout
+    else {
+        return None;
+    };
+    if *axis == Axis::Vertical && **second == Layout::Pane(pane) {
+        return Some(*ratio);
+    }
+    share_above(first, pane).or_else(|| share_above(second, pane))
 }

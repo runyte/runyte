@@ -75,13 +75,19 @@ impl App {
                         }
                     }
                 }
+                super::diff_work::Result::Review {
+                    generation,
+                    comparison,
+                } => changed |= self.review.diff.receive_comparison(generation, comparison),
             }
         }
         changed
     }
 
     pub fn diff_work_pending(&self) -> bool {
-        self.git.pending() || self.diffs.iter().any(DiffSession::pending)
+        self.git.pending()
+            || self.review.diff.comparing()
+            || self.diffs.iter().any(DiffSession::pending)
     }
 
     /// Resolve the selected identity at frame time so output cannot stale the
@@ -406,6 +412,8 @@ impl App {
     /// Rendering consumes the returned owned values and an immutable `App`.
     pub fn prepare_view(&mut self, geometry: FrameGeometry) -> PreparedView {
         self.poll_diff_work();
+        self.poll_followed_files();
+        self.settle_review_diff();
         self.settle_background_notifications();
         if !self.plugins.deferred_presentation {
             self.plugins.presented_views = self.plugin_view_presentation();
@@ -431,7 +439,6 @@ impl App {
         self.diff_worker
             .retain(visible_git, self.diffs.iter().map(DiffSession::id));
         self.refresh_search_preview();
-        self.directory_tree.poll();
         self.merge_ui.editor_area = Some(geometry.editor);
         self.reflow_merge_review();
         let tree_area = self.place_panes(geometry.editor);

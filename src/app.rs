@@ -287,6 +287,7 @@ mod editing;
 mod external_opening;
 mod file_workflows;
 mod list_close;
+mod live_diff;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 mod action_menus;
@@ -4608,6 +4609,8 @@ enum ListAction {
         query_revision: Option<String>,
     },
     Destination(OpenDestination),
+    /// A terminal to show below the reviewed diff.
+    ReviewTerminal(TerminalId),
     LspTrust {
         allowed: bool,
         remember: bool,

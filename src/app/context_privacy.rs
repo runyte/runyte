@@ -40,6 +40,31 @@ impl App {
             let _ = index;
         }
     }
+
+    /// Decides again whether a generated buffer is private, after it became
+    /// about another file: it is in the same cases as that file.
+    pub(super) fn follow_file_privacy(&self, index: usize, path: &std::path::Path) {
+        #[cfg(any(unix, windows))]
+        {
+            let mut file = crate::buffer::Buffer::scratch();
+            file.path = Some(path.to_path_buf());
+            let private = self.context_buffer_value_is_private(&file)
+                || self.buffers.iter().enumerate().any(|(other, buffer)| {
+                    buffer.path.as_deref() == Some(path) && self.context_buffer_is_private(other)
+                });
+            let mut buffers = self.private_context_buffers.borrow_mut();
+            if private {
+                buffers.insert(index);
+            } else {
+                buffers.remove(&index);
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (index, path);
+        }
+    }
+
     #[cfg(any(unix, windows))]
     pub(crate) fn context_privacy_batch(&self) -> ContextPrivacyBatch {
         let mut state = self.private_context_inventory.borrow_mut();

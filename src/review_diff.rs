@@ -8,9 +8,9 @@
 //! file need no patch from Git. This module knows nothing about buffers, panes
 //! or files.
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
-use crate::diff::{Alignment, Run, RunKind, Side};
+use crate::diff::{Alignment, Run, RunKind, Side, align_text};
 
 /// How many unchanged lines are shown around a change, as in Git.
 pub const CONTEXT_LINES: usize = 3;
@@ -32,6 +32,92 @@ pub fn text_difference(left: &str, right: &str, alignment: &Alignment) -> TextDi
         TextDifference::None
     } else {
         TextDifference::LineBreaks
+    }
+}
+
+/// Two texts of one file, compared, and where the rows of the texts shown
+/// before them went.
+#[derive(Clone, Debug)]
+pub struct ReviewComparison {
+    pub left: Arc<str>,
+    pub right: Arc<str>,
+    pub alignment: Alignment,
+    pub unified: Unified,
+    pub difference: TextDifference,
+    /// The left and the right text before, aligned with those now.
+    moved: Option<[Alignment; 2]>,
+}
+
+impl ReviewComparison {
+    pub fn new(left: Arc<str>, right: Arc<str>, before: Option<&(Arc<str>, Arc<str>)>) -> Self {
+        let alignment = align_text(&left, &right);
+        let unified = Unified::new(&left, &right, &alignment, CONTEXT_LINES);
+        let difference = text_difference(&left, &right, &alignment);
+        let moved =
+            before.map(|before| [align_text(&before.0, &left), align_text(&before.1, &right)]);
+        Self {
+            left,
+            right,
+            alignment,
+            unified,
+            difference,
+            moved,
+        }
+    }
+
+    pub fn texts(&self) -> (Arc<str>, Arc<str>) {
+        (Arc::clone(&self.left), Arc::clone(&self.right))
+    }
+
+    /// Where a row of one side is now.
+    pub fn follow_side(&self, side: Side, row: usize) -> usize {
+        self.moved.as_ref().map_or(row, |moved| {
+            follow_row(&moved[usize::from(side == Side::Right)], row)
+        })
+    }
+
+    /// Where a row of the unified text shown before is now.
+    pub fn follow_unified(&self, before: &Unified, row: usize) -> usize {
+        self.moved
+            .as_ref()
+            .map_or(row, |[_, right]| before.follow(row, &self.unified, right))
+    }
+
+    /// The line and side that a row of the unified text is about.
+    pub fn unified_line(&self, row: usize) -> Option<(Side, usize)> {
+        self.unified.rows.get(row..)?.iter().find_map(|row| {
+            row.line(Side::Right)
+                .map(|line| (Side::Right, line))
+                .or_else(|| Some((Side::Left, row.line(Side::Left)?)))
+        })
+    }
+
+    /// The row of the unified text that shows a line best.
+    pub fn unified_row(&self, side: Side, line: usize) -> usize {
+        self.unified
+            .row_of(side, line)
+            .or_else(|| self.unified.row_of(side.opposite(), line))
+            .unwrap_or(0)
+    }
+
+    /// The line on the other side that stands level with a line.
+    pub fn facing_line(&self, side: Side, line: usize) -> usize {
+        let mut aligned = self.alignment.aligned_row(side, line);
+        loop {
+            match self.alignment.row_at(side.opposite(), aligned) {
+                Some(row) => return row,
+                None if aligned == 0 => return 0,
+                None => aligned -= 1,
+            }
+        }
+    }
+
+    /// The first changed line on the side that has one.
+    pub fn first_change(&self) -> usize {
+        self.alignment
+            .changed()
+            .next()
+            .map_or(0, |run| run.right.start)
     }
 }
 

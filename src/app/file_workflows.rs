@@ -1826,6 +1826,7 @@ impl App {
         self.refresh_markdown_page(buffer_id);
         self.lsp_touch(buffer_id);
         self.status(format!("buffer {}", self.buffers[buffer_id].display_name()));
+        self.resume_review_diff();
     }
 
     pub(super) fn open_scratch_buffer(&mut self) {
@@ -2894,6 +2895,9 @@ impl App {
                 "leave {} before closing the pane",
                 maximized.view.label()
             ));
+            return;
+        }
+        if self.close_review_diff_in(self.active_pane) {
             return;
         }
         if self.arranged_pane_ids().len() == 1 || self.is_last_docked_pane(self.active_pane) {

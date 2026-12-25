@@ -311,3 +311,35 @@ fn a_narrow_screen_has_no_sidebar() {
     assert!(sized(&mut app, 30, 20).is_none());
     assert!(!app.directory_tree.focused);
 }
+
+/// Timing, not a check. The interface applies a change set between frames.
+#[test]
+#[ignore = "manual timing, run with --nocapture"]
+fn many_changes_cost() {
+    for count in [10, 5_000] {
+        let mut app = review();
+        let files = (0..count)
+            .map(|index| {
+                let path = format!("src/{:02}/file_{index:04}.rs", index % 50);
+                file(&path, FileState::Modified)
+            })
+            .collect::<Vec<_>>();
+        let mut applied = Vec::new();
+        let mut drawn = Vec::new();
+        for _ in 0..21 {
+            let set = changes(files.clone());
+            let start = std::time::Instant::now();
+            app.apply_change_set(Ok(set));
+            applied.push(start.elapsed());
+            let start = std::time::Instant::now();
+            tree(&mut app);
+            drawn.push(start.elapsed());
+        }
+        applied.sort_unstable();
+        drawn.sort_unstable();
+        eprintln!(
+            "{count} changed files: apply {:?}, frame {:?}",
+            applied[10], drawn[10]
+        );
+    }
+}

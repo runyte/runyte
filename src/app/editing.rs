@@ -638,6 +638,7 @@ impl App {
         if terminal.is_none() {
             self.keep_carets_on_text_rows(self.active().buffer, &[pane_id]);
         }
+        self.resume_review_diff();
         self.status(if backward {
             "jumped back"
         } else {

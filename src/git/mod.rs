@@ -42,7 +42,10 @@ pub mod worktree;
 pub use blame::{BlameLine, BlameRequest, MAX_BLAME_INPUT_BYTES, MAX_BLAME_LINES, parse_blame};
 pub(crate) use branch_view::display_path;
 pub use branch_view::{BranchRow, branch_rows};
-pub use changes::{ChangeSet, ChangeSize, ChangedEntry, ChangedFile, MAX_UNTRACKED_CHANGES};
+pub use changes::{
+    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, MAX_UNTRACKED_CHANGES, ReviewBase,
+    ReviewBaseSource,
+};
 pub use cli::GitCliProvider;
 pub use comparison::{ComparisonTarget, RevisionComparison, RevisionFile, RevisionFileView};
 pub use diff::{DiffLine, LineChange, RowChange, changed_rows, classify_line};
@@ -848,6 +851,20 @@ pub trait GitProvider {
         })
     }
 
+    /// The old text of one changed file, at most `limit` bytes of it. `path`
+    /// is relative to the repository.
+    fn review_base(
+        &self,
+        _repository: &Repository,
+        _path: &Path,
+        _source: &ReviewBaseSource,
+        _limit: usize,
+    ) -> Result<ReviewBase> {
+        Err(GitError::Unavailable {
+            detail: "this Git provider cannot read the old text of a file".to_owned(),
+        })
+    }
+
     /// Current commit object, absent before the first commit. Services use it
     /// to distinguish a branch label that stayed put from files changed by an
     /// external commit or branch switch.
@@ -1646,6 +1663,20 @@ impl MemoryGitProvider {
 
 #[cfg(test)]
 impl GitProvider for MemoryGitProvider {
+    fn review_base(
+        &self,
+        _repository: &Repository,
+        path: &Path,
+        _source: &ReviewBaseSource,
+        _limit: usize,
+    ) -> Result<ReviewBase> {
+        Ok(match self.head.get(path) {
+            Some(BaseContent::Text(text)) => ReviewBase::Text(text.clone()),
+            Some(BaseContent::Binary) => ReviewBase::Binary,
+            Some(BaseContent::Absent) | None => ReviewBase::Absent,
+        })
+    }
+
     fn discover(&self, start: &Path) -> Result<Option<Repository>> {
         if self.failing {
             return self.refuse();

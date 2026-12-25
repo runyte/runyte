@@ -219,6 +219,7 @@ mod late_git_pages;
 #[cfg(unix)]
 mod late_sessions;
 mod line_endings;
+mod live_diff;
 mod markdown_list_continuation;
 mod markdown_page_memory;
 mod markdown_positions;

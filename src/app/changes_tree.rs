@@ -37,6 +37,7 @@ impl App {
                 if let Some(path) = self.review.changes.select.take() {
                     self.review.changes.tree.reveal(&path);
                 }
+                self.review_changes_arrived();
             }
             Err(error) => self.review.changes.tree.fail(error.to_string()),
         }
@@ -118,9 +119,7 @@ impl App {
                 self.report_tree_search(found);
             }
             Command::DirectoryTreeOpen => {
-                if tree.selected_is_directory() {
-                    self.action_failed("select a file to open its changes");
-                }
+                self.open_selected_change();
             }
             Command::DirectoryTreeRefresh => self.refresh_git(),
             Command::ShowHelp if focused => {

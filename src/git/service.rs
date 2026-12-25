@@ -303,6 +303,13 @@ pub enum GitOperation {
         repository: Repository,
         target: super::ComparisonTarget,
     },
+    /// The old text of the file open in an agent review.
+    ReviewBase {
+        repository: Repository,
+        path: PathBuf,
+        source: super::ReviewBaseSource,
+        limit: usize,
+    },
     RevisionFile {
         repository: Repository,
         comparison: Box<super::RevisionComparison>,
@@ -429,6 +436,7 @@ impl GitOperation {
             | Self::Diff { repository, .. }
             | Self::CompareRevisions { repository, .. }
             | Self::RevisionFile { repository, .. }
+            | Self::ReviewBase { repository, .. }
             | Self::FileComparison { repository, .. }
             | Self::Branches { repository }
             | Self::Worktrees { repository }
@@ -476,6 +484,7 @@ impl GitOperation {
                 | Self::Blame { .. }
                 | Self::CompareRevisions { .. }
                 | Self::RevisionFile { .. }
+                | Self::ReviewBase { .. }
                 | Self::FileComparison { .. }
                 | Self::SearchCommits { .. }
                 | Self::PreparePartial { .. }
@@ -507,6 +516,7 @@ impl GitOperation {
             Self::FileComparison { .. } => "read file comparison",
             Self::CompareRevisions { .. } => "compare committed tips",
             Self::RevisionFile { .. } => "read committed diff",
+            Self::ReviewBase { .. } => "read reviewed file",
             Self::Branches { .. } => "list branches",
             Self::Worktrees { .. } => "list worktrees",
             Self::PrepareBranchDeletion { .. } => "review branch deletion",
@@ -533,7 +543,8 @@ impl GitOperation {
             | Self::PrepareResolution { .. }
             | Self::PrepareMergeCompletion { .. }
             | Self::CompareRevisions { .. }
-            | Self::RevisionFile { .. } => None,
+            | Self::RevisionFile { .. }
+            | Self::ReviewBase { .. } => None,
             Self::Discover { start } => Some(ReadKey::Discover(start.clone())),
             Self::Status { repository } => {
                 Some(ReadKey::Status(repository.workdir().to_path_buf()))
@@ -660,6 +671,7 @@ pub enum GitResponse {
     PreparedMergeCompletion(Box<super::MergeCompletionPlan>),
     RevisionComparison(super::RevisionComparison),
     RevisionFile(super::RevisionFileView),
+    ReviewBase(super::ReviewBase),
     Discovered(Option<Repository>),
     Status(RepositoryStatus),
     StagedContent {
@@ -1506,6 +1518,17 @@ fn execute(
         } => provider
             .revision_file(repository, comparison, file, *split)
             .map(GitResponse::RevisionFile),
+        // A failure is something to show in place of the diff.
+        GitOperation::ReviewBase {
+            repository,
+            path,
+            source,
+            limit,
+        } => Ok(GitResponse::ReviewBase(
+            provider
+                .review_base(repository, path, source, *limit)
+                .unwrap_or_else(|error| super::ReviewBase::Unreadable(error.to_string())),
+        )),
         GitOperation::Discover { start } => provider.discover(start).map(GitResponse::Discovered),
         GitOperation::Status { repository } => provider.status(repository).map(GitResponse::Status),
         GitOperation::StagedContent { repository, path } => provider

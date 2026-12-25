@@ -993,6 +993,10 @@ editor_commands! {
     ToggleZenLeft => ("toggle-zen-left", "Toggle the left-aligned writing view"),
     ToggleZenRight => ("toggle-zen-right", "Toggle the right-aligned writing view"),
     AgentReview => ("agent-review", "Switch between your panes and the review of changes"),
+    AgentReviewForm => ("agent-review-form", "Switch the reviewed diff between side by side and unified"),
+    AgentReviewOpenFile => ("agent-review-open-file", "Open the reviewed file at this line"),
+    AgentReviewTerminal => ("agent-review-terminal", "Choose the terminal below the reviewed diff"),
+    AgentReviewHideTerminal => ("agent-review-hide-terminal", "Hide or show the terminal below the reviewed diff"),
     ToggleFullscreen => (
         "toggle-fullscreen",
         "Toggle the active pane across the whole editor area"
@@ -1672,6 +1676,10 @@ impl EditorCommand {
             | Self::ToggleZenLeft
             | Self::ToggleZenRight
             | Self::AgentReview
+            | Self::AgentReviewForm
+            | Self::AgentReviewOpenFile
+            | Self::AgentReviewTerminal
+            | Self::AgentReviewHideTerminal
             | Self::ToggleFullscreen => CommandCategory::View,
             Self::OpenExplorer
             | Self::ToggleDirectoryTree

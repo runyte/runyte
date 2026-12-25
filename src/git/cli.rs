@@ -2385,6 +2385,16 @@ impl GitProvider for GitCliProvider {
         self.read_change_set(repository, status, head)
     }
 
+    fn review_base(
+        &self,
+        repository: &Repository,
+        path: &Path,
+        source: &super::ReviewBaseSource,
+        limit: usize,
+    ) -> Result<super::ReviewBase> {
+        self.read_review_base(repository, path, source, limit)
+    }
+
     fn head_oid(&self, repository: &Repository) -> Result<Option<String>> {
         self.run_text(repository.workdir(), &["rev-parse", "--verify", "HEAD"])
             .map(Some)

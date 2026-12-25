@@ -1478,6 +1478,7 @@ impl App {
                     self.show_revision_comparison(repository, comparison, activate);
                 }
             }
+            GitResponse::ReviewBase(base) => self.receive_review_base(&operation, base),
             GitResponse::RevisionFile(view) => {
                 if self.receive_merge_detail(request, view.clone()) {
                     return;

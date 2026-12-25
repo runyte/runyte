@@ -45,6 +45,29 @@ pub enum ChangedEntry {
     Repository,
 }
 
+/// Where the old text of a file is in Git.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReviewBaseSource {
+    /// The object a change set names.
+    Object(String),
+    /// The path as a commit has it, for a file that no longer differs and so
+    /// isn't in the change set.
+    Commit(String),
+}
+
+/// The old text of a file, or why it can't be compared with the file on disk.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReviewBase {
+    Text(String),
+    Absent,
+    Binary,
+    TooLarge,
+    /// Git stores something else than the file has, such as a Git LFS pointer.
+    /// Runyte doesn't run the filter that turns one into the other.
+    Filtered(String),
+    Unreadable(String),
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChangedFile {
     /// Relative to the repository, as Git spelled it.

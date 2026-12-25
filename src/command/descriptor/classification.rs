@@ -588,6 +588,10 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::HideFloatingPane
         | C::HideFloatingPanes
         | C::AgentReview
+        | C::AgentReviewForm
+        | C::AgentReviewOpenFile
+        | C::AgentReviewTerminal
+        | C::AgentReviewHideTerminal
         | C::ToggleFloatingTerminal
         | C::NewFloatingTerminal
         | C::NextFloatingTerminal

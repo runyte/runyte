@@ -160,4 +160,4 @@ session running until you pause. The [service adapter
 guide](../plugins/media-services.md) covers Spotify and YouTube.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: MCP server](agent-access-to-workspace-context.md) · [Next: Configuration](configuration.md)
+[Contents](README.md) · [Previous: Agent review](agent-review.md) · [Next: Configuration](configuration.md)
