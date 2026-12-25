@@ -2342,6 +2342,50 @@ fn parent_navigation_selects_the_child_without_a_saved_parent_view() {
     fs::remove_dir_all(parent).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn parent_navigation_lists_a_directory_holding_an_entry_that_cannot_be_opened() {
+    let parent = temporary("explorer-parent-guarded-entry");
+    let child = parent.join("child");
+    fs::create_dir_all(&child).unwrap();
+    fs::create_dir_all(parent.join("guarded")).unwrap();
+    let guarded = crate::windows_fs::test_support::Unopenable::new(parent.join("guarded"));
+    let mut app = App::new(Config::default(), Some(child.clone())).unwrap();
+
+    press(&mut app, '-');
+
+    assert_eq!(app.active_buffer().path.as_deref(), Some(parent.as_path()));
+    assert_eq!(app.active_buffer().to_string(), "child/\nguarded/\n");
+    assert_eq!(
+        app.selected_directory_entry().unwrap().as_deref(),
+        Some(child.as_path())
+    );
+
+    drop(guarded);
+    fs::remove_dir_all(parent).unwrap();
+}
+
+/// The drive list is where the parent key leads from a Windows drive root, so
+/// it keeps the explorer's keys, and the parent key has nowhere further to go.
+#[test]
+fn parent_navigation_reports_the_filesystem_root_in_the_drive_list() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    let list = app.open_virtual_page(
+        GeneratedViewIdentity::DriveList,
+        crate::buffer::DRIVE_LIST_NAME.to_owned(),
+        "C:\\\nD:\\\n",
+        ContentAlignment::default(),
+    );
+    assert_eq!(app.key_binding_scope(), BindingScope::Directory);
+
+    press(&mut app, '-');
+
+    assert_eq!(app.status, "already at the filesystem root");
+    assert_eq!(app.active().buffer, list);
+    assert_eq!(app.active_buffer().to_string(), "C:\\\nD:\\\n");
+    assert!(!app.active_buffer().dirty);
+}
+
 #[test]
 fn parent_navigation_selects_the_child_over_an_older_saved_row() {
     let parent = temporary("explorer-parent-focus-saved-view");

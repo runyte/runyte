@@ -125,6 +125,19 @@ been measured on Windows CI yet. Check the first runs for linker memory
 failures and for the compile step times; if linking runs out of memory, fall
 back to two build jobs.
 
+## Performance budgets
+
+The `Performance` jobs run every release budget with one command, from the one
+test target `tests/performance.rs`
+([#324](https://github.com/runyte/runyte/issues/324)). The release profile
+links with LTO, and a second command with another test target or feature set
+builds the crate again. The incremental reparse budget used to run that way,
+from `tests/syntax.rs` and without the `startup-timing` feature. In 11
+successful pull request runs from 2026-12-11 to 2026-12-19, that step took a
+median 7.2 minutes on macOS and 4.3 on Linux, 11.5 runner minutes per run, for
+a test that ran for under a second. The saving from removing the step is
+expected to be close to those figures and has not been measured yet.
+
 ## Rust caches
 
 The repository's Actions cache has a 10 GB budget and evicts the least recently
@@ -133,3 +146,14 @@ no other run can restore it, so caches are saved only by runs on `main`: pushes
 and dispatches. Pull requests into `dev` restore `main`'s
 entries. The Windows jobs share one cache key, saved by the integration job
 only. Development checks never run on `main`, so they save from `dev` pushes.
+
+The desktop workflow's Windows job, `native (windows-latest)`, keeps no cache
+([#362](https://github.com/runyte/runyte/issues/362)). Measured on 2026-12-25:
+the cache held 9.58 GiB of the 10 GiB budget, and the two Linux desktop
+caches alone were 3.4 and 2.5 GiB. Over the last 30 runs of the desktop
+workflow, the uncached Windows job had a median of 14.4 minutes (six runs,
+12.1 to 17.6), against 18.7 minutes for `native (macos-15)`, 24.2 for
+`native (ubuntu-24.04)` and 25.9 for `native (ubuntu-24.04-arm)` with their
+caches. The Windows job is not what the workflow waits for, and its cache
+would evict one of the others. Reconsider when the budget or the job changes.
+The job is a required check on `main` since the same day.

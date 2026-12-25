@@ -4597,6 +4597,8 @@ impl App {
                 });
             }
             Command::ToggleZen => self.toggle_maximized(MaximizedView::Zen),
+            Command::ToggleZenLeft => self.toggle_maximized(MaximizedView::ZenLeft),
+            Command::ToggleZenRight => self.toggle_maximized(MaximizedView::ZenRight),
             Command::ToggleFullscreen => self.toggle_maximized(MaximizedView::Fullscreen),
             Command::OpenExplorer => self.open_active_directory_explorer()?,
             Command::OpenWorkingDirectoryExplorer => self.open_explorer(None)?,

@@ -1370,6 +1370,16 @@ mod damage_tests;
 mod tests {
     use super::*;
 
+    #[test]
+    fn every_maximized_view_survives_the_wire() {
+        use crate::app::MaximizedView as Core;
+        for view in [Core::Zen, Core::ZenLeft, Core::ZenRight, Core::Fullscreen] {
+            let encoded = serde_json::to_string(&MaximizedView::from(view)).unwrap();
+            let decoded: MaximizedView = serde_json::from_str(&encoded).unwrap();
+            assert_eq!(Core::from(decoded), view, "{encoded}");
+        }
+    }
+
     pub(super) fn terminal_frame(id: u64, revision: u64, character: char) -> HostFrame {
         let (_, theme) = crate::config::Config::default().startup_theme().unwrap();
         let status = StatusSnapshot {
@@ -2904,12 +2914,16 @@ impl From<PaneTitle> for core::PaneTitle {
 pub enum MaximizedView {
     Zen,
     Fullscreen,
+    ZenLeft,
+    ZenRight,
 }
 
 impl From<crate::app::MaximizedView> for MaximizedView {
     fn from(value: crate::app::MaximizedView) -> Self {
         match value {
             crate::app::MaximizedView::Zen => Self::Zen,
+            crate::app::MaximizedView::ZenLeft => Self::ZenLeft,
+            crate::app::MaximizedView::ZenRight => Self::ZenRight,
             crate::app::MaximizedView::Fullscreen => Self::Fullscreen,
         }
     }
@@ -2919,6 +2933,8 @@ impl From<MaximizedView> for crate::app::MaximizedView {
     fn from(value: MaximizedView) -> Self {
         match value {
             MaximizedView::Zen => Self::Zen,
+            MaximizedView::ZenLeft => Self::ZenLeft,
+            MaximizedView::ZenRight => Self::ZenRight,
             MaximizedView::Fullscreen => Self::Fullscreen,
         }
     }

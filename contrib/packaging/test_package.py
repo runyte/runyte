@@ -132,6 +132,29 @@ class NativePackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'runed'):
                 check_package.check_layout(root / 'linux', repository)
 
+    def test_windows_package_holds_the_editor_its_launcher_and_notices(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = package.HERE.parents[1]
+            binary = repository / 'src/fixtures/stand-in'
+            launcher = Path(temporary) / 'launcher'
+            launcher.write_bytes(b'launcher')
+            destination = package.bundle_windows(binary, Path(temporary) / 'windows', launcher)
+            check_package.check_layout(destination, repository)
+            self.assertEqual((destination / 'runyte.exe').read_bytes(), binary.read_bytes())
+            self.assertEqual((destination / 'Runyte Desktop.exe').read_bytes(), b'launcher')
+            for notice in ('LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'licenses/Apache-2.0.txt',
+                           'assets/fonts/jetbrains-mono/README.md'):
+                self.assertTrue((destination / notice).is_file(), notice)
+            (destination / 'runed.exe').write_bytes(b'copy')
+            with self.assertRaisesRegex(ValueError, 'extra='):
+                check_package.check_layout(destination, repository)
+            (destination / 'runed.exe').unlink()
+            (destination / 'Runyte Desktop.exe').unlink()
+            with self.assertRaisesRegex(ValueError, 'missing='):
+                check_package.check_layout(destination, repository)
+            with self.assertRaisesRegex(ValueError, 'already exists'):
+                package.bundle_windows(binary, destination, launcher)
+
     def test_macos_binary_checks_reject_wrong_floor_and_homebrew_libraries(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

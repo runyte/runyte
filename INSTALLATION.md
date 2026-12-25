@@ -170,8 +170,9 @@ and validation limits.
 
 ## Desktop edition
 
-Prebuilt desktop packages are published for Linux and macOS. On Windows 11
-the desktop edition is not published yet: build it from source, as
+Prebuilt desktop packages are published for Linux, macOS and x86-64
+Windows 11. The Windows archive starts with the first release after 0.6.0;
+for 0.6.0, build the desktop edition from source, as
 [Windows desktop build](#windows-desktop-build) describes.
 
 ### Install script (desktop edition)
@@ -277,6 +278,36 @@ installation first. Then add `~/.local/bin` to `PATH` and set `EDITOR`, as the
 [macOS setup](#macos-setup) steps describe. The install script creates these
 links itself, so an app installed with `--desktop` needs only the `PATH` step.
 
+### Windows release archive
+
+Download `runyte-desktop-vX.Y.Z-x86_64-pc-windows-msvc.zip` from [GitHub
+Releases](https://github.com/runyte/runyte/releases) and verify the checksum
+as described under [release archives](#release-archives). It runs on x86-64
+Windows 11. Extract it to a permanent folder such as `C:\Tools\Runyte`. The
+folder holds two programs:
+
+- `Runyte Desktop.exe` opens the window, with no console window. Start it
+  from Explorer, pin it to Start or the taskbar, or make a shortcut to it.
+  It opens your home folder in the configured mode. A file dropped on it or
+  opened with it is opened in the window in `ide` mode, the default, and in
+  `editor` mode. With `mode: mux` such a launch is refused for now
+  ([#387](https://github.com/runyte/runyte/issues/387)); open the file from
+  inside the window.
+- `runyte.exe` is the editor. It runs in a terminal like the terminal
+  edition, and `runyte --window` opens the window from a shell. Add the
+  folder to your user `PATH` to use it. Keep both programs in the same
+  folder: `Runyte Desktop.exe` starts the `runyte.exe` beside it.
+
+The archive has no `runed.exe`; use `runyte --editor`. The programs are
+unsigned, so Windows may ask for confirmation before the first start. The
+archive does not bundle the x64 Microsoft Visual C++ runtime; see
+[Windows](#windows) if it is missing. There is no installer yet. To update,
+replace the folder's contents with a newer archive; to uninstall, delete the
+folder.
+
+[The window on Windows](docs/user-guide/install-and-run.md#windows-support)
+lists what works differently there.
+
 ## Build from source
 
 Clone the repository and enter it, or use an existing checkout:
@@ -374,9 +405,8 @@ Metal toolchain.
 
 ### Windows desktop build
 
-The desktop edition builds for x86-64 Windows 11 with the MSVC toolchain. No
-Windows desktop archive is published yet, and the window has had less hands-on
-use there than on Linux. Install:
+The desktop edition builds for x86-64 Windows 11 with the MSVC toolchain. The
+window has had less hands-on use there than on Linux. Install:
 
 - the stable Rust MSVC toolchain, Visual Studio Build Tools with C++ support,
   and the Windows SDK, as for the [terminal edition](#windows);
@@ -397,6 +427,14 @@ your user `PATH` under the name `runyte.exe`. It also runs in a terminal, so
 it can replace a terminal-edition `runyte.exe`. Started from the desktop, for
 example through a shortcut whose target ends in `--window`, it briefly shows a
 console window and then closes it.
+
+The release archive avoids that console window with a second program. To
+build it too, add `--features app-launcher --bins` to the build command and
+copy `target\release\runyte-app-launcher.exe` into the same folder, under any
+name; the archive calls it `Runyte Desktop.exe`. It starts the
+`runyte-desktop.exe` or `runyte.exe` beside it with `--window`. The
+[packaging guide](contrib/packaging/README.md#windows) builds the whole
+archive folder.
 
 [The window on Windows](docs/user-guide/install-and-run.md#windows-support)
 lists what works differently there.

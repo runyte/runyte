@@ -1263,12 +1263,12 @@ fn build_admission_inventory(admission: &Keymap) -> AdmissionInventory {
                 .collect();
             if matches!(mode, Mode::Normal | Mode::Select) {
                 targets.extend(admission.context_actions(scope).map(|a| a.target));
-                targets.extend(
-                    super::admission::keyless(scope)
-                        .iter()
-                        .map(|&c| BindingTarget::Editor(c)),
-                );
             }
+            targets.extend(
+                super::admission::keyless(scope, mode)
+                    .iter()
+                    .map(|&c| BindingTarget::Editor(c)),
+            );
             if mode == Mode::List {
                 targets.insert(C::ListClearFilter.into());
             }

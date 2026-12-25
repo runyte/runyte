@@ -987,6 +987,8 @@ editor_commands! {
     ),
     ToggleFocus => ("toggle-focus", "Toggle cursor focus fading"),
     ToggleZen => ("toggle-zen", "Toggle the centred, maximized writing view"),
+    ToggleZenLeft => ("toggle-zen-left", "Toggle the left-aligned writing view"),
+    ToggleZenRight => ("toggle-zen-right", "Toggle the right-aligned writing view"),
     ToggleFullscreen => (
         "toggle-fullscreen",
         "Toggle the active pane across the whole editor area"
@@ -1663,6 +1665,8 @@ impl EditorCommand {
             | Self::ToggleMarkdownRender
             | Self::ToggleFocus
             | Self::ToggleZen
+            | Self::ToggleZenLeft
+            | Self::ToggleZenRight
             | Self::ToggleFullscreen => CommandCategory::View,
             Self::OpenExplorer
             | Self::ToggleDirectoryTree
@@ -2560,6 +2564,20 @@ pub const COMMANDS: &[CommandSpec] = &[
     ),
     editor_spec!(Editor::ToggleFocus, "focus", [], "focus", NoArguments),
     editor_spec!(Editor::ToggleZen, "zen", [], "zen", NoArguments),
+    editor_spec!(
+        Editor::ToggleZenLeft,
+        "zen-left",
+        [],
+        "zen-left",
+        NoArguments
+    ),
+    editor_spec!(
+        Editor::ToggleZenRight,
+        "zen-right",
+        [],
+        "zen-right",
+        NoArguments
+    ),
     editor_spec!(
         Editor::ToggleFullscreen,
         "fullscreen",
@@ -4348,6 +4366,8 @@ fn invocation_from_parts(
                 | EditorCommand::ToggleMarkdownRender
                 | EditorCommand::ToggleFocus
                 | EditorCommand::ToggleZen
+                | EditorCommand::ToggleZenLeft
+                | EditorCommand::ToggleZenRight
                 | EditorCommand::ToggleFullscreen,
                 ParsedArgument::None,
             ) => Ok(CommandInvocation::new(id, InvocationParameters::None)),

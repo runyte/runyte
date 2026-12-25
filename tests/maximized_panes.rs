@@ -2,14 +2,15 @@
 
 //! Maximizing a pane is presentation: the editable buffer and split tree below
 //! it keep their identities while one pane temporarily fills the UI. `:zen`
-//! centres its text at a fixed width; `:fullscreen` gives the pane the whole
-//! area and leaves its content laid out exactly as it is in a split.
+//! centres its text at a fixed width, `:zen-left` and `:zen-right` put the same
+//! column against one side, and `:fullscreen` gives the pane the whole area
+//! and leaves its content laid out exactly as it is in a split.
 
 use runyte::test_support::isolated_startup_config;
 
 use ratatui::layout::Rect;
 use runyte::{
-    app::{App, CommandOutcome, PreparedView},
+    app::{App, CommandOutcome, MaximizedView, PreparedView},
     command::{CommandExecutionContext, CommandInvocation, EditorCommand, parse_colon_command},
     config::Config,
     input::{InputEvent, KeyCode, KeyStroke, Modifiers},
@@ -110,6 +111,247 @@ fn zen_width_is_configurable_and_narrow_panes_use_every_available_cell() {
     let narrow = prepare(&mut app, 60, 30).panes[0].clone();
     assert_eq!(narrow.text_width, 58);
     assert_eq!(narrow.content_indent, 0);
+}
+
+#[test]
+fn zen_left_and_zen_right_keep_the_zen_width_against_one_side() {
+    let mut config = Config::default();
+    config.editor.line_numbers = false;
+    let mut app = App::new(isolated_startup_config(config), None).unwrap();
+    run(&mut app, EditorCommand::SplitVertical);
+    let zen_pane = app.active_pane;
+    let layout = format!("{:?}", app.layout);
+
+    // A 220-cell frame leaves a 218-cell body, so the 100-cell text column has
+    // 118 blank cells to put on one side or to share between both.
+    for (command, indent, view, status) in [
+        (
+            "zen-left",
+            0,
+            MaximizedView::ZenLeft,
+            "zen mode enabled at 100 columns, aligned left",
+        ),
+        (
+            "zen-right",
+            118,
+            MaximizedView::ZenRight,
+            "zen mode enabled at 100 columns, aligned right",
+        ),
+    ] {
+        app.execute(parse_colon_command(command).unwrap()).unwrap();
+        assert_eq!(app.status, status);
+        let focused = prepare(&mut app, 220, 40);
+
+        assert_eq!(focused.panes.len(), 1, ":{command}");
+        assert_eq!(focused.panes[0].pane_id, zen_pane);
+        assert_eq!(focused.panes[0].area, focused.geometry.editor);
+        assert_eq!(focused.panes[0].text_width, 100, ":{command}");
+        assert_eq!(focused.panes[0].content_indent, indent, ":{command}");
+        assert_eq!(
+            app.snapshot(&focused).panes[0].title.maximized,
+            Some(view),
+            ":{command}"
+        );
+        assert_eq!(app.panes.len(), 2, "the hidden pane remains alive");
+        assert_eq!(format!("{:?}", app.layout), layout);
+
+        // The same command again is the way back to the untouched split.
+        app.execute(parse_colon_command(command).unwrap()).unwrap();
+        assert_eq!(app.status, "zen mode disabled");
+        let restored = prepare(&mut app, 220, 40);
+
+        assert_eq!(restored.panes.len(), 2, ":{command}");
+        assert!(app.snapshot(&restored).panes[0].title.maximized.is_none());
+        assert_eq!(format!("{:?}", app.layout), layout);
+    }
+}
+
+#[test]
+fn side_aligned_zen_keeps_the_gutter_at_the_pane_edge() {
+    // Line numbers are on by default. The gutter stays where it is in every
+    // layout, and the alignment applies to the text column after it.
+    let mut app = App::new(isolated_startup_config(Config::default()), None).unwrap();
+
+    app.execute(parse_colon_command("zen-left").unwrap())
+        .unwrap();
+    let left = prepare(&mut app, 220, 40).panes[0].clone();
+    assert!(left.gutter_width > 0);
+    assert_eq!(left.text_width, 100);
+    assert_eq!(left.content_indent, 0);
+
+    app.execute(parse_colon_command("zen-right").unwrap())
+        .unwrap();
+    let right = prepare(&mut app, 220, 40).panes[0].clone();
+    assert_eq!(right.gutter_width, left.gutter_width);
+    assert_eq!(right.text_width, 100);
+    assert_eq!(
+        right.gutter_width + right.content_indent + right.text_width,
+        218,
+        "the text column ends at the last cell of the pane body"
+    );
+
+    app.execute(parse_colon_command("zen").unwrap()).unwrap();
+    let centred = prepare(&mut app, 220, 40).panes[0].clone();
+    assert_eq!(centred.text_width, 100);
+    assert_eq!(centred.content_indent, right.content_indent / 2);
+}
+
+#[test]
+fn side_aligned_zen_works_with_one_pane_and_fills_a_narrow_one() {
+    let mut config = Config::default();
+    config.editor.line_numbers = false;
+    config.editor.zen_width = 72;
+    for (command, wide_indent) in [("zen-left", 0), ("zen-right", 46)] {
+        let mut app = App::new(isolated_startup_config(config.clone()), None).unwrap();
+        app.execute(parse_colon_command(command).unwrap()).unwrap();
+
+        let wide = prepare(&mut app, 120, 30).panes[0].clone();
+        assert_eq!(wide.text_width, 72, ":{command}");
+        assert_eq!(wide.content_indent, wide_indent, ":{command}");
+
+        // Narrower than `editor.zen_width`: every cell is text, as in `:zen`.
+        let narrow = prepare(&mut app, 60, 30).panes[0].clone();
+        assert_eq!(narrow.text_width, 58, ":{command}");
+        assert_eq!(narrow.content_indent, 0, ":{command}");
+    }
+}
+
+#[test]
+fn side_aligned_zen_does_not_move_as_text_changes() {
+    let mut config = Config::default();
+    config.editor.line_numbers = false;
+    let mut app = App::new(isolated_startup_config(config), None).unwrap();
+    app.execute(parse_colon_command("zen-right").unwrap())
+        .unwrap();
+    let before = prepare(&mut app, 160, 30).panes[0].clone();
+
+    app.execute(
+        CommandInvocation::from_parts(
+            runyte::command::CommandId::Editor(EditorCommand::ModeEnter),
+            runyte::command::InvocationParameters::OptionalText(Some("insert".into())),
+            Default::default(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    app.handle_input(InputEvent::Text("A sentence on the right.".to_owned()))
+        .unwrap();
+    let after = prepare(&mut app, 160, 30).panes[0].clone();
+
+    assert_eq!(
+        app.active_buffer().text().to_string(),
+        "A sentence on the right."
+    );
+    assert_eq!(after.content_indent, before.content_indent);
+    assert_eq!(after.text_width, before.text_width);
+}
+
+#[test]
+fn every_zen_variant_and_fullscreen_switch_to_one_another() {
+    let mut config = Config::default();
+    config.editor.line_numbers = false;
+    let mut app = App::new(isolated_startup_config(config), None).unwrap();
+    run(&mut app, EditorCommand::SplitVertical);
+
+    // Each step asks for a view other than the one showing, so none of them
+    // toggles off: the pane stays maximized and only its layout changes.
+    for (command, text_width, indent, view) in [
+        ("zen-left", 100, 0, MaximizedView::ZenLeft),
+        ("zen-right", 100, 118, MaximizedView::ZenRight),
+        ("zen", 100, 59, MaximizedView::Zen),
+        ("zen-right", 100, 118, MaximizedView::ZenRight),
+        ("fullscreen", 218, 0, MaximizedView::Fullscreen),
+        ("zen-left", 100, 0, MaximizedView::ZenLeft),
+        ("zen", 100, 59, MaximizedView::Zen),
+        ("zen-left", 100, 0, MaximizedView::ZenLeft),
+    ] {
+        app.execute(parse_colon_command(command).unwrap()).unwrap();
+        let prepared = prepare(&mut app, 220, 40);
+        assert_eq!(prepared.panes.len(), 1, ":{command}");
+        assert_eq!(prepared.panes[0].text_width, text_width, ":{command}");
+        assert_eq!(prepared.panes[0].content_indent, indent, ":{command}");
+        assert_eq!(
+            app.snapshot(&prepared).panes[0].title.maximized,
+            Some(view),
+            ":{command}"
+        );
+    }
+
+    // Only the view that is showing toggles off, so one more `:zen-left`
+    // leaves the editor with no maximized pane at all.
+    app.execute(parse_colon_command("zen-left").unwrap())
+        .unwrap();
+    assert_eq!(prepare(&mut app, 220, 40).panes.len(), 2);
+    run(&mut app, EditorCommand::SplitVertical);
+    assert_eq!(app.panes.len(), 3);
+}
+
+#[test]
+fn fullscreen_with_one_pane_leaves_a_side_aligned_zen_unchanged() {
+    let mut config = Config::default();
+    config.editor.line_numbers = false;
+    let mut app = App::new(isolated_startup_config(config), None).unwrap();
+    app.execute(parse_colon_command("zen-right").unwrap())
+        .unwrap();
+    let before = prepare(&mut app, 220, 40).panes[0].clone();
+
+    app.execute(parse_colon_command("fullscreen").unwrap())
+        .unwrap();
+    assert_eq!(app.status, "only one pane");
+    let after = prepare(&mut app, 220, 40).panes[0].clone();
+    assert_eq!(after.text_width, before.text_width);
+    assert_eq!(after.content_indent, before.content_indent);
+}
+
+#[test]
+fn side_aligned_zen_draws_the_text_and_the_title_tag_on_its_side() {
+    let mut config = Config::default();
+    config.editor.line_numbers = false;
+    let mut app = App::new(isolated_startup_config(config), None).unwrap();
+    app.execute(
+        CommandInvocation::from_parts(
+            runyte::command::CommandId::Editor(EditorCommand::ModeEnter),
+            runyte::command::InvocationParameters::OptionalText(Some("insert".into())),
+            Default::default(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    app.handle_input(InputEvent::Text("margin".to_owned()))
+        .unwrap();
+    assert_eq!(app.active_buffer().text().to_string(), "margin");
+
+    for (command, tag, column) in [
+        ("zen-left", "[zen-left]", 1),
+        ("zen-right", "[zen-right]", 99),
+    ] {
+        app.execute(parse_colon_command(command).unwrap()).unwrap();
+        let mut display =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 20)).unwrap();
+        let hints = runyte::key_hints::KeyHintState::default();
+        display
+            .draw(|frame| {
+                let prepared = app.prepare_view(ui::frame_geometry(frame.area()));
+                let snapshot = app.snapshot(&prepared);
+                ui::render_exact_colors_for_test(frame, &app, &snapshot, &hints);
+            })
+            .unwrap();
+        let cells = display.backend().buffer();
+        let row = |y: u16| {
+            (0..200)
+                .map(|x| cells[(x, y)].symbol().to_owned())
+                .collect::<String>()
+        };
+
+        // The body is 198 cells wide and the text column 100, so the right
+        // variant starts its text 98 cells further in.
+        assert!(row(0).contains(tag), ":{command}: {}", row(0));
+        let text = row(1);
+        let cells_before = text.chars().take_while(|c| *c != 'm').count();
+        assert_eq!(cells_before, column, ":{command}: {text}");
+        assert!(text.contains("margin"), ":{command}: {text}");
+        app.execute(parse_colon_command(command).unwrap()).unwrap();
+    }
 }
 
 #[test]
@@ -334,7 +576,7 @@ fn a_maximized_pane_refuses_directional_focus_in_every_spelling() {
     run(&mut app, EditorCommand::SplitVertical);
     let maximized = app.active_pane;
 
-    for view in ["zen", "fullscreen"] {
+    for view in ["zen", "zen-left", "zen-right", "fullscreen"] {
         assert_eq!(prepare(&mut app, 220, 40).panes.len(), 2);
         app.execute(parse_colon_command(view).unwrap()).unwrap();
 
@@ -371,7 +613,7 @@ fn a_maximized_pane_refuses_directional_focus_in_every_spelling() {
 }
 
 #[test]
-fn a_maximized_pane_refuses_content_swapping_in_both_views() {
+fn a_maximized_pane_refuses_content_swapping_in_every_view() {
     let mut app = App::new(isolated_startup_config(Config::default()), None).unwrap();
     run(&mut app, EditorCommand::SplitVertical);
     let active = app.active_pane;
@@ -381,7 +623,7 @@ fn a_maximized_pane_refuses_content_swapping_in_both_views() {
         .map(|(pane, state)| (*pane, state.buffer))
         .collect::<std::collections::HashMap<_, _>>();
 
-    for view in ["zen", "fullscreen"] {
+    for view in ["zen", "zen-left", "zen-right", "fullscreen"] {
         app.execute(parse_colon_command(view).unwrap()).unwrap();
         let outcome = app
             .execute(
