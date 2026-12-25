@@ -208,9 +208,10 @@ jobs:
     if: ${{ !cancelled() }}
     needs: source
     runs-on: windows-latest
-    # Every run compiles the desktop dependencies from nothing: this job keeps
-    # no dependency cache until its cost is measured, because the repository's
-    # cache budget is already full and a new cache would evict the others.
+    # Every run compiles the desktop dependencies from nothing. Uncached, this
+    # job is already the fastest of the desktop jobs, and the cache budget is
+    # full, so a cache here would evict one that saves more. The measurements
+    # are in context/reference/ci-scheduling.md.
     timeout-minutes: 90
     env:
       CARGO_TERM_COLOR: always

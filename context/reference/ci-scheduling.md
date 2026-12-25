@@ -89,3 +89,14 @@ no other run can restore it, so caches are saved only by runs on `main`: pushes
 and dispatches. Pull requests into `dev` restore `main`'s
 entries. The Windows jobs share one cache key, saved by the integration job
 only. Development checks never run on `main`, so they save from `dev` pushes.
+
+The desktop workflow's Windows job, `native (windows-latest)`, keeps no cache
+([#362](https://github.com/runyte/runyte/issues/362)). Measured on 2026-12-25:
+the cache held 9.58 GiB of the 10 GiB budget, and the two Linux desktop
+caches alone were 3.4 and 2.5 GiB. Over the last 30 runs of the desktop
+workflow, the uncached Windows job had a median of 14.4 minutes (six runs,
+12.1 to 17.6), against 18.7 minutes for `native (macos-15)`, 24.2 for
+`native (ubuntu-24.04)` and 25.9 for `native (ubuntu-24.04-arm)` with their
+caches. The Windows job is not what the workflow waits for, and its cache
+would evict one of the others. Reconsider when the budget or the job changes.
+The job is a required check on `main` since the same day.
