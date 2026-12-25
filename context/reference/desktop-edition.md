@@ -58,8 +58,9 @@ and the validation record are in the
   manifest. The executable is a console program and releases a console that
   only it is attached to before opening a window.
 - **CI.** `native-window.yml` runs clippy, the three desktop crates' tests, a
-  debug build and `tests/native_pdf.py` on `windows-latest`, without a
-  dependency cache. No window is opened there.
+  debug build, `tests/native_pdf.py` and the window acceptance
+  `tests/native_window_windows.py` on `windows-latest`, without a dependency
+  cache.
 
 ## Ownership
 
@@ -281,6 +282,27 @@ The GUI acceptance has been exercised with Xvfb and Mesa lavapipe on Linux.
 This proves the X11 rendering/input path, including actual clipboard transfer;
 it does not establish macOS, Wayland, hardware-specific Vulkan, IME or touchpad
 pinch acceptance. The user guide records these limits and current media keys.
+
+`tests/native_window_windows.py` is the Windows counterpart, with a smaller
+scope. It needs only Python. In temporary project, configuration and state
+directories it opens a standalone window, types in Insert and Normal mode,
+saves, and closes the window; then it opens a window on a persistent session,
+types and saves, closes the window with an unsaved edit, attaches a second
+window, saves that edit, detaches and stops the session.
+
+```powershell
+cargo build -p runyte-desktop
+python tests\native_window_windows.py --binary target\debug\runyte-desktop.exe --output captures
+```
+
+It posts messages to its own window and reads pixels from that window, so it
+needs no focus and leaves the pointer, the clipboard and other windows alone;
+it can run on a desktop that is in use. In exchange it does not exercise what
+the system does before those messages: the translation of key presses to
+characters with layouts, dead keys and input methods, pointer input and the
+clipboard. A shell whose job object forbids breakaway cannot start a session
+host, and the session scenario fails there with the host's own message; the
+standalone scenario (`--scenario standalone`) still runs.
 
 ## Measured acceptance — 2026-10-07
 

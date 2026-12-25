@@ -223,10 +223,10 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha || '0000000000000000000000000000000000000000' }}
           persist-credentials: false
-      # The window itself needs a display and a graphics adapter, which a
-      # hosted runner does not promise. These steps cover what does not: the
-      # desktop crates compile and lint for MSVC, their tests pass, including
-      # the helper job objects, and the bundled PDF helper answers.
+      # The desktop crates compile and lint for MSVC, their tests pass,
+      # including the helper job objects, and the bundled PDF helper answers.
+      # The window acceptance then opens the window itself, on the runner's
+      # desktop session and whichever Direct3D device it offers.
       - name: Lint
         run: cargo clippy --locked --timings -p runyte-native -p runyte-desktop -p runyte-preview --all-targets -- -D warnings
       - name: Core and adapter tests
@@ -235,6 +235,16 @@ jobs:
         run: cargo build --locked --timings -p runyte-desktop
       - name: Bundled PDF helper without Poppler
         run: python tests/native_pdf.py --binary target/debug/runyte-desktop.exe
+      - name: Window acceptance
+        run: python tests/native_window_windows.py --binary target/debug/runyte-desktop.exe --output "$RUNNER_TEMP/window-acceptance"
+      - name: Retain window captures
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: desktop-window-captures-windows-latest
+          path: ${{ runner.temp }}/window-acceptance/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Retain Cargo build timings
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
