@@ -120,7 +120,29 @@ pub(crate) struct Process {
     reader: Option<std::thread::JoinHandle<()>>,
     #[cfg(unix)]
     group: runyte::process_group::OwnedGroup,
+    #[cfg(windows)]
+    job: runyte::helper_job::HelperJob,
 }
+
+/// What a helper may use on Windows. Its owner's job applies these, and the
+/// PDF helper, which starts work from its arguments, also applies them to
+/// itself before it reads a document.
+#[cfg(windows)]
+pub(crate) fn limits(role: Role) -> runyte::helper_job::Limits {
+    match role {
+        // The PDF helper serves one request: 1 GiB and 15 seconds, as on Unix.
+        Role::Pdf => runyte::helper_job::Limits {
+            memory: Some(1024 * 1024 * 1024),
+            cpu_seconds: Some(15),
+        },
+        // The preview helper may serve many requests, so only memory is bound.
+        Role::Preview => runyte::helper_job::Limits {
+            memory: Some(2 * 1024 * 1024 * 1024),
+            cpu_seconds: None,
+        },
+    }
+}
+
 impl Process {
     pub fn spawn(command: &mut Command, role: Role) -> Result<Self> {
         #[cfg(unix)]
@@ -144,12 +166,32 @@ impl Process {
                 }
             }
         }
-        let child = command
+        // Create the job first: a helper that cannot be owned is never started.
+        #[cfg(windows)]
+        let job = runyte::helper_job::HelperJob::new(limits(role))
+            .with_context(|| format!("create {} helper job", role.name()))?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // CREATE_NO_WINDOW: a helper started from a window has no console
+            // to inherit and must not open one of its own.
+            command.creation_flags(0x0800_0000);
+        }
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .with_context(|| format!("start {} helper", role.name()))?;
+        // The preview helper waits for a request on stdin, which nothing has
+        // written yet; the PDF helper has already limited itself.
+        #[cfg(windows)]
+        if let Err(error) = job.assign(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error).with_context(|| format!("own {} helper", role.name()));
+        }
         #[cfg(unix)]
         let group = {
             use runyte::process_group::{self, GroupAnchor, Site};
@@ -167,6 +209,8 @@ impl Process {
             reader: None,
             #[cfg(unix)]
             group,
+            #[cfg(windows)]
+            job,
         };
         let mut stderr = process.child.stderr.take().unwrap();
         let retained = process.errors.clone();
@@ -203,6 +247,9 @@ impl Drop for Process {
         // Never reap before signalling: the unreaped leader anchors the group ID.
         #[cfg(unix)]
         self.group.signal(libc::SIGKILL);
+        // The job ends the helper and anything it started.
+        #[cfg(windows)]
+        let _ = self.job.terminate();
         let _ = self.child.kill();
         let _ = self.child.wait();
         if let Some(reader) = self.reader.take() {
@@ -257,6 +304,45 @@ mod tests {
                 .is::<Updated>()
             );
         }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn child_is_owned_by_a_job_and_stderr_is_bounded_but_drained() {
+        let system =
+            std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+        // The interpreter writes more than the retained bound to stderr and
+        // then starts a long-lived descendant that only the job can end.
+        let mut command = Command::new(system.join("cmd.exe"));
+        command.args(["/d", "/c"]).arg(format!(
+            "(for /l %i in (1,1,400) do @echo 0123456789012345678901234567890123456789 1>&2) & echo done & {} -n 120 127.0.0.1 >nul",
+            system.join("ping.exe").display()
+        ));
+        let mut process = Process::spawn(&mut command, Role::Preview).unwrap();
+        process.child.stdin.take();
+        let mut output = [0; 4];
+        process
+            .child
+            .stdout
+            .as_mut()
+            .unwrap()
+            .read_exact(&mut output)
+            .unwrap();
+        assert_eq!(&output, b"done");
+        assert_eq!(process.job.active_processes().unwrap(), 2);
+        assert_eq!(process.status().unwrap(), None);
+        let errors = process.errors.clone();
+        // Dropping must end the descendant too: the reader thread is joined
+        // only once every holder of the stderr pipe has gone.
+        drop(process);
+        assert_eq!(errors.lock().unwrap().len(), 4096);
+    }
+    #[cfg(windows)]
+    #[test]
+    fn each_role_is_limited() {
+        assert_eq!(limits(Role::Pdf).memory, Some(1 << 30));
+        assert_eq!(limits(Role::Pdf).cpu_seconds, Some(15));
+        assert_eq!(limits(Role::Preview).memory, Some(2 << 30));
+        assert_eq!(limits(Role::Preview).cpu_seconds, None);
     }
     #[cfg(unix)]
     #[test]

@@ -264,6 +264,10 @@ fn restrict_helper() -> Result<()> {
             std::io::Error::last_os_error()
         );
     }
+    // This too runs only in the already-spawned helper, before parsing a PDF.
+    #[cfg(windows)]
+    runyte::helper_job::restrict_current_process(super::helper::limits(super::helper::Role::Pdf))
+        .context("set PDF helper resource limit")?;
     Ok(())
 }
 

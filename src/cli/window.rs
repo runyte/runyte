@@ -95,7 +95,6 @@ impl Surface {
         }
     }
 
-    #[cfg(unix)]
     pub(super) fn resize(&mut self, area: ratatui::layout::Rect) -> io::Result<()> {
         match self {
             Self::Terminal(terminal) => terminal.resize(area),
@@ -116,7 +115,6 @@ impl Surface {
         }
     }
 
-    #[cfg(unix)]
     pub(super) fn draw_host_frame(
         &mut self,
         snapshot: &HostFrame,
@@ -210,13 +208,18 @@ async fn forward_terminal_input(
     }
 }
 
+/// What reads a terminal's input: the drained Crossterm stream on Unix and
+/// the console reader on Windows.
 #[cfg(not(windows))]
+type TerminalEvents = TerminalInput;
+#[cfg(windows)]
+type TerminalEvents = crate::tui::windows_input::EventStream;
+
 pub(super) enum Events {
-    Terminal(TerminalInput),
+    Terminal(TerminalEvents),
     Window(Box<dyn WindowEvents>),
 }
 
-#[cfg(not(windows))]
 impl Events {
     pub(super) fn input_barrier(&self) -> u64 {
         match self {
@@ -227,7 +230,7 @@ impl Events {
     pub(super) fn new(window: Option<&'static dyn WindowFrontend>) -> io::Result<Self> {
         Ok(match window {
             Some(window) => Self::Window(window.events()),
-            None => Self::Terminal(TerminalInput::new()?),
+            None => Self::Terminal(TerminalEvents::new()?),
         })
     }
     pub(super) async fn next(&mut self) -> Option<io::Result<Event>> {

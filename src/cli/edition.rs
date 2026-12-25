@@ -10,8 +10,6 @@ pub enum Edition {
 }
 
 pub(crate) const TERMINAL_WINDOW: &str = "--window is part of the Runyte desktop edition; this is the terminal edition. See https://github.com/runyte/runyte#editions";
-pub(crate) const WINDOWS_WINDOW: &str =
-    "The desktop edition's window is not available on Windows yet";
 pub(crate) const PREVIEW_WINDOW: &str =
     ":preview needs the Runyte window: use the desktop edition with --window";
 
@@ -25,11 +23,10 @@ impl Edition {
             Self::Desktop => "desktop",
         }
     }
-    pub(crate) fn window_refusal(self, windows: bool) -> Option<&'static str> {
-        match (self, windows) {
-            (Self::Terminal, _) => Some(TERMINAL_WINDOW),
-            (Self::Desktop, true) => Some(WINDOWS_WINDOW),
-            (Self::Desktop, false) => None,
+    pub(crate) fn window_refusal(self) -> Option<&'static str> {
+        match self {
+            Self::Terminal => Some(TERMINAL_WINDOW),
+            Self::Desktop => None,
         }
     }
     pub(crate) fn help_footer(self) -> &'static str {
@@ -46,16 +43,8 @@ impl Edition {
 mod tests {
     use super::*;
     #[test]
-    fn window_support_depends_on_edition_and_platform() {
-        assert_eq!(
-            Edition::Terminal.window_refusal(false),
-            Some(TERMINAL_WINDOW)
-        );
-        assert_eq!(
-            Edition::Terminal.window_refusal(true),
-            Some(TERMINAL_WINDOW)
-        );
-        assert_eq!(Edition::Desktop.window_refusal(true), Some(WINDOWS_WINDOW));
-        assert_eq!(Edition::Desktop.window_refusal(false), None);
+    fn window_support_depends_on_edition() {
+        assert_eq!(Edition::Terminal.window_refusal(), Some(TERMINAL_WINDOW));
+        assert_eq!(Edition::Desktop.window_refusal(), None);
     }
 }

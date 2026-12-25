@@ -5,6 +5,7 @@
 use super::{
     KeyRepeatDetector, TerminalGuard, TerminationSignals, is_passive_pointer, is_wheel_event,
     rejected_text_input, terminal_color_depth, terminal_key_kind, terminated,
+    window::{Events, Surface, WindowFrontend},
 };
 use crate::{
     cwd_handoff::Prepared as PreparedCwdHandoff,
@@ -13,7 +14,7 @@ use crate::{
         DestinationVisit, MAX_POINTER_REPETITIONS, NativeSwitchCandidate, WaitStatus, WaitToken,
         decode_path, encode_path, validate_welcome,
     },
-    tui::{frame_backend::TerminalBackend, input::convert_event, windows_input::EventStream},
+    tui::{frame_backend::TerminalBackend, input::convert_event},
     ui::{self, TerminalColorDepth},
     workspace::{
         FrameId, HostFrame, NativeHostExit, PublicationKey, WorkspaceSelection,
@@ -27,7 +28,7 @@ use crate::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use crossterm::event::Event as CrosstermEvent;
-use ratatui::{Terminal, layout::Rect};
+use ratatui::layout::Rect;
 use std::{
     collections::VecDeque,
     io::stdout,
@@ -137,23 +138,46 @@ impl WheelBatcher {
 
 struct FrontendLoop {
     geometry: crate::app::FrameGeometry,
-    input: EventStream,
+    input: Events,
+    /// The desktop window this client draws into, in place of the console.
+    window: Option<&'static dyn WindowFrontend>,
     repeats: KeyRepeatDetector,
     wheels: WheelBatcher,
     wheel_tick: tokio::time::Interval,
 }
 
 impl FrontendLoop {
-    fn new(geometry: crate::app::FrameGeometry) -> Result<Self> {
+    fn new(
+        geometry: crate::app::FrameGeometry,
+        window: Option<&'static dyn WindowFrontend>,
+    ) -> Result<Self> {
         let mut wheel_tick = tokio::time::interval(Duration::from_millis(8));
         wheel_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         Ok(Self {
             geometry,
-            input: EventStream::new()?,
+            input: Events::new(window)?,
+            window,
             repeats: KeyRepeatDetector::default(),
             wheels: WheelBatcher::default(),
             wheel_tick,
         })
+    }
+
+    /// The frame an input was made against. A console has shown every frame
+    /// it was given; a window reports the one it last presented, and none
+    /// until the first is on screen.
+    fn presented(&self, current: FrameId) -> Option<FrameId> {
+        match self.window {
+            Some(_) => self.input.presented_frame(None),
+            None => Some(current),
+        }
+    }
+
+    /// A window keeps what it knows of one session's frame out of the next.
+    fn begin_attachment(&self) {
+        if let Some(window) = self.window {
+            window.begin_attachment();
+        }
     }
 }
 
@@ -165,7 +189,17 @@ pub(super) async fn attach_exact(
     termination: &mut TerminationSignals,
     mouse_enabled: bool,
 ) -> Result<()> {
-    attach_exact_with_options(metadata, termination, mouse_enabled, None, None, None).await
+    attach_exact_with_options(metadata, termination, mouse_enabled, None, None, None, None).await
+}
+
+/// Attaches a desktop window in place of the console.
+#[cfg(test)]
+pub(super) async fn attach_exact_to_window(
+    metadata: &EndpointMetadata,
+    termination: &mut TerminationSignals,
+    window: &'static dyn WindowFrontend,
+) -> Result<()> {
+    attach_exact_with_options(metadata, termination, true, None, None, None, Some(window)).await
 }
 
 pub(super) async fn attach_exact_with_catalog(
@@ -175,6 +209,7 @@ pub(super) async fn attach_exact_with_catalog(
     scope: &DiscoveryScope,
     configured_state: &Path,
     cwd_handoff: Option<&PreparedCwdHandoff>,
+    window: Option<&'static dyn WindowFrontend>,
 ) -> Result<()> {
     attach_exact_with_options(
         metadata,
@@ -183,6 +218,7 @@ pub(super) async fn attach_exact_with_catalog(
         None,
         Some((scope, configured_state)),
         cwd_handoff,
+        window,
     )
     .await
 }
@@ -200,6 +236,7 @@ pub(super) async fn attach_exact_for_wait(
         Some(token),
         None,
         None,
+        None,
     )
     .await
 }
@@ -211,16 +248,48 @@ async fn attach_exact_with_options(
     wait_token: Option<WaitToken>,
     return_catalog: Option<(&DiscoveryScope, &Path)>,
     cwd_handoff: Option<&PreparedCwdHandoff>,
+    window: Option<&'static dyn WindowFrontend>,
 ) -> Result<()> {
-    let depth = terminal_color_depth();
-    let guard = TerminalGuard::enter(mouse_enabled)
-        .context("cannot prepare Windows console for persistent session attachment")?;
-    let mut terminal = Terminal::new(TerminalBackend::new(stdout()))?;
-    let geometry = ui::frame_geometry(terminal.size()?.into());
+    // A window draws its own cells in full color and owns no console state,
+    // so it takes neither the console's color depth nor a console guard.
+    let (depth, guard, size) = match window {
+        Some(window) => {
+            let (width, height) = window.dimensions();
+            (
+                TerminalColorDepth::TrueColor,
+                None,
+                Rect::new(0, 0, width, height),
+            )
+        }
+        None => {
+            let guard = TerminalGuard::enter(mouse_enabled)
+                .context("cannot prepare Windows console for persistent session attachment")?;
+            let (width, height) = crossterm::terminal::size()?;
+            (
+                terminal_color_depth(),
+                Some(guard),
+                Rect::new(0, 0, width, height),
+            )
+        }
+    };
+    let mut terminal = Surface::new(TerminalBackend::new(stdout()), window)?;
+    let geometry = ui::frame_geometry(size);
+    let request = LaunchRequest {
+        wait_token,
+        return_catalog,
+        directory_handoff: cwd_handoff.is_some(),
+    };
     let result = tokio::select! {
         biased;
         event = termination.recv() => Err(terminated(event)),
-        result = run_switching_session(metadata, &mut terminal, depth, geometry, wait_token, return_catalog, cwd_handoff.is_some()) => result,
+        result = run_switching_session(
+            metadata,
+            &mut terminal,
+            depth,
+            geometry,
+            request,
+            window,
+        ) => result,
     };
     // The switching session owns its EventStream and every buffered pipe. Its
     // completion or cancellation drops and joins them before restoration.
@@ -243,15 +312,26 @@ async fn attach_exact_with_options(
     Ok(())
 }
 
+/// What a launch asked of its attachment besides the session to show.
+struct LaunchRequest<'a> {
+    wait_token: Option<WaitToken>,
+    return_catalog: Option<(&'a DiscoveryScope, &'a Path)>,
+    directory_handoff: bool,
+}
+
 async fn run_switching_session(
     metadata: &EndpointMetadata,
-    terminal: &mut Terminal<TerminalBackend>,
+    terminal: &mut Surface,
     depth: TerminalColorDepth,
     geometry: crate::app::FrameGeometry,
-    wait_token: Option<WaitToken>,
-    return_catalog: Option<(&DiscoveryScope, &Path)>,
-    directory_handoff: bool,
+    request: LaunchRequest<'_>,
+    window: Option<&'static dyn WindowFrontend>,
 ) -> Result<Option<PathBuf>> {
+    let LaunchRequest {
+        wait_token,
+        return_catalog,
+        directory_handoff,
+    } = request;
     let startup_deadline = tokio::time::Instant::now() + INITIAL_FRAME_BUDGET;
     let mut attachment = tokio::time::timeout_at(
         startup_deadline,
@@ -259,6 +339,9 @@ async fn run_switching_session(
     )
     .await
     .context("native workspace attachment timed out before its first frame")??;
+    if let Some(window) = window {
+        window.begin_attachment();
+    }
     terminal.resize(Rect::new(
         0,
         0,
@@ -277,7 +360,7 @@ async fn run_switching_session(
         .await
         .context("native wait attachment timed out before token acknowledgement")??;
     }
-    let mut loop_state = FrontendLoop::new(geometry)?;
+    let mut loop_state = FrontendLoop::new(geometry, window)?;
     let mut history = VecDeque::new();
 
     loop {
@@ -303,6 +386,8 @@ async fn run_switching_session(
                     .await?
                     {
                         attachment = returned;
+                        loop_state.begin_attachment();
+                        draw(terminal, &attachment.current, depth)?;
                         loop_state.repeats = KeyRepeatDetector::default();
                         continue;
                     }
@@ -363,6 +448,7 @@ async fn run_switching_session(
                 // The destination becomes visible before the source reservation
                 // is released. A failed commit never silently presents it as
                 // the current attachment.
+                loop_state.begin_attachment();
                 draw(terminal, &destination.current, depth)?;
                 tokio::select! {
                     biased;
@@ -401,7 +487,7 @@ async fn run_switching_session(
 
 async fn attach_wait(
     attachment: &mut Attachment,
-    terminal: &mut Terminal<TerminalBackend>,
+    terminal: &mut Surface,
     depth: TerminalColorDepth,
     token: WaitToken,
 ) -> Result<()> {
@@ -480,7 +566,7 @@ async fn attach_wait(
 async fn visit_destination(
     attachment: &mut Attachment,
     visit: DestinationVisit,
-    terminal: &mut Terminal<TerminalBackend>,
+    terminal: &mut Surface,
     depth: TerminalColorDepth,
     deadline: tokio::time::Instant,
 ) -> Result<()> {
@@ -574,7 +660,7 @@ async fn visit_destination(
 async fn record_previous_publication(
     attachment: &mut Attachment,
     previous: &WorkspaceSelection,
-    terminal: &mut Terminal<TerminalBackend>,
+    terminal: &mut Surface,
     depth: TerminalColorDepth,
     deadline: tokio::time::Instant,
 ) -> Result<()> {
@@ -602,7 +688,7 @@ async fn record_previous_publication(
             .context("destination workspace host did not acknowledge previous publication")??;
         match response {
             Some(HostResponse::NativePreviousPublicationRecorded) => return Ok(()),
-            Some(HostResponse::Frame { frame }) => {
+            Some(HostResponse::Frame { frame } | HostResponse::InputBarrier { frame, .. }) => {
                 attachment.current = (*frame)
                     .try_into()
                     .map_err(|error: String| anyhow!(error))?;
@@ -636,7 +722,7 @@ async fn return_from_quit(
     history: &VecDeque<WorkspaceSelection>,
     stopped: &WorkspaceSelection,
     loop_state: &FrontendLoop,
-    terminal: &mut Terminal<TerminalBackend>,
+    terminal: &mut Surface,
     depth: TerminalColorDepth,
     directory_handoff: bool,
 ) -> Result<Option<Attachment>> {
@@ -789,7 +875,7 @@ async fn acknowledge_initial_frame(attachment: &mut Attachment) -> Result<()> {
 
 async fn run_attachment(
     attachment: &mut Attachment,
-    terminal: &mut Terminal<TerminalBackend>,
+    terminal: &mut Surface,
     depth: TerminalColorDepth,
     loop_state: &mut FrontendLoop,
 ) -> Result<AttachmentOutcome> {
@@ -803,6 +889,18 @@ async fn run_attachment(
                 match response? {
                     Some(HostResponse::Frame { frame }) => {
                         *current = (*frame).try_into().map_err(|error: String| anyhow!(error))?;
+                        draw(terminal, current, depth)?;
+                    }
+                    // The host answers a window's input barrier with the frame
+                    // that follows every input sent before it.
+                    Some(HostResponse::InputBarrier { serial, frame }) => {
+                        let frame: HostFrame = (*frame).try_into().map_err(|error: String| anyhow!(error))?;
+                        if frame.id >= current.id {
+                            *current = frame;
+                        }
+                        if let Some(window) = loop_state.window {
+                            window.acknowledge_input_barrier(serial);
+                        }
                         draw(terminal, current, depth)?;
                     }
                     Some(HostResponse::TerminalDamage { damage }) => {
@@ -861,6 +959,26 @@ async fn run_attachment(
                 };
             }
             event = loop_state.input.next() => {
+                if let Some(window) = loop_state.window {
+                    if window.take_close_request() {
+                        if let Some(outcome) = send_or_exit(client, exit, &ClientRequest::Detach)
+                            .await?
+                            .attachment_outcome() {
+                            return Ok(outcome);
+                        }
+                        continue;
+                    }
+                    if loop_state.input.is_presentation_acknowledgement() {
+                        if let Some(frame) = loop_state.input.presented_frame(None)
+                            && let Some(outcome) = send_or_exit(client, exit, &ClientRequest::FrameDrawn { frame: frame.into() })
+                                .await?
+                                .attachment_outcome()
+                        {
+                            return Ok(outcome);
+                        }
+                        continue;
+                    }
+                }
                 let Some(event) = event.transpose()? else {
                     if let Some(outcome) = flush_wheel(client, exit, &mut loop_state.wheels)
                         .await?
@@ -876,20 +994,6 @@ async fn run_attachment(
                         .attachment_outcome()
                         .expect("final reply ends the attachment"));
                 };
-                if matches!(event, CrosstermEvent::FocusLost) {
-                    loop_state.repeats.observe(None, None, Instant::now());
-                    if let Some(outcome) = flush_wheel(client, exit, &mut loop_state.wheels)
-                        .await?
-                        .attachment_outcome() {
-                        return Ok(outcome);
-                    }
-                    if let Some(outcome) = send_or_exit(client, exit, &ClientRequest::CancelPointer)
-                        .await?
-                        .attachment_outcome() {
-                        return Ok(outcome);
-                    }
-                    continue;
-                }
                 if let CrosstermEvent::Resize(width, height) = event {
                     loop_state.repeats.observe(None, None, Instant::now());
                     if let Some(outcome) = flush_wheel(client, exit, &mut loop_state.wheels)
@@ -905,10 +1009,25 @@ async fn run_attachment(
                     }
                     continue;
                 }
+                'physical: {
+                if matches!(event, CrosstermEvent::FocusLost) {
+                    loop_state.repeats.observe(None, None, Instant::now());
+                    if let Some(outcome) = flush_wheel(client, exit, &mut loop_state.wheels)
+                        .await?
+                        .attachment_outcome() {
+                        return Ok(outcome);
+                    }
+                    if let Some(outcome) = send_or_exit(client, exit, &ClientRequest::CancelPointer)
+                        .await?
+                        .attachment_outcome() {
+                        return Ok(outcome);
+                    }
+                    break 'physical;
+                }
                 let kind = terminal_key_kind(&event);
                 let Some(event) = convert_native_event(event)? else {
                     loop_state.repeats.observe(kind, None, Instant::now());
-                    continue;
+                    break 'physical;
                 };
                 let repeated = loop_state.repeats.observe(kind, Some(&event), Instant::now());
                 if let Some(message) = rejected_text_input(&event) {
@@ -922,14 +1041,18 @@ async fn run_attachment(
                         .attachment_outcome() {
                         return Ok(outcome);
                     }
-                    continue;
+                    break 'physical;
                 }
                 if is_passive_pointer(&event) {
-                    continue;
+                    break 'physical;
+                }
+                let presented = loop_state.presented(current.id);
+                if matches!(event, InputEvent::Pointer(_)) && presented.is_none() {
+                    break 'physical;
                 }
                 match event {
                     InputEvent::Pointer(pointer) if is_wheel_event(pointer.kind) => {
-                        if let Some(batch) = loop_state.wheels.push(pointer, current.id)
+                        if let Some(batch) = loop_state.wheels.push(pointer, presented.expect("pointer frame checked"))
                             && let Some(outcome) = send_or_exit(client, exit, &batch.request())
                                 .await?
                                 .attachment_outcome()
@@ -945,7 +1068,7 @@ async fn run_attachment(
                         }
                         if let Some(outcome) = send_or_exit(client, exit, &ClientRequest::Pointer {
                             event: pointer.into(),
-                            frame: current.id.into(),
+                            frame: presented.expect("pointer frame checked").into(),
                             repetitions: 1,
                         }).await?.attachment_outcome() {
                             return Ok(outcome);
@@ -960,10 +1083,26 @@ async fn run_attachment(
                         if let Some(outcome) = send_or_exit(client, exit, &ClientRequest::Input {
                             event: event.into(),
                             repeated,
-                            presented_frame: Some(current.id.into()),
+                            presented_frame: presented.map(Into::into),
                         }).await?.attachment_outcome() {
                             return Ok(outcome);
                         }
+                    }
+                }
+                }
+                // A window marks the input after which it needs a frame; the
+                // host answers once everything sent before the mark is applied.
+                let serial = loop_state.input.input_barrier();
+                if serial != 0 {
+                    if let Some(outcome) = flush_wheel(client, exit, &mut loop_state.wheels)
+                        .await?
+                        .attachment_outcome() {
+                        return Ok(outcome);
+                    }
+                    if let Some(outcome) = send_or_exit(client, exit, &ClientRequest::InputBarrier { serial })
+                        .await?
+                        .attachment_outcome() {
+                        return Ok(outcome);
                     }
                 }
             }
@@ -1099,12 +1238,8 @@ fn convert_native_event(event: CrosstermEvent) -> Result<Option<InputEvent>> {
     }
 }
 
-fn draw(
-    terminal: &mut Terminal<TerminalBackend>,
-    frame: &HostFrame,
-    depth: TerminalColorDepth,
-) -> Result<()> {
-    terminal.draw(|area| ui::render_host_frame(area, frame, depth))?;
+fn draw(terminal: &mut Surface, frame: &HostFrame, depth: TerminalColorDepth) -> Result<()> {
+    terminal.draw_host_frame(frame, depth)?;
     Ok(())
 }
 
