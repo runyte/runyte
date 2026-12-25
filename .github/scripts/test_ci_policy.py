@@ -1,11 +1,35 @@
 # SPDX-License-Identifier: MPL-2.0
 """Guard event routing, release identity and merge-gate coverage."""
 from pathlib import Path
+import re
 import unittest
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+# CI runs these tests from a sparse checkout of `.github` that sits inside the
+# tested tree, so the sources are one directory above that checkout.
+TREE = ROOT if (ROOT / 'src').is_dir() else ROOT.parent
+# The only job condition that may skip work: a pull request that changes no
+# lifecycle path. Any other answer from the source job, or none, runs the job.
+BURN_IN = "${{ !cancelled() && needs.source.outputs.lifecycle != 'false' }}"
+BURN_IN_DECISION = """\
+# The list splits into one literal pathspec per entry, and `set -f`
+# keeps the shell from expanding any of them.
+# shellcheck disable=SC2086
+set -f
+lifecycle=true
+if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+  if changed=$(git --literal-pathspecs diff --name-only --no-renames HEAD^1 HEAD -- $LIFECYCLE_PATHS); then
+    if [ -z "$changed" ]; then
+      lifecycle=false
+    else
+      printf 'Lifecycle paths changed:\\n%s\\n' "$changed"
+    fi
+  fi
+fi
+echo "lifecycle=$lifecycle" >> "$GITHUB_OUTPUT"
+"""
 
 
 def read(path):
@@ -33,7 +57,8 @@ class WorkflowPolicyTests(unittest.TestCase):
             self.assertTrue(workflow['concurrency']['group'].endswith('-${{ github.ref }}'))
             for name, job in workflow['jobs'].items():
                 if 'if' in job:
-                    self.assertEqual(job['if'], '${{ !cancelled() }}', name)
+                    burn_in = workflow is self.ci and name == 'lifecycle-stress'
+                    self.assertEqual(job['if'], BURN_IN if burn_in else '${{ !cancelled() }}', name)
                 if name == 'source':
                     continue
                 self.assertIn('source', job['needs'])
@@ -108,6 +133,47 @@ class WorkflowPolicyTests(unittest.TestCase):
                                 step['name'])
                 steps.append(step['name'])
             self.assertEqual(steps, expected, name)
+
+    def test_lifecycle_burn_in_skips_only_pull_requests_off_its_paths(self):
+        stress = self.ci['jobs']['lifecycle-stress']
+        self.assertEqual(stress['if'], BURN_IN)
+        source = self.ci['jobs']['source']
+        self.assertEqual(source['outputs']['lifecycle'],
+                         '${{ steps.lifecycle.outputs.lifecycle }}')
+        # Two commits of history: a pull request's merge commit and the base
+        # parent that the decision compares it with.
+        self.assertEqual(source['steps'][0]['with'].get('fetch-depth'), '2')
+        decisions = [s for s in source['steps'] if s.get('id') == 'lifecycle']
+        self.assertEqual(len(decisions), 1)
+        decision = decisions[0]
+        # The decision fails open. It starts from `true` and reaches `false`
+        # only for a pull request whose comparison succeeds and lists nothing;
+        # if the step itself fails, the output stays unset and the job runs.
+        self.assertEqual(decision['run'], BURN_IN_DECISION)
+        self.assertEqual(decision.get('continue-on-error'), 'true')
+        self.assertNotIn('if', decision)
+
+        # The workflow holds the only copy of the path list. Each entry is a
+        # literal path that exists: a directory when it ends with a slash, a
+        # file otherwise. A module that moves must take its entry with it.
+        paths = decision['env']['LIFECYCLE_PATHS'].split()
+        self.assertEqual(paths, sorted(set(paths)))
+        for path in paths:
+            self.assertRegex(path, r'\A[A-Za-z0-9_.][A-Za-z0-9_./-]*\Z')
+            found = (TREE / path).is_dir() if path.endswith('/') else (TREE / path).is_file()
+            self.assertTrue(found, path)
+        # The workflow, the build inputs and the executable fixture that the
+        # suites run, then the suites' own sources.
+        for path in ('.github/workflows/ci.yml', 'Cargo.lock', 'Cargo.toml', 'build.rs',
+                     'rust-toolchain.toml', 'src/fixtures/'):
+            self.assertIn(path, paths)
+        commands = '\n'.join(s.get('run', '') for s in stress['steps'])
+        suites = set(re.findall(r'cargo test --locked --test (\w+)', commands))
+        self.assertEqual(len(suites), 4)
+        for suite in suites:
+            self.assertIn(f'tests/{suite}.rs', paths)
+            if (TREE / 'tests' / suite).is_dir():
+                self.assertIn(f'tests/{suite}/', paths)
 
     def test_native_windows_gate_requires_every_split_part(self):
         jobs = self.ci['jobs']

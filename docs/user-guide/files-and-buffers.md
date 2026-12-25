@@ -615,7 +615,8 @@ instead.
 
 The desktop edition runs Runyte in its own window. Everything works as in the
 terminal, with the same keys and your own key bindings. In addition, it shows
-images and PDFs, and it needs no clipboard helper. It runs on Linux and macOS.
+images and PDFs, and it needs no clipboard helper. It runs on Linux and macOS,
+and on Windows 11 when [built from source](../../INSTALLATION.md#windows-desktop-build).
 
 To build and run it from source:
 
@@ -720,11 +721,20 @@ version.
 
 #### Known limitations
 
-The window is not available on Windows. Touchpad pinch zoom is not supported,
-but Ctrl-wheel is. macOS, Wayland and input methods (IME) have had less
-hands-on testing. Images and PDFs are not watched for changes, so a change on
-disk shows the next time the pane is drawn. If the editor falls behind with
-input, the window shows "Some input was lost. Click to dismiss."
+Touchpad pinch zoom is not supported, but Ctrl-wheel is. macOS, Wayland,
+Windows and input methods (IME) have had less hands-on testing. Images and
+PDFs are not watched for changes, so a change on disk shows the next time the
+pane is drawn. If the editor falls behind with input, the window shows "Some
+input was lost. Click to dismiss."
+
+On Windows the window comes from a desktop edition built from source. It shows
+images, PDFs and document previews in `ide` and `editor` modes. A window
+attached to a persistent session does not show them yet: there an image or PDF
+opens as it does in a terminal. `Alt-F4` always closes the window. Characters
+typed with AltGr work. A dead key types its accent at once and does not
+combine with the next letter, so on a layout that relies on dead keys paste
+such letters or type them in a terminal. Input methods (IME) are untested
+there.
 
 ### Shell pipes
 

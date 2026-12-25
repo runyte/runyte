@@ -30,11 +30,75 @@ jobs:
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.source.outputs.sha }}
+      lifecycle: ${{ steps.lifecycle.outputs.lifecycle }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          # A pull request is tested as its merge commit. The second commit of
+          # history is the base parent that the lifecycle step compares with.
+          fetch-depth: 2
           persist-credentials: false
+      # The lifecycle burn-in costs about 31 runner minutes. It runs for every
+      # push and manual dispatch, and for a pull request only when the pull
+      # request changes one of these paths. An entry that ends with a slash is
+      # a directory and covers everything below it; any other entry is one
+      # file. Git compares the entries literally, with both sides of a rename.
+      # The decision fails open: an event other than a pull request, a
+      # comparison Git cannot make, and a failure of this step all run the
+      # burn-in. The policy test reads this list and checks it against the tree.
+      - id: lifecycle
+        name: Decide whether the lifecycle burn-in runs
+        continue-on-error: true
+        env:
+          LIFECYCLE_PATHS: |
+            .github/workflows/ci.yml
+            Cargo.lock
+            Cargo.toml
+            build.rs
+            rust-toolchain.toml
+            src/cli.rs
+            src/cli/
+            src/fixtures/
+            src/launch.rs
+            src/log.rs
+            src/log/
+            src/main.rs
+            src/pipe.rs
+            src/pipe/
+            src/plugin.rs
+            src/plugin/
+            src/private_storage.rs
+            src/private_storage/
+            src/process_group.rs
+            src/process_group/
+            src/protocol/
+            src/terminal/
+            src/test_support.rs
+            src/test_support/
+            src/workspace/
+            tests/diagnostic_log.rs
+            tests/local_protocol.rs
+            tests/local_protocol/
+            tests/persistent_host.rs
+            tests/persistent_host/
+            tests/workspace_bulk.rs
+        run: |
+          # The list splits into one literal pathspec per entry, and `set -f`
+          # keeps the shell from expanding any of them.
+          # shellcheck disable=SC2086
+          set -f
+          lifecycle=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if changed=$(git --literal-pathspecs diff --name-only --no-renames HEAD^1 HEAD -- $LIFECYCLE_PATHS); then
+              if [ -z "$changed" ]; then
+                lifecycle=false
+              else
+                printf 'Lifecycle paths changed:\n%s\n' "$changed"
+              fi
+            fi
+          fi
+          echo "lifecycle=$lifecycle" >> "$GITHUB_OUTPUT"
       - id: source
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -763,6 +827,9 @@ jobs:
           runner: macos-latest
 
   lifecycle-stress:
+    # Skipped only when the source job reports that a pull request changes no
+    # lifecycle path. A missing answer runs the burn-in.
+    if: ${{ !cancelled() && needs.source.outputs.lifecycle != 'false' }}
     needs: source
     name: Lifecycle stress (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
