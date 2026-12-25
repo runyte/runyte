@@ -312,7 +312,7 @@ A shell or CI step whose job forbids breakaway makes that launch fail with
 `--own-host` the harness starts the host itself, as the host's Rust tests do,
 and the window attaches to it; CI runs it that way. The detached launch
 itself is then not exercised. Hosted `windows-latest` runners do open the
-window: the standalone scenario passed there on 2026-12-25.
+window: both scenarios passed there on 2026-12-25.
 
 ## Measured acceptance — 2026-10-07
 
