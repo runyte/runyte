@@ -5,10 +5,10 @@ Status: active. Tracking issue:
 merged to `main` (#352). Dead keys and input methods followed
 ([#354](https://github.com/runyte/runyte/issues/354)), then media in a session
 window ([#355](https://github.com/runyte/runyte/issues/355)). Still open, each
-with its own issue under #283: a window acceptance harness (#356), the release
-archive (#357), the CI job's cache (#362), an installer (#363) and how an
-input method's composition is shown (#370). Idle processor use (#360) is
-resolved by drawing on demand.
+with its own issue under #283: the release archive (#357), the CI job's cache
+(#362), an installer (#363) and how an input method's composition is shown
+(#370). Idle processor use (#360) is resolved by drawing on demand, and CI
+opens a window with the acceptance harness (#356).
 
 The [editions plan](../completed/PLAN_EDITIONS_AND_EXTENSIONS.md) left a
 Windows desktop edition out of scope and said it needs its own plan. This is
@@ -261,6 +261,30 @@ ones; revise in place and keep the date.
   `drawn`). A console attachment behaves as before. Opening launch targets in
   an already attached window (`OpenLaunchTargets`) is still not served on
   Windows; that is separate from media.
+- **2026-12-25 — The window acceptance on Windows posts messages to its own
+  window and reads that window's pixels.**
+  ([#356](https://github.com/runyte/runyte/issues/356))
+  `tests/native_window_windows.py` needs only Python. It sends characters as
+  `WM_CHAR` and Enter and Esc as key messages, and reads the client area with
+  `PrintWindow`, which returns the Direct3D content without focus, on a
+  desktop in use and on a hosted runner. It therefore never moves the
+  pointer, takes focus or touches the clipboard. The cost is what it does
+  not cover: the system's own translation of key presses (layouts, dead
+  keys, input methods), pointer input and the clipboard stay hands-on
+  checks. Characters are posted, not key presses, because GPUI translates a
+  posted key press to a character message that is queued behind keys posted
+  after it; real presses cannot be overtaken that way.
+  - *The host is started by the harness on CI.* A window starts its host
+    outside every job object, and a runner step's job forbids that. With
+    `--own-host` the harness starts `--serve --detached-host` itself, as the
+    host's Rust tests do. The detached launch is then covered only by a run
+    on a desktop.
+  - *Readiness is the session list.* The harness waits for the attachment
+    that the session list reports as a drawn window, which the Windows host
+    reports since #355.
+  - *It detaches before it stops the session.* Stopping a session with a
+    window attached leaves that window on an error page
+    ([#385](https://github.com/runyte/runyte/issues/385)).
 
 ## Open questions
 
@@ -268,7 +292,6 @@ ones; revise in place and keep the date.
   shown ([#370](https://github.com/runyte/runyte/issues/370)).
 - Packaging: a Windows desktop archive, a launcher or subsystem choice that
   avoids the brief console window, a shortcut, and code signing.
-- A window acceptance harness for Windows, so CI can open a window.
 
 ## Validation record
 
@@ -434,3 +457,21 @@ a console attached between the two windows (the scripted acceptance test
 covers it with a ConPTY console), a plugin view or approval prompt in a
 session window now that presentation is deferred there, and a release
 build.
+
+### 2026-12-25 — the window acceptance
+
+`tests/native_window_windows.py` ran against a debug build with media in a
+session window (#355) in place, so its readiness wait used the session
+list's drawn window:
+
+- From a process outside every job object, with the window starting its
+  host detached: the standalone and session scenarios passed.
+- From a shell whose job forbids breakaway, with `--own-host`: both passed.
+  Without `--own-host` that shell fails at the detached launch, as a runner
+  step does.
+- Before #355 the same scenarios passed three times in a row with a
+  readiness wait that did not ask for the drawn report.
+- On a hosted `windows-latest` runner both scenarios passed with
+  `--own-host` (workflow run 51804970984). An earlier run without it
+  (51777314568) passed the standalone scenario and failed the session
+  scenario at the detached launch.
