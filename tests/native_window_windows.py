@@ -4,6 +4,8 @@
 
 Runs one standalone window (`--window --ide`) and one window attached to a
 persistent session (`--window --mux`), which it detaches and attaches again.
+With `--launcher` it also starts the packaged launcher the way Explorer does
+and requires the editor's window without a console window.
 
 Input is posted to the window as messages, a key press for Enter and Esc and
 the produced character for text, and pixels are read from the window itself.
@@ -43,6 +45,14 @@ user32.GetWindowThreadProcessId.argtypes = [W.HWND, C.POINTER(W.DWORD)]
 user32.IsWindowVisible.argtypes = [W.HWND]
 user32.GetClientRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
 user32.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, W.LPARAM]
+user32.GetClassNameW.argtypes = [W.HWND, W.LPWSTR, C.c_int]
+kernel32 = C.WinDLL('kernel32', use_last_error=True)
+kernel32.OpenProcess.argtypes = [W.DWORD, W.BOOL, W.DWORD]
+kernel32.OpenProcess.restype = W.HANDLE
+kernel32.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, C.POINTER(W.DWORD)]
+kernel32.WaitForSingleObject.argtypes = [W.HANDLE, W.DWORD]
+kernel32.CloseHandle.argtypes = [W.HANDLE]
+kernel32.TerminateProcess.argtypes = [W.HANDLE, W.UINT]
 user32.MapVirtualKeyW.argtypes = [W.UINT, W.UINT]
 user32.PrintWindow.argtypes = [W.HWND, W.HDC, W.UINT]
 user32.GetDC.argtypes = [W.HWND]
@@ -68,21 +78,48 @@ VK_RETURN, VK_ESCAPE = 0x0D, 0x1B
 PW_CLIENTONLY, PW_RENDERFULLCONTENT = 1, 2
 
 
-def windows_of(pid):
-    """The visible top-level windows of one process that are large enough to be the editor."""
+def visible_windows():
+    """Every visible top-level window as (handle, owning process id, class name)."""
     found = []
 
     def visit(handle, _):
-        owner = W.DWORD()
-        user32.GetWindowThreadProcessId(handle, C.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(handle):
-            width, height = client_size(handle)
-            if width > 100 and height > 100:
-                found.append(handle)
+        if user32.IsWindowVisible(handle):
+            owner = W.DWORD()
+            user32.GetWindowThreadProcessId(handle, C.byref(owner))
+            name = C.create_unicode_buffer(256)
+            user32.GetClassNameW(handle, name, 256)
+            found.append((handle, owner.value, name.value))
         return True
 
     user32.EnumWindows(ENUM(visit), 0)
     return found
+
+
+def windows_of(pid):
+    """The visible top-level windows of one process that are large enough to be the editor."""
+    return [handle for handle, owner, _ in visible_windows()
+            if owner == pid and min(client_size(handle)) > 100]
+
+
+# Query a process's image path, and wait for its exit.
+PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZE = 0x0001, 0x1000, 0x00100000
+# A console's own window, and a Windows Terminal window hosting one.
+CONSOLE_CLASSES = ('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS')
+
+
+def image_of(pid):
+    """The executable a process runs, or None when it cannot be asked."""
+    process = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not process:
+        return None
+    try:
+        size = W.DWORD(32768)
+        path = C.create_unicode_buffer(size.value)
+        if not kernel32.QueryFullProcessImageNameW(process, 0, path, C.byref(size)):
+            return None
+        return pathlib.Path(path.value)
+    finally:
+        kernel32.CloseHandle(process)
 
 
 def client_size(handle):
@@ -190,6 +227,8 @@ class Fixture:
         self.processes = []
         self.logs = []
         self.shown = None
+        # Editors a launcher started for this fixture, by process id.
+        self.launched = []
 
     def launch(self, *arguments):
         log = open(self.storage / f'window-{len(self.logs)}.log', 'w')
@@ -269,6 +308,14 @@ class Fixture:
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=10)
+        for pid in self.launched:
+            # Only this fixture's own editor: the id may have been reused.
+            if same_file(image_of(pid), self.binary):
+                process = kernel32.OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, False, pid)
+                if process:
+                    kernel32.TerminateProcess(process, 1)
+                    kernel32.WaitForSingleObject(process, 10000)
+                    kernel32.CloseHandle(process)
         for log in self.logs:
             log.close()
         self.temporary.cleanup()
@@ -396,6 +443,76 @@ def session(binary, output):
         fixture.close()
 
 
+def launcher(binary, launcher_path, output):
+    """A launch as from Explorer: the launcher starts the editor's window and no console window."""
+    fixture = Fixture(binary, output, 'launcher')
+    try:
+        notes = fixture.project / 'notes.txt'
+        notes.write_text('')
+        # The launcher starts the editor in the person's home.
+        fixture.env['USERPROFILE'] = fixture.env['HOME'] = str(fixture.storage / 'home')
+        before = {handle for handle, _, _ in visible_windows()}
+        consoles = []
+        started = subprocess.Popen(
+            [str(launcher_path), '--config', str(fixture.config), '--ide', 'notes.txt'],
+            cwd=fixture.project, env=fixture.env, stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        editor = None
+
+        def painted():
+            nonlocal editor
+            for handle, owner, name in visible_windows():
+                if handle in before:
+                    continue
+                if name in CONSOLE_CLASSES:
+                    consoles.append((handle, owner, name))
+                elif (min(client_size(handle)) > 100 and same_file(image_of(owner), binary)
+                      and colours(handle) > 1):
+                    editor = owner
+                    fixture.launched.append(owner)
+                    return handle
+            return None
+
+        handle = wait_until(painted, 'launcher: the launcher opened no editor window',
+                            timeout=60, interval=.02)
+        fixture.shown = handle
+        assert started.wait(timeout=20) == 0, f'launcher: exit code {started.returncode}'
+        # A console window would show at the start; keep looking for a moment.
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            painted()
+            time.sleep(.02)
+        assert not consoles, ('launcher: a console window appeared during the launch '
+                              f'(handle, process, class): {sorted(set(consoles))}')
+        fixture.shot(handle, 'started')
+        # The named file is resolved against the directory the launcher was started in.
+        changed_after(fixture, handle, lambda: text(handle, 'i' + 'launched'), 'typing')
+        command(handle, 'w')
+        fixture.wait_file(notes, 'launched')
+        process = kernel32.OpenProcess(SYNCHRONIZE, False, editor)
+        assert process, 'launcher: the editor process cannot be opened'
+        try:
+            user32.PostMessageW(handle, WM_CLOSE, 0, 0)
+            assert kernel32.WaitForSingleObject(process, 20000) == 0, \
+                'launcher: the editor did not exit after its window closed'
+            fixture.launched.clear()
+        finally:
+            kernel32.CloseHandle(process)
+        print('launcher: window opened without a console window, typed, saved, closed', flush=True)
+    except BaseException:
+        fixture.failed()
+        raise
+    finally:
+        fixture.close()
+
+
+def same_file(first, second):
+    try:
+        return first is not None and os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
 def same_directory(reported, directory):
     """Whether a session's directory is this one; the report may use the verbatim spelling."""
     def plain(path):
@@ -410,7 +527,9 @@ def main():
                         help='the desktop executable, for example target/debug/runyte-desktop.exe')
     parser.add_argument('--output', type=pathlib.Path,
                         help='a directory for window captures')
-    parser.add_argument('--scenario', choices=['standalone', 'session', 'all'], default='all')
+    parser.add_argument('--launcher', type=pathlib.Path,
+                        help='the packaged launcher beside the executable; adds the launcher scenario')
+    parser.add_argument('--scenario', choices=['standalone', 'session', 'launcher', 'all'], default='all')
     args = parser.parse_args()
     binary = args.binary.resolve()
     assert binary.is_file(), f'{binary} does not exist'
@@ -420,6 +539,10 @@ def main():
         standalone(binary, args.output)
     if args.scenario in ('session', 'all'):
         session(binary, args.output)
+    if args.scenario == 'launcher' and not args.launcher:
+        parser.error('the launcher scenario needs --launcher')
+    if args.launcher and args.scenario in ('launcher', 'all'):
+        launcher(binary, args.launcher.resolve(), args.output)
 
 
 if __name__ == '__main__':

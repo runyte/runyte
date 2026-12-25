@@ -209,7 +209,8 @@ runyte --window  # run in its own native window
 runyte           # run in an external terminal
 ```
 
-On Windows 11 there is no desktop archive yet:
+On Windows 11, releases after 0.6.0 include a
+[desktop archive](INSTALLATION.md#windows-release-archive); for 0.6.0,
 [build the desktop edition from source](INSTALLATION.md#windows-desktop-build).
 
 ### Build from source

@@ -301,6 +301,61 @@ fn binary_release_is_tag_bound_native_and_narrowly_privileged() {
     assert!(signed_paths.contains("-universal-apple-darwin.tar.xz"));
     assert!(signed_paths.contains("/Runyte-${{ needs.validate.outputs.version }}.dmg"));
 
+    // The Windows desktop archive is built only from a tag that has the
+    // launcher, and a release waits for it when it is.
+    let windows_desktop = &workflow["jobs"]["windows-desktop"];
+    assert_eq!(windows_desktop["runs-on"], "windows-latest");
+    assert_eq!(
+        windows_desktop["if"],
+        "needs.validate.outputs.windows_desktop == 'true'"
+    );
+    assert!(source.contains(
+        "grep -q 'windows_subsystem = \"windows\"' crates/runyte-desktop/src/app_launcher.rs"
+    ));
+    assert!(
+        workflow["jobs"]["publish"]["needs"]
+            .as_sequence()
+            .unwrap()
+            .contains(&serde_yaml::Value::from("windows-desktop"))
+    );
+    assert!(workflow["jobs"]["publish"]["if"].as_str().unwrap().contains(
+        "&& (needs['windows-desktop'].result == 'success' || (needs.validate.outputs.windows_desktop != 'true' && needs['windows-desktop'].result == 'skipped'))"
+    ));
+    let windows_steps = windows_desktop["steps"].as_sequence().unwrap();
+    let windows_step = |name: &str| {
+        windows_steps
+            .iter()
+            .find(|step| step["name"] == name)
+            .unwrap_or_else(|| panic!("Windows desktop job has no step {name:?}"))
+    };
+    assert!(
+        windows_step("Build desktop executables from the release tag")["run"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .any(|line| line.trim()
+                == "cargo build --release --locked -p runyte-desktop --features app-launcher --bins")
+    );
+    let accepted = windows_step("Package and accept the extracted desktop archive")["run"]
+        .as_str()
+        .unwrap();
+    assert!(accepted.contains("contrib/packaging/package.py windows"));
+    assert!(accepted.contains("Expand-Archive"));
+    assert!(accepted.contains("contrib/packaging/check_package.py"));
+    assert!(accepted.contains("--window"));
+    let uploaded = windows_step("Upload accepted desktop archive");
+    assert_eq!(uploaded["with"]["name"], "release-windows-desktop");
+    assert!(
+        uploaded["with"]["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("-x86_64-pc-windows-msvc.zip")
+    );
+    assert!(
+        source
+            .contains("test -f \"dist/runyte-desktop-${RELEASE_TAG}-x86_64-pc-windows-msvc.zip\"")
+    );
+
     assert!(source.contains("cargo build --release --locked --target \"$TARGET\""));
     assert!(source.contains("${TERMINAL_PREFIX}-${RELEASE_TAG}-${TARGET}.tar.xz"));
     assert!(

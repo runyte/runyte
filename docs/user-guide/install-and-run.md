@@ -34,7 +34,9 @@ edition it finds installed.
 
 On Windows, download the x86-64 ZIP from
 [GitHub Releases](https://github.com/runyte/runyte/releases) and follow the
-[Windows instructions](../../INSTALLATION.md#windows). Read
+[Windows instructions](../../INSTALLATION.md#windows), or the
+[desktop archive's](../../INSTALLATION.md#windows-release-archive) for the
+edition with a window. Read
 [Windows support](#windows-support) below for what works differently there.
 
 Then go to a project and start it:
@@ -159,7 +161,7 @@ When one of these fails, recoverable edits are preserved.
 | Plugins | Can request the `processes` capability for managed native helper processes. |
 | `workspace.state_anchor` | Chooses where retained state lives. See [Windows state anchor](configuration.md#windows-state-anchor). |
 | External programs | Programs for binary files open differently. See [Opening binary files on Windows](files-and-buffers.md#opening-binary-files-on-windows). |
-| The window | Available in a desktop edition [built from source](../../INSTALLATION.md#windows-desktop-build). `Alt-F4` closes the window and cannot be bound. In a window attached to a persistent session, images, PDFs and document previews are not shown: they open as in a terminal. An input method's candidate list opens at the window's corner, and the text being composed is not drawn. See [the window's known limitations](files-and-buffers.md#known-limitations). |
+| The window | Available in the desktop edition, from a [release archive](../../INSTALLATION.md#windows-release-archive) after 0.6.0 or [built from source](../../INSTALLATION.md#windows-desktop-build). `Alt-F4` closes the window and cannot be bound. In a window attached to a persistent session, images, PDFs and document previews are not shown: they open as in a terminal. An input method's candidate list opens at the window's corner, and the text being composed is not drawn. See [the window's known limitations](files-and-buffers.md#known-limitations). |
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Overview](overview.md) · [Next: First steps](first-steps.md)

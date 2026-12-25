@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
-#[cfg(any(target_os = "macos", test))]
+//! Starts the editor's window for a launch from the desktop.
+//!
+//! On macOS this is the application bundle's executable. On Windows it is a
+//! program of the graphical subsystem beside the editor, so that a launch
+//! from Explorer or a shortcut shows no console window: the editor itself is
+//! a console program, because it also runs in a terminal.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(any(target_os = "macos", windows, test))]
 fn arguments(
     args: impl IntoIterator<Item = std::ffi::OsString>,
     directory: std::ffi::OsString,
@@ -88,9 +97,112 @@ fn main() -> std::io::Result<()> {
         .exec())
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The editor's file names beside this launcher: first its name in a build
+/// directory, where `runyte.exe` is the terminal edition, then its name in
+/// the packaged archive.
+#[cfg(any(windows, test))]
+const WINDOWS_EDITORS: [&str; 2] = ["runyte-desktop.exe", "runyte.exe"];
+
+/// The editor in the launcher's directory.
+#[cfg(any(windows, test))]
+fn windows_editor(directory: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    WINDOWS_EDITORS
+        .iter()
+        .map(|name| directory.join(name))
+        .find(|editor| editor.is_file())
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!(
+                    "neither {} nor {} is in {}",
+                    WINDOWS_EDITORS[0],
+                    WINDOWS_EDITORS[1],
+                    directory.display()
+                ),
+            )
+        })
+}
+
+#[cfg(windows)]
 fn main() {
-    eprintln!("runyte-app-launcher is only available on macOS");
+    if let Err(error) = start_editor() {
+        // This program has no console to write to.
+        show_error(&format!("Runyte could not start.\n\n{error}"));
+        std::process::exit(1);
+    }
+}
+
+/// Starts the editor without a console window and does not wait for it.
+#[cfg(windows)]
+fn start_editor() -> std::io::Result<()> {
+    use std::{os::windows::process::CommandExt, process::Stdio};
+    /// A console program started with this flag gets no console window.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let executable = std::env::current_exe()?;
+    let editor = windows_editor(
+        executable
+            .parent()
+            .ok_or_else(|| std::io::Error::other("launcher has no parent directory"))?,
+    )?;
+    let mut command = std::process::Command::new(&editor);
+    command
+        .args(arguments(
+            std::env::args_os().skip(1),
+            std::env::current_dir()?.into_os_string(),
+        ))
+        // Explorer starts a program in its own directory; the editor opens in
+        // the person's home and resolves named files against the original one.
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW);
+    if let Some(home) = runyte::app::user_home_directory() {
+        command.current_dir(home);
+    }
+    command.spawn().map(drop).map_err(|error| {
+        std::io::Error::new(
+            error.kind(),
+            format!("{} could not be started: {error}", editor.display()),
+        )
+    })
+}
+
+/// Shows a message box, the only place this program can report a failure.
+#[cfg(windows)]
+fn show_error(message: &str) {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBoxW(
+            owner: *mut core::ffi::c_void,
+            text: *const u16,
+            caption: *const u16,
+            kind: u32,
+        ) -> i32;
+    }
+    const MB_ICONERROR: u32 = 0x10;
+    let wide = |text: &str| {
+        std::ffi::OsStr::new(text)
+            .encode_wide()
+            .chain([0])
+            .collect::<Vec<_>>()
+    };
+    let (text, caption) = (wide(message), wide("Runyte"));
+    // SAFETY: both strings are NUL-terminated and outlive the call, and a
+    // null owner is a message box without an owner window.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            caption.as_ptr(),
+            MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn main() {
+    eprintln!("runyte-app-launcher is only available on macOS and Windows");
     std::process::exit(1);
 }
 
@@ -151,6 +263,21 @@ mod tests {
             let args = arguments([file.clone()], "/original".into());
             assert_eq!(args.last(), Some(&file));
         }
+    }
+
+    #[test]
+    fn windows_launcher_prefers_the_build_name_and_accepts_the_packaged_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let error = windows_editor(directory.path()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        assert!(error.to_string().contains("runyte-desktop.exe"), "{error}");
+        let packaged = directory.path().join("runyte.exe");
+        std::fs::write(&packaged, b"").unwrap();
+        assert_eq!(windows_editor(directory.path()).unwrap(), packaged);
+        // In a build directory `runyte.exe` is the terminal edition.
+        let built = directory.path().join("runyte-desktop.exe");
+        std::fs::write(&built, b"").unwrap();
+        assert_eq!(windows_editor(directory.path()).unwrap(), built);
     }
 
     #[test]
