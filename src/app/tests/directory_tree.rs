@@ -1575,7 +1575,11 @@ fn focus_tree_resolves_parent_symlinks_but_selects_a_final_symlink_entry() {
     let tree = app.snapshot(&view).directory_tree.unwrap();
     let path = root.join("nested/link.txt");
     assert_eq!(app.directory_tree.selected, path);
-    assert!(tree.rows.iter().any(|row| row.path == path && row.selected));
+    assert!(
+        tree.rows
+            .iter()
+            .any(|row| row.path.as_ref() == Some(&path) && row.selected)
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
