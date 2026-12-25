@@ -167,6 +167,7 @@ When one of these fails, recoverable edits are preserved.
 | `workspace.state_anchor` | Chooses where retained state lives. See [Windows state anchor](configuration.md#windows-state-anchor). |
 | External programs | Programs for binary files open differently. See [Opening binary files on Windows](files-and-buffers.md#opening-binary-files-on-windows). |
 | The window | Available in a desktop edition [built from source](../../INSTALLATION.md#windows-desktop-build). `Alt-F4` closes the window and cannot be bound. In a window attached to a persistent session, images, PDFs and document previews are not shown: they open as in a terminal. Dead keys do not combine. See [the window's known limitations](files-and-buffers.md#known-limitations). |
+| Drives | In the explorer, `-` at the root of a drive opens a read-only list of the drives, and `Enter` opens one. See [Drives on Windows](files-and-buffers.md#drives-on-windows). |
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Overview](overview.md) · [Next: First steps](first-steps.md)

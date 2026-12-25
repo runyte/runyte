@@ -474,6 +474,10 @@ impl App {
     }
 
     pub(super) fn open_directory_entry(&mut self) -> Result<()> {
+        #[cfg(windows)]
+        if self.active_buffer().is_drive_list() {
+            return self.open_selected_drive();
+        }
         let Some(path) = self.selected_directory_entry()? else {
             self.status("no directory entry on this row");
             return Ok(());
@@ -499,6 +503,23 @@ impl App {
             .and_then(|child| Path::parent(child).map(|parent| (child, parent)))
             .map(|(child, parent)| (child.to_path_buf(), parent.to_path_buf()))
         else {
+            // A drive root has no parent directory, but it has siblings: the
+            // other drives. The list of them is what lies above it. A share
+            // root, and the list itself, have nothing above them.
+            #[cfg(windows)]
+            if self.active_buffer().is_directory()
+                && let Some(drive) = self
+                    .active_buffer()
+                    .path
+                    .as_deref()
+                    .and_then(crate::drive_list::root_letter)
+            {
+                let drives = crate::drive_list::mounted();
+                if !drives.is_empty() {
+                    self.show_drive_list(&drives, drive);
+                    return Ok(());
+                }
+            }
             self.status("already at the filesystem root");
             return Ok(());
         };
@@ -507,6 +528,68 @@ impl App {
             confirmation.focus_entry = Some(child);
         } else {
             self.focus_directory_entry(&child);
+            self.enter_normal_mode();
+        }
+        Ok(())
+    }
+
+    /// Shows the drive list in this pane, on the row of the drive just left.
+    ///
+    /// The list is regenerated every time it is shown, so a drive mounted or
+    /// removed since is right the next time the parent key leads here. The
+    /// explorer the pane came from is left as it was, unsaved edits included:
+    /// this is a different buffer, and nothing has been retargeted.
+    #[cfg(windows)]
+    pub(super) fn show_drive_list(&mut self, drives: &[char], left: char) {
+        self.remember_active_directory_view();
+        let buffer = self.open_virtual_page(
+            GeneratedViewIdentity::DriveList,
+            crate::buffer::DRIVE_LIST_NAME.to_owned(),
+            &crate::drive_list::listing(drives),
+            ContentAlignment::default(),
+        );
+        // Another pane may be showing the list that was just replaced, on a
+        // row the new text no longer has.
+        self.normalize_buffer(buffer);
+        if let Some(row) = drives.iter().position(|drive| *drive == left) {
+            let offset = self.buffers[buffer].line_to_offset(row);
+            let pane = self.active_mut();
+            pane.replace_selection(Selection::point(offset));
+            pane.preserve_scroll = false;
+        }
+        self.status("drives");
+    }
+
+    /// Opens the root of the drive on the selected row of the drive list.
+    ///
+    /// A drive that is not ready, such as an empty card reader or a
+    /// disconnected network drive, reports its error here and leaves the list
+    /// in place. Asking first matters: a root that cannot be read is not a
+    /// directory to the ordinary open, which would offer it as a new file.
+    #[cfg(windows)]
+    fn open_selected_drive(&mut self) -> Result<()> {
+        let row = self.cursor_position().row;
+        let Some(drive) = crate::drive_list::row_letter(&self.active_buffer().line_string(row))
+        else {
+            self.status("no drive on this row");
+            return Ok(());
+        };
+        // An ordinary row is opened beneath its listing's directory and so
+        // inherits that directory's spelling. The list has no directory, so a
+        // root takes the spelling of the explorer this pane will show it in:
+        // verbatim when that one is, as a canonical path is. Going up to the
+        // list and back is then the same directory to that explorer, which
+        // neither asks about its unsaved edits nor loses its place.
+        let verbatim = self
+            .reusable_pane_directory_buffer()
+            .and_then(|buffer| self.buffers[buffer].path.as_deref())
+            .is_some_and(crate::drive_list::is_verbatim);
+        let root = crate::drive_list::root(drive, verbatim);
+        if let Err(error) = fs::metadata(&root) {
+            bail!("cannot open {drive}:\\: {error}");
+        }
+        self.open_file(root)?;
+        if self.directory_reload_confirmation.is_none() {
             self.enter_normal_mode();
         }
         Ok(())

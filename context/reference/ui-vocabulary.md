@@ -183,7 +183,10 @@ them, regardless of which extensibility direction is chosen.
   covers every Markdown document as well as the page rendered from one, so an
   ordinary file would otherwise be counted as a view of the editor's own. The notification buffer, the diagnostic-log buffer, and the
   about page are special too, but use the global scope because they have no
-  actions of their own yet. Generated help and about pages may carry semantic
+  actions of their own yet. The Windows `[drives]` list, which an explorer
+  shows above a drive root, is a read-only generated page with no directory
+  behind it. It uses the `Directory` scope so the explorer's open and parent
+  keys reach it; the explorer's other actions are refused there. Generated help and about pages may carry semantic
   colour spans for headings, commands, keys, paths, links, and technical
   literals. Those spans are presentation metadata over ordinary buffer
   character offsets: they add no markup characters, actions, or alternate
