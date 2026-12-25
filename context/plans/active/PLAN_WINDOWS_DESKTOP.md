@@ -509,8 +509,9 @@ pull request's own run is the first.
 ### 2026-12-25 — the release archive
 
 A debug build of `runyte-desktop` with the `app-launcher` feature was laid
-out with `contrib/packaging/package.py windows`, zipped and unzipped with the
-commands the release job uses, and checked from the unpacked copy:
+out with `contrib/packaging/package.py windows` and checked. A copy zipped
+and unzipped with the commands the release job uses passed the layout,
+version and PDF checks as well.
 
 - `check_package.py --window` accepted the layout, `runyte.exe --version`
   and the PDF helper, and ran the window acceptance against the packaged
