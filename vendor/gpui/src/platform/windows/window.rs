@@ -803,6 +803,13 @@ impl PlatformWindow for WindowsWindow {
 
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         self.0.state.borrow_mut().callbacks.request_frame = Some(callback);
+        // Runyte patch: the window may have become dirty before it could draw.
+        FRAME_REQUESTS.raise();
+    }
+
+    /// Runyte patch: frames are drawn on demand.
+    fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
+        Some(Rc::new(|| FRAME_REQUESTS.raise()))
     }
 
     fn on_input(&self, callback: Box<dyn FnMut(PlatformInput) -> DispatchEventResult>) {
