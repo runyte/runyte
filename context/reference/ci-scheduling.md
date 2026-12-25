@@ -125,6 +125,19 @@ been measured on Windows CI yet. Check the first runs for linker memory
 failures and for the compile step times; if linking runs out of memory, fall
 back to two build jobs.
 
+## Performance budgets
+
+The `Performance` jobs run every release budget with one command, from the one
+test target `tests/performance.rs`
+([#324](https://github.com/runyte/runyte/issues/324)). The release profile
+links with LTO, and a second command with another test target or feature set
+builds the crate again. The incremental reparse budget used to run that way,
+from `tests/syntax.rs` and without the `startup-timing` feature. In 11
+successful pull request runs from 2026-12-11 to 2026-12-19, that step took a
+median 7.2 minutes on macOS and 4.3 on Linux, 11.5 runner minutes per run, for
+a test that ran for under a second. The saving from removing the step is
+expected to be close to those figures and has not been measured yet.
+
 ## Rust caches
 
 The repository's Actions cache has a 10 GB budget and evicts the least recently
