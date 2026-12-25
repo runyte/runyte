@@ -434,3 +434,28 @@ IME:
 
 Not exercised: Caps Lock, a terminal pane, the command line, a session
 window, and any input method other than the Japanese one.
+
+### 2026-12-25 — the release archive
+
+A debug build of `runyte-desktop` with the `app-launcher` feature was laid
+out with `contrib/packaging/package.py windows`, zipped and unzipped with the
+commands the release job uses, and checked from the unpacked copy:
+
+- `check_package.py` accepted the layout, `runyte.exe --version` and the PDF
+  helper.
+- `tests/native_window_windows.py --launcher` started `Runyte Desktop.exe`
+  with `--ide` and a file name. The launcher exited with status 0, a window
+  owned by the packaged `runyte.exe` appeared, no console window appeared in
+  the following 1.5 s, and text typed in the window was saved to the named
+  file.
+- The standalone scenario passed against the packaged `runyte.exe`.
+
+The launcher check first failed: in `ide` mode the editor said the named
+file was outside its own folder. The folder was compared in its resolved,
+extended-length spelling against the file's typed path. The comparison now
+ignores that prefix and ASCII case on Windows; the same refusal would have
+met a file dropped on the launcher or passed by "Open with".
+
+Not exercised: the release job itself (it runs for a tag), a release build
+of the archive, a start by double-click in Explorer, a file dropped on the
+launcher by hand, and SmartScreen on a downloaded copy.
