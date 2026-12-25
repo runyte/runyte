@@ -34,6 +34,7 @@ the [main README](../../README.md).
 
 - [Workspaces and persistent sessions - The editor, ide, and mux run modes](workspaces-and-persistent-sessions.md)
 - [MCP server - Giving AI agents access to your workspace](agent-access-to-workspace-context.md)
+- [Agent review - Reading an agent's changes while it works](agent-review.md)
 - [Plugins - Extending Runyte with external programs](plugins.md)
 
 **Make it yours**

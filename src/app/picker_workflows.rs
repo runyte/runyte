@@ -596,9 +596,8 @@ impl App {
         }
         for session in self.terminals.iter() {
             let shown = self
-                .panes
-                .values()
-                .any(|pane| pane.terminal == Some(session.id()));
+                .arranged_panes()
+                .any(|(_, pane)| pane.terminal == Some(session.id()));
             items.push(terminal_finder_item(
                 session,
                 shown,
@@ -838,9 +837,8 @@ impl App {
             return true;
         };
         let shown = self
-            .panes
-            .values()
-            .any(|pane| pane.terminal == Some(terminal));
+            .arranged_panes()
+            .any(|(_, pane)| pane.terminal == Some(terminal));
         let item = terminal_finder_item(
             session,
             shown,

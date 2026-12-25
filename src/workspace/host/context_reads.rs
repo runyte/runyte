@@ -457,7 +457,7 @@ impl WorkspaceHost {
             }
             Request::PaneContextList(_) => {
                 let mut panes = Vec::new();
-                let mut ids = self.app.panes.keys().copied().collect::<Vec<_>>();
+                let mut ids = self.app.arranged_pane_ids();
                 ids.sort_unstable();
                 if ids.len() > wire::MAX_LIST_ITEMS {
                     return Err(Error::new(
@@ -502,10 +502,9 @@ impl WorkspaceHost {
                     let value = self.app.terminals.get(id).expect("listed terminal");
                     let pane = self
                         .app
-                        .panes
-                        .iter()
+                        .arranged_panes()
                         .find(|(_, pane)| pane.terminal == Some(id))
-                        .map(|(&id, pane)| {
+                        .map(|(id, pane)| {
                             state.pane(PaneTarget {
                                 id,
                                 generation: pane.binding_generation,

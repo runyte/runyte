@@ -72,6 +72,9 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
                 || line.contains("NewFloatingTerminal")
                 || line.contains("NextFloatingTerminal")
                 || line.contains("PreviousDestination")
+                || line.contains("AgentReview")
+                || line.contains("scope: ChangesTree")
+                || line.contains("description: \"Agent\"")
                 || (line.contains("Editor(OpenTerminal)") && line.contains("role: Compatibility"))
             {
                 continue;
@@ -177,6 +180,11 @@ pub fn assert_preferred(mut rows: Vec<String>) {
             "terminal-floating-new",
             "terminal-floating-next",
             "previous-destination",
+            "agent-review",
+            "agent-review-form",
+            "agent-review-open-file",
+            "agent-review-terminal",
+            "agent-review-hide-terminal",
         ]
         .iter()
         .any(|name| line.split('|').nth(2) == Some(*name))

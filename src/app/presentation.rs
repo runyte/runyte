@@ -75,13 +75,19 @@ impl App {
                         }
                     }
                 }
+                super::diff_work::Result::Review {
+                    generation,
+                    comparison,
+                } => changed |= self.review.diff.receive_comparison(generation, comparison),
             }
         }
         changed
     }
 
     pub fn diff_work_pending(&self) -> bool {
-        self.git.pending() || self.diffs.iter().any(DiffSession::pending)
+        self.git.pending()
+            || self.review.diff.comparing()
+            || self.diffs.iter().any(DiffSession::pending)
     }
 
     /// Resolve the selected identity at frame time so output cannot stale the
@@ -406,6 +412,8 @@ impl App {
     /// Rendering consumes the returned owned values and an immutable `App`.
     pub fn prepare_view(&mut self, geometry: FrameGeometry) -> PreparedView {
         self.poll_diff_work();
+        self.poll_followed_files();
+        self.settle_review_diff();
         self.settle_background_notifications();
         if !self.plugins.deferred_presentation {
             self.plugins.presented_views = self.plugin_view_presentation();
@@ -431,31 +439,19 @@ impl App {
         self.diff_worker
             .retain(visible_git, self.diffs.iter().map(DiffSession::id));
         self.refresh_search_preview();
-        self.directory_tree.poll();
         self.merge_ui.editor_area = Some(geometry.editor);
         self.reflow_merge_review();
-        self.areas.clear();
-        self.floating.editor = geometry.editor;
-        let tree_area = if self.directory_tree.visible
-            && self.maximized.is_none()
-            && geometry.editor.width >= 36
-        {
-            let width = self.tree_width(geometry.editor.width);
-            Some(Rect {
-                x: geometry.editor.x,
-                y: geometry.editor.y,
-                width,
-                height: geometry.editor.height,
-            })
-        } else {
-            if geometry.editor.width < 36 {
-                self.leave_directory_tree();
-            }
-            None
-        };
+        let tree_area = self.place_panes(geometry.editor);
+        if geometry.editor.width < 36 {
+            self.leave_directory_tree();
+        }
         self.directory_tree_geometry = tree_area.map(|area| (area, geometry.editor));
         let mut tree_rows = Vec::new();
-        if let Some(area) = tree_area {
+        if let Some(area) = tree_area
+            && self.reviewing()
+        {
+            tree_rows = self.prepare_changes_tree(area);
+        } else if let Some(area) = tree_area {
             let rows = self.directory_tree.rows();
             let height = self.tree_body_height(area);
             self.directory_tree.viewport_rows = height;
@@ -479,36 +475,6 @@ impl App {
                 .take(height)
                 .map(|row| row.path)
                 .collect();
-        }
-        let pane_area = if let Some(tree) = tree_area {
-            Rect {
-                x: geometry.editor.x.saturating_add(tree.width),
-                y: geometry.editor.y,
-                width: geometry.editor.width.saturating_sub(tree.width),
-                height: geometry.editor.height,
-            }
-        } else {
-            geometry.editor
-        };
-        if let Some(maximized) = self
-            .maximized
-            .filter(|maximized| self.panes.contains_key(&maximized.pane))
-        {
-            self.areas.insert(maximized.pane, geometry.editor);
-        } else {
-            self.layout.rectangles(pane_area, &mut self.areas);
-        }
-        for float in &self.floating.panes {
-            if float.visible {
-                self.areas.insert(
-                    float.pane,
-                    if float.maximized.is_some() {
-                        geometry.editor
-                    } else {
-                        super::floating::clamp(float.bounds, geometry.editor)
-                    },
-                );
-            }
         }
         self.resize_revision_comparisons();
         let pane_ids = self.visible_pane_ids();
@@ -1144,7 +1110,11 @@ impl App {
             return scope;
         }
         if self.directory_tree.focused {
-            return BindingScope::DirectoryTree;
+            return if self.reviewing() {
+                BindingScope::ChangesTree
+            } else {
+                BindingScope::DirectoryTree
+            };
         }
         // A terminal pane's buffer is the document behind it, not what the
         // keys are acting on. Reading its scope would give a pane showing a
@@ -1241,6 +1211,7 @@ impl App {
                 | BindingScope::PdfPages
                 | BindingScope::Terminal
                 | BindingScope::DirectoryTree
+                | BindingScope::ChangesTree
         ) {
             return String::new();
         }
@@ -1261,7 +1232,7 @@ impl App {
     /// document and the palette's own mode cannot leak into the answer.
     pub(super) fn open_help(&mut self) {
         let topic = if self.directory_tree.focused {
-            HelpTopic::DirectoryTree
+            HelpTopic::for_context(self.key_binding_scope())
         } else if self.active_terminal().is_some() {
             HelpTopic::Terminal
         } else if self.active_buffer().is_notifications() {

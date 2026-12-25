@@ -3,8 +3,9 @@
 //! Navigation over the open working set; never starts a filesystem scan.
 
 use super::{
-    App, BufferAction, HashMap, ListAction, ListPicker, Mode, OpenDestination,
-    OpenDestinationEntry, Path, PickerItem, Result, TerminalId,
+    App, BufferAction, HashMap, ListAction, ListPicker, Mode, NotificationDraft,
+    NotificationSeverity, OpenDestination, OpenDestinationEntry, Path, PickerItem, Result,
+    TerminalId, TerminalSession,
 };
 use crate::finder::{ResourceItem, ResourceKind, ResourceTarget};
 
@@ -72,10 +73,9 @@ impl App {
         }
         for entry in &mut entries {
             let mut panes = self
-                .panes
-                .iter()
+                .arranged_panes()
                 .filter(|(_, pane)| pane.destination() == entry.destination)
-                .map(|(id, _)| *id)
+                .map(|(id, _)| id)
                 .collect::<Vec<_>>();
             panes.sort_unstable();
             if !panes.is_empty() {
@@ -163,6 +163,39 @@ impl App {
         self.list_actions = actions;
     }
 
+    /// Offers the running terminals for the area below the reviewed diff.
+    pub(super) fn open_review_terminal_list(&mut self) {
+        if !self.reviewing() {
+            self.action_failed("open the agent review first");
+            return;
+        }
+        let (rows, actions) = self
+            .destination_rows(DestinationScope::Terminals)
+            .into_iter()
+            .filter_map(|row| {
+                let OpenDestination::Terminal(terminal) = row.destination else {
+                    return None;
+                };
+                let live = self.terminals.get(terminal)?.live();
+                live.then_some((row, ListAction::ReviewTerminal(terminal)))
+            })
+            .unzip::<_, _, Vec<_>, Vec<_>>();
+        if rows.is_empty() {
+            self.status(format!(
+                "no running terminals · {} starts one",
+                self.binding_label(super::EditorCommand::OpenTerminal)
+            ));
+            return;
+        }
+        let order = (0..rows.len()).collect::<Vec<_>>();
+        let (items, header) = self.destination_items(rows, &order);
+        self.list = Some(
+            ListPicker::fuzzy("terminal below the diff", items)
+                .with_column_header(header.0, "", header.1),
+        );
+        self.list_actions = actions;
+    }
+
     /// The destinations `scope` lists, most recently activated first.
     ///
     /// The terminal list keeps the ones that can still be typed into ahead of
@@ -201,9 +234,9 @@ impl App {
     /// when only floating panes hold it, shown or hidden, and blank otherwise.
     fn destination_marker(&self, destination: OpenDestination) -> char {
         let mut floating = false;
-        for (id, pane) in &self.panes {
+        for (id, pane) in self.arranged_panes() {
             if pane.destination() == destination {
-                if !self.is_floating(*id) {
+                if !self.is_floating(id) {
                     return '*';
                 }
                 floating = true;
@@ -555,10 +588,9 @@ impl App {
         }
         if !bring_here {
             let visible = self
-                .panes
-                .iter()
+                .arranged_panes()
                 .filter(|(_, pane)| pane.destination() == destination)
-                .map(|(id, _)| *id)
+                .map(|(id, _)| id)
                 .max_by_key(|id| (*id == self.active_pane, self.pane_focus_rank(*id)));
             if let Some(pane) = visible {
                 self.activate_pane(pane);
@@ -694,13 +726,10 @@ impl App {
 
     pub fn begin_parent_wait(&mut self, terminal: TerminalId, buffers: &[usize]) -> Result<()> {
         let pane = self
-            .panes
-            .iter()
-            .find(|(_, pane)| {
+            .find_pane(|pane| {
                 pane.terminal == Some(terminal)
                     || pane.covered_terminal.is_some_and(|(_, id)| id == terminal)
             })
-            .map(|(id, _)| *id)
             .ok_or_else(|| anyhow::anyhow!("originating terminal is no longer visible"))?;
         anyhow::ensure!(
             self.terminals
@@ -711,11 +740,34 @@ impl App {
         for buffer in buffers {
             self.parent_wait_origins.insert(*buffer, (pane, terminal));
         }
-        self.activate_pane(pane);
-        if let Some(buffer) = buffers.first().copied() {
-            self.switch_buffer(buffer);
-            self.active_mut().covered_terminal = Some((buffer, terminal));
-            self.set_editing_role(Mode::Normal);
+        let parked = self.is_parked(pane);
+        self.in_arrangement_of(pane, |app| {
+            app.activate_pane(pane);
+            if let Some(buffer) = buffers.first().copied() {
+                app.switch_buffer(buffer);
+                app.active_mut().covered_terminal = Some((buffer, terminal));
+                app.set_editing_role(Mode::Normal);
+            }
+        });
+        if parked {
+            // The panes on the screen stay as they are, so nothing else says
+            // that the program is waiting.
+            let name = self
+                .terminals
+                .get(terminal)
+                .map_or_else(|| "terminal".to_owned(), TerminalSession::name);
+            let place = if self.reviewing() {
+                "in your panes"
+            } else {
+                "in the agent review"
+            };
+            self.push_notification(NotificationDraft::new(
+                NotificationSeverity::Info,
+                "Terminal",
+                "A terminal is waiting for a file",
+                format!("{name} opened a file {place} and waits until you finish with it"),
+            ));
+        } else if !buffers.is_empty() {
             self.status(":wq saves and returns to terminal");
         }
         Ok(())
@@ -761,12 +813,13 @@ impl App {
                 .get(terminal)
                 .is_some_and(|terminal| terminal.live())
             && !self
-                .panes
-                .iter()
-                .any(|(id, pane)| *id != pane_id && pane.terminal == Some(terminal))
+                .panes_beside(pane_id)
+                .any(|pane| pane.terminal == Some(terminal))
         {
-            self.activate_pane(pane_id);
-            self.show_terminal(terminal);
+            self.in_arrangement_of(pane_id, |app| {
+                app.activate_pane(pane_id);
+                app.show_terminal(terminal);
+            });
         }
         self.status(if cancel {
             "external editor request canceled"

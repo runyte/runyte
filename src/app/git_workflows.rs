@@ -740,10 +740,11 @@ impl App {
             stashes: self.panes.iter().any(|(pane, value)| {
                 visible_panes.contains(pane) && self.buffers[value.buffer].is_git_stash()
             }),
+            changes: self.reviewing(),
         }
     }
 
-    fn request_git_refresh(&mut self) -> bool {
+    pub(super) fn request_git_refresh(&mut self) -> bool {
         let Some(repository) = self.git.repository().cloned() else {
             return false;
         };
@@ -948,21 +949,22 @@ impl App {
                     .is_some_and(|pane| pane.terminal.is_none())
             })
             .collect::<Vec<_>>();
-        visible_panes.iter().any(|pane| {
-            let Some(pane) = self.panes.get(pane) else {
-                return false;
-            };
-            let buffer = &self.buffers[pane.buffer];
-            is_refreshed_projection(buffer)
-                || (buffer.kind == BufferKind::File
-                    && buffer.path.as_deref().is_some_and(|path| {
-                        self.workspace_contains_path(path)
-                            && self
-                                .git
-                                .repository()
-                                .is_some_and(|repository| repository.contains(path))
-                    }))
-        })
+        self.reviewing()
+            || visible_panes.iter().any(|pane| {
+                let Some(pane) = self.panes.get(pane) else {
+                    return false;
+                };
+                let buffer = &self.buffers[pane.buffer];
+                is_refreshed_projection(buffer)
+                    || (buffer.kind == BufferKind::File
+                        && buffer.path.as_deref().is_some_and(|path| {
+                            self.workspace_contains_path(path)
+                                && self
+                                    .git
+                                    .repository()
+                                    .is_some_and(|repository| repository.contains(path))
+                        }))
+            })
     }
 
     /// Whether replacing a Git projection right now would destroy work the
@@ -993,7 +995,7 @@ impl App {
         // Only selections inside a projection are at risk. A selection in a
         // source file survives a refresh, which touches its gutter marks
         // rather than its text.
-        self.panes.values().any(|pane| {
+        self.arranged_panes().any(|(_, pane)| {
             let buffer = &self.buffers[pane.buffer];
             is_refreshed_projection(buffer) && selection_is_deliberate(buffer, &pane.selection)
         })
@@ -1476,6 +1478,7 @@ impl App {
                     self.show_revision_comparison(repository, comparison, activate);
                 }
             }
+            GitResponse::ReviewBase(base) => self.receive_review_base(&operation, base),
             GitResponse::RevisionFile(view) => {
                 if self.receive_merge_detail(request, view.clone()) {
                     return;
@@ -1785,6 +1788,9 @@ impl App {
         }
         self.refresh_git_status_buffer();
         self.check_network_roots();
+        if let Some(changes) = snapshot.changes {
+            self.apply_change_set(changes);
+        }
         if let Some(branches) = snapshot.branches {
             self.refresh_git_branches_from(branches, "");
         }
@@ -1797,11 +1803,11 @@ impl App {
         if let Some(worktrees) = snapshot.worktrees {
             self.open_git_worktrees_result(worktrees, false);
         }
+        // A log in the parked arrangement wasn't part of the request either.
         let current_log_anchors = self
-            .panes
-            .values()
-            .filter(|pane| self.buffers[pane.buffer].is_git_log())
-            .filter_map(|pane| {
+            .arranged_panes()
+            .filter(|(_, pane)| self.buffers[pane.buffer].is_git_log())
+            .filter_map(|(_, pane)| {
                 let line = self.buffers[pane.buffer].offset_to_row(pane.head());
                 Self::git_log_line_to_row(line)
                     .and_then(|row| self.git_state.log_rows.get(row))

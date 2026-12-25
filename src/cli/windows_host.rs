@@ -715,7 +715,7 @@ async fn run_loop(
         let mut changed = false;
         tokio::select! {
             _ = directory_tree_wake.notified() => {
-                changed = host.app_mut().directory_tree.poll();
+                changed = host.app_mut().poll_followed_files();
             }
             event = termination.recv() => {
                 log_warn!("host", "native console termination requested"; "event" => format!("{event:?}"));

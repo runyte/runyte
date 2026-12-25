@@ -1308,7 +1308,7 @@ fn goto_word_selects_tree_paths_without_touching_the_covered_buffer() {
     let label = tree
         .rows
         .iter()
-        .find(|row| row.path == root.join("目录"))
+        .find(|row| row.path == Some(root.join("目录")))
         .unwrap()
         .jump_label[0]
         .unwrap()
@@ -1347,12 +1347,16 @@ fn tree_jump_narrows_two_keys_and_cancels_without_running_tree_actions() {
         .iter()
         .find(|row| row.jump_label[1].is_some())
         .unwrap();
-    let path = target.path.clone();
+    let path = target.path.clone().unwrap();
     let first = target.jump_label[0].unwrap().0;
     let second = target.jump_label[1].unwrap().0;
     key(&mut app, KeyCode::Char(first), Modifiers::NONE);
     let tree = app.snapshot(&view).directory_tree.unwrap();
-    let target = tree.rows.iter().find(|row| row.path == path).unwrap();
+    let target = tree
+        .rows
+        .iter()
+        .find(|row| row.path.as_ref() == Some(&path))
+        .unwrap();
     assert_eq!(
         target.jump_label,
         [
@@ -1387,7 +1391,7 @@ fn tree_jump_tracks_paths_when_a_listing_inserts_rows() {
     let label = tree
         .rows
         .iter()
-        .find(|row| row.path == root.join("beta"))
+        .find(|row| row.path == Some(root.join("beta")))
         .unwrap()
         .jump_label[0]
         .unwrap()
@@ -1423,7 +1427,7 @@ fn tree_jump_uses_scrolled_viewport_and_ignores_removed_targets() {
     let target = &tree.rows[0];
     let label = target.jump_label[0].unwrap().0;
     let selected = app.directory_tree.selected.clone();
-    fs::remove_file(&target.path).unwrap();
+    fs::remove_file(target.path.as_ref().unwrap()).unwrap();
     app.directory_tree.refresh(root.clone());
     wait_tree(&mut app);
     key(&mut app, KeyCode::Char(label), Modifiers::NONE);
@@ -1448,7 +1452,11 @@ fn focus_tree_reveals_active_file_through_collapsed_and_hidden_ancestors() {
     let view = app.prepare_view(geometry(90, 15));
     let tree = app.snapshot(&view).directory_tree.unwrap();
     assert_eq!(app.directory_tree.selected, path);
-    assert!(tree.rows.iter().any(|row| row.path == path && row.selected));
+    assert!(
+        tree.rows
+            .iter()
+            .any(|row| row.path.as_ref() == Some(&path) && row.selected)
+    );
     app.directory_tree.selected = root.join("nested");
     key(&mut app, KeyCode::Char('h'), Modifiers::NONE);
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
@@ -1461,7 +1469,7 @@ fn focus_tree_reveals_active_file_through_collapsed_and_hidden_ancestors() {
             .unwrap()
             .rows
             .iter()
-            .any(|row| row.path == path && row.selected)
+            .any(|row| row.path.as_ref() == Some(&path) && row.selected)
     );
     assert!(!app.config.editor.show_hidden_files);
     fs::remove_dir_all(root).unwrap();
@@ -1486,7 +1494,11 @@ fn focus_tree_refreshes_cached_ancestors_to_reveal_an_externally_created_file() 
     let view = app.prepare_view(geometry(90, 15));
     let tree = app.snapshot(&view).directory_tree.unwrap();
     assert_eq!(app.directory_tree.selected, path);
-    assert!(tree.rows.iter().any(|row| row.path == path && row.selected));
+    assert!(
+        tree.rows
+            .iter()
+            .any(|row| row.path.as_ref() == Some(&path) && row.selected)
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1521,7 +1533,11 @@ fn focus_tree_reveals_file_opened_through_parent_components() {
     let view = app.prepare_view(geometry(90, 15));
     let tree = app.snapshot(&view).directory_tree.unwrap();
     assert_eq!(app.directory_tree.selected, path);
-    assert!(tree.rows.iter().any(|row| row.path == path && row.selected));
+    assert!(
+        tree.rows
+            .iter()
+            .any(|row| row.path.as_ref() == Some(&path) && row.selected)
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1559,7 +1575,11 @@ fn focus_tree_resolves_parent_symlinks_but_selects_a_final_symlink_entry() {
     let tree = app.snapshot(&view).directory_tree.unwrap();
     let path = root.join("nested/link.txt");
     assert_eq!(app.directory_tree.selected, path);
-    assert!(tree.rows.iter().any(|row| row.path == path && row.selected));
+    assert!(
+        tree.rows
+            .iter()
+            .any(|row| row.path.as_ref() == Some(&path) && row.selected)
+    );
     fs::remove_dir_all(root).unwrap();
 }
 

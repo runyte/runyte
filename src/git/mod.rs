@@ -21,6 +21,7 @@ use std::{
 
 pub mod blame;
 pub mod branch_view;
+pub mod changes;
 pub mod cli;
 pub mod comparison;
 pub mod conflict_regions;
@@ -41,6 +42,10 @@ pub mod worktree;
 pub use blame::{BlameLine, BlameRequest, MAX_BLAME_INPUT_BYTES, MAX_BLAME_LINES, parse_blame};
 pub(crate) use branch_view::display_path;
 pub use branch_view::{BranchRow, branch_rows};
+pub use changes::{
+    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, MAX_UNTRACKED_CHANGES, ReviewBase,
+    ReviewBaseSource,
+};
 pub use cli::GitCliProvider;
 pub use comparison::{ComparisonTarget, RevisionComparison, RevisionFile, RevisionFileView};
 pub use diff::{DiffLine, LineChange, RowChange, changed_rows, classify_line};
@@ -827,6 +832,37 @@ pub trait GitProvider {
         _status: &RepositoryStatus,
     ) -> Result<StatusStats> {
         Ok(StatusStats::default())
+    }
+
+    /// Which files differ between a commit and the working tree, whatever is
+    /// staged, with one entry for each file.
+    ///
+    /// `head` is the commit and absent before the first one. It and `status`
+    /// come from the same refresh, so what one refresh shows can't describe
+    /// two commits.
+    fn change_set(
+        &self,
+        _repository: &Repository,
+        _status: &RepositoryStatus,
+        _head: Option<&str>,
+    ) -> Result<ChangeSet> {
+        Err(GitError::Unavailable {
+            detail: "this Git provider cannot compare the working tree with a commit".to_owned(),
+        })
+    }
+
+    /// The old text of one changed file, at most `limit` bytes of it. `path`
+    /// is relative to the repository.
+    fn review_base(
+        &self,
+        _repository: &Repository,
+        _path: &Path,
+        _source: &ReviewBaseSource,
+        _limit: usize,
+    ) -> Result<ReviewBase> {
+        Err(GitError::Unavailable {
+            detail: "this Git provider cannot read the old text of a file".to_owned(),
+        })
     }
 
     /// Current commit object, absent before the first commit. Services use it
@@ -1627,6 +1663,20 @@ impl MemoryGitProvider {
 
 #[cfg(test)]
 impl GitProvider for MemoryGitProvider {
+    fn review_base(
+        &self,
+        _repository: &Repository,
+        path: &Path,
+        _source: &ReviewBaseSource,
+        _limit: usize,
+    ) -> Result<ReviewBase> {
+        Ok(match self.head.get(path) {
+            Some(BaseContent::Text(text)) => ReviewBase::Text(text.clone()),
+            Some(BaseContent::Binary) => ReviewBase::Binary,
+            Some(BaseContent::Absent) | None => ReviewBase::Absent,
+        })
+    }
+
     fn discover(&self, start: &Path) -> Result<Option<Repository>> {
         if self.failing {
             return self.refuse();

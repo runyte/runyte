@@ -287,9 +287,12 @@ mod editing;
 mod external_opening;
 mod file_workflows;
 mod list_close;
+mod live_diff;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 mod action_menus;
+mod arrangements;
+mod changes_tree;
 pub(crate) mod context_access;
 mod floating;
 mod git_comparison;
@@ -3202,6 +3205,8 @@ pub struct App {
     pub panes: HashMap<usize, Pane>,
     pub layout: Layout,
     floating: floating::FloatingPanes,
+    /// The agent review and whichever arrangement of panes isn't visible.
+    review: arrangements::AgentReview,
     placement_preview: Option<pane_move::PlacementPreview>,
     pub active_pane: usize,
     /// Sidebar focus is independent of the ordinary pane layout.
@@ -4212,6 +4217,7 @@ impl App {
             panes,
             layout: Layout::Pane(0),
             floating: floating::FloatingPanes::default(),
+            review: arrangements::AgentReview::default(),
             placement_preview: None,
             diffs: Vec::new(),
             pending_diff: None,
@@ -4603,6 +4609,8 @@ enum ListAction {
         query_revision: Option<String>,
     },
     Destination(OpenDestination),
+    /// A terminal to show below the reviewed diff.
+    ReviewTerminal(TerminalId),
     LspTrust {
         allowed: bool,
         remember: bool,

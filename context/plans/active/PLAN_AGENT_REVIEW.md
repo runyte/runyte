@@ -49,6 +49,9 @@ branch, `feat/agent-review`, and proposed for `main` together, because a command
 that opens an empty arrangement is of no use by itself. Steps 5 to 8 are
 separate pull requests to `main`.
 
+Steps 1 to 4 are implemented. [Changes made while building](#changes-made-while-building)
+lists where the result differs from the sections below.
+
 ## Terms
 
 "Review" already names terminal review and the Git merge review. New text and
@@ -588,3 +591,22 @@ changelog. Later steps update the same pages.
   ownership and buffer use simple.
 - 2026-12-25: Reading changes must never write the index, since agents use Git at
   the same time.
+
+### Changes made while building
+
+- 2026-12-25: The file under review has a watcher of its own,
+  `src/review_file.rs`, instead of a new kind of target in the file monitor. Its
+  rules are stricter in every respect, so little would have been shared.
+- 2026-12-25: Switching arrangements ends Insert in a document. Coming back to a
+  terminal returns to typing in it.
+- 2026-12-25: `n` in the changes tree is the next search result, as in the
+  directory tree.
+- 2026-12-25: The jump back from the real file has no destination kind of its own.
+  It leads to the diff's buffer, and arriving there opens the diff again.
+- 2026-12-25: Opening another file keeps the panes of the open diff, so they don't
+  close and open again for each file.
+- 2026-12-25: Diffs have no syntax highlighting, like the existing Git
+  comparisons.
+- 2026-12-25: The actions that only mean something in the review have keys and
+  no colon command: `Space a d`, `Space a e`, `Space a t` and `Space a h`.
+- 2026-12-25: A diff in a floating pane is always unified.

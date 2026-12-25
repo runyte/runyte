@@ -12,6 +12,7 @@ use std::{
 use crate::{
     diff::{Alignment, align_text},
     git::{RowChange, changed_rows},
+    review_diff::ReviewComparison,
     text::Text,
 };
 
@@ -21,6 +22,8 @@ pub(super) const ASYNC_DIFF_THRESHOLD: usize = 32 * 1024;
 enum Key {
     Git(PathBuf),
     Pair(u64),
+    /// The one file open in an agent review.
+    Review,
 }
 
 #[derive(Debug)]
@@ -38,6 +41,13 @@ pub(super) enum Request {
         left: Text,
         right: Text,
     },
+    Review {
+        generation: u64,
+        left: Arc<str>,
+        right: Arc<str>,
+        /// The texts on screen.
+        before: Option<(Arc<str>, Arc<str>)>,
+    },
 }
 
 impl Request {
@@ -45,6 +55,7 @@ impl Request {
         match self {
             Self::Git { path, .. } => Key::Git(path.clone()),
             Self::Pair { id, .. } => Key::Pair(*id),
+            Self::Review { .. } => Key::Review,
         }
     }
 
@@ -72,6 +83,15 @@ impl Request {
                 revisions,
                 alignment: align_text(&left.to_string(), &right.to_string()),
             },
+            Self::Review {
+                generation,
+                left,
+                right,
+                before,
+            } => Result::Review {
+                generation,
+                comparison: Box::new(ReviewComparison::new(left, right, before.as_ref())),
+            },
         }
     }
 }
@@ -89,6 +109,10 @@ pub(super) enum Result {
         revisions: (u64, u64),
         alignment: Alignment,
     },
+    Review {
+        generation: u64,
+        comparison: Box<ReviewComparison>,
+    },
 }
 
 impl Result {
@@ -96,6 +120,7 @@ impl Result {
         match self {
             Self::Git { path, .. } => Key::Git(path.clone()),
             Self::Pair { id, .. } => Key::Pair(*id),
+            Self::Review { .. } => Key::Review,
         }
     }
 }
@@ -188,6 +213,8 @@ impl Worker {
             .into_iter()
             .map(Key::Git)
             .chain(pairs.into_iter().map(Key::Pair))
+            // The review drops results it no longer wants by itself.
+            .chain([Key::Review])
             .collect::<HashSet<_>>();
         let (lock, _) = &**queue;
         let mut state = lock.lock().expect("diff queue lock");

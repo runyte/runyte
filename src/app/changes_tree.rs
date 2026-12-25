@@ -1,0 +1,443 @@
+// SPDX-License-Identifier: MPL-2.0
+
+//! The changes tree as the sidebar of the agent review.
+//!
+//! The sidebar shows one tree. In the review it is this one, and the commands,
+//! the pointer and the labels that act on "the sidebar" come here. Whether the
+//! sidebar is shown and focused is state of the arrangement, so both trees use
+//! the same two fields in [`DirectoryTree`](crate::directory_tree::DirectoryTree).
+
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+
+use super::{App, BufferKind, EditorCommand, Mode, PromptKind, Rect, directory_tree::wrap_words};
+use crate::{
+    changes_tree::{ChangesRow, ChangesRowKind, ChangesTree},
+    fs_plan::EntryKind,
+    git::{ChangeSet, ChangeSize, ChangedEntry, ChangedFile, GitError, Repository},
+    snapshot::{DirectoryTreeRowSnapshot, DirectoryTreeSnapshot, RowSize, escape_tree_controls},
+};
+
+/// The changed files of a review, for the repository they were read from.
+#[derive(Default)]
+pub(super) struct ReviewChanges {
+    pub(super) tree: ChangesTree,
+    repository: Option<Repository>,
+    /// A file to select when the changes have been read.
+    select: Option<PathBuf>,
+}
+
+impl App {
+    pub(super) fn apply_change_set(&mut self, changes: Result<ChangeSet, GitError>) {
+        self.forget_changes_of_another_repository();
+        match changes {
+            Ok(changes) => {
+                self.review.changes.tree.replace(changes);
+                if let Some(path) = self.review.changes.select.take() {
+                    self.review.changes.tree.reveal(&path);
+                }
+                self.review_changes_arrived();
+            }
+            Err(error) => self.review.changes.tree.fail(error.to_string()),
+        }
+    }
+
+    fn forget_changes_of_another_repository(&mut self) {
+        let repository = self.git.repository();
+        if self.review.changes.repository.as_ref() != repository {
+            let repository = repository.cloned();
+            self.review.changes.tree.clear();
+            self.review.changes.repository = repository;
+        }
+    }
+
+    /// Makes the active file the selected one, now or once the changes have
+    /// been read. A file that didn't change leaves the selection alone.
+    pub(super) fn select_active_file_when_read(&mut self) {
+        if self.active_terminal().is_some() {
+            return;
+        }
+        self.review.changes.select = self
+            .active_buffer()
+            .path
+            .as_deref()
+            .and_then(|path| path.strip_prefix(self.git.repository()?.workdir()).ok())
+            .map(Path::to_path_buf);
+    }
+
+    /// Commands that act on the sidebar while it shows the changes.
+    pub(super) fn handle_changes_tree_command(&mut self, command: EditorCommand) -> Result<bool> {
+        use EditorCommand as Command;
+        let focused = self.directory_tree.focused;
+        let tree = &mut self.review.changes.tree;
+        let page = isize::try_from(tree.viewport_rows).unwrap_or(isize::MAX);
+        match command {
+            Command::ToggleDirectoryTree => {
+                if self.directory_tree.visible {
+                    self.hide_directory_tree();
+                } else {
+                    self.directory_tree.visible = true;
+                }
+            }
+            Command::FocusDirectoryTree => {
+                self.maximized = None;
+                self.directory_tree.visible = true;
+                self.select_active_file_when_read();
+                if let Some(path) = self.review.changes.select.take() {
+                    self.review.changes.tree.reveal(&path);
+                }
+                self.enter_directory_tree();
+            }
+            Command::DirectoryTreeClose => self.leave_directory_tree(),
+            Command::CloseWindow if focused => self.hide_directory_tree(),
+            Command::GotoWord if focused => self.label_tree_entries(),
+            Command::DirectoryTreeUp => tree.select_relative(-1),
+            Command::DirectoryTreeDown => tree.select_relative(1),
+            Command::DirectoryTreeCollapse => tree.collapse_selected(),
+            Command::DirectoryTreeSelectParent => tree.select_parent(),
+            Command::DirectoryTreeExpand => tree.expand_selected(),
+            Command::DirectoryTreeSelectFirstChild => tree.select_first_child(),
+            Command::DirectoryTreeFirst => tree.select_first(),
+            Command::DirectoryTreeLast => tree.select_last(),
+            Command::DirectoryTreePageUp => tree.select_relative(-page),
+            Command::DirectoryTreePageDown => tree.select_relative(page),
+            Command::HalfPageUp if focused => tree.select_relative(-(page / 2).max(1)),
+            Command::HalfPageDown if focused => tree.select_relative((page / 2).max(1)),
+            Command::GotoWindowTop if focused => tree.select_row(tree.scroll),
+            Command::GotoWindowCenter if focused => {
+                tree.select_row(tree.scroll + tree.viewport_rows / 2);
+            }
+            Command::GotoWindowBottom if focused => {
+                tree.select_row(tree.scroll + tree.viewport_rows.saturating_sub(1));
+            }
+            Command::DirectoryTreeSearch => {
+                self.open_step_prompt(command, PromptKind::DirectoryTreeSearch);
+            }
+            Command::DirectoryTreeSearchNext | Command::DirectoryTreeSearchPrevious => {
+                let found = tree.search_next(command == Command::DirectoryTreeSearchNext);
+                self.report_tree_search(found);
+            }
+            Command::DirectoryTreeOpen => {
+                self.open_selected_change();
+            }
+            Command::DirectoryTreeRefresh => self.refresh_git(),
+            Command::ShowHelp if focused => {
+                self.open_help();
+                self.leave_directory_tree();
+                self.set_editing_role(Mode::Normal);
+            }
+            Command::ExtendByCount | Command::GotoCountedLine if focused => {}
+            Command::DirectoryTreeNew
+            | Command::DirectoryTreeRename
+            | Command::DirectoryTreeMove
+            | Command::DirectoryTreeDelete
+            | Command::DirectoryTreeLegend
+            | Command::DirectoryTreeVertical
+            | Command::DirectoryTreeHorizontal
+            | Command::DirectoryTreePane1
+            | Command::DirectoryTreePane2
+            | Command::DirectoryTreePane3
+            | Command::DirectoryTreePane4
+            | Command::DirectoryTreePane5
+            | Command::DirectoryTreePane6
+            | Command::DirectoryTreePane7
+            | Command::DirectoryTreePane8
+            | Command::DirectoryTreePane9 => self.refuse_in_changes_tree(command),
+            _ if focused => {
+                if crate::keymap::admission::TREE_PASSES.contains(&command) {
+                    if matches!(
+                        command,
+                        Command::ToggleFullscreen
+                            | Command::ToggleZen
+                            | Command::ToggleZenLeft
+                            | Command::ToggleZenRight
+                    ) {
+                        self.leave_directory_tree();
+                    }
+                    return Ok(false);
+                }
+                self.refuse_in_changes_tree(command);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn refuse_in_changes_tree(&mut self, command: EditorCommand) {
+        self.action_failed(format!(
+            "{} does not apply to the changes tree",
+            command.metadata().description.to_lowercase()
+        ));
+    }
+
+    /// The selected path of the tree in the sidebar, empty if there is none.
+    pub(super) fn sidebar_selection(&self) -> PathBuf {
+        if !self.reviewing() {
+            return self.directory_tree.selected.clone();
+        }
+        let tree = &self.review.changes.tree;
+        tree.selected()
+            .and_then(|row| tree.rows()[row].path.clone())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn sidebar_entry_expanded(&self) -> bool {
+        if self.reviewing() {
+            self.review.changes.tree.selected_expanded()
+        } else {
+            self.directory_tree.selected_expanded()
+        }
+    }
+
+    pub(super) fn sidebar_entry_is_directory(&self) -> bool {
+        if self.reviewing() {
+            self.review.changes.tree.selected_is_directory()
+        } else {
+            self.directory_tree.kind(&self.directory_tree.selected) == Some(EntryKind::Directory)
+        }
+    }
+
+    /// Selects a path that the sidebar showed, if it still has a row.
+    pub(super) fn select_sidebar_entry(&mut self, path: &Path) {
+        if self.reviewing() {
+            self.review.changes.tree.select_path(path);
+        } else if self
+            .directory_tree
+            .rows()
+            .iter()
+            .any(|row| row.path == path)
+        {
+            self.directory_tree.selected = path.to_path_buf();
+        }
+    }
+
+    pub(super) fn toggle_sidebar_entry(&mut self) {
+        if self.reviewing() {
+            self.review.changes.tree.toggle_selected();
+        } else {
+            let show_hidden = self
+                .directory_tree
+                .show_hidden(self.config.editor.show_hidden_files);
+            self.directory_tree.toggle_selected(show_hidden);
+        }
+    }
+
+    pub(super) fn move_in_sidebar(&mut self, rows: isize) {
+        if self.reviewing() {
+            self.review.changes.tree.select_relative(rows);
+        } else {
+            self.directory_tree.select_relative(rows);
+        }
+    }
+
+    pub(super) fn search_sidebar(&mut self, pattern: &str) -> Result<bool> {
+        if self.reviewing() {
+            self.review.changes.tree.search(pattern)
+        } else {
+            self.directory_tree.search(pattern)
+        }
+    }
+
+    /// Fits the tree into its area, and returns the paths of the shown rows.
+    /// Only the last row can be without one, so the paths are in row order.
+    pub(super) fn prepare_changes_tree(&mut self, area: Rect) -> Vec<PathBuf> {
+        self.forget_changes_of_another_repository();
+        let height = self.tree_body_height(area);
+        let tree = &mut self.review.changes.tree;
+        tree.fit(height);
+        tree.rows()
+            .iter()
+            .skip(tree.scroll)
+            .take(height)
+            .filter_map(|row| row.path.clone())
+            .collect()
+    }
+
+    /// The rows that can have a label, the selected row and the scroll offset.
+    pub(super) fn changes_tree_labels(&self) -> (Vec<(PathBuf, usize)>, usize, usize) {
+        let tree = &self.review.changes.tree;
+        let rows = tree
+            .rows()
+            .iter()
+            .filter_map(|row| Some((row.path.clone()?, row.depth)))
+            .collect();
+        (rows, tree.selected().unwrap_or(0), tree.scroll)
+    }
+
+    /// Why the shown changes are not the current ones.
+    pub(super) fn changes_tree_footer(&self, area: Rect) -> Vec<String> {
+        let tree = &self.review.changes.tree;
+        let Some(error) = tree.error().filter(|_| !tree.rows().is_empty()) else {
+            return Vec::new();
+        };
+        if area.height < 5 {
+            return Vec::new();
+        }
+        let mut lines = wrap_words(&escape_tree_controls(error), area);
+        // Half of the area at most: the rows matter more than a long reason.
+        lines.truncate(usize::from(area.height / 2).saturating_sub(2).max(1));
+        lines
+    }
+
+    /// What an empty tree says in place of rows.
+    fn empty_changes_tree(&self) -> String {
+        let tree = &self.review.changes.tree;
+        if let Some(error) = tree.error() {
+            return escape_tree_controls(error);
+        }
+        if self.git.repository().is_none() {
+            return "This project has no Git repository.".to_owned();
+        }
+        match tree.changes() {
+            None => "Reading changes…".to_owned(),
+            Some(ChangeSet {
+                base: Some(base), ..
+            }) => {
+                let short = base.get(..7).unwrap_or(base);
+                format!("No uncommitted changes since {short}")
+            }
+            Some(_) => "No files yet".to_owned(),
+        }
+    }
+
+    pub(crate) fn changes_tree_snapshot(&self, area: Rect) -> DirectoryTreeSnapshot {
+        let tree = &self.review.changes.tree;
+        let focused = self.directory_tree.focused;
+        let jumping = focused && self.jump.is_some();
+        let height = self.tree_body_height(area);
+        let (total_rows, rows) = if tree.rows().is_empty() {
+            let mut lines = wrap_words(&self.empty_changes_tree(), area);
+            lines.truncate(height);
+            let rows = lines.into_iter().map(message_row).collect::<Vec<_>>();
+            (rows.len(), rows)
+        } else {
+            let selected = tree.selected();
+            let rows = tree
+                .rows()
+                .iter()
+                .enumerate()
+                .skip(tree.scroll)
+                .take(height)
+                .map(|(index, row)| {
+                    let mut shown = self.changes_row(row);
+                    shown.selected = selected == Some(index);
+                    if jumping {
+                        let offset = self
+                            .directory_tree_jump_paths
+                            .iter()
+                            .position(|path| Some(path) == row.path.as_ref())
+                            .map(|index| index * 2);
+                        shown.jump_label = std::array::from_fn(|cell| {
+                            self.jump.as_ref()?.label_at(offset? + cell)
+                        });
+                    }
+                    shown
+                })
+                .collect();
+            (tree.rows().len(), rows)
+        };
+        DirectoryTreeSnapshot {
+            jump_active: jumping,
+            area,
+            focused,
+            title: "[changes]".into(),
+            total_rows,
+            selected: tree.selected(),
+            rows,
+            legend: self.tree_legend(area),
+        }
+    }
+
+    fn changes_row(&self, row: &ChangesRow) -> DirectoryTreeRowSnapshot {
+        let mut shown = message_row(escape_tree_controls(&slashes(&row.label)));
+        shown.path = row.path.clone();
+        shown.depth = row.depth.min(128);
+        match row.kind {
+            ChangesRowKind::Directory { expanded } => {
+                shown.kind = EntryKind::Directory;
+                shown.expanded = expanded;
+            }
+            ChangesRowKind::Omitted(count) => {
+                shown.label = format!("{count} more untracked files");
+            }
+            ChangesRowKind::File(index) => {
+                let changes = self.review.changes.tree.changes();
+                let Some(file) = changes.and_then(|changes| changes.files.get(index)) else {
+                    return shown;
+                };
+                if let Some(original) = &file.original_path {
+                    let original = if original.parent() == file.path.parent() {
+                        original.file_name().map(Path::new).unwrap_or(original)
+                    } else {
+                        original
+                    };
+                    shown.label =
+                        escape_tree_controls(&format!("{} ← {}", shown.label, slashes(original)));
+                }
+                shown.status = Some(file.state.marker());
+                shown.size = row_size(file);
+                shown.unsaved = self.has_unsaved_edits(&file.path);
+            }
+        }
+        shown
+    }
+
+    fn has_unsaved_edits(&self, path: &Path) -> bool {
+        let Some(repository) = &self.review.changes.repository else {
+            return false;
+        };
+        let path = repository.workdir().join(path);
+        self.buffers.iter().enumerate().any(|(index, buffer)| {
+            buffer.dirty
+                && buffer.kind == BufferKind::File
+                && !self.closed_buffers.contains(&index)
+                && buffer.path.as_deref() == Some(&path)
+        })
+    }
+}
+
+fn message_row(label: String) -> DirectoryTreeRowSnapshot {
+    DirectoryTreeRowSnapshot {
+        jump_label: [None; 2],
+        path: None,
+        label,
+        status: None,
+        size: RowSize::None,
+        unsaved: false,
+        depth: 0,
+        kind: EntryKind::File,
+        expanded: false,
+        loading: false,
+        error: None,
+        selected: false,
+    }
+}
+
+fn row_size(file: &ChangedFile) -> RowSize {
+    let label = |text: &str| RowSize::Label(text.to_owned());
+    match (file.entry, file.size) {
+        (ChangedEntry::SymbolicLink, _) => label("link"),
+        (ChangedEntry::Submodule, _) => label("submodule"),
+        (ChangedEntry::Repository, _) => label("repository"),
+        (ChangedEntry::File, ChangeSize::Binary) => label("binary"),
+        (ChangedEntry::File, ChangeSize::Lines(lines))
+            if file.mode_changed && lines.added == 0 && lines.removed == 0 =>
+        {
+            label("mode")
+        }
+        (ChangedEntry::File, ChangeSize::Lines(lines)) => RowSize::Lines {
+            added: lines.added,
+            removed: lines.removed,
+        },
+        (ChangedEntry::File, ChangeSize::Unknown) => RowSize::None,
+    }
+}
+
+/// A repository path the way Git writes it, on every system.
+fn slashes(path: &Path) -> String {
+    path.iter()
+        .map(|part| part.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}

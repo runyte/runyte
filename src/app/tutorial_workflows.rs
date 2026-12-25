@@ -40,6 +40,9 @@ impl App {
             return Ok(());
         }
 
+        // The tutorial's two panes belong to the arrangement they were opened
+        // in, and that is the person's own.
+        self.leave_agent_review();
         if self.tutorial.is_none() {
             self.create_tutorial_view()?;
         }

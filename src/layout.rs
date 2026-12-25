@@ -362,7 +362,7 @@ impl Layout {
         }
     }
 
-    fn contains(&self, pane: usize) -> bool {
+    pub(crate) fn contains(&self, pane: usize) -> bool {
         match self {
             Self::Pane(candidate) => *candidate == pane,
             Self::Split { first, second, .. } => first.contains(pane) || second.contains(pane),

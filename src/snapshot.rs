@@ -261,8 +261,15 @@ pub const MAX_DIRECTORY_TREE_ROW_TEXT_BYTES: usize = 4096;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DirectoryTreeRowSnapshot {
     pub jump_label: [Option<(char, LabelPart)>; 2],
-    pub path: PathBuf,
+    /// Absent for a row that only says something, such as a count.
+    pub path: Option<PathBuf>,
     pub label: String,
+    /// The letter for the kind of change, in place of the entry's marker.
+    pub status: Option<char>,
+    /// How much changed, shown at the right edge if the label leaves room.
+    pub size: RowSize,
+    /// Whether Runyte has unsaved edits to the file.
+    pub unsaved: bool,
     pub depth: usize,
     pub kind: crate::fs_plan::EntryKind,
     pub expanded: bool,
@@ -271,7 +278,20 @@ pub struct DirectoryTreeRowSnapshot {
     pub selected: bool,
 }
 
-fn escape_tree_controls(value: &str) -> String {
+/// How much of a changed file differs.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum RowSize {
+    #[default]
+    None,
+    Lines {
+        added: usize,
+        removed: usize,
+    },
+    /// Why there are no line counts, such as `binary`.
+    Label(String),
+}
+
+pub(crate) fn escape_tree_controls(value: &str) -> String {
     let mut escaped = String::new();
     for character in value.chars() {
         let rendered = if character.is_control() {
@@ -1032,6 +1052,9 @@ impl App {
                 .flatten(),
             geometry: prepared.geometry,
             directory_tree: prepared.tree_area.map(|area| {
+                if self.reviewing() {
+                    return self.changes_tree_snapshot(area);
+                }
                 let rows = self.directory_tree.rows();
                 let body_height = self.tree_body_height(area);
                 let selected = rows
@@ -1068,7 +1091,10 @@ impl App {
                             DirectoryTreeRowSnapshot {
                                 jump_label,
                                 selected: row.path == self.directory_tree.selected,
-                                path: row.path,
+                                path: Some(row.path),
+                                status: None,
+                                size: RowSize::None,
+                                unsaved: false,
                                 label,
                                 depth: row.depth.min(128),
                                 kind: row.kind,

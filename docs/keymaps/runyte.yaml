@@ -18,6 +18,7 @@ buffer-types:
   pdf-pages: {normal: pdf-pages-normal, select: pdf-pages-select}
   directory: {normal: directory-normal, select: directory-select}
   directory-tree: {normal: directory-tree-normal, select: directory-tree-select}
+  changes-tree: {normal: changes-tree-normal, select: changes-tree-select}
   settings: {normal: settings-normal, select: settings-select}
   git-status: {normal: git-status-normal, select: git-status-select}
   git-branches: {normal: git-branches-normal, select: git-branches-select}
@@ -48,6 +49,7 @@ keys:
   variables:
     Leader: Space
     Window: Ctrl-w
+    Agent: Leader a
     Buffers: Leader b
     Clipboard: Leader c
     Tree: Leader d
@@ -273,6 +275,12 @@ key-tables:
       Buffers c: close
       Buffers d: diff-disk
       Buffers n: new-buffer
+      Agent: {menu: Agent}
+      Agent r: agent-review
+      Agent d: agent-review-form
+      Agent e: agent-review-open-file
+      Agent t: agent-review-terminal
+      Agent h: agent-review-hide-terminal
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
@@ -367,6 +375,7 @@ key-tables:
       Window Ctrl-o: pane-only
       Window f: toggle-fullscreen
       Window z: toggle-zen
+      Window r: agent-review
       Window t: terminal-floating-toggle
       Window h: pane-focus-left
       Window Ctrl-h: pane-focus-left
@@ -641,6 +650,57 @@ key-tables:
       Esc: directory-tree-close
       Leader r: directory-tree-refresh
   directory-tree-select: {inherits: directory-tree-normal, motions: extend, display-name: SEL}
+  # The changed files beside an agent review.
+  changes-tree-normal:
+    inherits: modal
+    display-name: NOR
+    motions: select
+    bind:
+      Goto g: directory-tree-first
+      Goto e: directory-tree-last
+      Goto w: goto-word
+      G: directory-tree-last
+      Ctrl-b: directory-tree-page-up
+      Ctrl-f: directory-tree-page-down
+      Ctrl-u: view-page-up-half
+      Ctrl-d: view-page-down-half
+      Goto t: goto-window-top
+      Goto c: goto-window-center
+      Goto b: goto-window-bottom
+      H: goto-window-top
+      M: goto-window-center
+      L: goto-window-bottom
+      /: directory-tree-search
+      'N': directory-tree-search-previous
+      Ctrl-n: directory-tree-search-next
+      Ctrl-p: directory-tree-search-previous
+      'n': directory-tree-search-next
+      j: directory-tree-down
+      Down: directory-tree-down
+      k: directory-tree-up
+      Up: directory-tree-up
+      h:
+        steps: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]}]
+        description: Collapse or select the parent directory
+      Left:
+        steps: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]}]
+        description: Collapse or select the parent directory
+      l:
+        steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []}]
+        description: Expand or select the first child
+      Right:
+        steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []}]
+        description: Expand or select the first child
+      Home: directory-tree-first
+      End: directory-tree-last
+      PageUp: directory-tree-page-up
+      PageDown: directory-tree-page-down
+      Enter:
+        steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-expand]}], else: [directory-tree-open]}]
+        description: Open or expand the selected change
+      Esc: directory-tree-close
+      Leader r: directory-tree-refresh
+  changes-tree-select: {inherits: changes-tree-normal, motions: extend, display-name: SEL}
   # The settings page.
   settings-normal:
     inherits: modal
@@ -762,6 +822,7 @@ key-tables:
       Window Ctrl-s: pane-split-horizontal
       Window f: toggle-fullscreen
       Window z: toggle-zen
+      Window r: agent-review
   terminal-insert: {inherits: terminal-typing, motions: move, display-name: INS, unbound-keys: pass-to-buffer}
   terminal-replace: {inherits: terminal-typing, motions: move, display-name: REP, unbound-keys: overwrite}
   git-worktrees-normal:

@@ -366,7 +366,16 @@ impl App {
         }
     }
 
+    /// Removes the floating panes of a terminal that has ended, in both
+    /// arrangements.
     pub(super) fn remove_terminal_float(&mut self, id: TerminalId) {
+        self.remove_arranged_terminal_float(id);
+        if let Some(parked) = self.parked_pane() {
+            self.in_arrangement_of(parked, |app| app.remove_arranged_terminal_float(id));
+        }
+    }
+
+    fn remove_arranged_terminal_float(&mut self, id: TerminalId) {
         let panes: Vec<_> = self
             .floating
             .panes
