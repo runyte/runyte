@@ -69,8 +69,11 @@ and the validation record are in the
   (`runyte-desktop.exe` or `runyte.exe`) with `--window --graphical-launch
   --graphical-cwd <its working folder>` and its own arguments, with no
   console, from the user's home folder, and exits without waiting; an editor
-  it cannot start is reported in a message box. The archive is not signed
-  and there is no installer
+  it cannot start is reported in a message box. A file argument opens in
+  `editor` and `ide` mode; in `mux` mode the launch is refused, because the
+  Windows host does not open launch targets after attachment
+  ([#387](https://github.com/runyte/runyte/issues/387)). The archive is not
+  signed and there is no installer
   ([#363](https://github.com/runyte/runyte/issues/363)).
   `contrib/packaging/check_package.py` checks the layout, the version and
   the PDF helper, and with `--window` runs the window acceptance against the

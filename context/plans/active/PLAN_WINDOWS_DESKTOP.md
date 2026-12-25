@@ -320,6 +320,10 @@ ones; revise in place and keep the date.
   shown ([#370](https://github.com/runyte/runyte/issues/370)).
 - Packaging: an installer with a shortcut and a file association
   ([#363](https://github.com/runyte/runyte/issues/363)), and code signing.
+- File arguments to a window launch in `mux` mode
+  ([#387](https://github.com/runyte/runyte/issues/387)).
+- A session stopped from outside while a window is attached
+  ([#385](https://github.com/runyte/runyte/issues/385)).
 
 ## Validation record
 
@@ -528,6 +532,13 @@ file was outside its own folder. The folder was compared in its resolved,
 extended-length spelling against the file's typed path. The comparison now
 ignores that prefix and ASCII case on Windows; the same refusal would have
 met a file dropped on the launcher or passed by "Open with".
+
+With `--mux` and a file name the launcher's window showed "persistent
+attachment does not accept file targets or --init". The Windows client
+refuses targets before it connects and the Windows host does not serve the
+request that opens them after attachment, which the Unix host has
+([#387](https://github.com/runyte/runyte/issues/387)). The installation
+guide states the limit.
 
 Not exercised: the release job itself (it runs for a tag), a release build
 of the archive, a start by double-click in Explorer, a file dropped on the

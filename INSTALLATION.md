@@ -271,7 +271,10 @@ folder holds two programs:
 - `Runyte Desktop.exe` opens the window, with no console window. Start it
   from Explorer, pin it to Start or the taskbar, or make a shortcut to it.
   It opens your home folder in the configured mode. A file dropped on it or
-  opened with it is opened in the window.
+  opened with it is opened in the window in `ide` mode, the default, and in
+  `editor` mode. With `mode: mux` such a launch is refused for now
+  ([#387](https://github.com/runyte/runyte/issues/387)); open the file from
+  inside the window.
 - `runyte.exe` is the editor. It runs in a terminal like the terminal
   edition, and `runyte --window` opens the window from a shell. Add the
   folder to your user `PATH` to use it. Keep both programs in the same
