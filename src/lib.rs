@@ -74,6 +74,7 @@ pub mod project_root;
 #[cfg(any(unix, windows))]
 pub mod protocol;
 pub mod review_diff;
+pub mod review_file;
 pub mod row_hints;
 pub mod scan_boundary;
 pub mod selection;
