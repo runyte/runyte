@@ -44,8 +44,13 @@ and the validation record are in the
   through `arboard`.
 - **Keys.** Alt-F4 is left to the system, which turns it into the guarded
   close. A Ctrl+Alt keystroke that carries a layout character is typed as
-  that character (AltGr). Dead keys do not combine, and input methods are
-  untested.
+  that character (AltGr). A key press that types a character is left
+  unhandled, so that the system combines dead keys and lets an input method
+  compose; the text that comes back is forwarded as that key press when it is
+  what the press types by itself, as a key when it is one other character, and
+  as pasted text when it is longer. The candidate list is not at the caret and
+  the composition is not drawn
+  ([#370](https://github.com/runyte/runyte/issues/370)).
 - **Executable.** The icon is linked from a resource file that
   `crates/runyte-desktop/build.rs` writes; GPUI's build script supplies the
   manifest. The executable is a console program and releases a console that
