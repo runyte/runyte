@@ -28,6 +28,7 @@ pub enum Horizontal {
     #[default]
     Left,
     Center,
+    Right,
 }
 
 /// Where a block of content sits down the height of a pane.
@@ -76,15 +77,16 @@ impl ContentLayout {
         }
     }
 
-    /// A horizontally centred viewport with a fixed maximum text width.
+    /// A viewport with a fixed maximum text width, placed against one side of
+    /// the pane or in its centre.
     ///
     /// Unlike [`Self::measured`], this describes space the editor is allowed
     /// to use rather than the current shape of a buffer. Editable prose can
     /// therefore stay still as its longest line changes.
-    pub const fn viewport(width: usize) -> Self {
+    pub const fn viewport(width: usize, horizontal: Horizontal) -> Self {
         Self {
             alignment: ContentAlignment {
-                horizontal: Horizontal::Center,
+                horizontal,
                 vertical: Vertical::Top,
             },
             cells: width,
@@ -107,6 +109,7 @@ impl ContentLayout {
         match self.alignment.horizontal {
             Horizontal::Left => 0,
             Horizontal::Center => text_width.saturating_sub(self.cells) / 2,
+            Horizontal::Right => text_width.saturating_sub(self.cells),
         }
     }
 
@@ -114,8 +117,9 @@ impl ContentLayout {
     ///
     /// Generated pages keep the remaining pane width so an unusually wide
     /// row can still be reached by horizontal scrolling. A fixed viewport is
-    /// capped at its requested width, leaving equal blank space on both sides
-    /// whenever the pane is wide enough.
+    /// capped at its requested width, leaving the rest of a wide enough pane
+    /// blank: on both sides when centred, otherwise on the side away from the
+    /// text.
     pub fn width(&self, available: usize) -> usize {
         self.maximum_width.map_or_else(
             || available.saturating_sub(self.indent(available)),
@@ -156,13 +160,45 @@ mod tests {
 
     #[test]
     fn a_fixed_viewport_is_centered_and_capped_without_measuring_text() {
-        let layout = ContentLayout::viewport(6);
+        let layout = ContentLayout::viewport(6, Horizontal::Center);
 
         assert_eq!(layout.indent(10), 2);
         assert_eq!(layout.width(10), 6);
         assert_eq!(layout.indent(4), 0);
         assert_eq!(layout.width(4), 4);
         assert!(!layout.centers_vertically());
+    }
+
+    #[test]
+    fn a_fixed_viewport_keeps_its_width_against_either_side() {
+        let left = ContentLayout::viewport(6, Horizontal::Left);
+        let right = ContentLayout::viewport(6, Horizontal::Right);
+
+        assert_eq!(left.indent(10), 0);
+        assert_eq!(left.width(10), 6);
+        assert_eq!(right.indent(10), 4);
+        assert_eq!(right.width(10), 6);
+        // A pane narrower than the viewport has no margin to give either way.
+        for layout in [left, right] {
+            assert_eq!(layout.indent(4), 0);
+            assert_eq!(layout.width(4), 4);
+            assert!(!layout.centers_vertically());
+        }
+    }
+
+    #[test]
+    fn a_right_aligned_block_ends_at_the_last_cell() {
+        let layout = ContentLayout::measured(
+            ContentAlignment {
+                horizontal: Horizontal::Right,
+                vertical: Vertical::Top,
+            },
+            "ab\nabcd\n",
+        );
+
+        assert_eq!(layout.indent(10), 6);
+        assert_eq!(layout.width(10), 4);
+        assert_eq!(layout.indent(3), 0);
     }
 
     #[test]

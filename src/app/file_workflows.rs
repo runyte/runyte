@@ -11,14 +11,15 @@ mod host_open_atomicity;
 
 // Application-module dependencies:
 use super::{
-    App, Axis, Buffer, BufferKind, CommandRefusal, ContentAlignment, DiffSession, DiffSide,
-    DirectoryReloadConfirmation, DirectoryView, Edge, FileObservation, FileReloadConfirmation,
-    FsConfirmation, FsOperation, FsPlan, GeneratedViewIdentity, HashSet, InputGrammar, Layout,
-    ListAction, ListPicker, MAX_DIFF_BYTES, MaximizedPane, MaximizedView, Mode, PaneDirectory,
-    Path, PathBuf, PickerItem, PromptKind, Result, Selection, SelectionSemantics, Side, TerminalId,
-    Transaction, TransferMode, bail, buffer_language, diff_row_for_identity, diff_row_identity,
-    ensure, expand_home_path, external_open, external_opening, fs, open_or_new_at_identity,
-    resolved_operation_path, trailing_whitespace_changes,
+    App, Axis, Buffer, BufferKind, CommandRefusal, ContentAlignment, ContentLayout, DiffSession,
+    DiffSide, DirectoryReloadConfirmation, DirectoryView, Edge, FileObservation,
+    FileReloadConfirmation, FsConfirmation, FsOperation, FsPlan, GeneratedViewIdentity, HashSet,
+    InputGrammar, Layout, ListAction, ListPicker, MAX_DIFF_BYTES, MaximizedPane, MaximizedView,
+    Mode, PaneDirectory, Path, PathBuf, PickerItem, PromptKind, Result, Selection,
+    SelectionSemantics, Side, TerminalId, Transaction, TransferMode, bail, buffer_language,
+    diff_row_for_identity, diff_row_identity, ensure, expand_home_path, external_open,
+    external_opening, fs, open_or_new_at_identity, resolved_operation_path,
+    trailing_whitespace_changes,
 };
 use crate::{
     directory_buffer::ListingView,
@@ -3135,11 +3136,24 @@ impl App {
             .map(|maximized| maximized.view)
     }
 
+    /// The fixed-width viewport a pane's content is placed in while one of the
+    /// Zen views maximizes it, or `None` when the pane keeps its own layout.
+    ///
+    /// Text panes, terminal bodies and the size a terminal child is told all
+    /// read this one value, so they agree on the width and on the side.
+    pub(super) fn zen_layout(&self, pane: usize) -> Option<ContentLayout> {
+        let horizontal = self.maximized_view(pane)?.zen_alignment()?;
+        Some(ContentLayout::viewport(
+            self.config.editor.zen_width,
+            horizontal,
+        ))
+    }
+
     /// Toggles one maximized presentation without changing the underlying
     /// split tree. While active, frame preparation exposes only this pane at
     /// the full editor geometry; the next toggle reveals the untouched tree.
     ///
-    /// The two views are one state rather than two, so asking for the other
+    /// The views are one state rather than several, so asking for another
     /// one switches to it instead of stacking a second maximization on top of
     /// the first. Only the view that is already showing toggles off. Fullscreen
     /// needs a split to maximize; with one pane it leaves the current view alone.
@@ -3163,7 +3177,9 @@ impl App {
         {
             self.maximized = None;
             match view {
-                MaximizedView::Zen => self.status("zen mode disabled"),
+                MaximizedView::Zen | MaximizedView::ZenLeft | MaximizedView::ZenRight => {
+                    self.status("zen mode disabled");
+                }
                 MaximizedView::Fullscreen => self.status("full-screen view disabled"),
             }
             return;
@@ -3176,10 +3192,14 @@ impl App {
             pane: self.active_pane,
             view,
         });
+        let width = self.config.editor.zen_width;
         match view {
-            MaximizedView::Zen => self.status(format!(
-                "zen mode enabled at {} columns",
-                self.config.editor.zen_width
+            MaximizedView::Zen => self.status(format!("zen mode enabled at {width} columns")),
+            MaximizedView::ZenLeft => {
+                self.status(format!("zen mode enabled at {width} columns, aligned left"))
+            }
+            MaximizedView::ZenRight => self.status(format!(
+                "zen mode enabled at {width} columns, aligned right"
             )),
             MaximizedView::Fullscreen => self.status("full-screen view enabled"),
         }

@@ -77,19 +77,22 @@ them, regardless of which extensibility direction is chosen.
   tiles, selected edge and effective legend in `EditorSnapshot.resize`.
 - **Pane title** — structural buffer identity in the pane's top border or compact title strip, such as
   `[file] path`, `[explorer] path`, `[notifications]`, or `[log]`, plus `[+]`,
-  `[STALE]`, and `[RO]`, in that order, and finally `[zen]` or `[fullscreen]`
-  while the pane is the maximized one. `[STALE]` means the path a buffer
+  `[STALE]`, and `[RO]`, in that order, and finally `[zen]`, `[zen-left]`,
+  `[zen-right]` or `[fullscreen]` while the pane is the maximized one.
+  `[STALE]` means the path a buffer
   projects no longer agrees with the baseline Runyte accepted: an ordinary
   file's bytes, or the entries an explorer's directory lists. It is
   independent of `[+]`, which means the buffer text differs from its baseline.
   The first markers describe the buffer; the last describes how this pane is
-  presented, and is absent in an ordinary layout. On Windows, file and
+  presented, and is absent in an ordinary layout. Private bundled protocol
+  version 108 carries the two side-aligned Zen values. On Windows, file and
   explorer titles show ordinary drive or UNC spelling for ordinary names;
   verbatim spelling stays visible for names that need it. This affects
   presentation only, not the stored path identity.
 - **Pane body** — the drawable content below the title, excluding any frame or shared separator. For terminals in
-  Zen, this is the horizontally centred terminal screen, capped at
-  `editor.zen_width`; the remaining interior cells are blank margins.
+  Zen, this is the terminal screen, capped at `editor.zen_width` and placed in
+  the centre (`:zen`) or against the left or right side of the interior
+  (`:zen-left`, `:zen-right`); the remaining interior cells are blank margins.
 - **Gutter** — the left part of a pane body reserved for line numbers,
   soft-wrap continuation markers, syntax-fold markers, Git change marks, and
   its separator rule.

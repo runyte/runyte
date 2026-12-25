@@ -694,7 +694,7 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
-        C::ToggleZen | C::ToggleFullscreen => ActionPolicy {
+        C::ToggleZen | C::ToggleZenLeft | C::ToggleZenRight | C::ToggleFullscreen => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[View, Mode],
             count: CountBehavior::Reject,

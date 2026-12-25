@@ -7,14 +7,13 @@
 use super::WorkspaceRow;
 use super::{
     App, BindingScope, Buffer, BufferKind, CompletionSource, ConfirmationOverlay, ContentAlignment,
-    ContentLayout, DiffProjection, DiffSession, FinderMatchSource, FinderMode, FinderTarget,
-    FrameGeometry, GeneratedViewIdentity, HelpTopic, ListPurpose, MaximizedView, Mode,
-    PICKER_LIST_INTERVAL, PICKER_PROGRESS_INTERVAL, Pane, Path, PickerProgress, Position,
-    PreparedPane, PreparedRow, PreparedView, PromptKind, Rect, ResourceKind, Selection,
-    SettingType, Side, StashMutation, adjust_horizontal_scroll, adjust_scroll,
-    adjust_scroll_wrapped, diff_projection, fold_hiding_row, is_path_separator,
-    move_projected_start_backward, project_aligned_rows, project_visible_rows,
-    selection_for_launch_position,
+    DiffProjection, DiffSession, FinderMatchSource, FinderMode, FinderTarget, FrameGeometry,
+    GeneratedViewIdentity, HelpTopic, ListPurpose, Mode, PICKER_LIST_INTERVAL,
+    PICKER_PROGRESS_INTERVAL, Pane, Path, PickerProgress, Position, PreparedPane, PreparedRow,
+    PreparedView, PromptKind, Rect, ResourceKind, Selection, SettingType, Side, StashMutation,
+    adjust_horizontal_scroll, adjust_scroll, adjust_scroll_wrapped, diff_projection,
+    fold_hiding_row, is_path_separator, move_projected_start_backward, project_aligned_rows,
+    project_visible_rows, selection_for_launch_position,
 };
 use crate::keymap::{ActionContext, ContextAction};
 use std::collections::HashSet;
@@ -560,10 +559,10 @@ impl App {
             let body_height = body.height as usize;
             if let Some(id) = terminal {
                 // The terminal body is its screen and input coordinate space.
-                // Centre that whole rectangle in Zen so both frontends and
-                // pointer handling use the same origin as the resized child.
-                let body = if self.maximized_view(pane_id) == Some(MaximizedView::Zen) {
-                    let layout = ContentLayout::viewport(self.config.editor.zen_width);
+                // Place that whole rectangle where Zen asks, in the centre or
+                // against one side, so both frontends and pointer handling use
+                // the same origin as the resized child.
+                let body = if let Some(layout) = self.zen_layout(pane_id) {
                     Rect {
                         x: body.x + layout.indent(body_width) as u16,
                         width: layout.width(body_width) as u16,
@@ -645,14 +644,13 @@ impl App {
             } else {
                 usize::from(signs) + usize::from(changes)
             };
-            // A centred page takes its margin out of the text column before
-            // anything else is measured against it, so wrapping, clipping, and
-            // hint placement all work in the width the text actually has.
-            let layout = if self.maximized_view(pane_id) == Some(MaximizedView::Zen) {
-                ContentLayout::viewport(self.config.editor.zen_width)
-            } else {
-                self.buffers[buffer_id].content_layout()
-            };
+            // A centred or side-aligned page takes its margin out of the text
+            // column before anything else is measured against it, so wrapping,
+            // clipping, and hint placement all work in the width the text
+            // actually has.
+            let layout = self
+                .zen_layout(pane_id)
+                .unwrap_or_else(|| self.buffers[buffer_id].content_layout());
             let content_indent = layout.indent(body_width.saturating_sub(gutter_width));
             let text_width = layout.width(body_width.saturating_sub(gutter_width));
             let row_prefix_total_width = self.buffers[buffer_id].row_prefix_width();

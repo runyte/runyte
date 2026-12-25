@@ -456,6 +456,8 @@ fn owned_continuations_and_specialized_mode_transitions_are_described() {
         C::SelectionRedo,
         C::ListCloseTarget,
         C::ToggleZen,
+        C::ToggleZenLeft,
+        C::ToggleZenRight,
         C::ToggleFullscreen,
         C::ShowAbout,
         C::CopyTerminalOutput,
