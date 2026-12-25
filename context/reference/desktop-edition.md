@@ -772,8 +772,12 @@ has them too. The main thread's remaining three wakeups a second were not
 traced.
 
 After the change the window repainted after being restored from minimized
-with content that changed meanwhile, and after a resize. Key-to-pixel latency
-was not measured on Windows.
+with content that changed meanwhile, and after a resize. Forty isolated key
+presses in Insert mode each changed the window's content by the first capture
+taken after the key (one capture takes 30 to 50 ms, so finer latency was not
+resolved), as in a build without the change, and a burst of 108 characters
+sent 4 ms apart ended with the complete line on screen. The keys were posted
+to the window as key messages.
 
 ## Graphical startup and refusals — 2026-11-06
 
