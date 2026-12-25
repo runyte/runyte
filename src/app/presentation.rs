@@ -1182,7 +1182,10 @@ impl App {
             Some(GeneratedViewIdentity::GitRevisionFile { .. })
         ) {
             BindingScope::GitRevisionDiff
-        } else if self.active_buffer().is_directory() {
+        } else if self.active_buffer().is_directory() || self.active_buffer().is_drive_list() {
+            // The drive list is where the explorer's parent key leads from a
+            // drive root, so the keys that brought the person there go on
+            // working: Enter opens a row and the parent key reports the root.
             BindingScope::Directory
         } else if self.active_buffer().is_settings() {
             BindingScope::Settings

@@ -443,6 +443,22 @@ Some entries can't be opened by any program, such as `System Volume
 Information` in the root of a drive, or the page file. The explorer lists them
 but refuses to rename, move, copy or delete them.
 
+#### Drives on Windows
+
+At the root of a drive, such as `D:\`, `-` opens the drive list. It has one
+line per drive, and the drive you left is selected. `Enter` opens the drive on
+the current line. `-` in the list reports the filesystem root. `Space b b`
+shows the list as `[drives]`.
+
+The list is read-only: nothing in it can be created, renamed, copied, moved or
+deleted, and `:w` is refused. It is read again each time `-` opens it. A drive
+that is not ready, such as an empty card reader or a disconnected network
+drive, is listed too, and reports its error when you open it.
+
+A network share such as `\\server\share` is not on a drive, so `-` at the root
+of a share reports the filesystem root. To go to a drive from there, open it
+by name: `:open C:\`.
+
 ### Directory tree sidebar
 
 The directory tree is a sidebar on the left of the editor, like the file tree

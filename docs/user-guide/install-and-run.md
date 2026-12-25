@@ -159,6 +159,7 @@ When one of these fails, recoverable edits are preserved.
 | Plugins | Can request the `processes` capability for managed native helper processes. |
 | `workspace.state_anchor` | Chooses where retained state lives. See [Windows state anchor](configuration.md#windows-state-anchor). |
 | External programs | Programs for binary files open differently. See [Opening binary files on Windows](files-and-buffers.md#opening-binary-files-on-windows). |
+| Drives | In the explorer, `-` at the root of a drive opens a read-only list of the drives, and `Enter` opens one. See [Drives on Windows](files-and-buffers.md#drives-on-windows). |
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: Overview](overview.md) · [Next: First steps](first-steps.md)
