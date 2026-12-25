@@ -2342,6 +2342,29 @@ fn parent_navigation_selects_the_child_without_a_saved_parent_view() {
     fs::remove_dir_all(parent).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn parent_navigation_lists_a_directory_holding_an_entry_that_cannot_be_opened() {
+    let parent = temporary("explorer-parent-guarded-entry");
+    let child = parent.join("child");
+    fs::create_dir_all(&child).unwrap();
+    fs::create_dir_all(parent.join("guarded")).unwrap();
+    let guarded = crate::windows_fs::test_support::Unopenable::new(parent.join("guarded"));
+    let mut app = App::new(Config::default(), Some(child.clone())).unwrap();
+
+    press(&mut app, '-');
+
+    assert_eq!(app.active_buffer().path.as_deref(), Some(parent.as_path()));
+    assert_eq!(app.active_buffer().to_string(), "child/\nguarded/\n");
+    assert_eq!(
+        app.selected_directory_entry().unwrap().as_deref(),
+        Some(child.as_path())
+    );
+
+    drop(guarded);
+    fs::remove_dir_all(parent).unwrap();
+}
+
 #[test]
 fn parent_navigation_selects_the_child_over_an_older_saved_row() {
     let parent = temporary("explorer-parent-focus-saved-view");

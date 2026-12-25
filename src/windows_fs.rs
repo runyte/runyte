@@ -14,7 +14,7 @@ use std::{
     ptr,
 };
 use windows_sys::Win32::{
-    Foundation::LocalFree,
+    Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, LocalFree},
     Security::{
         Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
         SECURITY_ATTRIBUTES,
@@ -200,6 +200,16 @@ impl Identity {
             .open(path)?;
         Self::of(&file)
     }
+}
+
+/// Whether `error` is Windows refusing to open an entry at all, whatever
+/// access is requested: an access list that excludes the caller, or a file
+/// another holder keeps exclusively.
+pub(crate) fn refuses_open(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error().map(|code| code as u32),
+        Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+    )
 }
 
 pub(crate) fn link_count(file: &File) -> io::Result<u64> {
@@ -407,6 +417,46 @@ pub(crate) fn ordinary_working_directory(path: &Path) -> io::Result<PathBuf> {
         return Err(unsupported());
     }
     Ok(ordinary)
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    /// An entry Windows refuses to open while this value lives, as it refuses
+    /// `System Volume Information` in a drive root: its access list is emptied.
+    pub(crate) struct Unopenable(PathBuf);
+
+    impl Unopenable {
+        pub(crate) fn new(path: PathBuf) -> Self {
+            icacls(&path, "/inheritance:r");
+            assert!(Identity::read(&path).is_err());
+            Self(path)
+        }
+    }
+
+    impl Drop for Unopenable {
+        fn drop(&mut self) {
+            // The owner may always rewrite the access list, so cleanup can run.
+            icacls(&self.0, "/reset");
+        }
+    }
+
+    fn icacls(path: &Path, argument: &str) {
+        let program =
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/icacls.exe");
+        let status = std::process::Command::new(program)
+            .arg(path)
+            .arg(argument)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(
+            status.success(),
+            "icacls {argument} failed for {}",
+            path.display()
+        );
+    }
 }
 
 #[cfg(test)]

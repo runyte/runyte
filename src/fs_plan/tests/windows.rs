@@ -202,3 +202,84 @@ fn same_size_and_timestamp_replacement_changes_source_fingerprint() {
         .unwrap();
     assert_ne!(SourceFingerprint::capture(&path).unwrap(), first);
 }
+
+use crate::windows_fs::test_support::Unopenable;
+
+#[test]
+fn an_entry_that_cannot_be_opened_is_listed_and_refuses_changes() {
+    let root = TempDir::new();
+    fs::create_dir(root.join("guarded")).unwrap();
+    fs::write(root.join("guarded.txt"), "kept").unwrap();
+    fs::write(root.join("plain.txt"), "plain").unwrap();
+    let _directory = Unopenable::new(root.join("guarded"));
+    let _file = Unopenable::new(root.join("guarded.txt"));
+
+    let snapshot = DirectorySnapshot::read(&root.0).unwrap();
+    let names = snapshot
+        .entries()
+        .iter()
+        .map(|entry| entry.display_name().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["guarded/", "guarded.txt", "plain.txt"]);
+    assert_eq!(snapshot.entries()[1].detail_fields().len, 4);
+
+    let keep = |entry: &SnapshotEntry| DesiredEntry::existing(entry, entry.path.clone());
+    for guarded in ["guarded", "guarded.txt"] {
+        let deleted = snapshot
+            .entries()
+            .iter()
+            .filter(|entry| entry.path != Path::new(guarded))
+            .map(keep)
+            .collect();
+        let renamed = snapshot
+            .entries()
+            .iter()
+            .map(|entry| {
+                if entry.path == Path::new(guarded) {
+                    DesiredEntry::existing(entry, "renamed")
+                } else {
+                    keep(entry)
+                }
+            })
+            .collect();
+        let copied = snapshot
+            .entries()
+            .iter()
+            .map(keep)
+            .chain(
+                snapshot
+                    .entries()
+                    .iter()
+                    .filter(|entry| entry.path == Path::new(guarded))
+                    .map(|entry| DesiredEntry::existing(entry, "copy")),
+            )
+            .collect();
+        for desired in [deleted, renamed, copied] {
+            let error = FsPlan::build(root.0.clone(), snapshot.clone(), desired).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("cannot change {guarded}: the system does not allow it to be opened")
+            );
+        }
+    }
+
+    let desired = snapshot
+        .entries()
+        .iter()
+        .map(|entry| {
+            if entry.path == Path::new("plain.txt") {
+                DesiredEntry::existing(entry, "renamed.txt")
+            } else {
+                keep(entry)
+            }
+        })
+        .collect();
+    let plan = FsPlan::build(root.0.clone(), snapshot, desired).unwrap();
+    apply(&plan, |_, _, _| Ok(())).unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("renamed.txt")).unwrap(),
+        "plain"
+    );
+    assert!(root.join("guarded").is_dir());
+    assert!(root.join("guarded.txt").is_file());
+}
