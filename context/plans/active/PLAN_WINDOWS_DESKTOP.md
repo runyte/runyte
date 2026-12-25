@@ -4,11 +4,11 @@ Status: active. Tracking issue:
 [#283](https://github.com/runyte/runyte/issues/283). Steps 1 to 8 below are
 merged to `main` (#352). Dead keys and input methods followed
 ([#354](https://github.com/runyte/runyte/issues/354)). Still open, each with
-its own issue under #283: media in a session window (#355), a window
-acceptance harness (#356), the CI job's cache (#362), an installer (#363)
-and how an input method's composition is shown (#370). Idle processor use
-(#360) is resolved by drawing on demand, and the release archive (#357) is
-a zip with a launcher.
+its own issue under #283: media in a session window (#355), the CI job's
+cache (#362), an installer (#363) and how an input method's composition is
+shown (#370). Idle processor use (#360) is resolved by drawing on demand, CI
+opens a window with the acceptance harness (#356), and the release archive
+(#357) is a zip with a launcher.
 
 The [editions plan](../completed/PLAN_EDITIONS_AND_EXTENSIONS.md) left a
 Windows desktop edition out of scope and said it needs its own plan. This is
@@ -233,6 +233,30 @@ ones; revise in place and keep the date.
   every frame and once a second while idle; a check on demand only would
   leave a window that lost its device stale until the next input. Figures are
   in the [desktop reference](../../reference/desktop-edition.md).
+- **2026-12-25 — The window acceptance on Windows posts messages to its own
+  window and reads that window's pixels.**
+  ([#356](https://github.com/runyte/runyte/issues/356))
+  `tests/native_window_windows.py` needs only Python. It sends characters as
+  `WM_CHAR` and Enter and Esc as key messages, and reads the client area with
+  `PrintWindow`, which returns the Direct3D content without focus, on a
+  desktop in use and on a hosted runner. It therefore never moves the
+  pointer, takes focus or touches the clipboard. The cost is what it does
+  not cover: the system's own translation of key presses (layouts, dead
+  keys, input methods), pointer input and the clipboard stay hands-on
+  checks. Characters are posted, not key presses, because GPUI translates a
+  posted key press to a character message that is queued behind keys posted
+  after it; real presses cannot be overtaken that way.
+  - *The host is started by the harness on CI.* A window starts its host
+    outside every job object, and a runner step's job forbids that. With
+    `--own-host` the harness starts `--serve --detached-host` itself, as the
+    host's Rust tests do. The detached launch is then covered only by a run
+    on a desktop.
+  - *Readiness is the session list.* The harness waits for the attachment
+    that the session list reports as a drawn window, which the Windows host
+    reports since #355.
+  - *It detaches before it stops the session.* Stopping a session with a
+    window attached leaves that window on an error page
+    ([#385](https://github.com/runyte/runyte/issues/385)).
 - **2026-12-25 — The release archive is a zip with a launcher, unsigned.**
   ([#357](https://github.com/runyte/runyte/issues/357)) The archive
   `runyte-desktop-<tag>-x86_64-pc-windows-msvc.zip` holds the desktop
@@ -269,7 +293,6 @@ ones; revise in place and keep the date.
   capability, requests and view reports that the Unix host has.
 - Packaging: an installer with a shortcut and a file association
   ([#363](https://github.com/runyte/runyte/issues/363)), and code signing.
-- A window acceptance harness for Windows, so CI can open a window.
 
 ## Validation record
 
