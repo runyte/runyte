@@ -439,6 +439,10 @@ of one name works. Moving between drives is refused: copy, check the copy,
 then delete the original. In commands, quote paths with spaces:
 `:open "C:\work files\note.txt"`.
 
+Some entries can't be opened by any program, such as `System Volume
+Information` in the root of a drive, or the page file. The explorer lists them
+but refuses to rename, move, copy or delete them.
+
 ### Directory tree sidebar
 
 The directory tree is a sidebar on the left of the editor, like the file tree
