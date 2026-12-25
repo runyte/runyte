@@ -313,4 +313,4 @@ ignores every remembered grant in that workspace until you apply or revoke one
 there.
 
 <!-- navigation -->
-[Contents](README.md) · [Previous: Workspaces and persistent sessions](workspaces-and-persistent-sessions.md) · [Next: Plugins](plugins.md)
+[Contents](README.md) · [Previous: Workspaces and persistent sessions](workspaces-and-persistent-sessions.md) · [Next: Agent review](agent-review.md)

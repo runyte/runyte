@@ -77,19 +77,22 @@ them, regardless of which extensibility direction is chosen.
   tiles, selected edge and effective legend in `EditorSnapshot.resize`.
 - **Pane title** — structural buffer identity in the pane's top border or compact title strip, such as
   `[file] path`, `[explorer] path`, `[notifications]`, or `[log]`, plus `[+]`,
-  `[STALE]`, and `[RO]`, in that order, and finally `[zen]` or `[fullscreen]`
-  while the pane is the maximized one. `[STALE]` means the path a buffer
+  `[STALE]`, and `[RO]`, in that order, and finally `[zen]`, `[zen-left]`,
+  `[zen-right]` or `[fullscreen]` while the pane is the maximized one.
+  `[STALE]` means the path a buffer
   projects no longer agrees with the baseline Runyte accepted: an ordinary
   file's bytes, or the entries an explorer's directory lists. It is
   independent of `[+]`, which means the buffer text differs from its baseline.
   The first markers describe the buffer; the last describes how this pane is
-  presented, and is absent in an ordinary layout. On Windows, file and
+  presented, and is absent in an ordinary layout. Private bundled protocol
+  version 108 carries the two side-aligned Zen values. On Windows, file and
   explorer titles show ordinary drive or UNC spelling for ordinary names;
   verbatim spelling stays visible for names that need it. This affects
   presentation only, not the stored path identity.
 - **Pane body** — the drawable content below the title, excluding any frame or shared separator. For terminals in
-  Zen, this is the horizontally centred terminal screen, capped at
-  `editor.zen_width`; the remaining interior cells are blank margins.
+  Zen, this is the terminal screen, capped at `editor.zen_width` and placed in
+  the centre (`:zen`) or against the left or right side of the interior
+  (`:zen-left`, `:zen-right`); the remaining interior cells are blank margins.
 - **Gutter** — the left part of a pane body reserved for line numbers,
   soft-wrap continuation markers, syntax-fold markers, Git change marks, and
   its separator rule.
@@ -180,7 +183,10 @@ them, regardless of which extensibility direction is chosen.
   covers every Markdown document as well as the page rendered from one, so an
   ordinary file would otherwise be counted as a view of the editor's own. The notification buffer, the diagnostic-log buffer, and the
   about page are special too, but use the global scope because they have no
-  actions of their own yet. Generated help and about pages may carry semantic
+  actions of their own yet. The Windows `[drives]` list, which an explorer
+  shows above a drive root, is a read-only generated page with no directory
+  behind it. It uses the `Directory` scope so the explorer's open and parent
+  keys reach it; the explorer's other actions are refused there. Generated help and about pages may carry semantic
   colour spans for headings, commands, keys, paths, links, and technical
   literals. Those spans are presentation metadata over ordinary buffer
   character offsets: they add no markup characters, actions, or alternate
@@ -1022,6 +1028,32 @@ The status line's editing-mode label comes from the effective mode's
 `NOR`, `SEL`, `INS` and `REP`. Private bundled protocol version 100 carries this
 resolved label alongside the retained editing-role styling value, so attached
 terminal and desktop frontends use the same label.
+
+## Arrangements and the agent review
+
+An **arrangement** is a set of panes with its split layout, floating panes,
+focus, mode, maximized pane and directory-tree visibility. There are two: the
+**person's arrangement** and the **agent review**. One is visible and the other
+is **parked**. A parked arrangement keeps all of its panes; an edit still moves
+their selections, and a program that ends still leaves them. Pane lists, pane
+counts, `pane-only`, `pane-close` and the pane markers in the open list use the
+visible arrangement only. Clients and agents are told about its panes only.
+
+A terminal can have one pane in each arrangement. Its size is that of the pane
+in the visible arrangement, and going from one to the other resizes it once.
+The **terminal area** is the review's pane below the diff. It shows the terminal
+the review was opened from, and it closes when that program ends.
+`agent-review-terminal` shows another one there, and
+`agent-review-hide-terminal` hides the area or shows it again.
+
+The **diff area** shows the diff of one file, side by side or unified, or a
+short text in its place. The old side is an object read from Git. The new side
+is a **disk projection**: a read-only copy that follows the file, where an
+ordinary buffer would keep its text and be marked `[STALE]`. A diff has at most
+three buffers, which are used again for the next file. An update waits while
+text is selected in the diff, and the title then ends in `[changed]`. The diff
+**ends** when something else is shown in one of its panes, and the next one
+opens in that pane.
 
 ## Floating panes
 

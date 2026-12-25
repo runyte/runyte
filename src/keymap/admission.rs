@@ -13,7 +13,7 @@
 //! admitted: they run the same in every view.
 
 use super::{BindingScope, BindingTarget};
-use crate::command::{CommandCategory, EditorCommand as C};
+use crate::command::{CommandCategory, EditorCommand as C, Mode};
 
 /// Whether a binding to `target` does anything in `scope`.
 pub fn admits(scope: BindingScope, target: BindingTarget) -> bool {
@@ -69,10 +69,10 @@ pub fn admits_command(scope: BindingScope, command: C) -> bool {
         command,
         C::DirectoryTreeSearch | C::DirectoryTreeSearchNext | C::DirectoryTreeSearchPrevious
     ) {
-        return scope == BindingScope::DirectoryTree;
+        return scope.is_tree();
     }
     if command == C::FitSelectionForNormalMode {
-        return scope != BindingScope::DirectoryTree;
+        return !scope.is_tree();
     }
     match scope {
         BindingScope::Media => {
@@ -80,6 +80,9 @@ pub fn admits_command(scope: BindingScope, command: C) -> bool {
                 && !MEDIA_REFUSED_VIEWS.contains(&command)
         }
         BindingScope::DirectoryTree => TREE.contains(&command) || TREE_PASSES.contains(&command),
+        BindingScope::ChangesTree => {
+            CHANGES_TREE.contains(&command) || TREE_PASSES.contains(&command)
+        }
         BindingScope::Terminal => !(addresses_text(command) && !TERMINAL.contains(&command)),
         _ => true,
     }
@@ -122,10 +125,21 @@ fn addresses_text(command: C) -> bool {
     )
 }
 
-/// Actions keys may name in a buffer type though no default key there does.
-pub(super) fn keyless(scope: BindingScope) -> &'static [C] {
-    match scope {
-        BindingScope::Media | BindingScope::PdfPages => &[C::MediaBack],
+/// Actions keys may name in a buffer type and mode though no default key
+/// there does.
+///
+/// A live terminal admits only what its default keys reach, and the
+/// side-aligned Zen views have no default key. They are named here so a
+/// terminal's Insert and Replace tables can bind them as they bind
+/// `toggle-zen`.
+pub(super) fn keyless(scope: BindingScope, mode: Mode) -> &'static [C] {
+    match (scope, mode) {
+        (BindingScope::Media | BindingScope::PdfPages, Mode::Normal | Mode::Select) => {
+            &[C::MediaBack]
+        }
+        (BindingScope::Terminal, Mode::Insert | Mode::Replace) => {
+            &[C::ToggleZenLeft, C::ToggleZenRight]
+        }
         _ => &[],
     }
 }
@@ -221,12 +235,52 @@ const TREE: &[C] = &[
     C::ShowHelp,
 ];
 
+/// What the focused changes tree handles itself. It has no filesystem actions
+/// and one place to open a file, so it takes fewer than [`TREE`].
+const CHANGES_TREE: &[C] = &[
+    C::ExtendByCount,
+    C::GotoCountedLine,
+    C::ToggleDirectoryTree,
+    C::FocusDirectoryTree,
+    C::DirectoryTreeUp,
+    C::DirectoryTreeDown,
+    C::DirectoryTreeCollapse,
+    C::DirectoryTreeSelectParent,
+    C::DirectoryTreeExpand,
+    C::DirectoryTreeSelectFirstChild,
+    C::DirectoryTreeFirst,
+    C::DirectoryTreeLast,
+    C::DirectoryTreePageUp,
+    C::DirectoryTreePageDown,
+    C::DirectoryTreeOpen,
+    C::DirectoryTreeClose,
+    C::DirectoryTreeRefresh,
+    C::CloseWindow,
+    C::GotoWord,
+    C::HalfPageUp,
+    C::HalfPageDown,
+    C::GotoWindowTop,
+    C::GotoWindowCenter,
+    C::GotoWindowBottom,
+    C::DirectoryTreeSearch,
+    C::DirectoryTreeSearchNext,
+    C::DirectoryTreeSearchPrevious,
+    C::ShowHelp,
+];
+
 /// Commands the focused tree hands on to ordinary dispatch. Everything else is
 /// refused with a message: the pane behind the tree is not what the person is
 /// looking at.
 pub(crate) const TREE_PASSES: &[C] = &[
+    C::AgentReview,
+    C::AgentReviewForm,
+    C::AgentReviewOpenFile,
+    C::AgentReviewTerminal,
+    C::AgentReviewHideTerminal,
     C::ToggleFullscreen,
     C::ToggleZen,
+    C::ToggleZenLeft,
+    C::ToggleZenRight,
     C::OpenCommandPalette,
     C::FocusWindowLeft,
     C::FocusWindowRight,

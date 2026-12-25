@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod attachment;
 #[cfg(any(unix, windows))]
 mod host_requests;
@@ -17,7 +17,10 @@ mod windows_frontend;
 #[cfg(windows)]
 mod windows_host;
 #[cfg(unix)]
-use host_requests::{bounded_destination_label, handle_workspace_request, is_workspace_request};
+use host_requests::{
+    bounded_destination_label, handle_media_request, handle_workspace_request,
+    is_workspace_request, media_actions,
+};
 
 #[cfg(all(test, windows))]
 #[path = "tui/windows_console_acceptance.rs"]
@@ -2307,7 +2310,7 @@ async fn run(
         let context_delay = app.context_delay();
         tokio::select! {
             _ = directory_tree_wake.notified() => {
-                if !app.app_mut().directory_tree.poll() {
+                if !app.app_mut().poll_followed_files() {
                     continue;
                 }
             }
@@ -3072,7 +3075,7 @@ async fn run_host_server(
         let context_delay = host.context_delay();
         tokio::select! {
             _ = directory_tree_wake.notified() => {
-                changed = host.app_mut().directory_tree.poll();
+                changed = host.app_mut().poll_followed_files();
             }
             Some(event) = services.context_events.recv() => { host.handle_context_event(event); changed |= host.plugin_presentation_pending(); }
             _ = context_timeout(context_delay) => { host.sync_context(); changed |= host.plugin_presentation_pending(); }
@@ -3344,27 +3347,12 @@ async fn run_host_server(
                                     client.frames.draw(frame);
                                 }
                             }
-                            ClientRequest::MediaNavigate { pane, path, delta } if host.app().native_media => {
-                                host.app_mut().navigate_native_media(pane, &decode_path(path)?, delta);
-                                changed = true;
+                            request @ (ClientRequest::MediaNavigate { .. }
+                            | ClientRequest::MediaView { .. }
+                            | ClientRequest::MediaPages { .. }
+                            | ClientRequest::DismissDocumentPreview { .. }) => {
+                                changed |= handle_media_request(&mut host, request)?;
                             }
-                            ClientRequest::MediaView { pane, path, page, revision, zoom, actual_zoom, selected } if host.app().native_media => {
-                                host.app_mut().note_media_view(crate::media::ViewReport {
-                                    pane,
-                                    path: decode_path(path)?,
-                                    page,
-                                    revision,
-                                    state: crate::media::ViewState { zoom, actual_zoom, selected },
-                                });
-                            }
-                            ClientRequest::DismissDocumentPreview { pane, generation } if host.app().native_media => {
-                                changed |= host.app_mut().dismiss_document_preview(pane, generation);
-                            }
-                            ClientRequest::MediaPages { path, pages } if host.app().native_media => {
-                                host.app_mut().update_native_media_pages(&decode_path(path)?, pages);
-                                changed = true;
-                            }
-                            ClientRequest::MediaNavigate { .. } | ClientRequest::MediaView { .. } | ClientRequest::MediaPages { .. } | ClientRequest::DismissDocumentPreview { .. } => {}
                             ClientRequest::Input { event, repeated, presented_frame } => {
                                 let input: InputEvent = event.clone().into();
                                 if !host.accepts_frontend_input(&input, presented_frame.map(Into::into), frame_pending || host.finder_scan_refills() || host.plugin_presentation_pending()) { continue; }
@@ -3981,19 +3969,8 @@ fn publish_attached_frame(
     let frame: crate::protocol::HostFrame = host
         .prepare_frame_with_hints(client.geometry, Some(key_hints))
         .into();
-    for request in host.app_mut().media_requests.drain(..) {
-        if client
-            .responses
-            .try_send(HostResponse::MediaAction {
-                frame: frame.id,
-                pane: request.pane,
-                path: encode_path(&request.path),
-                page: request.page,
-                action: request.action.into(),
-                revision: request.revision,
-            })
-            .is_err()
-        {
+    for action in media_actions(host, frame.id) {
+        if client.responses.try_send(action).is_err() {
             *active = None;
             return None;
         }

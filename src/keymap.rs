@@ -274,6 +274,8 @@ pub enum BindingScope {
     PdfPages,
     Directory,
     DirectoryTree,
+    /// The changed files beside an agent review.
+    ChangesTree,
     Settings,
     GitStatus,
     GitBranches,
@@ -321,6 +323,7 @@ impl BindingScope {
         Self::PdfPages,
         Self::Directory,
         Self::DirectoryTree,
+        Self::ChangesTree,
         Self::Settings,
         Self::GitStatus,
         Self::GitBranches,
@@ -352,11 +355,19 @@ impl BindingScope {
             Self::GitMergeReview | Self::GitMergeDetail | Self::GitMergeInput
         )
     }
+    /// A sidebar tree, whose keys act on its rows and not on a buffer.
+    pub(crate) const fn is_tree(self) -> bool {
+        matches!(self, Self::DirectoryTree | Self::ChangesTree)
+    }
     pub(crate) const fn owns_modal_input(self) -> bool {
         self.is_merge_review()
             || matches!(
                 self,
-                Self::DirectoryTree | Self::Media | Self::PdfPages | Self::Terminal
+                Self::DirectoryTree
+                    | Self::ChangesTree
+                    | Self::Media
+                    | Self::PdfPages
+                    | Self::Terminal
             )
     }
 
@@ -374,6 +385,7 @@ impl BindingScope {
                 | Self::Markdown
                 | Self::SessionManager
                 | Self::DirectoryTree
+                | Self::ChangesTree
                 | Self::GitConflictFile
                 | Self::GitConflictMarkdown
                 | Self::GitMergeReview
@@ -1460,7 +1472,7 @@ impl Keymap {
                         binding.visible_in(mode, scope)
                             && binding.scope == BindingScope::Global
                             && (binding.sequence == scoped.sequence
-                                || (scope == BindingScope::DirectoryTree
+                                || (scope.is_tree()
                                     && binding.sequence.starts_with(&scoped.sequence)))
                     })
                     .map(move |global| (scoped, global))

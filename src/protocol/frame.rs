@@ -1021,15 +1021,45 @@ pub struct DirectoryTreeSnapshot {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct DirectoryTreeRowSnapshot {
     pub jump_label: [Option<(char, LabelPart)>; 2],
-    #[serde(deserialize_with = "super::deserialize_path")]
-    pub path: Vec<u8>,
+    #[serde(deserialize_with = "super::deserialize_optional_path")]
+    pub path: Option<Vec<u8>>,
     pub label: String,
+    pub status: Option<char>,
+    pub size: RowSize,
+    pub unsaved: bool,
     pub depth: usize,
     pub kind: TreeEntryKind,
     pub expanded: bool,
     pub loading: bool,
     pub error: Option<String>,
     pub selected: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum RowSize {
+    None,
+    Lines { added: usize, removed: usize },
+    Label(String),
+}
+
+impl From<core::RowSize> for RowSize {
+    fn from(value: core::RowSize) -> Self {
+        match value {
+            core::RowSize::None => Self::None,
+            core::RowSize::Lines { added, removed } => Self::Lines { added, removed },
+            core::RowSize::Label(label) => Self::Label(label),
+        }
+    }
+}
+
+impl From<RowSize> for core::RowSize {
+    fn from(value: RowSize) -> Self {
+        match value {
+            RowSize::None => Self::None,
+            RowSize::Lines { added, removed } => Self::Lines { added, removed },
+            RowSize::Label(label) => Self::Label(label),
+        }
+    }
 }
 
 impl From<core::DirectoryTreeSnapshot> for DirectoryTreeSnapshot {
@@ -1049,8 +1079,11 @@ impl From<core::DirectoryTreeSnapshot> for DirectoryTreeSnapshot {
                     jump_label: row
                         .jump_label
                         .map(|label| label.map(|(key, part)| (key, part.into()))),
-                    path: encode_path(&row.path),
+                    path: row.path.as_deref().map(encode_path),
                     label: row.label,
+                    status: row.status,
+                    size: row.size.into(),
+                    unsaved: row.unsaved,
                     depth: row.depth,
                     kind: row.kind.into(),
                     expanded: row.expanded,
@@ -1081,13 +1114,17 @@ impl TryFrom<DirectoryTreeSnapshot> for core::DirectoryTreeSnapshot {
             .rows
             .into_iter()
             .map(|row| {
-                super::validate_path_bytes(&row.path)?;
+                if let Some(path) = &row.path {
+                    super::validate_path_bytes(path)?;
+                }
                 if row
                     .jump_label
                     .iter()
                     .flatten()
                     .any(|(key, _)| !key.is_ascii_lowercase())
                     || row.label.len() > core::MAX_DIRECTORY_TREE_ROW_TEXT_BYTES
+                    || row.status.is_some_and(char::is_control)
+                    || matches!(&row.size, RowSize::Label(label) if label.len() > 64)
                     || row.depth > 128
                     || row
                         .error
@@ -1100,8 +1137,15 @@ impl TryFrom<DirectoryTreeSnapshot> for core::DirectoryTreeSnapshot {
                     jump_label: row
                         .jump_label
                         .map(|label| label.map(|(key, part)| (key, part.into()))),
-                    path: decode_path(row.path).map_err(|error| error.to_string())?,
+                    path: row
+                        .path
+                        .map(decode_path)
+                        .transpose()
+                        .map_err(|error| error.to_string())?,
                     label: row.label,
+                    status: row.status,
+                    size: row.size.into(),
+                    unsaved: row.unsaved,
                     depth: row.depth,
                     kind: row.kind.into(),
                     expanded: row.expanded,
@@ -1369,6 +1413,16 @@ mod damage_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_maximized_view_survives_the_wire() {
+        use crate::app::MaximizedView as Core;
+        for view in [Core::Zen, Core::ZenLeft, Core::ZenRight, Core::Fullscreen] {
+            let encoded = serde_json::to_string(&MaximizedView::from(view)).unwrap();
+            let decoded: MaximizedView = serde_json::from_str(&encoded).unwrap();
+            assert_eq!(Core::from(decoded), view, "{encoded}");
+        }
+    }
 
     pub(super) fn terminal_frame(id: u64, revision: u64, character: char) -> HostFrame {
         let (_, theme) = crate::config::Config::default().startup_theme().unwrap();
@@ -2228,7 +2282,18 @@ mod tests {
             rows: (0..271)
                 .map(|index| crate::snapshot::DirectoryTreeRowSnapshot {
                     jump_label: [None; 2],
-                    path: std::path::PathBuf::from(format!("/project/file-{index}")),
+                    path: (index > 0)
+                        .then(|| std::path::PathBuf::from(format!("/project/file-{index}"))),
+                    status: Some('M'),
+                    size: match index % 3 {
+                        0 => crate::snapshot::RowSize::None,
+                        1 => crate::snapshot::RowSize::Label("binary".into()),
+                        _ => crate::snapshot::RowSize::Lines {
+                            added: index,
+                            removed: 2,
+                        },
+                    },
+                    unsaved: index % 2 == 0,
                     label: format!("file-{index}"),
                     depth: 1,
                     kind: crate::fs_plan::EntryKind::File,
@@ -2904,12 +2969,16 @@ impl From<PaneTitle> for core::PaneTitle {
 pub enum MaximizedView {
     Zen,
     Fullscreen,
+    ZenLeft,
+    ZenRight,
 }
 
 impl From<crate::app::MaximizedView> for MaximizedView {
     fn from(value: crate::app::MaximizedView) -> Self {
         match value {
             crate::app::MaximizedView::Zen => Self::Zen,
+            crate::app::MaximizedView::ZenLeft => Self::ZenLeft,
+            crate::app::MaximizedView::ZenRight => Self::ZenRight,
             crate::app::MaximizedView::Fullscreen => Self::Fullscreen,
         }
     }
@@ -2919,6 +2988,8 @@ impl From<MaximizedView> for crate::app::MaximizedView {
     fn from(value: MaximizedView) -> Self {
         match value {
             MaximizedView::Zen => Self::Zen,
+            MaximizedView::ZenLeft => Self::ZenLeft,
+            MaximizedView::ZenRight => Self::ZenRight,
             MaximizedView::Fullscreen => Self::Fullscreen,
         }
     }

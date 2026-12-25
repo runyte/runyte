@@ -2487,9 +2487,7 @@ impl App {
             };
             if !self.persistent_session
                 || self.config.workspace.session_strip == SessionStripVisibility::Hidden
-                || self
-                    .maximized
-                    .is_some_and(|view| view.view == super::MaximizedView::Zen)
+                || self.maximized.is_some_and(|view| view.view.is_zen())
             {
                 return None;
             }
@@ -2537,9 +2535,7 @@ impl App {
             let current = self.current_native_publication.as_ref()?;
             if !self.persistent_session
                 || self.config.workspace.session_strip == SessionStripVisibility::Hidden
-                || self
-                    .maximized
-                    .is_some_and(|view| view.view == super::MaximizedView::Zen)
+                || self.maximized.is_some_and(|view| view.view.is_zen())
             {
                 return None;
             }

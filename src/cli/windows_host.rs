@@ -680,7 +680,14 @@ async fn run_loop(
         host.note_plugin_frontend(attached);
         if !attached {
             host.cancel_frontend_input();
+            // Media and deferred presentation belong to an attached window.
+            // A departure resets them; this covers every way of having none.
+            if host.app().native_media {
+                host.app_mut().set_native_media(false);
+                host.defer_frontend_presentation(false);
+            }
         }
+        clients.note_frame_pending(frame_pending);
         host.sync_plugin_observers();
         host.sync_context();
         let context_delay = host.context_delay();
@@ -708,7 +715,7 @@ async fn run_loop(
         let mut changed = false;
         tokio::select! {
             _ = directory_tree_wake.notified() => {
-                changed = host.app_mut().directory_tree.poll();
+                changed = host.app_mut().poll_followed_files();
             }
             event = termination.recv() => {
                 log_warn!("host", "native console termination requested"; "event" => format!("{event:?}"));
@@ -725,8 +732,8 @@ async fn run_loop(
             event = server.recv() => {
                 let event = event.context("native workspace host listener stopped unexpectedly")?;
                 match event {
-                    ServerEvent::Connected { id, peer_process, responses, interactive, native_media: _, directory_handoff, workspace_open, geometry } => {
-                        clients.connected(host, ConnectedPeer { id, proof: peer_process, responses, interactive, directory_handoff, workspace_open, geometry });
+                    ServerEvent::Connected { id, peer_process, responses, interactive, native_media, directory_handoff, workspace_open, geometry } => {
+                        clients.connected(host, ConnectedPeer { id, proof: peer_process, responses, interactive, directory_handoff, native_media, workspace_open, geometry });
                         if interactive && clients.active_id() == Some(id) {
                             host.app_mut().refresh_sessions_on_attachment();
                             if let Some(catalog) = services.native_catalog.as_ref()

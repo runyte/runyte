@@ -1574,6 +1574,7 @@ mod tests {
                 .map(|(name, variable)| format!("{name}: {}", variable.written))
                 .collect::<Vec<_>>(),
             [
+                "Agent: Leader a",
                 "Buffers: Leader b",
                 "Clipboard: Leader c",
                 "Config: Leader o",

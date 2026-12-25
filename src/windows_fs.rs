@@ -14,7 +14,7 @@ use std::{
     ptr,
 };
 use windows_sys::Win32::{
-    Foundation::LocalFree,
+    Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, LocalFree},
     Security::{
         Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
         SECURITY_ATTRIBUTES,
@@ -193,6 +193,8 @@ impl Identity {
         })
     }
     pub(crate) fn read(path: &Path) -> io::Result<Self> {
+        #[cfg(test)]
+        test_support::refuse_unopenable(path)?;
         // Observe the reparse entry itself, including directory junctions.
         let file = OpenOptions::new()
             .access_mode(FILE_READ_ATTRIBUTES)
@@ -200,6 +202,16 @@ impl Identity {
             .open(path)?;
         Self::of(&file)
     }
+}
+
+/// Whether `error` is Windows refusing to open an entry at all, whatever
+/// access is requested: an access list that excludes the caller, or a file
+/// another holder keeps exclusively.
+pub(crate) fn refuses_open(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error().map(|code| code as u32),
+        Some(ERROR_ACCESS_DENIED | ERROR_SHARING_VIOLATION)
+    )
 }
 
 pub(crate) fn link_count(file: &File) -> io::Result<u64> {
@@ -407,6 +419,55 @@ pub(crate) fn ordinary_working_directory(path: &Path) -> io::Result<PathBuf> {
         return Err(unsupported());
     }
     Ok(ordinary)
+}
+
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+    use std::sync::Mutex;
+
+    static UNOPENABLE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+    /// An entry whose identity cannot be read while this value lives, as
+    /// Windows refuses to open `System Volume Information` in a drive root.
+    ///
+    /// The refusal is simulated in [`Identity::read`]. A real one cannot be
+    /// arranged portably: an emptied access list stops an ordinary account,
+    /// but not the privileged one a CI runner uses.
+    pub(crate) struct Unopenable(PathBuf);
+
+    impl Unopenable {
+        pub(crate) fn new(path: PathBuf) -> Self {
+            let path = path.canonicalize().unwrap();
+            entries().push(path.clone());
+            assert!(Identity::read(&path).is_err_and(|error| refuses_open(&error)));
+            Self(path)
+        }
+    }
+
+    impl Drop for Unopenable {
+        fn drop(&mut self) {
+            entries().retain(|entry| *entry != self.0);
+        }
+    }
+
+    fn entries() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+        UNOPENABLE.lock().unwrap_or_else(|lock| lock.into_inner())
+    }
+
+    /// Fails as Windows does for an entry it refuses to open.
+    pub(super) fn refuse_unopenable(path: &Path) -> io::Result<()> {
+        let entries = entries();
+        if entries.is_empty() {
+            return Ok(());
+        }
+        match path.canonicalize() {
+            Ok(path) if entries.contains(&path) => {
+                Err(io::Error::from_raw_os_error(ERROR_ACCESS_DENIED as i32))
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -142,6 +142,10 @@ pub const HELP_NAME: &str = "[view help]";
 pub const LOG_NAME: &str = "[log]";
 pub const AGENT_CHANNEL_NAME: &str = "[agent channel]";
 
+/// The display name of the drive list a Windows explorer shows above a drive
+/// root.
+pub const DRIVE_LIST_NAME: &str = "[drives]";
+
 /// How many undo steps a buffer retains.
 const HISTORY_LIMIT: usize = 1000;
 
@@ -239,6 +243,23 @@ pub enum GeneratedViewIdentity {
     Log,
     /// The workspace host's agent channel, as the person reads it.
     AgentChannel,
+    /// The drives of a Windows machine, one root per row.
+    ///
+    /// What an explorer shows above a drive root, where there is no parent
+    /// directory to list. It has no directory behind it, so it is a generated
+    /// read-only page rather than a directory buffer: nothing in it can be
+    /// created, renamed or deleted, and no filesystem plan can come from it.
+    /// The explorer's own keys still reach it, to open a row or report the
+    /// root.
+    DriveList,
+    /// What the agent review shows while no change is open.
+    AgentReview,
+    /// The file open in the agent review: one side of it, or both in one text.
+    /// The path is absolute.
+    AgentReviewFile {
+        path: PathBuf,
+        side: Option<crate::diff::Side>,
+    },
     GitIndex,
     GitComparison {
         repository: PathBuf,
@@ -2814,6 +2835,10 @@ impl Buffer {
                 diff_start: Some(_),
                 ..
             } => Some("this diff is read-only"),
+            BufferKind::Virtual {
+                identity: GeneratedViewIdentity::DriveList,
+                ..
+            } => Some("the drive list is read-only"),
             BufferKind::Virtual { .. } => Some("this buffer is read-only"),
             BufferKind::Help => Some("help is read-only"),
             BufferKind::Settings { .. } => Some("config is read-only"),
@@ -2870,6 +2895,15 @@ impl Buffer {
 
     pub fn is_directory(&self) -> bool {
         self.kind == BufferKind::Directory
+    }
+
+    /// Whether this is the list of drives shown above a drive root.
+    ///
+    /// Not a directory buffer: it has no path, no listing snapshot and no
+    /// plan. It answers to the explorer's keys through the binding scope the
+    /// two share.
+    pub fn is_drive_list(&self) -> bool {
+        self.generated_view_identity() == Some(&GeneratedViewIdentity::DriveList)
     }
 
     pub fn is_help(&self) -> bool {
@@ -3483,6 +3517,19 @@ impl Buffer {
     ///
     /// Virtual buffers are projections of durable state, so this bypasses the
     /// transaction history deliberately: there is nothing for a person to undo.
+    /// Makes a generated buffer be about something else. Its text stays.
+    pub(crate) fn retarget_virtual(&mut self, new: GeneratedViewIdentity) {
+        if let BufferKind::Virtual { identity, .. } = &mut self.kind {
+            *identity = new;
+        }
+    }
+
+    pub(crate) fn rename_virtual(&mut self, new: String) {
+        if let BufferKind::Virtual { name, .. } = &mut self.kind {
+            *name = new;
+        }
+    }
+
     pub fn replace_virtual_text(&mut self, text: &str) -> bool {
         if !self.is_read_only() {
             return false;
@@ -4131,6 +4178,14 @@ mod tests {
             (Buffer::git_branches(""), "the branch list is read-only"),
             (Buffer::virtual_diff("diff", ""), "this diff is read-only"),
             (Buffer::virtual_text("out", ""), "this buffer is read-only"),
+            (
+                Buffer::virtual_text_identified(
+                    GeneratedViewIdentity::DriveList,
+                    DRIVE_LIST_NAME,
+                    "C:\\\n",
+                ),
+                "the drive list is read-only",
+            ),
         ] {
             assert_eq!(buffer.read_only_reason(), Some(reason));
             assert_eq!(
@@ -4142,6 +4197,21 @@ mod tests {
                 reason
             );
         }
+
+        // The drive list is a generated page, not a directory buffer: it has
+        // no path, no listing behind it and no plan to write.
+        let drives = Buffer::virtual_text_identified(
+            GeneratedViewIdentity::DriveList,
+            DRIVE_LIST_NAME,
+            "C:\\\n",
+        );
+        assert!(drives.is_drive_list());
+        assert!(!drives.is_directory());
+        assert_eq!(drives.display_name(), "[drives]");
+        assert_eq!(drives.path, None);
+        assert_eq!(drives.directory_root(), None);
+        assert!(drives.directory_plan().is_err());
+        assert!(!Buffer::virtual_text("out", "").is_drive_list());
 
         // An editable buffer refuses nothing, so it has no reason to give.
         assert_eq!(Buffer::scratch().read_only_reason(), None);

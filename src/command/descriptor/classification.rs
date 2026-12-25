@@ -321,12 +321,14 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
             ),
             pending_split: None,
         },
-        C::ToggleZen | C::ToggleFullscreen => ActionClassification {
-            semantic: SemanticClass::Decision(
-                "Restores the previous editor mode when leaving directory-tree focus before changing the window presentation.",
-            ),
-            pending_split: None,
-        },
+        C::ToggleZen | C::ToggleZenLeft | C::ToggleZenRight | C::ToggleFullscreen => {
+            ActionClassification {
+                semantic: SemanticClass::Decision(
+                    "Restores the previous editor mode when leaving directory-tree focus before changing the window presentation.",
+                ),
+                pending_split: None,
+            }
+        }
         C::TerminalEnterInput
         | C::ModeEnter
         | C::InsertCounted
@@ -585,6 +587,11 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::DockPane
         | C::HideFloatingPane
         | C::HideFloatingPanes
+        | C::AgentReview
+        | C::AgentReviewForm
+        | C::AgentReviewOpenFile
+        | C::AgentReviewTerminal
+        | C::AgentReviewHideTerminal
         | C::ToggleFloatingTerminal
         | C::NewFloatingTerminal
         | C::NextFloatingTerminal

@@ -638,6 +638,7 @@ impl App {
         if terminal.is_none() {
             self.keep_carets_on_text_rows(self.active().buffer, &[pane_id]);
         }
+        self.resume_review_diff();
         self.status(if backward {
             "jumped back"
         } else {
@@ -1499,14 +1500,8 @@ impl App {
             }
             Press::Jumped(offset) => {
                 if self.directory_tree.focused {
-                    if let Some(path) = self.directory_tree_jump_paths.get(offset / 2)
-                        && self
-                            .directory_tree
-                            .rows()
-                            .iter()
-                            .any(|row| row.path == *path)
-                    {
-                        self.directory_tree.selected = path.clone();
+                    if let Some(path) = self.directory_tree_jump_paths.get(offset / 2).cloned() {
+                        self.select_sidebar_entry(&path);
                     }
                     self.directory_tree_jump_paths.clear();
                 } else if let Some(id) = self.active_terminal() {

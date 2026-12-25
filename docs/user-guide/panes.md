@@ -42,6 +42,7 @@ A terminal adds `v/s` and `f/z` (see
 | `:vsplit [path]` / `:hsplit [path]` (`:split`) | Split side by side / stacked, optionally opening a file |
 | `:wc` (`:window-close`) | Close the pane; the last pane is never closed this way |
 | `:resize` / `:move` / `:merge` | Resize, move or extend the pane from the keyboard |
+| `:zen-left` / `:zen-right` | Toggle Zen with the text against the left / right side |
 
 The key-hint popup after `Space w` lists every pane command.
 
@@ -88,11 +89,18 @@ Drag a border to resize. Hold Alt and drag inside a pane to move it. A thick
 - On the outer quarter of another pane, it splits that pane.
 - In the middle of another pane, the two swap contents.
 
+Alt-drag on a floating pane docks it. The outline shows the same places,
+found among the docked panes beneath it: an outer edge of the layout, or the
+outer quarter of a docked pane. The middle of a pane is not a place for it.
+The pane stays floating, where it was, until you let go on one of those
+places. Letting go anywhere else, or pressing `Esc`, leaves it floating.
+
 `:move` does the same from the keyboard. Arrows or `h/j/k/l` step through the
 places the pane could go, including where it is now. `Enter` applies, `u`
 undoes a step, `Esc` cancels. Inside a terminal, Alt-drag belongs to Runyte
-even if the program asked for the mouse. Panes can't be moved while
-fullscreen or Zen is on.
+even if the program asked for the mouse. Panes can't be moved or docked
+while fullscreen or Zen is on. On a floating pane, `:move` still moves it
+freely.
 
 #### Extending a pane
 
@@ -168,9 +176,11 @@ closing it keeps its content and size, and `Ctrl-w p` twice brings back the
 same arrangement. Splitting a floating pane opens another floating pane. The
 Navigator's `Tab` menu can float a buffer too.
 
-Drag a floating pane's title, or Alt-drag its body, to move it. Drag a border
-or corner to resize it. `Ctrl-w f` or `Ctrl-w z` maximizes it. Floating panes
-always have full frames, and they work above a fullscreen or Zen pane.
+Drag a floating pane's title to move it. Drag a border or corner to resize
+it. Alt-drag it to [dock it at a place you choose](#moving-panes-with-the-mouse);
+`:dock` docks it beside the pane you used last. `Ctrl-w f` or `Ctrl-w z`
+maximizes it. Floating panes always have full frames, and they work above a
+fullscreen or Zen pane.
 
 If you are used to older versions: `Ctrl-w w` no longer cycles panes
 (`Space w w` does), and `Ctrl-w p` used to run `previous-destination`. You can
@@ -198,6 +208,38 @@ text:
 - Both cover the directory tree for the moment, and Zen also hides the session
   strip.
 - Leave Zen or fullscreen before rearranging the split layout.
+
+#### Zen on one side
+
+`:zen-left` and `:zen-right` are Zen with the text against the left or the
+right side of the pane instead of in the centre. The text has the same width,
+up to `editor.zen_width` cells, and the blank space is all on the other side.
+
+| Command | Text column | Pane title tag |
+| --- | --- | --- |
+| `:zen` | Centred | `[zen]` |
+| `:zen-left` | Against the left side | `[zen-left]` |
+| `:zen-right` | Against the right side | `[zen-right]` |
+
+- Each command is a toggle. Run it again to restore the layout you had.
+- Running another Zen command, or `:fullscreen`, switches to that one.
+- Everything else is as in `:zen`. They work with one pane and in a terminal,
+  hide the session strip, and use the whole width when the pane is narrower
+  than `editor.zen_width`.
+- Line numbers and change marks stay at the left edge of the pane.
+- Neither has a default key. Bind the actions `toggle-zen-left` and
+  `toggle-zen-right` to add one (see
+  [Custom key bindings](custom-key-bindings.md)):
+
+```yaml
+key-tables:
+  text-normal:
+    bind:
+      F7: toggle-zen-left
+      F8: toggle-zen-right
+```
+
+The same two lines work in the `terminal-normal` and `terminal-insert` tables.
 
 ### Compact panes
 

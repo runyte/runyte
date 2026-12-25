@@ -743,7 +743,7 @@ impl App {
                         self.action_failed(error.to_string());
                     }
                 } else if kind == PromptKind::DirectoryTreeSearch {
-                    let result = self.directory_tree.search(&value);
+                    let result = self.search_sidebar(&value);
                     self.report_tree_search(result);
                 } else if let PromptKind::DirectoryTreeAction(action) = kind {
                     if let Some(target) = directory_tree_prompt_target {

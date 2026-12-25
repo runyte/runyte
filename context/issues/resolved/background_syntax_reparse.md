@@ -70,6 +70,14 @@ passing the ratio. Ordinary syntax tests continue comparing incremental
 results with fresh parses; the timing test runs explicitly with
 `cargo test --release --locked --test syntax incremental_reparse_is_far_cheaper_than_a_full_parse -- --ignored --exact --test-threads=1`.
 
+A 2026-12-24 CI follow-up
+([#324](https://github.com/runyte/runyte/issues/324)) moved that test from
+`tests/syntax.rs` into `tests/performance.rs`. The command above therefore no
+longer selects it; the serialized release command recorded at the top of
+`tests/performance.rs` runs it with the other budgets. Run on its own, with a
+feature set that differed from that command's, it had cost the performance job
+a second release build of the crate. The ceiling and the ratio are unchanged.
+
 Known limitation: language injections are still dropped above
 `INJECTION_LIMIT_BYTES` (128 KB), and `PARSE_TIMEOUT` remains five seconds.
 Both policies were deliberately left for separate follow-up work.

@@ -471,8 +471,7 @@ impl Analysis<'_> {
         let target = action.target();
         if let CommandId::Editor(command) = target.id() {
             let early_tree = matches!(command, C::FocusDirectoryTree | C::ToggleDirectoryTree)
-                || (self.scope(s) == BindingScope::DirectoryTree
-                    && !admission::TREE_PASSES.contains(&command));
+                || (self.scope(s).is_tree() && !admission::TREE_PASSES.contains(&command));
             let default_invocation = target.invocation().ok();
             let parameters = match action {
                 Action::Invocation(invocation) => Some(invocation.parameters()),
@@ -755,30 +754,27 @@ impl Analysis<'_> {
             return Ok(Vec::new());
         }
         if id == CommandId::Editor(C::FocusDirectoryTree) {
-            if self.scope(s) == BindingScope::DirectoryTree {
+            if self.scope(s).is_tree() {
                 return Ok(vec![s]);
             }
-            let kind = self
-                .kinds
-                .iter()
-                .position(|name| *name == "directory-tree")
-                .unwrap();
-            let mode = self
-                .graph()
-                .role_mode("directory-tree", EditingRole::Normal)
-                .unwrap();
-            return Ok(vec![State {
-                kind,
-                mode,
-                temporary: None,
-                command_return: None,
-                tree_return: Some((s.kind, s.mode)),
-            }]);
+            // The sidebar shows the changes instead during an agent review.
+            return Ok(["directory-tree", "changes-tree"]
+                .into_iter()
+                .filter_map(|tree| {
+                    Some(State {
+                        kind: self.kinds.iter().position(|name| *name == tree)?,
+                        mode: self.graph().role_mode(tree, EditingRole::Normal)?,
+                        temporary: None,
+                        command_return: None,
+                        tree_return: Some((s.kind, s.mode)),
+                    })
+                })
+                .collect());
         }
         let help_macros = matches!(action, Action::Invocation(invocation)
             if id == CommandId::Editor(C::ShowHelp)
                 && matches!(invocation.parameters(), P::Help(crate::command::HelpInvocation::Manual(Some(topic))) if topic == "macros"));
-        if self.scope(s) == BindingScope::DirectoryTree
+        if self.scope(s).is_tree()
             && (help_macros
                 || matches!(
                     id,
@@ -1263,12 +1259,12 @@ fn build_admission_inventory(admission: &Keymap) -> AdmissionInventory {
                 .collect();
             if matches!(mode, Mode::Normal | Mode::Select) {
                 targets.extend(admission.context_actions(scope).map(|a| a.target));
-                targets.extend(
-                    super::admission::keyless(scope)
-                        .iter()
-                        .map(|&c| BindingTarget::Editor(c)),
-                );
             }
+            targets.extend(
+                super::admission::keyless(scope, mode)
+                    .iter()
+                    .map(|&c| BindingTarget::Editor(c)),
+            );
             if mode == Mode::List {
                 targets.insert(C::ListClearFilter.into());
             }

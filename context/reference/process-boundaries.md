@@ -271,6 +271,24 @@ can leave the caret out and show its own cursor there. That value travels with
 the row in complete frames and in editor damage; a change of the setting takes a
 complete frame. A desktop window ignores both.
 
+Private protocol version 109 extends the sidebar's tree rows for the changes
+tree of an agent review. A row's path is now optional, and a row can carry a
+status letter, a size (added and removed lines, or a label of at most 64 bytes)
+and whether an open buffer of that file has unsaved changes. The host prepares
+these values; a client only draws them. The review adds no request of its own:
+its keys and commands arrive as ordinary input, and its diffs are ordinary
+panes and buffers.
+
+An agent review starts no process beyond Git, which runs through the same
+bounded runner as other Git reads. Its commands never write the index: the
+comparison sets `diff.autoRefreshIndex=false`, because `--no-optional-locks`
+does not cover that write and an agent may be using Git at the same time.
+External diff programs and text conversions are off. Listing the changes can
+still run a content filter that the repository configures, as `git status`
+does. Runyte never applies such a filter itself: the diff of a filtered file
+names the filter instead. The file under review is read by one worker thread
+(`src/review_file.rs`) that never follows links or leaves the working tree.
+
 ## Choosing a tier
 
 - Third-party code belongs in a plugin or a context client, according to who

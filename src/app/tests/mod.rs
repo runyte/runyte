@@ -179,8 +179,10 @@ fn production_source() -> String {
         .join("\n")
 }
 
+mod arrangements;
 mod async_syntax;
 mod buffer_type_default;
+mod changes_tree;
 mod command_discovery;
 mod commands;
 mod compact_panes;
@@ -190,6 +192,8 @@ mod config_write;
 mod cursor_search;
 mod diff_latency;
 mod directory_tree;
+#[cfg(windows)]
+mod drive_list;
 mod editing;
 mod editing_and_buffers;
 mod editor_mode;
@@ -215,6 +219,7 @@ mod late_git_pages;
 #[cfg(unix)]
 mod late_sessions;
 mod line_endings;
+mod live_diff;
 mod markdown_list_continuation;
 mod markdown_page_memory;
 mod markdown_positions;

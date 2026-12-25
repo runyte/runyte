@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 use runyte::test_support::isolated_startup_config;
 
-use super::{mouse_event, translate_key};
-use crossterm::event::{KeyCode, KeyModifiers};
+use super::{committed_text, mouse_event, platform_text, translate_key};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use gpui::{Keystroke, point, px};
 
 #[test]
@@ -978,5 +978,125 @@ fn first_close_survives_both_failure_orders_and_the_observation_gap() {
     assert!(
         done.load(Ordering::Acquire),
         "completion lost the first close"
+    );
+}
+
+fn typed(key: &str, produced: Option<&str>, modifiers: gpui::Modifiers) -> Keystroke {
+    Keystroke {
+        key: key.into(),
+        key_char: produced.map(Into::into),
+        modifiers,
+    }
+}
+
+/// Windows combines a dead key with the next letter, and lets an input method
+/// compose, only for key presses the window leaves unhandled. Presses that
+/// type a character are left; chords, named keys and Space are not.
+#[cfg(windows)]
+#[test]
+fn character_keys_are_left_to_the_platform_text_input_on_windows() {
+    let none = gpui::Modifiers::default();
+    let shift = gpui::Modifiers {
+        shift: true,
+        ..none
+    };
+    let altgr = gpui::Modifiers {
+        control: true,
+        alt: true,
+        ..none
+    };
+    for (key, produced) in [
+        typed("a", Some("a"), none),
+        typed("a", Some("A"), shift),
+        // A dead key reports its accent.
+        typed("`", Some("~"), shift),
+        typed("z", Some("ż"), altgr),
+    ]
+    .into_iter()
+    .zip(["a", "A", "~", "ż"])
+    {
+        let translated = translate_key(&key).unwrap();
+        assert_eq!(platform_text(&key, &translated), Some(produced));
+    }
+
+    for key in [
+        typed(
+            "a",
+            Some("a"),
+            gpui::Modifiers {
+                control: true,
+                ..none
+            },
+        ),
+        typed("a", Some("a"), gpui::Modifiers { alt: true, ..none }),
+        typed(
+            "a",
+            Some("a"),
+            gpui::Modifiers {
+                platform: true,
+                ..none
+            },
+        ),
+        // A chord with no character on this layout stays a chord.
+        typed("z", None, altgr),
+        typed("space", Some(" "), none),
+        typed("enter", None, none),
+        typed("escape", None, none),
+        typed("f5", None, none),
+    ] {
+        let translated = translate_key(&key).unwrap();
+        assert_eq!(platform_text(&key, &translated), None, "{key:?}");
+    }
+}
+
+#[cfg(not(windows))]
+#[test]
+fn key_presses_are_forwarded_directly_off_windows() {
+    let key = typed("a", Some("a"), gpui::Modifiers::default());
+    let translated = translate_key(&key).unwrap();
+    assert_eq!(platform_text(&key, &translated), None);
+    assert_eq!(committed_text(None, "é"), Some(Event::Paste("é".into())));
+}
+
+/// Text that is what the pending key press types is that key press, with its
+/// modifiers and repeat state, so ordinary typing is unchanged.
+#[test]
+fn committed_text_matching_the_pending_key_is_that_key() {
+    let mut key = KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT);
+    key.kind = KeyEventKind::Repeat;
+    assert_eq!(
+        committed_text(Some((key, "A".into())), "A"),
+        Some(Event::Key(key))
+    );
+}
+
+/// A dead key followed by a letter, Caps Lock and an input method all commit
+/// text that differs from what the key press types by itself.
+#[cfg(windows)]
+#[test]
+fn composed_characters_are_keys_and_longer_text_is_pasted_on_windows() {
+    let key = |character, modifiers| {
+        Some(Event::Key(KeyEvent::new(
+            KeyCode::Char(character),
+            modifiers,
+        )))
+    };
+    // Dead tilde, then `a`: the composition cleared the pending key.
+    assert_eq!(committed_text(None, "ą"), key('ą', KeyModifiers::NONE));
+    assert_eq!(committed_text(None, "Ą"), key('Ą', KeyModifiers::SHIFT));
+    // Caps Lock: the press types `a` by itself, the system commits `A`.
+    let pending = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+    assert_eq!(
+        committed_text(Some((pending, "a".into())), "A"),
+        key('A', KeyModifiers::SHIFT)
+    );
+    // An input method commits a word.
+    assert_eq!(
+        committed_text(None, "日本語"),
+        Some(Event::Paste("日本語".into()))
+    );
+    assert_eq!(
+        committed_text(None, &"x".repeat(runyte::input::MAX_TEXT_INPUT_BYTES + 1)),
+        None
     );
 }

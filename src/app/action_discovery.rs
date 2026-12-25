@@ -663,7 +663,7 @@ impl App {
             let availability = capabilities.id_availability(id);
             let bindable = discovery::admitted_here(id, mode, scope);
             let writable = self.active_terminal().is_some()
-                || scope == BindingScope::DirectoryTree
+                || scope.is_tree()
                 || !self.active_buffer().is_read_only()
                 || !d.policy.requires_writable_buffer;
             let usable = bindable && writable && availability.is_available();

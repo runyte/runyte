@@ -11,14 +11,15 @@ mod host_open_atomicity;
 
 // Application-module dependencies:
 use super::{
-    App, Axis, Buffer, BufferKind, CommandRefusal, ContentAlignment, DiffSession, DiffSide,
-    DirectoryReloadConfirmation, DirectoryView, Edge, FileObservation, FileReloadConfirmation,
-    FsConfirmation, FsOperation, FsPlan, GeneratedViewIdentity, HashSet, InputGrammar, Layout,
-    ListAction, ListPicker, MAX_DIFF_BYTES, MaximizedPane, MaximizedView, Mode, PaneDirectory,
-    Path, PathBuf, PickerItem, PromptKind, Result, Selection, SelectionSemantics, Side, TerminalId,
-    Transaction, TransferMode, bail, buffer_language, diff_row_for_identity, diff_row_identity,
-    ensure, expand_home_path, external_open, external_opening, fs, open_or_new_at_identity,
-    resolved_operation_path, trailing_whitespace_changes,
+    App, Axis, Buffer, BufferKind, CommandRefusal, ContentAlignment, ContentLayout, DiffSession,
+    DiffSide, DirectoryReloadConfirmation, DirectoryView, Edge, FileObservation,
+    FileReloadConfirmation, FsConfirmation, FsOperation, FsPlan, GeneratedViewIdentity, HashSet,
+    InputGrammar, Layout, ListAction, ListPicker, MAX_DIFF_BYTES, MaximizedPane, MaximizedView,
+    Mode, PaneDirectory, Path, PathBuf, PickerItem, PromptKind, Result, Selection,
+    SelectionSemantics, Side, TerminalId, Transaction, TransferMode, bail, buffer_language,
+    diff_row_for_identity, diff_row_identity, ensure, expand_home_path, external_open,
+    external_opening, fs, open_or_new_at_identity, resolved_operation_path,
+    trailing_whitespace_changes,
 };
 use crate::{
     directory_buffer::ListingView,
@@ -473,6 +474,10 @@ impl App {
     }
 
     pub(super) fn open_directory_entry(&mut self) -> Result<()> {
+        #[cfg(windows)]
+        if self.active_buffer().is_drive_list() {
+            return self.open_selected_drive();
+        }
         let Some(path) = self.selected_directory_entry()? else {
             self.status("no directory entry on this row");
             return Ok(());
@@ -498,6 +503,23 @@ impl App {
             .and_then(|child| Path::parent(child).map(|parent| (child, parent)))
             .map(|(child, parent)| (child.to_path_buf(), parent.to_path_buf()))
         else {
+            // A drive root has no parent directory, but it has siblings: the
+            // other drives. The list of them is what lies above it. A share
+            // root, and the list itself, have nothing above them.
+            #[cfg(windows)]
+            if self.active_buffer().is_directory()
+                && let Some(drive) = self
+                    .active_buffer()
+                    .path
+                    .as_deref()
+                    .and_then(crate::drive_list::root_letter)
+            {
+                let drives = crate::drive_list::mounted();
+                if !drives.is_empty() {
+                    self.show_drive_list(&drives, drive);
+                    return Ok(());
+                }
+            }
             self.status("already at the filesystem root");
             return Ok(());
         };
@@ -506,6 +528,68 @@ impl App {
             confirmation.focus_entry = Some(child);
         } else {
             self.focus_directory_entry(&child);
+            self.enter_normal_mode();
+        }
+        Ok(())
+    }
+
+    /// Shows the drive list in this pane, on the row of the drive just left.
+    ///
+    /// The list is regenerated every time it is shown, so a drive mounted or
+    /// removed since is right the next time the parent key leads here. The
+    /// explorer the pane came from is left as it was, unsaved edits included:
+    /// this is a different buffer, and nothing has been retargeted.
+    #[cfg(windows)]
+    pub(super) fn show_drive_list(&mut self, drives: &[char], left: char) {
+        self.remember_active_directory_view();
+        let buffer = self.open_virtual_page(
+            GeneratedViewIdentity::DriveList,
+            crate::buffer::DRIVE_LIST_NAME.to_owned(),
+            &crate::drive_list::listing(drives),
+            ContentAlignment::default(),
+        );
+        // Another pane may be showing the list that was just replaced, on a
+        // row the new text no longer has.
+        self.normalize_buffer(buffer);
+        if let Some(row) = drives.iter().position(|drive| *drive == left) {
+            let offset = self.buffers[buffer].line_to_offset(row);
+            let pane = self.active_mut();
+            pane.replace_selection(Selection::point(offset));
+            pane.preserve_scroll = false;
+        }
+        self.status("drives");
+    }
+
+    /// Opens the root of the drive on the selected row of the drive list.
+    ///
+    /// A drive that is not ready, such as an empty card reader or a
+    /// disconnected network drive, reports its error here and leaves the list
+    /// in place. Asking first matters: a root that cannot be read is not a
+    /// directory to the ordinary open, which would offer it as a new file.
+    #[cfg(windows)]
+    fn open_selected_drive(&mut self) -> Result<()> {
+        let row = self.cursor_position().row;
+        let Some(drive) = crate::drive_list::row_letter(&self.active_buffer().line_string(row))
+        else {
+            self.status("no drive on this row");
+            return Ok(());
+        };
+        // An ordinary row is opened beneath its listing's directory and so
+        // inherits that directory's spelling. The list has no directory, so a
+        // root takes the spelling of the explorer this pane will show it in:
+        // verbatim when that one is, as a canonical path is. Going up to the
+        // list and back is then the same directory to that explorer, which
+        // neither asks about its unsaved edits nor loses its place.
+        let verbatim = self
+            .reusable_pane_directory_buffer()
+            .and_then(|buffer| self.buffers[buffer].path.as_deref())
+            .is_some_and(crate::drive_list::is_verbatim);
+        let root = crate::drive_list::root(drive, verbatim);
+        if let Err(error) = fs::metadata(&root) {
+            bail!("cannot open {drive}:\\: {error}");
+        }
+        self.open_file(root)?;
+        if self.directory_reload_confirmation.is_none() {
             self.enter_normal_mode();
         }
         Ok(())
@@ -1742,6 +1826,7 @@ impl App {
         self.refresh_markdown_page(buffer_id);
         self.lsp_touch(buffer_id);
         self.status(format!("buffer {}", self.buffers[buffer_id].display_name()));
+        self.resume_review_diff();
     }
 
     pub(super) fn open_scratch_buffer(&mut self) {
@@ -2812,7 +2897,10 @@ impl App {
             ));
             return;
         }
-        if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
+        if self.close_review_diff_in(self.active_pane) {
+            return;
+        }
+        if self.arranged_pane_ids().len() == 1 || self.is_last_docked_pane(self.active_pane) {
             self.status("Cannot close the last pane. To quit runyte type :quit");
             return;
         }
@@ -2829,6 +2917,10 @@ impl App {
     /// that buffer has since gone away, the workspace explorer is the stable
     /// fallback rather than either generated comparison side.
     pub(super) fn close_temporary_comparison(&mut self, closing: usize) -> bool {
+        self.in_arrangement_of(closing, |app| app.close_arranged_comparison(closing))
+    }
+
+    fn close_arranged_comparison(&mut self, closing: usize) -> bool {
         let Some((index, other, return_buffer, compared_buffers)) =
             self.diffs.iter().enumerate().find_map(|(index, session)| {
                 let return_buffer = session.pane_close_return()?;
@@ -2890,8 +2982,13 @@ impl App {
     /// Unlike the user-facing close command, lifecycle callers may name an
     /// inactive pane and may run while a maximized view is showing the pane
     /// whose process just ended. The last pane remains an invariant of the editor.
+    /// The pane leaves the arrangement it belongs to, visible or not.
     pub(super) fn remove_pane(&mut self, closing: usize) -> bool {
-        if self.panes.len() == 1 || !self.panes.contains_key(&closing) {
+        self.in_arrangement_of(closing, |app| app.remove_arranged_pane(closing))
+    }
+
+    fn remove_arranged_pane(&mut self, closing: usize) -> bool {
+        if self.arranged_pane_ids().len() == 1 || !self.panes.contains_key(&closing) {
             return false;
         }
         if self.layout == Layout::Pane(closing) {
@@ -3098,12 +3195,17 @@ impl App {
             return;
         }
         let active = self.active_pane;
+        for pane in self.arranged_pane_ids() {
+            if pane != active {
+                self.panes.remove(&pane);
+                self.document_previews.remove(&pane);
+                self.areas.remove(&pane);
+                self.pane_opened_at.remove(&pane);
+                self.pane_activated_at.remove(&pane);
+            }
+        }
         self.floating.panes.clear();
-        self.panes.retain(|pane, _| *pane == active);
         self.layout = Layout::Pane(active);
-        self.areas.retain(|pane, _| *pane == active);
-        self.pane_opened_at.retain(|pane, _| *pane == active);
-        self.pane_activated_at.retain(|pane, _| *pane == active);
         self.previously_focused_pane = None;
         self.status("only window");
     }
@@ -3135,11 +3237,24 @@ impl App {
             .map(|maximized| maximized.view)
     }
 
+    /// The fixed-width viewport a pane's content is placed in while one of the
+    /// Zen views maximizes it, or `None` when the pane keeps its own layout.
+    ///
+    /// Text panes, terminal bodies and the size a terminal child is told all
+    /// read this one value, so they agree on the width and on the side.
+    pub(super) fn zen_layout(&self, pane: usize) -> Option<ContentLayout> {
+        let horizontal = self.maximized_view(pane)?.zen_alignment()?;
+        Some(ContentLayout::viewport(
+            self.config.editor.zen_width,
+            horizontal,
+        ))
+    }
+
     /// Toggles one maximized presentation without changing the underlying
     /// split tree. While active, frame preparation exposes only this pane at
     /// the full editor geometry; the next toggle reveals the untouched tree.
     ///
-    /// The two views are one state rather than two, so asking for the other
+    /// The views are one state rather than several, so asking for another
     /// one switches to it instead of stacking a second maximization on top of
     /// the first. Only the view that is already showing toggles off. Fullscreen
     /// needs a split to maximize; with one pane it leaves the current view alone.
@@ -3163,12 +3278,14 @@ impl App {
         {
             self.maximized = None;
             match view {
-                MaximizedView::Zen => self.status("zen mode disabled"),
+                MaximizedView::Zen | MaximizedView::ZenLeft | MaximizedView::ZenRight => {
+                    self.status("zen mode disabled");
+                }
                 MaximizedView::Fullscreen => self.status("full-screen view disabled"),
             }
             return;
         }
-        if view == MaximizedView::Fullscreen && self.panes.len() == 1 {
+        if view == MaximizedView::Fullscreen && self.arranged_pane_ids().len() == 1 {
             self.status("only one pane");
             return;
         }
@@ -3176,10 +3293,14 @@ impl App {
             pane: self.active_pane,
             view,
         });
+        let width = self.config.editor.zen_width;
         match view {
-            MaximizedView::Zen => self.status(format!(
-                "zen mode enabled at {} columns",
-                self.config.editor.zen_width
+            MaximizedView::Zen => self.status(format!("zen mode enabled at {width} columns")),
+            MaximizedView::ZenLeft => {
+                self.status(format!("zen mode enabled at {width} columns, aligned left"))
+            }
+            MaximizedView::ZenRight => self.status(format!(
+                "zen mode enabled at {width} columns, aligned right"
             )),
             MaximizedView::Fullscreen => self.status("full-screen view enabled"),
         }

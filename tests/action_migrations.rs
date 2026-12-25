@@ -39,7 +39,12 @@ fn every_removed_program_hint_parses_and_loads_in_its_former_contexts() {
         for &scope in S::ALL {
             if matches!(
                 scope,
-                S::SessionManager | S::GitMergeReview | S::GitMergeDetail | S::GitMergeInput
+                // The changes tree is newer than the removed actions.
+                S::ChangesTree
+                    | S::SessionManager
+                    | S::GitMergeReview
+                    | S::GitMergeDetail
+                    | S::GitMergeInput
             ) {
                 continue;
             }

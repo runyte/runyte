@@ -338,6 +338,13 @@ without the colon, such as `plugin.case.uppercase`, in Normal and Select; it is 
 | `toggle-soft-wrap` | normal, select | — | — | — | — | any | Toggle soft wrapping |
 | `toggle-whitespace` | normal, select | — | — | — | — | any | Toggle whitespace markers |
 | `toggle-zen` | normal, select | — | — | — | — | any | Toggle the centred, maximized writing view |
+| `toggle-zen-left` | normal, select | — | — | — | — | any | Toggle the left-aligned writing view |
+| `toggle-zen-right` | normal, select | — | — | — | — | any | Toggle the right-aligned writing view |
+| `agent-review` | normal, select, insert, replace | — | — | — | — | any | Switch between your panes and the review of changes |
+| `agent-review-form` | normal, select | — | — | — | — | any | Switch the reviewed diff between side by side and unified |
+| `agent-review-open-file` | normal, select | — | — | — | — | any | Open the reviewed file at this line |
+| `agent-review-terminal` | normal, select | — | — | — | — | any | Choose the terminal below the reviewed diff |
+| `agent-review-hide-terminal` | normal, select | — | — | — | — | any | Hide or show the terminal below the reviewed diff |
 | `toggle-fullscreen` | normal, select | — | — | — | — | any | Toggle the active pane across the whole editor area |
 
 ### File actions
@@ -677,6 +684,25 @@ in their control tables.
 - `directory-tree-select-parent`: normal, select
 - `directory-tree-up`: normal, select
 
+#### changes-tree
+
+- `directory-tree-close`: normal, select
+- `directory-tree-collapse`: normal, select
+- `directory-tree-down`: normal, select
+- `directory-tree-expand`: normal, select
+- `directory-tree-first`: normal, select
+- `directory-tree-last`: normal, select
+- `directory-tree-open`: normal, select
+- `directory-tree-page-down`: normal, select
+- `directory-tree-page-up`: normal, select
+- `directory-tree-refresh`: normal, select
+- `directory-tree-search`: normal, select
+- `directory-tree-search-next`: normal, select
+- `directory-tree-search-previous`: normal, select
+- `directory-tree-select-first-child`: normal, select
+- `directory-tree-select-parent`: normal, select
+- `directory-tree-up`: normal, select
+
 #### settings
 
 - `activate-setting`: normal, select
@@ -785,6 +811,8 @@ in their control tables.
 - `terminal-undo-paste`: normal, select
 - `toggle-fullscreen`: insert
 - `toggle-zen`: insert
+- `toggle-zen-left`: insert
+- `toggle-zen-right`: insert
 
 #### git-worktrees
 
@@ -856,8 +884,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `move-first-non-whitespace` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-first-non-blank` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move or extend the review selection within captured output | atomic operation |
 | `move-first-non-blank-down` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
-| `goto-counted-line` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Go to the start of the captured line the count names; directory-tree: Do nothing | atomic operation |
-| `extend-by-count` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any | terminal: Extend the selection of captured output; directory-tree: Do nothing | atomic operation |
+| `goto-counted-line` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Go to the start of the captured line the count names; directory-tree: Do nothing; changes-tree: Do nothing | atomic operation |
+| `extend-by-count` | selection | interpreted as an address or extent | false | false | none | none | palette argument, if any | terminal: Extend the selection of captured output; directory-tree: Do nothing; changes-tree: Do nothing | atomic operation |
 | `move-to-pasted-text` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `move-to-undone-change` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `move-file-start` | selection, presentation | interpreted as an address or extent | false | true | none | none | palette argument, if any | terminal: Move to the captured output boundary; media: Select a PDF page by address or move to its first or last page | atomic operation |
@@ -891,8 +919,8 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `repeat-find-reverse` | selection | interpreted as an address or extent | false | true | none | none | palette argument, if any |  | atomic operation |
 | `view-page-up` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
 | `view-page-down` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by a page of captured output; media: Move to the previous or next PDF page | atomic operation |
-| `view-page-up-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
-| `view-page-down-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page | atomic operation |
+| `view-page-up-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page; changes-tree: Move the selected tree row by half a page | atomic operation |
+| `view-page-down-half` | selection, presentation | repeats | false | true | none | none | palette argument, if any | terminal: Move the review cursor by half a page of captured output; media: Move to the previous or next PDF page; directory-tree: Move the selected tree row by half a page; changes-tree: Move the selected tree row by half a page | atomic operation |
 | `insert-counted` | text, mode, selection | interpreted as an address or extent | false | false | none | none | before, after, line-start, line-end, above or below |  | mode action |
 | `block-switch-corner` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `block-switch-corner-horizontal` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1079,17 +1107,24 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `view-align-middle` | presentation | not accepted | false | false | none | none | palette argument, if any | media: Center the image or PDF in its pane | atomic operation |
 | `view-scroll-down` | presentation | repeats | false | false | none | none | palette argument, if any | terminal: Capture review and scroll its output; media: Pan the image or PDF vertically | atomic operation |
 | `view-scroll-up` | presentation | repeats | false | false | none | none | palette argument, if any | terminal: Capture review and scroll its output; media: Pan the image or PDF vertically | atomic operation |
-| `goto-window-top` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
-| `goto-window-center` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
-| `goto-window-bottom` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
+| `goto-window-top` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view; changes-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
+| `goto-window-center` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view; changes-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
+| `goto-window-bottom` | selection | not accepted | false | true | none | none | palette argument, if any | terminal: Move the review cursor within the visible captured output; directory-tree: Select the tree row at the top, middle or bottom of the view; changes-tree: Select the tree row at the top, middle or bottom of the view | atomic operation |
 | `goto-file` | file, presentation, prompt, background work | not accepted | false | false | none | none | palette argument, if any | terminal: Open a path or URL inferred from the review selection and terminal directory | atomic operation |
-| `goto-word` | prompt, selection | not accepted | false | false | none | none | palette argument, if any | terminal: Label visible captured output words and jump to one; directory-tree: Label visible tree entries and select one | atomic operation |
+| `goto-word` | prompt, selection | not accepted | false | false | none | none | palette argument, if any | terminal: Label visible captured output words and jump to one; directory-tree: Label visible tree entries and select one; changes-tree: Label visible tree entries and select one | atomic operation |
 | `toggle-soft-wrap` | presentation, configuration | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `toggle-whitespace` | presentation, configuration | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `preview-document` | background work, presentation | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `toggle-markdown-render` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `toggle-focus` | presentation, configuration | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `toggle-zen` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
+| `toggle-zen-left` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
+| `toggle-zen-right` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
+| `agent-review` | pane, presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `agent-review-form` | pane, presentation | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `agent-review-open-file` | pane, presentation | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `agent-review-terminal` | pane, presentation | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `agent-review-hide-terminal` | pane, presentation | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `toggle-fullscreen` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
 | `directory-open` | file, presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `directory-tree-toggle` | pane, presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
@@ -1101,9 +1136,9 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `directory-tree-expand` | presentation, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `directory-tree-select-first-child` | presentation, selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `directory-paste` | text, selection | interpreted as an address or extent | true | false | none | none | palette argument, if any | directory: Stage copies or moves from a directory register into the listing | decision: Stages directory copy or move payloads beside entry rows, or pastes a text register using each range's insertion/replacement decision. |
-| `directory-tree-search` | prompt, selection, presentation, search state | not accepted | false | false | none | none | nonempty pattern; replaces the prompt | directory-tree: Prompt to search visible tree entries | atomic operation |
-| `directory-tree-search-next` | selection, presentation | not accepted | false | false | none | none | palette argument, if any | directory-tree: Select the next or previous matching tree entry | atomic operation |
-| `directory-tree-search-previous` | selection, presentation | not accepted | false | false | none | none | palette argument, if any | directory-tree: Select the next or previous matching tree entry | atomic operation |
+| `directory-tree-search` | prompt, selection, presentation, search state | not accepted | false | false | none | none | nonempty pattern; replaces the prompt | directory-tree: Prompt to search visible tree entries; changes-tree: Prompt to search visible tree entries | atomic operation |
+| `directory-tree-search-next` | selection, presentation | not accepted | false | false | none | none | palette argument, if any | directory-tree: Select the next or previous matching tree entry; changes-tree: Select the next or previous matching tree entry | atomic operation |
+| `directory-tree-search-previous` | selection, presentation | not accepted | false | false | none | none | palette argument, if any | directory-tree: Select the next or previous matching tree entry; changes-tree: Select the next or previous matching tree entry | atomic operation |
 | `directory-tree-first` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `directory-tree-last` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `directory-tree-page-up` | selection | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
@@ -1193,7 +1228,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `pane-split-horizontal` | pane, mode, file, prompt, background work | not accepted | false | false | none | hsplit [path] | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `save` | file, text, prompt, background work | not accepted | false | false | none | write [path] | palette argument, if any | directory: Review and apply edits to the directory listing as filesystem operations; commit-message: Review staged changes and submit the commit message | atomic operation |
 | `force-save` | file, text, prompt, background work | not accepted | false | false | none | write! [path] | palette argument, if any | directory: Review and apply edits to the directory listing as filesystem operations; commit-message: Review staged changes and submit the commit message | atomic operation |
-| `show-help` | presentation, mode | not accepted | false | false | none | help [topic] | palette argument, if any | directory-tree: Open directory-tree help | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `show-help` | presentation, mode | not accepted | false | false | none | help [topic] | palette argument, if any | directory-tree: Open directory-tree help; changes-tree: Open changes-tree help | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `show-about` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `show-tutorial` | presentation, pane, mode | not accepted | false | false | none | tutorial [reset&#124;sessions&#124;next] | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-focus-left` | pane, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
@@ -1219,7 +1254,7 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `pane-move-down` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `pane-move-up` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `pane-move-right` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
-| `pane-close` | pane, mode | not accepted | false | false | none | none | palette argument, if any | directory-tree: Close the directory tree and restore pane focus | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `pane-close` | pane, mode | not accepted | false | false | none | none | palette argument, if any | directory-tree: Close the directory tree and restore pane focus; changes-tree: Close the changes tree and restore pane focus | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `pane-only` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `pane-equalize` | pane | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `terminal-undo-paste` | terminal input | repeats | false | false | none | none | palette argument, if any | terminal: Ask the child to erase the last text Runyte sent, if it has not been submitted | atomic operation |
@@ -1419,9 +1454,9 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `{buffer-type: <type>}` | Exact buffer-types key; unknown names are rejected | Everywhere programs execute; excludes UI owners |
 | `recording-macro` | A macro is currently being recorded | Everywhere programs execute |
 | `list-filter-empty` | Nothing has been typed to filter the list | list and session-manager |
-| `tree-entry-expanded` | The selected tree entry is expanded | directory-tree |
-| `tree-entry-is-directory` | The selected tree entry is a directory | directory-tree |
-| `tree-entry-is-root` | The selected tree entry is the tree root | directory-tree |
+| `tree-entry-expanded` | The selected tree entry is expanded | directory-tree and changes-tree |
+| `tree-entry-is-directory` | The selected tree entry is a directory | directory-tree and changes-tree |
+| `tree-entry-is-root` | The selected tree entry is the tree root | directory-tree and changes-tree |
 | `media-at-fit` | The image or PDF page is not zoomed beyond fitting its pane | media |
 | `media-has-selection` | PDF text or an image region is selected | media |
 <!-- action-reference:end -->

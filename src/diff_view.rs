@@ -84,6 +84,20 @@ impl DiffSession {
         }
     }
 
+    /// A session for texts that were aligned already.
+    pub(crate) fn aligned(
+        left: DiffSide,
+        right: DiffSide,
+        alignment: Alignment,
+        revisions: (u64, u64),
+    ) -> Self {
+        Self {
+            alignment,
+            ..Self::new(left, right, "", "")
+        }
+        .with_revisions(revisions)
+    }
+
     /// The caller built the initial alignment from these buffer revisions.
     /// Recording them avoids comparing the same large texts again on the
     /// first frame and gives subsequent edit splices a known starting point.

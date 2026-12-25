@@ -22,7 +22,8 @@ A typical commit:
 4. Save it with `:w`. That is the commit.
 5. Press `Tab P` to push.
 
-`Enter` on any row of the list shows that file's diff.
+`Enter` on any row of the list shows that file's diff. To read changes while an
+agent makes them, use the [agent review](agent-review.md#reviewing-an-agents-changes).
 
 Everything in Runyte's Git lists is a buffer, so the usual motions, search and
 selections work in them. Their actions sit behind `Tab` (see

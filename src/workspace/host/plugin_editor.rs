@@ -80,7 +80,7 @@ impl WorkspaceHost {
             }
             Request::PaneList(_) => {
                 let mut panes = Vec::new();
-                let mut ids = self.app.panes.keys().copied().collect::<Vec<_>>();
+                let mut ids = self.app.arranged_pane_ids();
                 ids.sort();
                 for pane in ids {
                     let buffer = if self.app.panes[&pane].terminal.is_none() {

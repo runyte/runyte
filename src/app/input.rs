@@ -1318,7 +1318,7 @@ impl App {
                             },
                         );
                         if press(PointerAction::TreeSelect) || double_click {
-                            self.directory_tree.selected = selected.clone();
+                            self.select_sidebar_entry(selected);
                         }
                         // A third press starts a new pair rather than
                         // toggling a directory straight back.
@@ -1334,13 +1334,8 @@ impl App {
                         // Reported here rather than returned: a persistent
                         // host publishes no frame for a failed pointer event,
                         // and opening a file can fail where selecting cannot.
-                        if self.directory_tree.kind(&self.directory_tree.selected)
-                            == Some(crate::fs_plan::EntryKind::Directory)
-                        {
-                            self.directory_tree.toggle_selected(
-                                self.directory_tree
-                                    .show_hidden(self.config.editor.show_hidden_files),
-                            );
+                        if self.sidebar_entry_is_directory() {
+                            self.toggle_sidebar_entry();
                         } else if let Err(error) =
                             self.execute_editor_command(EditorCommand::DirectoryTreeOpen)
                         {
@@ -1354,11 +1349,10 @@ impl App {
                     }
                 }
                 _ if scroll == Some(PointerAction::ScrollUp) => self
-                    .directory_tree
-                    .select_relative(-3 * isize::try_from(repetitions).unwrap_or(isize::MAX / 3)),
-                _ if scroll == Some(PointerAction::ScrollDown) => self
-                    .directory_tree
-                    .select_relative(3 * isize::try_from(repetitions).unwrap_or(isize::MAX / 3)),
+                    .move_in_sidebar(-3 * isize::try_from(repetitions).unwrap_or(isize::MAX / 3)),
+                _ if scroll == Some(PointerAction::ScrollDown) => {
+                    self.move_in_sidebar(3 * isize::try_from(repetitions).unwrap_or(isize::MAX / 3))
+                }
                 _ => {}
             }
             return Ok(PointerOutcome::Changed);
@@ -3090,6 +3084,7 @@ impl App {
                         self.key_binding_scope(),
                         crate::keymap::BindingScope::Media
                             | crate::keymap::BindingScope::DirectoryTree
+                            | crate::keymap::BindingScope::ChangesTree
                             | crate::keymap::BindingScope::SessionManager
                     ) =>
                 {
@@ -3120,6 +3115,7 @@ impl App {
                             self.key_binding_scope(),
                             crate::keymap::BindingScope::Media
                                 | crate::keymap::BindingScope::DirectoryTree
+                                | crate::keymap::BindingScope::ChangesTree
                                 | crate::keymap::BindingScope::SessionManager
                         )
                         || self.mode == Mode::List
@@ -3128,15 +3124,12 @@ impl App {
                 Condition::RecordingMacro => self.recording_macro.is_some(),
                 Condition::MediaAtFit => self.media_view().at_fit(),
                 Condition::MediaHasSelection => self.media_view().selected,
-                Condition::TreeEntryExpanded => self.directory_tree.selected_expanded(),
-                Condition::TreeEntryIsDirectory => {
-                    self.directory_tree.kind(&self.directory_tree.selected)
-                        == Some(crate::fs_plan::EntryKind::Directory)
-                }
+                Condition::TreeEntryExpanded => self.sidebar_entry_expanded(),
+                Condition::TreeEntryIsDirectory => self.sidebar_entry_is_directory(),
                 // Only a list's own bindings can ask.
                 Condition::ListFilterEmpty => false,
                 Condition::TreeEntryIsRoot => {
-                    self.directory_tree.selected == self.directory_tree.root
+                    !self.reviewing() && self.directory_tree.selected == self.directory_tree.root
                 }
             };
             self.grammar.resolve_condition(value);
@@ -4597,6 +4590,13 @@ impl App {
                 });
             }
             Command::ToggleZen => self.toggle_maximized(MaximizedView::Zen),
+            Command::ToggleZenLeft => self.toggle_maximized(MaximizedView::ZenLeft),
+            Command::ToggleZenRight => self.toggle_maximized(MaximizedView::ZenRight),
+            Command::AgentReview => self.toggle_agent_review(),
+            Command::AgentReviewForm => self.toggle_review_form(),
+            Command::AgentReviewOpenFile => self.open_reviewed_file(),
+            Command::AgentReviewTerminal => self.open_review_terminal_list(),
+            Command::AgentReviewHideTerminal => self.toggle_review_terminal(),
             Command::ToggleFullscreen => self.toggle_maximized(MaximizedView::Fullscreen),
             Command::OpenExplorer => self.open_active_directory_explorer()?,
             Command::OpenWorkingDirectoryExplorer => self.open_explorer(None)?,
@@ -5102,7 +5102,9 @@ impl App {
         if accepts_text {
             if matches!(
                 self.key_binding_scope(),
-                crate::keymap::BindingScope::DirectoryTree | crate::keymap::BindingScope::Media
+                crate::keymap::BindingScope::DirectoryTree
+                    | crate::keymap::BindingScope::ChangesTree
+                    | crate::keymap::BindingScope::Media
             ) {
                 self.action_failed("this buffer type does not support text input modes");
                 return false;

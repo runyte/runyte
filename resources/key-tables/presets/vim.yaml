@@ -506,6 +506,20 @@ key-tables:
       D: null
       C: null
       Y: null
+  changes-tree-normal:
+    inherits: vim-normal
+    motions: move
+    display-name: NORMAL
+    bind:
+      c: null
+      y: null
+      '>': null
+      '<': null
+      g ~: null
+      X: null
+      D: null
+      C: null
+      Y: null
 
   # ── Insert. The local Ctrl-w leaf replaces the inherited window menu.
   text-insert:
@@ -550,6 +564,7 @@ key-tables:
   markdown-select: {inherits: text-select, display-name: VISUAL}
   directory-select: {inherits: visual, display-name: VISUAL}
   directory-tree-select: {inherits: visual, display-name: VISUAL}
+  changes-tree-select: {inherits: visual, display-name: VISUAL}
   settings-select: {inherits: visual, display-name: VISUAL}
   git-status-select: {inherits: git-lists-visual, display-name: VISUAL}
   git-branches-select: {inherits: git-lists-visual, display-name: VISUAL}
