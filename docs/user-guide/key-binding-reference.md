@@ -47,6 +47,7 @@ To bind a key, use the name of the mode as the name of the table, as in
 | `diff` | A diff, such as the changes you review before a commit | `diff-normal` | `diff-select` | `text-insert` | `text-replace` |
 | `directory` | Directory listing | `directory-normal` | `directory-select` | `text-insert` | `text-replace` |
 | `directory-tree` | Directory tree | `directory-tree-normal` | `directory-tree-select` | `text-insert` | `text-replace` |
+| `changes-tree` | Changed files in the agent review | `changes-tree-normal` | `changes-tree-select` | `text-insert` | `text-replace` |
 | `media` | Images | `media-normal` | `media-select` | `text-insert` | `text-replace` |
 | `pdf-pages` | The text of a PDF | `pdf-pages-normal` | `pdf-pages-select` | `text-insert` | `text-replace` |
 | `settings` | The settings page | `settings-normal` | `settings-select` | `text-insert` | `text-replace` |
@@ -205,6 +206,7 @@ key](key-binding-basics.md#leaders):
 | --- | --- | --- |
 | `Leader` | `Space` | Application commands |
 | `Window` | `Ctrl-w` | Pane commands, and Move between panes while you type |
+| `Agent` | `Leader a` | Agent |
 | `Buffers` | `Leader b` | Buffers |
 | `Clipboard` | `Leader c` | Clipboard |
 | `Tree` | `Leader d` | Directory tree |

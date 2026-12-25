@@ -252,6 +252,14 @@ pub enum GeneratedViewIdentity {
     /// The explorer's own keys still reach it, to open a row or report the
     /// root.
     DriveList,
+    /// What the agent review shows while no change is open.
+    AgentReview,
+    /// The file open in the agent review: one side of it, or both in one text.
+    /// The path is absolute.
+    AgentReviewFile {
+        path: PathBuf,
+        side: Option<crate::diff::Side>,
+    },
     GitIndex,
     GitComparison {
         repository: PathBuf,
@@ -3509,6 +3517,19 @@ impl Buffer {
     ///
     /// Virtual buffers are projections of durable state, so this bypasses the
     /// transaction history deliberately: there is nothing for a person to undo.
+    /// Makes a generated buffer be about something else. Its text stays.
+    pub(crate) fn retarget_virtual(&mut self, new: GeneratedViewIdentity) {
+        if let BufferKind::Virtual { identity, .. } = &mut self.kind {
+            *identity = new;
+        }
+    }
+
+    pub(crate) fn rename_virtual(&mut self, new: String) {
+        if let BufferKind::Virtual { name, .. } = &mut self.kind {
+            *name = new;
+        }
+    }
+
     pub fn replace_virtual_text(&mut self, text: &str) -> bool {
         if !self.is_read_only() {
             return false;

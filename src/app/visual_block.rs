@@ -135,7 +135,9 @@ impl App {
             && !self.directory_tree.focused
             && !matches!(
                 self.key_binding_scope(),
-                crate::keymap::BindingScope::Media | crate::keymap::BindingScope::DirectoryTree
+                crate::keymap::BindingScope::Media
+                    | crate::keymap::BindingScope::DirectoryTree
+                    | crate::keymap::BindingScope::ChangesTree
             )
             && self.current_binding_mode().is_some_and(|id| {
                 self.keymap.mode_graph().is_some_and(|graph| {

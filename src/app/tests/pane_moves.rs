@@ -421,6 +421,187 @@ fn releasing_where_nothing_would_change_leaves_the_layout_alone() {
     assert_eq!(area(&mut app, 0), full(0, 0, 80, 15));
 }
 
+/// Readies a hand-built layout for a new pane: the fixtures insert their
+/// panes directly, so the next pane id is moved past them, and a float is
+/// sized from the editor area of the last prepared view.
+fn ready_for_a_new_pane(app: &mut App) {
+    app.next_pane = app.panes.keys().max().map_or(0, |last| last + 1);
+    app.prepare_view(geometry());
+}
+
+/// Opens a floating pane above the docked layout and returns its id.
+fn float_above(app: &mut App) -> usize {
+    ready_for_a_new_pane(app);
+    app.new_float();
+    let pane = app.active_pane;
+    assert!(app.is_floating(pane));
+    let mut docked = Vec::new();
+    app.layout.panes(&mut docked);
+    assert!(!docked.contains(&pane), "the float has an id of its own");
+    pane
+}
+
+#[test]
+fn alt_drag_docks_a_floating_pane_along_a_layout_side() {
+    let mut app = wide_top_over_two_columns();
+    let float = float_above(&mut app);
+    let floating = area(&mut app, float);
+
+    alt_drag(&mut app, float, 0, 20);
+    assert_eq!(app.status, "release to dock pane at the left edge");
+    let preview = drop_preview(&mut app).expect("a side of the layout is a target");
+    assert_eq!((preview.x, preview.y, preview.height), (0, 0, HEIGHT));
+    assert!(preview.width < WIDTH / 2, "{preview:?}");
+    assert!(app.is_floating(float), "nothing moves before the release");
+    assert_eq!(area(&mut app, float), floating);
+
+    release(&mut app, 0, 20);
+    assert_eq!(app.status, "docked pane at the left edge");
+    assert!(!app.is_floating(float));
+    assert!(app.floating.panes.is_empty());
+    assert_eq!(app.active_pane, float);
+    assert_eq!(area(&mut app, float), preview);
+    // The docked panes keep their arrangement beside it.
+    assert_eq!(area(&mut app, 0).x, preview.width);
+    assert_eq!(area(&mut app, 1).x, preview.width);
+    assert_eq!(area(&mut app, 2).y, 15);
+    assert_eq!(drop_preview(&mut app), None);
+    assert!(app.pointer_drag.is_none());
+    assert!(app.floating.drag.is_none());
+}
+
+#[test]
+fn alt_drag_docks_a_floating_pane_beside_the_docked_pane_beneath_it() {
+    let mut app = wide_top_over_two_columns();
+    let float = float_above(&mut app);
+    let floating = area(&mut app, float);
+    // In the right quarter of pane 2, at a cell the floating pane covers.
+    let (column, row) = (70, 22);
+    assert!(rect_contains(floating, column, row), "{floating:?}");
+
+    alt_drag(&mut app, float, column, row);
+    assert_eq!(
+        app.status,
+        "release to dock pane in the right half of this pane"
+    );
+    assert_eq!(drop_preview(&mut app), Some(full(60, 15, 20, 15)));
+
+    release(&mut app, column, row);
+    assert_eq!(app.status, "docked pane in the right half of that pane");
+    assert!(!app.is_floating(float));
+    assert_eq!(area(&mut app, float), full(60, 15, 20, 15));
+    assert_eq!(area(&mut app, 2), full(40, 15, 20, 15));
+    assert_eq!(area(&mut app, 1), full(0, 15, 40, 15));
+    assert_eq!(area(&mut app, 0), full(0, 0, 80, 15));
+}
+
+#[test]
+fn the_middle_of_a_docked_pane_is_no_place_to_dock_a_floating_pane() {
+    let mut app = wide_top_over_two_columns();
+    let float = float_above(&mut app);
+    let floating = area(&mut app, float);
+
+    alt_drag(&mut app, float, 60, 22);
+    assert_eq!(
+        app.status,
+        "docking pane: release on a layout side or a pane's side"
+    );
+    assert_eq!(drop_preview(&mut app), None);
+
+    release(&mut app, 60, 22);
+    assert_eq!(app.status, "pane left where it was");
+    assert!(app.is_floating(float));
+    assert_eq!(
+        area(&mut app, float),
+        floating,
+        "Alt-drag no longer moves it"
+    );
+    assert!(app.pointer_drag.is_none());
+}
+
+#[test]
+fn a_key_press_leaves_a_floating_pane_floating() {
+    let mut app = wide_top_over_two_columns();
+    let float = float_above(&mut app);
+    let floating = area(&mut app, float);
+    alt_drag(&mut app, float, 0, 20);
+    assert!(drop_preview(&mut app).is_some());
+
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    assert!(app.pointer_drag.is_none());
+    assert_eq!(drop_preview(&mut app), None);
+    release(&mut app, 0, 20);
+    assert!(app.is_floating(float));
+    assert_eq!(area(&mut app, float), floating);
+}
+
+#[test]
+fn a_floating_pane_is_not_docked_above_a_fullscreen_pane() {
+    let mut app = wide_top_over_two_columns();
+    app.active_pane = 1;
+    window_keys(
+        &mut app,
+        &[
+            (' ', Modifiers::NONE),
+            ('w', Modifiers::NONE),
+            ('f', Modifiers::NONE),
+        ],
+    );
+    let float = float_above(&mut app);
+    let floating = area(&mut app, float);
+
+    alt_drag(&mut app, float, 0, 20);
+    assert!(
+        app.status.contains("keeps the current pane maximized"),
+        "{}",
+        app.status
+    );
+    assert!(app.pointer_drag.is_none());
+    assert_eq!(drop_preview(&mut app), None);
+    release(&mut app, 0, 20);
+    assert!(app.is_floating(float));
+    assert_eq!(area(&mut app, float), floating);
+}
+
+#[test]
+fn a_floating_pane_docks_beside_a_single_docked_pane() {
+    let mut config = Config::default();
+    config.editor.line_numbers = false;
+    let mut app = App::new(config, None).unwrap();
+    seed(&mut app, "one\n");
+    let float = float_above(&mut app);
+
+    alt_drag(&mut app, float, 40, HEIGHT - 1);
+    assert_eq!(app.status, "release to dock pane at the bottom edge");
+    release(&mut app, 40, HEIGHT - 1);
+    assert!(!app.is_floating(float));
+    assert_eq!(area(&mut app, float), full(0, 15, 80, 15));
+    assert_eq!(area(&mut app, 0), full(0, 0, 80, 15));
+}
+
+#[test]
+fn a_floating_terminal_docks_and_stays_the_same_terminal() {
+    let mut app = wide_top_over_two_columns();
+    let id = app.terminals.insert_test_session(80, 24);
+    ready_for_a_new_pane(&mut app);
+    app.restore_floating_terminal(id);
+    let float = app.active_pane;
+    assert!(app.is_floating(float));
+    assert!(app.floating.terminals.contains(&id));
+
+    alt_drag(&mut app, float, WIDTH - 1, 20);
+    assert_eq!(app.status, "release to dock pane at the right edge");
+    release(&mut app, WIDTH - 1, 20);
+    assert!(!app.is_floating(float));
+    assert!(!app.floating.terminals.contains(&id));
+    assert!(!app.floating.terminal_panes.contains_key(&id));
+    assert_eq!(app.active_pane, float);
+    assert_eq!(app.active_terminal(), Some(id));
+    let docked = area(&mut app, float);
+    assert_eq!((docked.y, docked.height), (0, HEIGHT));
+    assert_eq!(docked.x + docked.width, WIDTH);
+}
+
 #[test]
 fn a_key_press_abandons_a_pane_drag() {
     let mut app = wide_top_over_two_columns();

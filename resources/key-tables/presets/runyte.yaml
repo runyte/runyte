@@ -9,6 +9,7 @@ keys:
   variables:
     Leader: Space
     Window: Ctrl-w
+    Agent: Leader a
     Buffers: Leader b
     Clipboard: Leader c
     Tree: Leader d
@@ -51,6 +52,9 @@ buffer-types:
   directory-tree:
     normal: directory-tree-normal
     select: directory-tree-select
+  changes-tree:
+    normal: changes-tree-normal
+    select: changes-tree-select
   settings:
     normal: settings-normal
     select: settings-select
@@ -414,6 +418,12 @@ key-tables:
       Buffers c: close
       Buffers d: diff-disk
       Buffers n: new-buffer
+      Agent: {menu: Agent}
+      Agent r: agent-review
+      Agent d: agent-review-form
+      Agent e: agent-review-open-file
+      Agent t: agent-review-terminal
+      Agent h: agent-review-hide-terminal
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
@@ -588,6 +598,10 @@ key-tables:
       Window z:
         steps:
           - toggle-zen
+        role: compatibility
+      Window r:
+        steps:
+          - agent-review
         role: compatibility
       Window t:
         steps:
@@ -1222,6 +1236,99 @@ key-tables:
     motions: extend
     display-name: SEL
     inherits: directory-tree-normal
+  changes-tree-normal:
+    display-name: NOR
+    motions: select
+    inherits: modal
+    bind:
+      Goto g: directory-tree-first
+      Goto e: directory-tree-last
+      Goto w: goto-word
+      G: directory-tree-last
+      Ctrl-b: directory-tree-page-up
+      Ctrl-f: directory-tree-page-down
+      Ctrl-u: view-page-up-half
+      Ctrl-d: view-page-down-half
+      Goto t: goto-window-top
+      Goto c: goto-window-center
+      Goto b: goto-window-bottom
+      H: goto-window-top
+      M: goto-window-center
+      L: goto-window-bottom
+      /: directory-tree-search
+      n: directory-tree-search-next
+      N: directory-tree-search-previous
+      Ctrl-n: directory-tree-search-next
+      Ctrl-p: directory-tree-search-previous
+      j: directory-tree-down
+      Down: directory-tree-down
+      k: directory-tree-up
+      Up: directory-tree-up
+      h:
+        steps:
+          - if: tree-entry-expanded
+            then:
+              - directory-tree-collapse
+            else:
+              - directory-tree-select-parent
+        description: Collapse or select the parent directory
+        target: directory-tree-collapse
+      Left:
+        steps:
+          - if: tree-entry-expanded
+            then:
+              - directory-tree-collapse
+            else:
+              - directory-tree-select-parent
+        description: Collapse or select the parent directory
+        target: directory-tree-collapse
+      l:
+        steps:
+          - if: tree-entry-is-directory
+            then:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-select-first-child
+                else:
+                  - directory-tree-expand
+            else: []
+        description: Expand or select the first child
+        target: directory-tree-expand
+      Right:
+        steps:
+          - if: tree-entry-is-directory
+            then:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-select-first-child
+                else:
+                  - directory-tree-expand
+            else: []
+        description: Expand or select the first child
+        target: directory-tree-expand
+      Home: directory-tree-first
+      End: directory-tree-last
+      PageUp: directory-tree-page-up
+      PageDown: directory-tree-page-down
+      Enter:
+        steps:
+          - if: tree-entry-is-directory
+            then:
+              - if: tree-entry-expanded
+                then:
+                  - directory-tree-collapse
+                else:
+                  - directory-tree-expand
+            else:
+              - directory-tree-open
+        description: Open or expand the selected change
+        target: directory-tree-open
+      Esc: directory-tree-close
+      Leader r: directory-tree-refresh
+  changes-tree-select:
+    motions: extend
+    display-name: SEL
+    inherits: changes-tree-normal
   settings-normal:
     display-name: NOR
     motions: select
@@ -1402,6 +1509,10 @@ key-tables:
       Window z:
         steps:
           - toggle-zen
+        role: compatibility
+      Window r:
+        steps:
+          - agent-review
         role: compatibility
   terminal-insert:
     motions: move

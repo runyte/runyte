@@ -202,6 +202,9 @@ pub(super) fn with_input_policy(
                 });
             }
         }
+        // A conflict between two tables is met in every mode that reads both.
+        // One within a table says more to whoever wrote it, so it goes first.
+        let mut across_tables = Vec::new();
         for (id, mode) in tables.graph.modes() {
             let effective = effective_views.named(id);
             // By their keys, which every sequence holds canonical, so that a
@@ -223,9 +226,14 @@ pub(super) fn with_input_policy(
                             .map(|&other| &bindings[other])
                             .filter(|other| other.sequence == prefix)
                             .flat_map(Binding::owners)
-                            .find(|owner| binding.owned_by(owner))
-                            .unwrap_or(mode.name());
-                        violations.push(Violation {
+                            .find(|owner| binding.owned_by(owner));
+                        let found = if table.is_some() {
+                            &mut violations
+                        } else {
+                            &mut across_tables
+                        };
+                        let table = table.unwrap_or(mode.name());
+                        found.push(Violation {
                             named_mode: Some(id),
                             kind: ViolationKind::ExactAndPrefix,
                             mode: Mode::Normal,
@@ -240,6 +248,7 @@ pub(super) fn with_input_policy(
                 }
             }
         }
+        violations.append(&mut across_tables);
     }
     let mut views: HashMap<(Mode, BindingScope), Vec<&Binding>> = HashMap::new();
     let mut scopes = BindingScope::ALL.to_vec();
@@ -302,7 +311,7 @@ pub(super) fn with_input_policy(
                                         .is_some()
                                 }))
                                 || (index == 0
-                                    && scope != BindingScope::DirectoryTree
+                                    && !scope.is_tree()
                                     && key.modifiers.is_empty()
                                     && matches!(key.code, KeyCode::Char('1'..='9')))
                         });
@@ -618,7 +627,7 @@ fn reserved_key_message(
 ) -> String {
     use super::ui::{Action, Owner};
     let keys = sequence.as_slice();
-    if scope != BindingScope::DirectoryTree
+    if !scope.is_tree()
         && keys.first().is_some_and(|key| {
             key.modifiers.is_empty() && matches!(key.code, KeyCode::Char('1'..='9'))
         })

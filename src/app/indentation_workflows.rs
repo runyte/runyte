@@ -34,7 +34,10 @@ impl App {
             _ => None,
         };
         let path = match buffer.generated_view_identity() {
-            Some(GeneratedViewIdentity::GitDiffSide { path, .. }) => Some(path.as_path()),
+            Some(
+                GeneratedViewIdentity::GitDiffSide { path, .. }
+                | GeneratedViewIdentity::AgentReviewFile { path, .. },
+            ) => Some(path.as_path()),
             _ => revision_path.as_deref().or(buffer.path.as_deref()),
         };
         let language = buffer_language(buffer, &self.registry)

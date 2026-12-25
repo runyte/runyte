@@ -375,6 +375,7 @@ Runyte preset has one for each menu with a title, except `Z`:
 | --- | --- | --- |
 | `Leader` | `Space` | Application commands |
 | `Window` | `Ctrl-w` | Pane commands, and Move between panes while you type |
+| `Agent` | `Leader a` | Agent |
 | `Buffers` | `Leader b` | Buffers |
 | `Clipboard` | `Leader c` | Clipboard |
 | `Tree` | `Leader d` | Directory tree |

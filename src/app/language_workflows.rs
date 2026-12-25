@@ -3304,6 +3304,7 @@ impl App {
                 .values()
                 .any(|pane| pane.destination() == super::OpenDestination::Buffer(buffer))
             && !self.shown_as_markdown_page(buffer)
+            && !self.is_open_review_buffer(buffer)
     }
 
     /// The live rendered pages of a document, which close with it.
@@ -3470,6 +3471,9 @@ impl App {
             return;
         }
         let buffer = self.active().buffer;
+        if self.close_review_diff_in(self.active_pane) {
+            return;
+        }
         if matches!(
             self.buffers[buffer].generated_view_identity(),
             Some(crate::buffer::GeneratedViewIdentity::GitRevisionFile { side: Some(_), .. })
@@ -3767,6 +3771,7 @@ impl App {
                         && buffer.is_special()
                         && !buffer.dirty
                         && !self.is_page_of_open_document(*index)
+                        && !self.is_open_review_buffer(*index)
                 })
                 .count();
             if clean_special_count <= SPECIAL_BUFFER_RETENTION_LIMIT {
@@ -3779,6 +3784,7 @@ impl App {
                     && self.buffers[*index].is_special()
                     && !self.buffers[*index].dirty
                     && !self.is_page_of_open_document(*index)
+                    && !self.is_open_review_buffer(*index)
             });
             let Some(candidate) = candidate else {
                 break;
@@ -3930,6 +3936,7 @@ impl App {
             Some(ListAction::Destination(destination)) => {
                 self.visit_open_destination(destination);
             }
+            Some(ListAction::ReviewTerminal(terminal)) => self.choose_review_terminal(terminal),
             Some(ListAction::PluginCommand {
                 command,
                 buffer,

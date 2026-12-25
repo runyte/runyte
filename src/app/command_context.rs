@@ -233,17 +233,23 @@ impl App {
                         "leave {} before closing the pane",
                         maximized.view.label()
                     ))
-                } else if self.panes.len() == 1 || self.is_last_docked_pane(self.active_pane) {
+                } else if self.arranged_pane_ids().len() == 1
+                    || self.is_last_docked_pane(self.active_pane)
+                {
                     refuse("this is the last pane")
                 } else {
                     Ok(())
                 }
             }
+            Context::AgentReview => match self.agent_review_unavailable() {
+                Some(reason) => Err(reason),
+                None => Ok(()),
+            },
             Context::Fullscreen => {
                 let leaving = self
                     .maximized
                     .is_some_and(|maximized| maximized.view == super::MaximizedView::Fullscreen);
-                if leaving || self.panes.len() > 1 {
+                if leaving || self.arranged_pane_ids().len() > 1 {
                     Ok(())
                 } else {
                     refuse("only one pane")
@@ -255,7 +261,9 @@ impl App {
                 }
                 if self.maximized.is_some() {
                     refuse("Leave fullscreen or Zen before resizing panes")
-                } else if self.panes.len() > 1 || self.directory_tree_geometry.is_some() {
+                } else if self.arranged_pane_ids().len() > 1
+                    || self.directory_tree_geometry.is_some()
+                {
                     Ok(())
                 } else {
                     refuse("Only one pane; no boundary to resize")

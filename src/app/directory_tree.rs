@@ -22,6 +22,25 @@ pub(super) struct TreeLegendCache {
     lines: Vec<String>,
 }
 
+/// Breaks a message at spaces to fit inside the sidebar's border.
+pub(super) fn wrap_words(text: &str, area: Rect) -> Vec<String> {
+    use unicode_width::UnicodeWidthStr;
+    let width = usize::from(area.width.saturating_sub(2)).max(1);
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let line = lines.last_mut().unwrap();
+        if !line.is_empty() && line.width() + 1 + word.width() > width {
+            lines.push(word.to_owned());
+        } else {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+    }
+    lines
+}
+
 impl App {
     /// Handles sidebar commands before the backing pane's terminal or buffer
     /// can interpret them. The ordinary pane remains the file destination.
@@ -36,6 +55,9 @@ impl App {
         {
             self.action_failed("this action needs the directory tree");
             return Ok(true);
+        }
+        if self.reviewing() {
+            return self.handle_changes_tree_command(command);
         }
         let show_hidden = self
             .directory_tree
@@ -265,32 +287,38 @@ impl App {
         Ok(true)
     }
 
-    fn label_tree_entries(&mut self) {
+    pub(super) fn label_tree_entries(&mut self) {
         self.directory_tree_jump_paths.clear();
         let Some((area, _)) = self.directory_tree_geometry else {
             self.action_failed("no tree entries on screen to jump to");
             return;
         };
-        let rows = self.directory_tree.rows();
-        let selected = rows
-            .iter()
-            .position(|row| row.path == self.directory_tree.selected)
-            .unwrap_or(0);
+        let (rows, selected, scroll) = if self.reviewing() {
+            self.changes_tree_labels()
+        } else {
+            let rows = self.directory_tree.rows();
+            let selected = rows
+                .iter()
+                .position(|row| row.path == self.directory_tree.selected)
+                .unwrap_or(0);
+            let rows = rows.into_iter().map(|row| (row.path, row.depth)).collect();
+            (rows, selected, self.directory_tree.scroll)
+        };
         let mut candidates = Vec::new();
-        for (index, row) in rows
-            .iter()
+        for (index, (path, depth)) in rows
+            .into_iter()
             .enumerate()
-            .skip(self.directory_tree.scroll)
+            .skip(scroll)
             .take(self.tree_body_height(area))
         {
-            let indent = row.depth.saturating_mul(2).min(64);
+            let indent = depth.saturating_mul(2).min(64);
             // Labels occupy the two marker cells before the name. Requiring
             // a visible name also excludes entries clipped by deep nesting.
             if indent + 2 >= usize::from(area.width.saturating_sub(2)) {
                 continue;
             }
             let offset = self.directory_tree_jump_paths.len() * 2;
-            self.directory_tree_jump_paths.push(row.path.clone());
+            self.directory_tree_jump_paths.push(path);
             candidates.push((index.abs_diff(selected), index, offset));
         }
         candidates.sort_unstable();
@@ -585,6 +613,9 @@ impl App {
     }
 
     pub(crate) fn tree_legend(&self, area: Rect) -> Vec<String> {
+        if self.reviewing() {
+            return self.changes_tree_footer(area);
+        }
         if !self.directory_tree.legend_visible || area.height < 5 {
             return Vec::new();
         }
@@ -627,24 +658,7 @@ impl App {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let width = usize::from(area.width.saturating_sub(2)).max(1);
-        let mut lines = vec![String::new()];
-        for word in text.split_whitespace() {
-            let line = lines.last_mut().unwrap();
-            if !line.is_empty()
-                && unicode_width::UnicodeWidthStr::width(line.as_str())
-                    + 1
-                    + unicode_width::UnicodeWidthStr::width(word)
-                    > width
-            {
-                lines.push(word.to_owned());
-            } else {
-                if !line.is_empty() {
-                    line.push(' ');
-                }
-                line.push_str(word);
-            }
-        }
+        let mut lines = wrap_words(&text, area);
         *cache = Some(TreeLegendCache {
             keymap: self.keymap.clone(),
             width: area.width,

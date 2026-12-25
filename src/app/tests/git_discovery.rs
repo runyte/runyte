@@ -998,6 +998,7 @@ pub(super) fn empty_snapshot(repository: &Repository, generation: u64) -> Reposi
         requested_log_anchors: Vec::new(),
         reachable_log_anchors: Vec::new(),
         stashes: None,
+        changes: None,
     }
 }
 

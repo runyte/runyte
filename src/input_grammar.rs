@@ -1242,7 +1242,7 @@ impl RunyteGrammar {
         }
 
         if self.pending.is_empty()
-            && context.scope() != BindingScope::DirectoryTree
+            && !context.scope().is_tree()
             && key.modifiers.is_empty()
             && let KeyCode::Char(digit @ '0'..='9') = key.code
             && (digit != '0' || self.count.is_some())

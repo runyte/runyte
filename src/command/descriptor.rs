@@ -186,7 +186,9 @@ impl ActionDescriptor {
     pub fn supports_extend_in(self, scope: BindingScope) -> bool {
         self.supports_extend
             && match scope {
-                BindingScope::DirectoryTree | BindingScope::SessionManager => false,
+                BindingScope::DirectoryTree
+                | BindingScope::ChangesTree
+                | BindingScope::SessionManager => false,
                 BindingScope::Media => matches!(
                     self.id,
                     CommandId::Editor(

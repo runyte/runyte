@@ -166,6 +166,8 @@ pub enum CommandContext {
     WritableInPlace,
     /// A pane that can close, or the focused directory tree.
     ClosablePane,
+    /// A Git repository to review, or an agent review to leave.
+    AgentReview,
     /// More than one pane, or an active full-screen view to leave.
     Fullscreen,
     /// A movable pane or directory-tree boundary.
@@ -217,6 +219,7 @@ impl CommandContext {
         Self::ForceWritable,
         Self::WritableInPlace,
         Self::ClosablePane,
+        Self::AgentReview,
         Self::Fullscreen,
         Self::PaneResize,
         Self::PersistentAttachment,
@@ -989,6 +992,11 @@ editor_commands! {
     ToggleZen => ("toggle-zen", "Toggle the centred, maximized writing view"),
     ToggleZenLeft => ("toggle-zen-left", "Toggle the left-aligned writing view"),
     ToggleZenRight => ("toggle-zen-right", "Toggle the right-aligned writing view"),
+    AgentReview => ("agent-review", "Switch between your panes and the review of changes"),
+    AgentReviewForm => ("agent-review-form", "Switch the reviewed diff between side by side and unified"),
+    AgentReviewOpenFile => ("agent-review-open-file", "Open the reviewed file at this line"),
+    AgentReviewTerminal => ("agent-review-terminal", "Choose the terminal below the reviewed diff"),
+    AgentReviewHideTerminal => ("agent-review-hide-terminal", "Hide or show the terminal below the reviewed diff"),
     ToggleFullscreen => (
         "toggle-fullscreen",
         "Toggle the active pane across the whole editor area"
@@ -1667,6 +1675,11 @@ impl EditorCommand {
             | Self::ToggleZen
             | Self::ToggleZenLeft
             | Self::ToggleZenRight
+            | Self::AgentReview
+            | Self::AgentReviewForm
+            | Self::AgentReviewOpenFile
+            | Self::AgentReviewTerminal
+            | Self::AgentReviewHideTerminal
             | Self::ToggleFullscreen => CommandCategory::View,
             Self::OpenExplorer
             | Self::ToggleDirectoryTree
@@ -2040,6 +2053,7 @@ impl CommandId {
                 Editor::Save => Some(Context::Writable),
                 Editor::ForceSave => Some(Context::ForceWritable),
                 Editor::CloseWindow => Some(Context::ClosablePane),
+                Editor::AgentReview => Some(Context::AgentReview),
                 Editor::ToggleFullscreen => Some(Context::Fullscreen),
                 _ => None,
             },
@@ -2576,6 +2590,13 @@ pub const COMMANDS: &[CommandSpec] = &[
         "zen-right",
         [],
         "zen-right",
+        NoArguments
+    ),
+    editor_spec!(
+        Editor::AgentReview,
+        "agent-review",
+        ["review"],
+        "agent-review",
         NoArguments
     ),
     editor_spec!(
@@ -4368,6 +4389,7 @@ fn invocation_from_parts(
                 | EditorCommand::ToggleZen
                 | EditorCommand::ToggleZenLeft
                 | EditorCommand::ToggleZenRight
+                | EditorCommand::AgentReview
                 | EditorCommand::ToggleFullscreen,
                 ParsedArgument::None,
             ) => Ok(CommandInvocation::new(id, InvocationParameters::None)),
@@ -4777,14 +4799,15 @@ mod tests {
             Context::ForceWritable => 32,
             Context::WritableInPlace => 33,
             Context::ClosablePane => 34,
-            Context::Fullscreen => 35,
-            Context::PaneResize => 36,
-            Context::PersistentAttachment => 37,
-            Context::QuitDirectoryHandoff => 38,
-            Context::PluginStop => 39,
-            Context::PluginRestart => 40,
+            Context::AgentReview => 35,
+            Context::Fullscreen => 36,
+            Context::PaneResize => 37,
+            Context::PersistentAttachment => 38,
+            Context::QuitDirectoryHandoff => 39,
+            Context::PluginStop => 40,
+            Context::PluginRestart => 41,
         };
-        let mut seen = [false; 41];
+        let mut seen = [false; 42];
         for context in Context::ALL {
             let index = position(*context);
             assert!(!seen[index], "{context:?} is listed twice");

@@ -9,6 +9,7 @@ pub mod about;
 pub mod app;
 pub mod block_selection;
 pub mod buffer;
+pub mod changes_tree;
 pub mod cli;
 pub mod clipboard;
 pub mod command;
@@ -72,6 +73,8 @@ pub mod process_group;
 pub mod project_root;
 #[cfg(any(unix, windows))]
 pub mod protocol;
+pub mod review_diff;
+pub mod review_file;
 pub mod row_hints;
 pub mod scan_boundary;
 pub mod selection;

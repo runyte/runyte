@@ -89,11 +89,18 @@ Drag a border to resize. Hold Alt and drag inside a pane to move it. A thick
 - On the outer quarter of another pane, it splits that pane.
 - In the middle of another pane, the two swap contents.
 
+Alt-drag on a floating pane docks it. The outline shows the same places,
+found among the docked panes beneath it: an outer edge of the layout, or the
+outer quarter of a docked pane. The middle of a pane is not a place for it.
+The pane stays floating, where it was, until you let go on one of those
+places. Letting go anywhere else, or pressing `Esc`, leaves it floating.
+
 `:move` does the same from the keyboard. Arrows or `h/j/k/l` step through the
 places the pane could go, including where it is now. `Enter` applies, `u`
 undoes a step, `Esc` cancels. Inside a terminal, Alt-drag belongs to Runyte
-even if the program asked for the mouse. Panes can't be moved while
-fullscreen or Zen is on.
+even if the program asked for the mouse. Panes can't be moved or docked
+while fullscreen or Zen is on. On a floating pane, `:move` still moves it
+freely.
 
 #### Extending a pane
 
@@ -169,9 +176,11 @@ closing it keeps its content and size, and `Ctrl-w p` twice brings back the
 same arrangement. Splitting a floating pane opens another floating pane. The
 Navigator's `Tab` menu can float a buffer too.
 
-Drag a floating pane's title, or Alt-drag its body, to move it. Drag a border
-or corner to resize it. `Ctrl-w f` or `Ctrl-w z` maximizes it. Floating panes
-always have full frames, and they work above a fullscreen or Zen pane.
+Drag a floating pane's title to move it. Drag a border or corner to resize
+it. Alt-drag it to [dock it at a place you choose](#moving-panes-with-the-mouse);
+`:dock` docks it beside the pane you used last. `Ctrl-w f` or `Ctrl-w z`
+maximizes it. Floating panes always have full frames, and they work above a
+fullscreen or Zen pane.
 
 If you are used to older versions: `Ctrl-w w` no longer cycles panes
 (`Space w w` does), and `Ctrl-w p` used to run `previous-destination`. You can

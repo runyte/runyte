@@ -253,6 +253,9 @@ impl App {
 
     /// Makes one pane the sole visible owner of a terminal session.
     ///
+    /// The other arrangement of panes keeps its own view of the session. Only
+    /// one of the two is on the screen, so the session still has one size.
+    ///
     /// A PTY has one authoritative cell size. Rendering the same session in
     /// two differently sized panes would resize its emulator and child twice
     /// per frame, destructively retiring or truncating rows. Showing it here
@@ -269,7 +272,7 @@ impl App {
             .filter(|f| f.pane != pane_id && self.terminal_of_pane(f.pane) == Some(id))
             .map(|f| f.pane)
             .collect();
-        self.reveal_terminal_buffers(id, Some(pane_id));
+        self.reveal_moved_terminal(id, pane_id);
         for previous in previous_floats {
             self.remove_pane(previous);
         }
@@ -283,14 +286,19 @@ impl App {
             self.floating.last_terminal = Some(id);
             self.floating.terminal_panes.insert(id, pane_id);
         }
-        let (columns, rows) = self.pane_cells(pane_id);
+        // A pane without an area isn't on the screen. The size it will have is
+        // not known, and a guess would cut the retained lines to it.
+        let cells = self
+            .areas
+            .contains_key(&pane_id)
+            .then(|| self.pane_cells(pane_id));
         let pane = self.panes.get_mut(&pane_id).unwrap();
         pane.remember_destination(super::OpenDestination::Terminal(id));
         pane.terminal = Some(id);
         // A pane showing a terminal has nothing left to uncover.
         pane.covered_terminal = None;
         let session = self.terminals.get_mut(id).unwrap();
-        let resized = session.resize(columns, rows);
+        let resized = cells.is_some_and(|(columns, rows)| session.resize(columns, rows));
         session.mark_viewed();
         if resized {
             self.note_terminal_finder_change(id);
@@ -301,14 +309,36 @@ impl App {
         true
     }
 
-    /// Reveal the documents covered by a terminal being moved or closed.
-    fn reveal_terminal_buffers(&mut self, id: TerminalId, except: Option<usize>) {
+    /// Reveals the documents covered by a terminal that `target` now shows, in
+    /// the arrangement `target` is in.
+    fn reveal_moved_terminal(&mut self, id: TerminalId, target: usize) {
+        let parked = self.is_parked(target);
         let covered = self
             .panes
             .iter()
-            .filter(|(pane_id, pane)| Some(**pane_id) != except && pane.terminal == Some(id))
+            .filter(|(pane_id, pane)| {
+                **pane_id != target
+                    && pane.terminal == Some(id)
+                    && self.is_parked(**pane_id) == parked
+            })
             .map(|(pane_id, pane)| (*pane_id, pane.buffer))
-            .collect::<Vec<_>>();
+            .collect();
+        self.reveal_buffers(covered);
+    }
+
+    /// Reveals the documents covered by a terminal that has ended, wherever it
+    /// was shown.
+    fn reveal_terminal_buffers(&mut self, id: TerminalId) {
+        let covered = self
+            .panes
+            .iter()
+            .filter(|(_, pane)| pane.terminal == Some(id))
+            .map(|(pane_id, pane)| (*pane_id, pane.buffer))
+            .collect();
+        self.reveal_buffers(covered);
+    }
+
+    fn reveal_buffers(&mut self, covered: Vec<(usize, usize)>) {
         for (pane_id, buffer) in covered {
             self.refresh_background_buffer(buffer);
             self.panes.get_mut(&pane_id).unwrap().terminal = None;
@@ -375,8 +405,7 @@ impl App {
             return None;
         }
         self.terminals.get(id)?;
-        self.panes
-            .values()
+        self.panes_beside(pane_id)
             .all(|pane| pane.terminal != Some(id))
             .then_some(id)
     }
@@ -392,7 +421,7 @@ impl App {
     /// dropping it here is the same rule stated where it is decided.
     pub(super) fn uncover_terminal(&mut self, pane_id: usize, document: usize) -> bool {
         if let Some(id) = self.covered_terminal(pane_id, document)
-            && self.move_terminal_to_pane(id, pane_id)
+            && self.in_arrangement_of(pane_id, |app| app.move_terminal_to_pane(id, pane_id))
         {
             if pane_id == self.active_pane {
                 self.settle_terminal_focus(id);
@@ -474,7 +503,8 @@ impl App {
             .map_or_else(|| "terminal".to_owned(), TerminalSession::name);
         self.remove_terminal_float(id);
         self.terminals.close(id);
-        self.reveal_terminal_buffers(id, None);
+        self.close_review_terminal(id);
+        self.reveal_terminal_buffers(id);
         self.focused_terminals.retain(|other| *other != id);
         if self.active_terminal().is_none() {
             self.set_editing_role(Mode::Normal);
@@ -601,9 +631,8 @@ impl App {
     fn send_target_terminal(&self) -> Option<TerminalId> {
         let live = |id: &TerminalId| self.terminals.get(*id).is_some_and(TerminalSession::live);
         let mut visible = self
-            .panes
-            .iter()
-            .filter(|(pane_id, _)| **pane_id != self.active_pane)
+            .arranged_panes()
+            .filter(|(pane_id, _)| *pane_id != self.active_pane)
             .filter_map(|(_, pane)| pane.terminal)
             .filter(live);
         if let Some(id) = visible.next()
@@ -674,7 +703,8 @@ impl App {
         if self.config.editor.auto_close_terminal {
             self.remove_terminal_float(id);
         }
-        self.reveal_terminal_buffers(id, None);
+        self.close_review_terminal(id);
+        self.reveal_terminal_buffers(id);
         if was_active && self.active_terminal().is_none() {
             if self.mode == Mode::Command {
                 self.close_prompt();

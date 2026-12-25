@@ -65,6 +65,9 @@ pub struct DirectoryTree {
     pub root: PathBuf,
     pub visible: bool,
     pub focused: bool,
+    /// Whether the sidebar shows another tree in place of this one, so that
+    /// nothing has to be watched for it.
+    pub covered: bool,
     pub selected: PathBuf,
     pub scroll: usize,
     pub viewport_rows: usize,
@@ -99,6 +102,7 @@ impl DirectoryTree {
             root,
             visible: false,
             focused: false,
+            covered: false,
             scroll: 0,
             viewport_rows: 15,
             expanded: HashSet::new(),
@@ -130,8 +134,8 @@ impl DirectoryTree {
         self.sync_monitor();
     }
 
-    fn sync_monitor(&self) {
-        let targets = if self.visible {
+    pub(crate) fn sync_monitor(&self) {
+        let targets = if self.visible && !self.covered {
             self.expanded
                 .iter()
                 .filter(|path| {

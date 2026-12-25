@@ -26,7 +26,7 @@ impl App {
         if !self.keymap.mode_graph()?.collapse_on_prompt_cancel(id)
             || matches!(
                 self.key_binding_scope(),
-                BindingScope::Media | BindingScope::DirectoryTree
+                BindingScope::Media | BindingScope::DirectoryTree | BindingScope::ChangesTree
             )
         {
             return None;
