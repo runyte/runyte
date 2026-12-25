@@ -73,6 +73,7 @@ pub mod process_group;
 pub mod project_root;
 #[cfg(any(unix, windows))]
 pub mod protocol;
+pub mod review_diff;
 pub mod row_hints;
 pub mod scan_boundary;
 pub mod selection;
