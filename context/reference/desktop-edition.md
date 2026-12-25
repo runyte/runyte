@@ -32,9 +32,13 @@ and the validation record are in the
   surface and events in place of the console; closing the window detaches.
   Started inside a session's terminal, a window attaches by itself and does
   not ask the parent client to switch.
-- **Media.** Images, PDFs and document previews are shown in `editor` and
-  `ide` windows. The Windows host has no native-media support, so a session
-  window opens them as a terminal does.
+- **Media.** Images, PDFs and document previews are shown in every mode. A
+  session window announces `native_media` in its handshake, and the Windows
+  host (`cli/windows_host/clients.rs`) switches the editor's media state with
+  the attachment: on for a window, off when it detaches or a console attaches.
+  The media requests and the view requests sent back are the Unix host's
+  (`cli/host_requests.rs`), over the same protocol. The host reports a window
+  attachment as one in its health (`window`, `drawn`), as on Unix.
 - **Helpers.** The PDF and preview helpers start with `CREATE_NO_WINDOW` in a
   job object from `runyte::helper_job` (kill on close, no breakaway). The PDF
   helper also limits itself to 1 GiB of committed memory and 15 s of user
