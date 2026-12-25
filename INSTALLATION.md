@@ -7,7 +7,9 @@ configuration, see the [user guide](docs/user-guide/README.md).
 - [Terminal edition](#terminal-edition): Linux/macOS install script, archives, Cargo and [Windows](#windows)
 - [Desktop edition](#desktop-edition): Linux archives and the macOS disk image
 - [Build from source](#build-from-source): package names and system dependencies
-- [Shell and external-editor setup](#shell-and-external-editor-setup)
+- [Shell and external-editor setup](#shell-and-external-editor-setup): `PATH`,
+  `EDITOR` and `VISUAL` on [Linux](#linux-setup), [macOS](#macos-setup) and
+  [Windows](#windows-setup)
 - [Optional tools](#optional-tools)
 - [Update or uninstall](#update-or-uninstall)
 
@@ -111,11 +113,14 @@ in PowerShell. Compare the complete digest with that archive's entry in
 `SHA256SUMS`. These checks show the file matches the release manifest. They are
 not independent signatures.
 
-Extract the archive into a directory you intend to keep. It contains `runyte`,
+Extract the archive in a place you intend to keep. It unpacks into one
+directory named after the release, such as
+`runyte-terminal-X.Y.Z-x86_64-unknown-linux-gnu`, which contains `runyte`,
 `runed`, configuration examples and licence material. Add that directory to
-`PATH`, or link the executables into a directory already on `PATH`. On Windows,
-use the [Windows steps](#windows). On macOS, terminal executables are unsigned
-and unnotarized.
+`PATH`, or link the executables into a directory already on `PATH`, as the
+[setup steps](#shell-and-external-editor-setup) for your system describe. On
+Windows, use the [Windows steps](#windows). On macOS, terminal executables are
+unsigned and unnotarized.
 
 ### Install with Cargo
 
@@ -129,15 +134,23 @@ cargo install runyte --locked
 
 Keep `--locked` to use the dependency versions tested with the release. Cargo
 installs the terminal edition as `~/.cargo/bin/runyte` by default. It does not
-install the desktop edition or a `runed` link. See [shell setup](#shell-and-external-editor-setup)
-to add the link.
+install the desktop edition or a `runed` link. See
+[quick edits](#quick-edits-and-optional-shell-integration) to add the link.
 
 ### Windows
 
 The terminal edition supports x86-64 Windows 11 24H2 or later in Windows
-Terminal. Download and verify the Windows ZIP, extract it to a stable location
-such as `C:\Tools\Runyte`, and add that directory to your user `PATH`. Open a new
-terminal and run `runyte --version`.
+Terminal. Download and verify the Windows ZIP, then extract it. The ZIP holds
+one folder named after the release, such as
+`runyte-terminal-X.Y.Z-x86_64-pc-windows-msvc`, and `runyte.exe` and
+`runed.exe` are inside that folder. Move the folder to a stable location under
+a name without the version, such as `C:\Tools\Runyte`, so that
+`C:\Tools\Runyte\runyte.exe` exists and the location stays the same when you
+update.
+
+Add the folder that contains `runyte.exe` to your user `PATH`, following the
+[Windows setup](#windows-setup) steps. Then open a new terminal and run
+`runyte --version`.
 
 The executables are unsigned. The ZIP includes `runyte.exe` and `runed.exe`, but
 does not bundle the x64 Microsoft Visual C++ runtime (`VCRUNTIME140.dll`). If
@@ -248,7 +261,10 @@ To build the app yourself instead, use the [macOS build dependencies](#macos-des
 explains how to create a universal unsigned `Runyte.app` with its launcher and
 icons. An unsigned local bundle is not a signed release download.
 
-For an app installed in `/Applications`, optional command-line links are:
+Copying the app from the disk image installs no `runyte` command. Without
+one, a shell cannot start Runyte, and `EDITOR='runyte --wait'` has nothing to
+run. So create the command-line links as part of the installation. For an app
+in `/Applications`:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
@@ -257,7 +273,9 @@ ln -s /Applications/Runyte.app/Contents/MacOS/runyte "$HOME/.local/bin/runed"
 ```
 
 Use a free destination for each link, or deliberately replace an older
-installation first. Add `~/.local/bin` to `PATH` as described below.
+installation first. Then add `~/.local/bin` to `PATH` and set `EDITOR`, as the
+[macOS setup](#macos-setup) steps describe. The install script creates these
+links itself, so an app installed with `--desktop` needs only the `PATH` step.
 
 ## Build from source
 
@@ -415,42 +433,240 @@ a complete directory package or macOS app instead, use the
 
 ## Shell and external-editor setup
 
-### PATH and executable selection
+Two things remain after installing: make the `runyte` command available on
+`PATH`, and point `EDITOR` and `VISUAL` at it. Git and external-editor
+requests, such as `Ctrl-g` in Codex or Claude Code, then open in Runyte. Follow
+the steps for your system:
 
-On Linux and macOS, add your install directory to `PATH` in `~/.bashrc` or
-`~/.zshrc` if needed:
+- [Linux setup](#linux-setup)
+- [macOS setup](#macos-setup)
+- [Windows setup](#windows-setup)
 
-```sh
-export PATH="$HOME/.local/bin:$PATH"
-```
+Each has four steps: add Runyte to `PATH`, set the variables, restart what kept
+the old environment, and check the result.
+[External-editor requests in a persistent session](#external-editor-requests-in-a-persistent-session)
+then applies to every system.
 
-Cargo normally uses `~/.cargo/bin`. Rustup's shell setup makes it available.
-Check which copy your shell finds, especially if you have used more than one
-installation method:
+### Linux setup
 
-```sh
-command -v runyte
-runyte --version
-```
+1. **Add Runyte to `PATH`.** The install script puts `runyte` and `runed` in
+   `~/.local/bin`, or in the directory given with `--install-dir`. It does not
+   edit shell startup files, and it prints a reminder when that directory is
+   not on `PATH`. For a release archive, use the directory that holds
+   `runyte`. Cargo installs into `~/.cargo/bin`, which rustup's shell setup
+   normally makes available.
 
-On Windows, use `Get-Command runyte` in PowerShell. If `--window` is refused,
-check that the selected executable reports the desktop edition.
+   In Bash or Zsh, add this line to `~/.bashrc` or `~/.zshrc`:
 
-### Codex, Claude Code and other external-editor requests
+   ```sh
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
 
-Set both variables in `~/.bashrc` or `~/.zshrc`:
+   In fish, add this line to `~/.config/fish/config.fish`:
 
-```sh
-export EDITOR='runyte --wait'
-export VISUAL='runyte --wait'
-```
+   ```fish
+   set -gx PATH "$HOME/.local/bin" $PATH
+   ```
 
-In PowerShell, put the following in your `$PROFILE`:
+2. **Set `EDITOR` and `VISUAL`.** In Bash or Zsh, in the same file:
 
-```powershell
-$env:EDITOR = 'runyte --wait'
-$env:VISUAL = 'runyte --wait'
-```
+   ```sh
+   export EDITOR='runyte --wait'
+   export VISUAL='runyte --wait'
+   ```
+
+   In fish:
+
+   ```fish
+   set -gx EDITOR 'runyte --wait'
+   set -gx VISUAL 'runyte --wait'
+   ```
+
+3. **Restart what kept the old environment.** Open a new shell, and restart
+   agents that are already running. A running program keeps the environment it
+   started with. A persistent session normally needs no restart: each new
+   integrated terminal starts your shell, which reads its startup file again.
+   Restart the session as well if you set the variables in a file that only
+   login shells read, such as `~/.profile`. See
+   [stopping and restarting](docs/user-guide/workspaces-and-persistent-sessions.md#stopping-and-restarting).
+
+4. **Check.** In a new shell:
+
+   ```sh
+   command -v runyte
+   runyte --version
+   printf '%s\n' "$EDITOR" "$VISUAL"
+   ```
+
+   The first command prints the copy your shell finds, which matters if you
+   have used more than one installation method. If `--window` is refused,
+   check that this copy reports the desktop edition. The last command prints
+   `runyte --wait` twice. Then
+   [check from a persistent session](#check-from-a-persistent-session).
+
+### macOS setup
+
+1. **Add Runyte to `PATH`.** The install script creates `runyte` and `runed`
+   in `~/.local/bin`, or in the directory given with `--install-dir`. For the
+   desktop edition, `runyte` there is a link into `Runyte.app`. The script
+   does not edit shell startup files. An app copied from the disk image has no
+   `runyte` command until you create the [command-line links](#macos). Create
+   them first: the remaining steps need the command.
+
+   Then add the directory to `PATH` in the startup file of your shell:
+
+   | Shell | Startup file |
+   | --- | --- |
+   | Zsh, the macOS default | `~/.zshrc` |
+   | Bash | `~/.bash_profile` |
+   | fish | `~/.config/fish/config.fish`, with the fish lines from the [Linux setup](#linux-setup) |
+
+   ```sh
+   export PATH="$HOME/.local/bin:$PATH"
+   ```
+
+   Terminal opens login shells, and a Bash login shell reads
+   `~/.bash_profile` but not `~/.bashrc`. If you already keep settings in
+   `~/.bashrc`, load that file from `~/.bash_profile`:
+
+   ```sh
+   [ -r ~/.bashrc ] && . ~/.bashrc
+   ```
+
+2. **Set `EDITOR` and `VISUAL`** in the same file:
+
+   ```sh
+   export EDITOR='runyte --wait'
+   export VISUAL='runyte --wait'
+   ```
+
+3. **Restart what kept the old environment.** Open a new Terminal window or
+   tab, and restart agents that are already running. A running program keeps
+   the environment it started with.
+
+   With Zsh or fish, a persistent session normally needs no restart: each new
+   integrated terminal starts your shell, which reads its startup file again.
+   An integrated terminal is not a login shell, though. Bash there reads
+   `~/.bashrc`, not `~/.bash_profile`, and otherwise inherits the environment
+   of the session. If the variables are set only in `~/.bash_profile`, restart
+   the session too.
+
+   `Runyte.app` started from Finder, Launchpad or Spotlight takes its
+   environment from your login shell when it starts, and a running session
+   keeps the environment it started with. After changing a startup file, quit
+   the app and, in `mux`, restart its session before opening the app again.
+   See
+   [stopping and restarting](docs/user-guide/workspaces-and-persistent-sessions.md#stopping-and-restarting).
+
+4. **Check.** In a new shell:
+
+   ```sh
+   command -v runyte
+   runyte --version
+   printf '%s\n' "$EDITOR" "$VISUAL"
+   ```
+
+   The first command prints the copy your shell finds. If `--window` is
+   refused, check that this copy reports the desktop edition. The last command
+   prints `runyte --wait` twice. Then
+   [check from a persistent session](#check-from-a-persistent-session).
+
+### Windows setup
+
+Windows has no shell startup file that every terminal reads. Store the
+settings as persistent user variables instead, so that programs started
+afterwards receive them.
+
+1. **Add Runyte to the user `PATH`.** Use the folder that contains
+   `runyte.exe`: `C:\Tools\Runyte` if you followed the
+   [Windows installation](#windows). Cargo installs into
+   `%USERPROFILE%\.cargo\bin`, which rustup normally adds to `PATH` itself.
+
+   In the Windows settings:
+
+   1. Open the Start menu, type `environment variables`, and choose **Edit
+      environment variables for your account**.
+   2. Under **User variables**, select `Path` and choose **Edit**.
+   3. Choose **New**, enter the folder, and confirm both dialogs with **OK**.
+
+   If the list has no `Path`, choose **New** under **User variables** instead,
+   and enter `Path` as the name and the folder as the value.
+
+   Or in PowerShell, after replacing the folder in the first line:
+
+   ```powershell
+   $runyteDir = 'C:\Tools\Runyte'
+   $entries = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ })
+   if ($entries -notcontains $runyteDir) {
+       [Environment]::SetEnvironmentVariable('Path', (($entries + $runyteDir) -join ';'), 'User')
+   }
+   ```
+
+   These commands change only the user `Path` and add the folder once. They
+   write the existing entries back with references such as `%USERPROFILE%`
+   expanded.
+
+2. **Set `EDITOR` and `VISUAL` as user variables.** In PowerShell:
+
+   ```powershell
+   [Environment]::SetEnvironmentVariable('EDITOR', 'runyte --wait', 'User')
+   [Environment]::SetEnvironmentVariable('VISUAL', 'runyte --wait', 'User')
+   ```
+
+   The settings dialog from step 1 can create the same two variables. Setting
+   `$env:EDITOR` in a PowerShell `$PROFILE` is not enough: it reaches only
+   PowerShell sessions that load the profile. A bare `:terminal` in Runyte
+   starts `%COMSPEC%`, normally `cmd.exe`, which does not read the profile.
+
+3. **Restart what kept the old environment.** A running program keeps the
+   environment it started with and passes it on to the programs it starts.
+   Restart all three of these:
+
+   - **The shell.** Open a new terminal. Shells that were already open keep
+     the old values.
+   - **The persistent session.** Its host keeps the environment it started
+     with, and each new integrated terminal inherits that environment. If a
+     session is running, restart it from the new terminal, in the project
+     directory, then attach:
+
+     ```powershell
+     runyte --session-restart
+     runyte --mux
+     ```
+
+     A restart refuses while the session has unsaved buffers or programs
+     running in its terminals. See
+     [stopping and restarting](docs/user-guide/workspaces-and-persistent-sessions.md#stopping-and-restarting).
+   - **The agent.** Start it again in an integrated terminal of the restarted
+     session.
+
+4. **Check.** In the new terminal, in PowerShell:
+
+   ```powershell
+   Get-Command runyte
+   runyte --version
+   $env:EDITOR
+   $env:VISUAL
+   ```
+
+   `Get-Command` shows the copy that PowerShell finds, and both variables
+   print `runyte --wait`. If a terminal opened after the change still lacks a
+   value, close every terminal window and open one again.
+
+   Then, in an integrated terminal of the restarted session, which runs
+   `cmd.exe` unless you chose another shell:
+
+   ```bat
+   where runyte
+   echo %EDITOR%
+   echo %VISUAL%
+   ```
+
+   `cmd.exe` prints `%EDITOR%` unchanged when the variable is not set. The
+   session then still has the old environment, so repeat step 3. Finally,
+   [check from a persistent session](#check-from-a-persistent-session).
+
+### External-editor requests in a persistent session
 
 For editing inside the parent Runyte instance, start a **persistent session**
 in your project, then launch the agent inside an integrated terminal:
@@ -471,6 +687,12 @@ the existing persistent session. Either edition can send that request, but all
 clients and the host must use the same Runyte version. Using one desktop
 installation for both avoids selecting different versions.
 
+Write `runyte --wait` in full, as the steps above do. On Linux and macOS, a new
+terminal in a persistent session adds `--wait` to an inherited `EDITOR` or
+`VISUAL` whose whole value is `runyte` or a path to it. On Windows nothing is
+added. On every system, `runed` and a `runyte` command with options are left
+unchanged.
+
 If you run directly from a build directory, use its actual executable path:
 
 ```sh
@@ -480,8 +702,7 @@ export VISUAL="$EDITOR"
 
 Replace the example path. If it contains spaces, quote the executable path
 inside the variable too. Shell aliases are not a substitute for an executable
-on `PATH`. Start a new shell and restart already-running agents after changing
-these variables. Existing processes retain their old environment.
+on `PATH`.
 
 For Git specifically, you can also set:
 
@@ -491,6 +712,22 @@ git config --global core.editor 'runyte --wait'
 
 See [external editor requests](docs/user-guide/workspaces-and-persistent-sessions.md#external-editor-requests---wait)
 for completion, cancellation and ordinary-shell behavior.
+
+#### Check from a persistent session
+
+1. In the project directory, start `runyte --mux`.
+2. Open an integrated terminal with `:terminal`.
+3. Print the variable in that terminal: `echo "$EDITOR"`, or `echo %EDITOR%`
+   in `cmd.exe`. It prints `runyte --wait`.
+4. Run `runyte --wait FILE` there, with an existing file. The file opens as a
+   buffer in the same session and covers the terminal. `:q` finishes the
+   request and brings the terminal back.
+5. Start the agent in that terminal and press `Ctrl-g`. The prompt opens the
+   same way, and `:wbc` writes it and returns to the agent.
+
+If a second Runyte starts inside the terminal pane instead, that terminal does
+not have `runyte --wait` in `EDITOR`. See
+[Why does `Ctrl-g` open a second Runyte?](docs/faq.md#why-does-ctrl-g-open-a-second-runyte)
 
 ### Quick edits and optional shell integration
 
@@ -505,9 +742,13 @@ ln -s runyte "$HOME/.cargo/bin/runed"
 For a desktop source build installed in `~/.local/bin`, use that directory
 instead. On Windows, `runed.exe` is a copy of `runyte.exe`.
 
-For standalone edits you can choose `EDITOR=runed` and `VISUAL=runed` instead
-of the persistent-session setup above. For system files on Unix, use
-`SUDO_EDITOR=runed` with `sudoedit`.
+For standalone edits outside a persistent session, you can choose
+`EDITOR=runed` and `VISUAL=runed` instead of the setup above. Do not choose
+them for programs that run in the integrated terminals of a persistent
+session, such as an agent. `runed` never connects to a session and refuses
+`--wait`, so each request from such a program, including `Ctrl-g`, starts a
+second, standalone Runyte inside the terminal pane. Use `runyte --wait` there.
+For system files on Unix, use `SUDO_EDITOR=runed` with `sudoedit`.
 
 Optional conveniences are `alias ru=runyte` in Bash/Zsh or `Set-Alias ru runyte`
 in PowerShell. To let `:quit-here` change the calling shell's directory, use the
