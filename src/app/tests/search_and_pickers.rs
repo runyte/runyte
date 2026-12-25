@@ -4278,6 +4278,12 @@ fn a_retyped_multi_term_query_never_previews_the_previous_queries_spans() {
 
 #[test]
 fn rapid_finder_mode_switches_and_retyped_query_restore_the_file_preview() {
+    // How long the final answer may take to settle. The test writes 512
+    // files and scans their contents; on an idle Windows machine the whole
+    // test takes under two seconds, and with every core busy, as when the
+    // whole suite runs in parallel, about four, where a five-second wait
+    // ran out in most runs. A state that never settles still fails here.
+    const SETTLE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
     let root = temporary("rapid-finder-mode-preview");
     fs::create_dir_all(&root).unwrap();
     for index in 0..512 {
@@ -4311,7 +4317,7 @@ fn rapid_finder_mode_switches_and_retyped_query_restore_the_file_preview() {
         .build()
         .unwrap()
         .block_on(async {
-            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::time::timeout(SETTLE_WAIT, async {
                 loop {
                     while app.resource_finder_scan_pending() {
                         app.advance_resource_finder_scan();
