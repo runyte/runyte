@@ -343,3 +343,26 @@ fn both_keys_open_the_review_and_a_drag_does_not_survive_it() {
     app.toggle_agent_review();
     assert!(app.placement_preview.is_none());
 }
+
+#[test]
+fn something_that_happens_in_the_parked_panes_keeps_the_keys_typed_here() {
+    let mut app = app();
+    let id = terminal(&mut app);
+    app.toggle_agent_review();
+    close_terminal_area(&mut app, id);
+    app.leave_directory_tree();
+    let parked = app.find_pane(|pane| pane.terminal == Some(id)).unwrap();
+    press(&mut app, ' ');
+    press(&mut app, 'a');
+    let pending = app.grammar.pending_sequence().clone();
+    assert!(!pending.is_empty());
+    app.in_arrangement_of(parked, |app| {
+        let own = app.active_pane;
+        let other = app.duplicate_pane(own);
+        app.layout.split(own, other, Axis::Horizontal);
+        app.activate_pane(other);
+        app.remove_pane(other);
+    });
+    assert_eq!(app.grammar.pending_sequence().clone(), pending);
+    assert_consistent(&mut app);
+}

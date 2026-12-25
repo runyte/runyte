@@ -126,6 +126,11 @@ impl App {
         if !self.is_parked(pane) {
             return change(self);
         }
+        let grammar = std::mem::take(&mut self.grammar);
+        let jump = self.jump.take();
+        let completion = self.completion.take();
+        let signature = self.signature.take();
+        let hover = self.hover.take();
         let submode_return = self.submode_return.take();
         let command_mode = self.command_mode.take();
         let line_select = self.line_select.take();
@@ -139,6 +144,11 @@ impl App {
         self.exchange_arrangements();
         let result = change(self);
         self.exchange_arrangements();
+        self.grammar = grammar;
+        self.jump = jump;
+        self.completion = completion;
+        self.signature = signature;
+        self.hover = hover;
         self.submode_return = submode_return;
         self.command_mode = command_mode;
         self.line_select = line_select;

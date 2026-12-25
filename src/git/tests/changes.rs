@@ -441,3 +441,46 @@ fn reading_many_changes_cost() {
         );
     }
 }
+
+#[test]
+fn text_whose_line_endings_git_converts_is_marked() {
+    let fixture = Fixture::with(&[
+        (
+            ".gitattributes",
+            b"auto text=auto\non text\noff -text\neol eol=crlf\nold crlf\n",
+        ),
+        ("auto", b"1\n"),
+        ("on", b"1\n"),
+        ("off", b"1\n"),
+        ("eol", b"1\n"),
+        ("old", b"1\n"),
+        ("none", b"1\n"),
+        ("stored", b"1\r\n"),
+    ]);
+    let head = fixture.git.head_oid(&fixture.repository).unwrap().unwrap();
+    let commit = ReviewBaseSource::Commit(head);
+    let converted = |path| match base(&fixture, path, commit.clone(), 100) {
+        ReviewBase::ConvertedText(_) => true,
+        ReviewBase::Text(_) => false,
+        other => panic!("{path}: {other:?}"),
+    };
+    for (path, expected) in [
+        ("auto", true),
+        ("on", true),
+        ("off", false),
+        ("eol", true),
+        ("old", true),
+        ("none", false),
+        ("stored", false),
+    ] {
+        assert_eq!(converted(path), expected, "{path}");
+    }
+    fixture.run(&["config", "core.autocrlf", "true"]);
+    assert!(converted("none"));
+    assert!(!converted("off"));
+    // Git keeps a CRLF that is stored already.
+    assert!(!converted("stored"));
+    fixture.run(&["config", "--unset", "core.autocrlf"]);
+    fixture.run(&["config", "core.autocrlf", "input"]);
+    assert!(converted("none"));
+}

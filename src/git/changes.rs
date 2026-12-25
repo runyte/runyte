@@ -59,6 +59,9 @@ pub enum ReviewBaseSource {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReviewBase {
     Text(String),
+    /// Text for which Git takes a CRLF on disk as the LF it stores, so that
+    /// the line endings alone are no change.
+    ConvertedText(String),
     Absent,
     Binary,
     TooLarge,

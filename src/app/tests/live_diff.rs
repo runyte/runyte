@@ -4,8 +4,8 @@ use super::*;
 use crate::{
     diff::Side,
     git::{
-        ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, LineStats, MemoryGitProvider,
-        Repository,
+        ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, GitOperation, LineStats,
+        MemoryGitProvider, Repository, ReviewBase, ReviewBaseSource,
     },
     review_file::ReviewContent,
     terminal::{TerminalId, TerminalOutput},
@@ -587,4 +587,151 @@ fn the_review_keys_say_so_outside_a_review() {
         run(&mut app, second);
         assert_eq!(app.status, reason);
     }
+}
+
+fn side_buffer(app: &App, wanted: Option<Side>) -> usize {
+    let found = app.buffers.iter().rposition(|buffer| {
+        matches!(
+            buffer.generated_view_identity(),
+            Some(GeneratedViewIdentity::AgentReviewFile { side, .. }) if *side == wanted
+        )
+    });
+    found.expect("a review buffer")
+}
+
+#[test]
+fn a_hidden_text_of_the_open_diff_is_kept_or_made_again() {
+    let unified = "@@ -3,7 +3,7 @@\n three\n four\n five\n-six\n+SIX\n seven\n eight\n nine\n";
+    let mut app = review(140);
+    open(&mut app, "a.txt", content(NEW));
+    let hidden = side_buffer(&app, None);
+    for index in 0..12 {
+        let name = format!("page {index}");
+        app.buffers.push(Buffer::virtual_text(&name, "text"));
+        app.syntax.push(None);
+    }
+    app.retire_detached_ephemeral_buffers();
+    assert!(!app.closed_buffers.contains(&hidden));
+
+    // Closing it from the buffer list is up to the person.
+    app.close_buffer(hidden);
+    assert!(app.closed_buffers.contains(&hidden));
+    run(&mut app, 'd');
+    assert_eq!(text(&app), unified);
+    assert!(app.active_buffer().is_read_only());
+    disk(&mut app, "all new\n");
+    assert!(text(&app).ends_with("+all new\n"), "{:?}", text(&app));
+
+    let hidden = side_buffer(&app, Some(Side::Right));
+    app.close_buffer(hidden);
+    app.review.diff.receive_content(ReviewContent::Binary);
+    app.settle_review_diff();
+    assert_eq!(text(&app), "This is a binary file.\n");
+}
+
+#[test]
+fn line_endings_that_git_converts_are_no_change() {
+    let mut app = review(140);
+    open(&mut app, "a.txt", content(NEW));
+    let old = GitOperation::ReviewBase {
+        repository: app.git.repository().unwrap().clone(),
+        path: "a.txt".into(),
+        source: ReviewBaseSource::Object("a.txt at 1a2b3c4".into()),
+        limit: 100,
+    };
+    app.receive_review_base(&old, ReviewBase::ConvertedText(OLD.into()));
+    disk(&mut app, &NEW.replace('\n', "\r\n"));
+    assert_eq!(text(&app), NEW);
+    assert_eq!(names(&app)[1], "[on disk a.txt]");
+    disk(&mut app, &OLD.replace('\n', "\r\n"));
+    assert_eq!(names(&app)[1], "[on disk a.txt] [no changes]");
+
+    // Without a conversion they are what changed.
+    app.receive_review_base(&old, ReviewBase::Text(OLD.into()));
+    app.settle_review_diff();
+    assert_eq!(names(&app)[1], "[on disk a.txt] [line endings only]");
+}
+
+#[test]
+fn a_message_waits_while_lines_are_selected() {
+    let mut app = review(140);
+    open(&mut app, "a.txt", content(NEW));
+    app.active_mut()
+        .replace_selection(Selection::single(Range::new(0, 6)));
+    app.review.diff.receive_content(ReviewContent::Binary);
+    app.settle_review_diff();
+    draw(&mut app, 140, 40);
+    assert_eq!(text(&app), NEW);
+    assert!(names(&app)[1].ends_with("[changed]"), "{:?}", names(&app));
+    go_to(&mut app, 0);
+    draw(&mut app, 140, 40);
+    assert_eq!(text(&app), "This is a binary file.\n");
+}
+
+#[test]
+fn an_update_waits_for_a_search_prompt() {
+    let mut app = review(140);
+    open(&mut app, "a.txt", content(NEW));
+    press(&mut app, '/');
+    disk(&mut app, &format!("zero\n{NEW}"));
+    assert_eq!(text(&app), NEW);
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    draw(&mut app, 140, 40);
+    assert_eq!(text(&app), format!("zero\n{NEW}"));
+    assert_eq!(line(&app), "SIX");
+}
+
+#[test]
+fn the_form_key_right_after_the_diff_was_closed_does_nothing() {
+    let (mut app, id) = with_terminal();
+    open(&mut app, "a.txt", content(NEW));
+    draw(&mut app, 140, 40);
+    let below = app
+        .arranged_panes()
+        .find(|(_, pane)| pane.terminal == Some(id))
+        .map(|(pane, _)| pane)
+        .unwrap();
+    app.activate_pane(below);
+    app.only_window();
+    app.toggle_review_form();
+    assert!(app.status_error, "{}", app.status);
+    draw(&mut app, 140, 40);
+    assert_eq!(shown(&app), Some(id));
+}
+
+#[test]
+fn opening_the_same_file_again_asks_git_again_after_a_failure() {
+    let mut app = review(140);
+    open(&mut app, "a.txt", content(NEW));
+    let old = GitOperation::ReviewBase {
+        repository: app.git.repository().unwrap().clone(),
+        path: "a.txt".into(),
+        source: ReviewBaseSource::Object("a.txt at 1a2b3c4".into()),
+        limit: 100,
+    };
+    app.receive_review_base(&old, ReviewBase::Unreadable("busy".into()));
+    app.settle_review_diff();
+    assert!(text(&app).contains("busy"), "{:?}", text(&app));
+    app.enter_directory_tree();
+    key(&mut app, KeyCode::Enter, Modifiers::NONE);
+    assert_eq!(text(&app), NEW);
+}
+
+#[test]
+fn a_renamed_file_is_as_private_as_the_file_it_came_from() {
+    let (root, mut app) = repository("renamed");
+    let mut file = Buffer::scratch();
+    file.kind = BufferKind::File;
+    file.path = Some(root.join("before.txt"));
+    app.buffers.push(file);
+    app.syntax.push(None);
+    app.mark_context_buffer_private(app.buffers.len() - 1);
+    let mut renamed = changed("a.txt");
+    renamed.original_path = Some("before.txt".into());
+    app.apply_change_set(Ok(set("1a2b3c4d5e6f", vec![renamed])));
+    open(&mut app, "a.txt", content(NEW));
+    for side in [Some(Side::Left), Some(Side::Right), None] {
+        assert!(app.context_buffer_is_private(side_buffer(&app, side)));
+    }
+    fs::remove_dir_all(root).unwrap();
 }

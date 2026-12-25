@@ -13,6 +13,37 @@ use crate::diff::align_text;
 /// shown without counts.
 const MAX_UNINDEXED_COMPARISONS: usize = 64;
 
+/// What the attributes of a path say about its content in Git.
+struct ContentAttributes {
+    /// A configured filter that changes the content.
+    filter: Option<String>,
+    /// Absent where only the configuration says.
+    converts_line_endings: Option<bool>,
+}
+
+impl ContentAttributes {
+    /// Reads `git check-attr -z`: a path, an attribute and its value, each
+    /// ended by a zero byte.
+    fn parse(output: &[u8]) -> Self {
+        let fields = output.split(|byte| *byte == 0).collect::<Vec<_>>();
+        let value = |name: &str| {
+            fields
+                .chunks_exact(3)
+                .find(|record| record[1] == name.as_bytes())
+                .map(|record| String::from_utf8_lossy(record[2]).into_owned())
+                .filter(|value| !value.is_empty() && value != "unspecified")
+        };
+        let converts = value("text")
+            .or_else(|| value("crlf"))
+            .map(|value| value != "unset")
+            .or_else(|| value("eol").map(|_| true));
+        Self {
+            filter: value("filter").filter(|filter| filter != "unset"),
+            converts_line_endings: converts,
+        }
+    }
+}
+
 impl GitCliProvider {
     /// The old text of a changed file, as Git stores it.
     pub(super) fn read_review_base(
@@ -22,7 +53,8 @@ impl GitCliProvider {
         source: &ReviewBaseSource,
         limit: usize,
     ) -> Result<ReviewBase> {
-        if let Some(filter) = self.content_filter(repository, path)? {
+        let attributes = self.content_attributes(repository, path)?;
+        if let Some(filter) = attributes.filter {
             return Ok(ReviewBase::Filtered(filter));
         }
         let (ReviewBaseSource::Object(id) | ReviewBaseSource::Commit(id)) = source;
@@ -61,24 +93,54 @@ impl GitCliProvider {
         if crate::external_open::is_binary(&content, true) {
             return Ok(ReviewBase::Binary);
         }
-        Ok(String::from_utf8(content).map_or(ReviewBase::Binary, ReviewBase::Text))
+        let Ok(text) = String::from_utf8(content) else {
+            return Ok(ReviewBase::Binary);
+        };
+        let converts = match attributes.converts_line_endings {
+            Some(converts) => converts,
+            None => self.auto_crlf(repository),
+        };
+        // Git leaves the line endings of a file alone that has a CRLF stored.
+        Ok(if converts && !text.contains("\r\n") {
+            ReviewBase::ConvertedText(text)
+        } else {
+            ReviewBase::Text(text)
+        })
     }
 
-    /// The filter that changes a file's content on its way into Git.
-    fn content_filter(&self, repository: &Repository, path: &Path) -> Result<Option<String>> {
+    /// What changes a file's content on its way into Git.
+    fn content_attributes(
+        &self,
+        repository: &Repository,
+        path: &Path,
+    ) -> Result<ContentAttributes> {
         let arguments = [
             OsStr::new("check-attr"),
             OsStr::new("-z"),
             OsStr::new("filter"),
+            OsStr::new("text"),
+            OsStr::new("eol"),
+            // The old name of `text`, still read by Git.
+            OsStr::new("crlf"),
             OsStr::new("--"),
             path.as_os_str(),
         ];
         let output =
             self.run_read_bounded(repository.workdir(), &arguments, self.max_output_bytes)?;
-        // The path, the attribute and its value, each ended by a zero byte.
-        let value = output.split(|byte| *byte == 0).nth(2).unwrap_or_default();
-        let value = String::from_utf8_lossy(value).into_owned();
-        Ok((!matches!(value.as_str(), "" | "unspecified" | "unset")).then_some(value))
+        Ok(ContentAttributes::parse(&output))
+    }
+
+    /// Whether `core.autocrlf` converts line endings where no attribute says.
+    fn auto_crlf(&self, repository: &Repository) -> bool {
+        let arguments = ["config", "--get", "core.autocrlf"];
+        // The command fails when nothing is configured.
+        let value = self
+            .run_text(repository.workdir(), &arguments)
+            .unwrap_or_default();
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "true" | "yes" | "on" | "1" | "input"
+        )
     }
 
     /// What differs between a commit and the working tree.

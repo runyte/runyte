@@ -79,11 +79,15 @@ struct OpenDiff {
     ask: bool,
     old: Option<SideText>,
     new: Option<SideText>,
+    /// Git takes a CRLF on disk as the LF it stores.
+    converted: bool,
     old_absent: bool,
     new_absent: bool,
     /// `old`, `new` or what is known of the file changed and wasn't shown yet.
     changed: bool,
     comparing: bool,
+    /// Something new waits because the person is using what is shown.
+    held: bool,
     /// A comparison that waits until it may be shown.
     ready: Option<Box<ReviewComparison>>,
     shown: Option<Box<ReviewComparison>>,
@@ -95,6 +99,14 @@ struct OpenDiff {
 }
 
 impl OpenDiff {
+    /// The file on disk, and the one its old text comes from.
+    fn file_paths(&self) -> Vec<PathBuf> {
+        std::iter::once(&self.path)
+            .chain(&self.original_path)
+            .map(|path| self.repository.workdir().join(path))
+            .collect()
+    }
+
     fn describe(&mut self, file: &ReviewedFile) {
         self.original_path.clone_from(&file.original_path);
         self.entry = file.entry;
@@ -191,8 +203,9 @@ impl ReviewDiff {
             return;
         }
         open.old_absent = base == ReviewBase::Absent;
+        open.converted = matches!(base, ReviewBase::ConvertedText(_));
         open.old = Some(match base {
-            ReviewBase::Text(text) => Ok(text.into()),
+            ReviewBase::Text(text) | ReviewBase::ConvertedText(text) => Ok(text.into()),
             ReviewBase::Absent => Ok("".into()),
             ReviewBase::Binary => Err(BINARY.to_owned()),
             ReviewBase::TooLarge => Err(too_large()),
@@ -264,7 +277,14 @@ impl App {
         if self.review.diff.open.as_ref().is_some_and(|open| {
             open.path == path && open.repository == repository && self.review_panes_intact()
         }) {
+            // Asking again may help where Git was busy.
+            if let Some(open) = &mut self.review.diff.open
+                && matches!(open.old, Some(Err(_)))
+            {
+                open.ask = true;
+            }
             self.focus_review_diff();
+            self.settle_review_diff();
             return;
         }
         // The next diff takes the panes of the one before, so they don't
@@ -302,10 +322,12 @@ impl App {
             ask: true,
             old: None,
             new: None,
+            converted: false,
             old_absent: false,
             new_absent: false,
             changed: false,
             comparing: false,
+            held: false,
             ready: None,
             shown: None,
             shape,
@@ -433,18 +455,22 @@ impl App {
         let Some(open) = &self.review.diff.open else {
             return;
         };
-        if self.git.repository() != Some(&open.repository) {
-            self.close_review_diff();
-            return;
-        }
+        let moved = self.git.repository() != Some(&open.repository);
         if !self.follow_review_panes() {
             return;
         }
+        if moved {
+            self.close_review_diff();
+            return;
+        }
+        self.restore_review_buffers();
         self.note_review_place();
         self.ask_for_review_base();
+        let in_use = self.review_diff_is_in_use();
         let Some(open) = &mut self.review.diff.open else {
             return;
         };
+        open.held = false;
         if open.changed && !open.comparing {
             open.changed = false;
             let texts = match (special(open.entry), &open.old, &open.new) {
@@ -456,7 +482,12 @@ impl App {
                     Some(Err("This file is no longer there.".to_owned()))
                 }
                 (None, Some(Ok(old)), Some(Ok(new))) => {
-                    Some(Ok((Arc::clone(old), Arc::clone(new))))
+                    let new = if open.converted && new.contains("\r\n") {
+                        new.replace("\r\n", "\n").into()
+                    } else {
+                        Arc::clone(new)
+                    };
+                    Some(Ok((Arc::clone(old), new)))
                 }
                 _ => None,
             };
@@ -464,7 +495,13 @@ impl App {
                 None => {}
                 Some(Err(reason)) => {
                     open.ready = None;
-                    self.show_review_message(&reason);
+                    if in_use {
+                        open.changed = true;
+                        open.held = true;
+                        self.title_review_buffers();
+                    } else {
+                        self.show_review_message(&reason);
+                    }
                     return;
                 }
                 Some(Ok((left, right))) => self.compare_review_texts(left, right),
@@ -501,16 +538,16 @@ impl App {
         }
     }
 
-    /// Shows a finished comparison, unless lines are selected in the diff:
-    /// what the person selected must not change under them.
+    /// Shows a finished comparison, unless the person is using the text.
     fn apply_ready_comparison(&mut self) {
-        let selected = self.review_selection_is_deliberate();
+        let in_use = self.review_diff_is_in_use();
         let Some(open) = &mut self.review.diff.open else {
             return;
         };
         // The one being computed says where the rows on screen went, so
         // nothing else may be shown before it.
-        if open.comparing || selected {
+        if open.comparing || in_use {
+            open.held = in_use && open.ready.is_some();
             return;
         }
         let Some(comparison) = open.ready.take() else {
@@ -534,13 +571,20 @@ impl App {
         }
     }
 
-    fn review_selection_is_deliberate(&self) -> bool {
+    /// Whether the text of the diff has to stay as it is for now. What the
+    /// person selected must not change under them, and neither must the text
+    /// that a search prompt or jump labels hold positions of.
+    fn review_diff_is_in_use(&self) -> bool {
         self.review.diff.open.as_ref().is_some_and(|open| {
             open.shown.is_some()
-                && open.panes.iter().any(|pane| {
-                    self.panes.get(pane).is_some_and(|pane| {
-                        selection_is_deliberate(&self.buffers[pane.buffer], &pane.selection)
-                    })
+                && open.panes.iter().any(|id| {
+                    let aimed = *id == self.active_pane
+                        && !self.directory_tree.focused
+                        && (self.search_preview.is_some() || self.jump.is_some());
+                    aimed
+                        || self.panes.get(id).is_some_and(|pane| {
+                            selection_is_deliberate(&self.buffers[pane.buffer], &pane.selection)
+                        })
                 })
         })
     }
@@ -567,7 +611,7 @@ impl App {
             return;
         };
         let before = open.shown.replace(comparison);
-        let path = open.repository.workdir().join(&open.path);
+        let paths = open.file_paths();
         match before {
             Some(before) => self.move_review_texts(&before),
             None => {
@@ -588,7 +632,7 @@ impl App {
         }
         // The file may be another one by now, under the same name.
         for buffer in self.review_buffers() {
-            self.follow_file_privacy(buffer, &path);
+            self.follow_file_privacy(buffer, &paths);
         }
         self.link_review_sides();
     }
@@ -829,6 +873,7 @@ impl App {
             return;
         };
         let path = open.repository.workdir().join(&open.path);
+        let paths = open.file_paths();
         let buffers = self.review.diff.buffers;
         let slots = [
             (buffers.left, Some(Side::Left)),
@@ -856,7 +901,7 @@ impl App {
                 self.buffers[buffer].replace_virtual_text("");
                 self.forget_buffer_positions(buffer);
             }
-            self.follow_file_privacy(buffer, &path);
+            self.follow_file_privacy(buffer, &paths);
             Some(buffer)
         });
         self.review.diff.buffers = DiffBuffers {
@@ -864,6 +909,46 @@ impl App {
             right,
             unified,
         };
+    }
+
+    /// Whether a buffer holds a side or the unified text of the open diff.
+    /// One that isn't on screen is needed again as soon as the form changes.
+    pub(super) fn is_open_review_buffer(&self, buffer: usize) -> bool {
+        let diff = &self.review.diff;
+        let buffers = diff.buffers;
+        diff.open.is_some()
+            && [buffers.left, buffers.right, buffers.unified].contains(&Some(buffer))
+    }
+
+    /// Makes a hidden buffer of the open diff again that the person closed,
+    /// as from the buffer list.
+    fn restore_review_buffers(&mut self) {
+        let closed = self.review_buffers();
+        if !closed.iter().any(|slot| self.closed_buffers.contains(slot)) {
+            return;
+        }
+        self.prepare_review_buffers();
+        let Some(shown) = self
+            .review
+            .diff
+            .open
+            .as_ref()
+            .and_then(|open| open.shown.as_ref())
+        else {
+            return;
+        };
+        let buffers = self.review.diff.buffers;
+        for (buffer, text) in [
+            (buffers.left, &*shown.left),
+            (buffers.right, &*shown.right),
+            (buffers.unified, unified_text(shown)),
+        ] {
+            // The ones that stayed keep their text and every position in it.
+            if let Some(buffer) = buffer.filter(|buffer| !closed.contains(buffer)) {
+                self.buffers[buffer].replace_virtual_text(text);
+            }
+        }
+        self.title_review_buffers();
     }
 
     /// Drops what panes remember of a buffer that is about something else now.
@@ -901,7 +986,7 @@ impl App {
         let old_path = crate::git::display_path(old_path);
         let base = open.base.as_deref().map_or("no commit", short);
         let note = match &open.shown {
-            _ if open.ready.is_some() && open.shown.is_some() => " [changed]",
+            _ if open.held => " [changed]",
             Some(shown) => match shown.difference {
                 TextDifference::Lines => "",
                 TextDifference::LineBreaks => " [line endings only]",
@@ -1139,6 +1224,7 @@ impl App {
     }
 
     fn show_review_in_form(&mut self, form: DiffForm) {
+        self.restore_review_buffers();
         self.shape_review_diff(Shape::Diff(form));
         self.restore_review_place();
         self.link_review_sides();
@@ -1206,6 +1292,8 @@ impl App {
 
     /// Switches between side by side and unified.
     pub(super) fn toggle_review_form(&mut self) {
+        // The person may have closed its panes since the last frame.
+        self.settle_review_diff();
         let Some(open) = self.review.diff.open.as_ref().filter(|_| self.reviewing()) else {
             self.action_failed("open a change in the agent review first");
             return;

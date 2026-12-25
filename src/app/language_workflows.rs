@@ -3304,6 +3304,7 @@ impl App {
                 .values()
                 .any(|pane| pane.destination() == super::OpenDestination::Buffer(buffer))
             && !self.shown_as_markdown_page(buffer)
+            && !self.is_open_review_buffer(buffer)
     }
 
     /// The live rendered pages of a document, which close with it.
@@ -3770,6 +3771,7 @@ impl App {
                         && buffer.is_special()
                         && !buffer.dirty
                         && !self.is_page_of_open_document(*index)
+                        && !self.is_open_review_buffer(*index)
                 })
                 .count();
             if clean_special_count <= SPECIAL_BUFFER_RETENTION_LIMIT {
@@ -3782,6 +3784,7 @@ impl App {
                     && self.buffers[*index].is_special()
                     && !self.buffers[*index].dirty
                     && !self.is_page_of_open_document(*index)
+                    && !self.is_open_review_buffer(*index)
             });
             let Some(candidate) = candidate else {
                 break;
