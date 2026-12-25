@@ -751,10 +751,12 @@ On Windows the window comes from a desktop edition built from source. It shows
 images, PDFs and document previews in `ide` and `editor` modes. A window
 attached to a persistent session does not show them yet: there an image or PDF
 opens as it does in a terminal. `Alt-F4` always closes the window. Characters
-typed with AltGr work. A dead key types its accent at once and does not
-combine with the next letter, so on a layout that relies on dead keys paste
-such letters or type them in a terminal. Input methods (IME) are untested
-there.
+typed with AltGr or with a dead key work, and a composed character such as `é`
+also works as a key, for example after `f`. Input methods (IME) work, with two
+rough edges: the candidate list opens in the corner of the window, and the
+text being composed shows only in the input method's own window. While an
+input method is on, it receives the keys first, in every mode, as in a
+terminal. Switch it off outside text entry.
 
 ### Shell pipes
 

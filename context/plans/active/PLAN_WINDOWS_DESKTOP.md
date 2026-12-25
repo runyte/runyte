@@ -2,9 +2,12 @@
 
 Status: active. Tracking issue:
 [#283](https://github.com/runyte/runyte/issues/283). Steps 1 to 8 below are
-implemented on the branch `feat/windows-desktop`, proposed for `main`.
-Packaging, a published Windows desktop archive, media in a session window,
-dead keys and input methods remain open.
+merged to `main` (#352). Dead keys and input methods followed
+([#354](https://github.com/runyte/runyte/issues/354)). Still open, each with
+its own issue under #283: media in a session window (#355), a window
+acceptance harness (#356), the release archive (#357), idle processor use
+(#360), the CI job's cache (#362), an installer (#363) and how an input
+method's composition is shown (#370).
 
 The [editions plan](../completed/PLAN_EDITIONS_AND_EXTENSIONS.md) left a
 Windows desktop edition out of scope and said it needs its own plan. This is
@@ -203,27 +206,34 @@ ones; revise in place and keep the date.
   Windows. On a Windows development machine a single session runs `cargo`
   directly, one build at a time. This is a local exception, not a change to
   the rule for Linux and macOS.
+- **2026-12-25 — Character keys belong to the platform's text input on
+  Windows.** GPUI offers a key press to the application first and passes only
+  an unhandled press to `TranslateMessage`, which is what combines a dead key
+  with the next letter and what starts an input method's composition. The
+  adapter handled every press, so neither worked, and Caps Lock was ignored
+  because GPUI computes a key's character without it. The adapter now leaves
+  a press unhandled when it types a character (no modifier, Shift, or AltGr;
+  not Space or a named key) and remembers the key event it would have sent.
+  When the text arrives through the input handler, text equal to what the
+  press types by itself is forwarded as that remembered event, so ordinary
+  typing, modifiers and key repeat are unchanged. One other character was
+  composed and is forwarded as a key, so it acts as one in Normal mode. Longer
+  text, an input method's commit, is pasted as on the other platforms. Chords
+  never wait for a character message. With an input method on, its
+  composition takes the keys in every mode, as in a terminal.
 
 ## Open questions
 
 - Does GPUI's Windows frame source idle without periodic wakeups, or does it
   need an on-demand patch like the Linux one? A five-second idle sample used
   about 0.08 s of processor time in a debug build; wakeups were not counted.
-- Dead keys. The adapter handles every key press itself, so Windows never
-  translates a dead key and the next letter into one character: the accent is
-  typed at once. GPUI expects unhandled keys to reach `TranslateMessage`. A fix
-  has to let the platform's text input own dead keys, and decide how the
-  composed character reaches Normal mode, where it must act as a key and not
-  as pasted text.
-- Input methods (IME). None is installed on the development machine, so
-  composition was not exercised. The same key-ownership question applies.
+- Where an input method's candidate list opens and how its composition is
+  shown ([#370](https://github.com/runyte/runyte/issues/370)).
 - Native media in a session window: the Windows host needs the media
   capability, requests and view reports that the Unix host has.
 - Packaging: a Windows desktop archive, a launcher or subsystem choice that
   avoids the brief console window, a shortcut, and code signing.
 - A window acceptance harness for Windows, so CI can open a window.
-- Per-monitor DPI changes while running. The window was used at 125% scaling
-  on one monitor only.
 
 ## Validation record
 
@@ -339,3 +349,29 @@ target passed there.
 Not exercised locally: the main crate's integration tests under `tests/`
 (CI runs them), per-monitor DPI changes, input methods, and any window on CI.
 
+### 2026-12-25 — scaling changes, dead keys and input methods
+
+Scaling. A `--window --ide` window was moved between a 125% monitor and a
+150% one, twice in each direction, and resized on the 150% one, by
+`SetWindowPos` without input. The window's DPI followed (120 and 144), the
+client area scaled by 1.2 with the same text grid, and captures at each stop
+show sharp text and intact borders. Typing after a change was not checked.
+
+Text input, with the change above, in a debug build driven by synthesized key
+presses on the Polish (programmers) layout and with the Microsoft Japanese
+IME:
+
+- Before the change: `n i h o n g o`, Space, Enter with the IME open typed
+  `nihongo`. The same keys in a plain text widget produced `日本語`.
+- After it, one Insert-mode run saved `abcąZą~x` and `日本語`: plain letters,
+  AltGr-a, Shift-z, the dead tilde followed by `a`, the dead tilde followed
+  by Space, and the IME composition committed with Enter.
+- In Normal mode `f` followed by the dead tilde and `a` selected up to the
+  first `ą`, and `d` deleted that selection.
+- 216 characters sent 4 ms apart arrived complete and in order.
+- With the IME open in Normal mode, `j` opened the candidate list instead of
+  moving the cursor.
+- The candidate list opened at the window's top-left corner in every case.
+
+Not exercised: Caps Lock, a terminal pane, the command line, a session
+window, and any input method other than the Japanese one.
