@@ -8,6 +8,10 @@
 //! whether Alt is held or not, so the two gestures never compete for a cell.
 //! Shift-Alt-drag instead extends the pane in place, shrinking or closing
 //! neighbours, with the same preview, cancellation and release ownership.
+//!
+//! Alt-drag on a floating pane docks it: the same sides of the layout and of
+//! the docked panes beneath are its targets, and the pane stays floating,
+//! where it was, until it is released on one.
 
 use std::collections::HashMap;
 
@@ -202,6 +206,31 @@ impl App {
         true
     }
 
+    /// Picks up a floating pane to dock it where it is released. The pane
+    /// stays floating, unmoved, until then.
+    pub(super) fn begin_floating_dock(&mut self, pane: usize, button: PointerButton) {
+        self.pane_pointer_owned = true;
+        self.pane_pointer_button = Some(button);
+        self.reset_program_input();
+        self.jump = None;
+        if let Some(maximized) = self.maximized {
+            self.action_failed(format!(
+                "{} keeps the current pane maximized",
+                maximized.view.label()
+            ));
+            return;
+        }
+        self.activate_pane_from_pointer(pane);
+        self.dismiss_popups();
+        self.pointer_drag = Some(PointerDrag::MovePane {
+            button,
+            pane,
+            expand: false,
+            drop: None,
+        });
+        self.describe_pane_drop(None);
+    }
+
     /// The area the dragged pane would occupy if it were released now, found
     /// by making the move on a copy of the layout.
     pub(crate) fn pane_drop_preview(&self, view: &PreparedView) -> Option<Rect> {
@@ -217,7 +246,12 @@ impl App {
             return view.pane(target).map(|prepared| prepared.area);
         }
         let mut layout = self.layout.clone();
-        if !apply_drop(&mut layout, pane, drop, view.layout_area()) {
+        let applied = if self.is_floating(pane) {
+            apply_dock(&mut layout, pane, drop)
+        } else {
+            apply_drop(&mut layout, pane, drop, view.layout_area())
+        };
+        if !applied {
             return None;
         }
         let mut areas = HashMap::new();
@@ -235,10 +269,27 @@ impl App {
         column: u16,
         row: u16,
     ) -> Option<PaneDrop> {
+        if self.is_floating(pane) {
+            // The dragged pane and other floating panes cover docked ones;
+            // the target is the docked pane beneath them.
+            let docked = |column, row| {
+                view.panes
+                    .iter()
+                    .rev()
+                    .find(|prepared| {
+                        !self.is_floating(prepared.pane_id)
+                            && rect_contains(prepared.area, column, row)
+                    })
+                    .map(|prepared| prepared.pane_id)
+            };
+            let drop = drop_at(view, docked, column, row)?;
+            return apply_dock(&mut self.layout.clone(), pane, drop).then_some(drop);
+        }
         let drop = if expand {
             expansion_at(view, pane, column, row)?
         } else {
-            drop_at(view, pane, column, row)?
+            let other = |column, row| pointer_pane(view, column, row).filter(|id| *id != pane);
+            drop_at(view, other, column, row)?
         };
         if let PaneDrop::Swap { target } = drop {
             return self.panes.contains_key(&target).then_some(drop);
@@ -248,7 +299,19 @@ impl App {
 
     /// Says on the status line what releasing the pane here would do.
     fn describe_pane_drop(&mut self, drop: Option<PaneDrop>) {
+        let docking = matches!(
+            self.pointer_drag,
+            Some(PointerDrag::MovePane { pane, .. }) if self.is_floating(pane)
+        );
         let message = match drop {
+            None if docking => "docking pane: release on a layout side or a pane's side".to_owned(),
+            Some(PaneDrop::Edge { axis, edge }) if docking => {
+                format!("release to dock pane at the {} edge", edge_name(axis, edge))
+            }
+            Some(PaneDrop::Beside { axis, edge, .. }) if docking => format!(
+                "release to dock pane in the {} half of this pane",
+                edge_name(axis, edge)
+            ),
             None if matches!(
                 self.pointer_drag,
                 Some(PointerDrag::MovePane { expand: true, .. })
@@ -281,6 +344,26 @@ impl App {
         }
         if self.active_pane != pane {
             self.activate_pane(pane);
+        }
+        if self.is_floating(pane) {
+            let mut layout = self.layout.clone();
+            if !apply_dock(&mut layout, pane, drop) {
+                self.status("pane left where it was");
+                return;
+            }
+            self.leave_floating();
+            self.layout = layout;
+            self.status(match drop {
+                PaneDrop::Edge { axis, edge } => {
+                    format!("docked pane at the {} edge", edge_name(axis, edge))
+                }
+                PaneDrop::Beside { axis, edge, .. } => format!(
+                    "docked pane in the {} half of that pane",
+                    edge_name(axis, edge)
+                ),
+                PaneDrop::Swap { .. } | PaneDrop::Expand { .. } => unreachable!("not a dock"),
+            });
+            return;
         }
         match drop {
             PaneDrop::Edge { axis, edge } => self.move_pane_to_edge(axis, edge),
@@ -342,13 +425,29 @@ fn apply_drop(layout: &mut Layout, pane: usize, drop: PaneDrop, area: Rect) -> b
     }
 }
 
+/// Places a floating pane in the docked layout. Only a side of the layout
+/// or of a docked pane is a place for it: it has no docked content to swap.
+fn apply_dock(layout: &mut Layout, pane: usize, drop: PaneDrop) -> bool {
+    match drop {
+        PaneDrop::Edge { axis, edge } => layout.insert_at_edge(pane, axis, edge),
+        PaneDrop::Beside { target, axis, edge } => layout.insert_beside(pane, target, axis, edge),
+        PaneDrop::Swap { .. } | PaneDrop::Expand { .. } => false,
+    }
+}
+
 /// Reads a cell as a drop target, before asking whether it changes anything.
 ///
 /// The bands along the outside of the layout come first, so a pane against
 /// a side can still be carried along that whole side. Inside another pane,
 /// the quarter nearest each of its sides splits it on that side, and the
 /// middle swaps; a corner belongs to whichever side it is relatively nearer.
-fn drop_at(view: &PreparedView, dragged: usize, column: u16, row: u16) -> Option<PaneDrop> {
+/// `target_at` names the pane a cell belongs to, if it can be a target.
+fn drop_at(
+    view: &PreparedView,
+    target_at: impl Fn(u16, u16) -> Option<usize>,
+    column: u16,
+    row: u16,
+) -> Option<PaneDrop> {
     let area = view.layout_area();
     if !rect_contains(area, column, row) {
         return None;
@@ -370,7 +469,7 @@ fn drop_at(view: &PreparedView, dragged: usize, column: u16, row: u16) -> Option
         return Some(PaneDrop::Edge { axis, edge });
     }
 
-    let target = pointer_pane(view, column, row).filter(|target| *target != dragged)?;
+    let target = target_at(column, row)?;
     let pane = view.pane(target)?.area;
     // Distances to each side as a share of the pane's own extent, measured
     // from cell centres so a pane's first and last cells weigh the same.

@@ -287,13 +287,20 @@ impl App {
             .into_iter()
             .max_by_key(|id| self.pane_focus_rank(*id))
             .unwrap();
+        self.leave_floating();
+        self.layout.split(target, pane, Axis::Horizontal);
+        self.maximized = None;
+    }
+
+    /// Takes the active pane out of the floating panes, for a caller that
+    /// places it in the docked layout.
+    pub(super) fn leave_floating(&mut self) {
+        let pane = self.active_pane;
         self.floating.panes.retain(|f| f.pane != pane);
         if let Some(id) = self.active_terminal() {
             self.floating.terminals.retain(|other| *other != id);
             self.floating.terminal_panes.remove(&id);
         }
-        self.layout.split(target, pane, Axis::Horizontal);
-        self.maximized = None;
     }
 
     pub(super) fn new_floating_terminal(&mut self) {
@@ -413,6 +420,11 @@ impl App {
     ) -> bool {
         use super::{PointerButton, PointerEventKind as Kind};
         use crate::keymap::pointer_actions::Action;
+        // A pane being placed in the docked layout is followed there, also
+        // while the pointer crosses a floating pane.
+        if matches!(self.pointer_drag, Some(super::PointerDrag::MovePane { .. })) {
+            return false;
+        }
         if let Some(drag) = self.floating.drag {
             match event.kind {
                 Kind::Drag(button) if button == drag.button => {
@@ -484,7 +496,13 @@ impl App {
             event.column + 1 == bounds.x + bounds.width,
             event.row + 1 == bounds.y + bounds.height,
         ];
-        if moving || (resize && border) || (title && button == PointerButton::Left) {
+        if moving {
+            // The pane-move gesture places a pane in the docked layout,
+            // whether it starts on a docked pane or on a floating one.
+            self.begin_floating_dock(pane, button);
+            return true;
+        }
+        if (resize && border) || (title && button == PointerButton::Left) {
             self.activate_pane_from_pointer(pane);
             if self.maximized_view(pane).is_none() && bounds.width >= 3 && bounds.height >= 3 {
                 self.pane_pointer_owned = true;
@@ -495,7 +513,7 @@ impl App {
                     editor: view.geometry.editor,
                     column: event.column,
                     row: event.row,
-                    edges: if moving || title { [false; 4] } else { edges },
+                    edges: if title { [false; 4] } else { edges },
                     button,
                 });
             }

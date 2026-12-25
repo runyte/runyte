@@ -102,18 +102,47 @@ impl Layout {
         let Some(rest) = self.clone().without(pane) else {
             return false;
         };
-        let rest_slots = rest.slots(axis);
+        self.replace_if_reshaped(rest.with_pane_along(pane, axis, edge))
+    }
+
+    /// This layout with `pane` laid along one whole side of it.
+    fn with_pane_along(self, pane: usize, axis: Axis, edge: Edge) -> Self {
+        let rest_slots = self.slots(axis);
         let (first, second, ratio) = match edge {
-            Edge::Start => (Self::Pane(pane), rest, ratio_for_equal_slots(1, rest_slots)),
-            Edge::End => (rest, Self::Pane(pane), ratio_for_equal_slots(rest_slots, 1)),
+            Edge::Start => (Self::Pane(pane), self, ratio_for_equal_slots(1, rest_slots)),
+            Edge::End => (self, Self::Pane(pane), ratio_for_equal_slots(rest_slots, 1)),
         };
-        let moved = Self::Split {
+        Self::Split {
             axis,
             ratio,
             first: Box::new(first),
             second: Box::new(second),
-        };
-        self.replace_if_reshaped(moved)
+        }
+    }
+
+    /// Lays a pane that is not in the layout along one whole side of it, as
+    /// [`Self::move_to_edge`] does for one that is. Returns false, leaving
+    /// the layout untouched, when the pane is already in it.
+    pub fn insert_at_edge(&mut self, pane: usize, axis: Axis, edge: Edge) -> bool {
+        if self.contains(pane) {
+            return false;
+        }
+        *self = self.clone().with_pane_along(pane, axis, edge);
+        true
+    }
+
+    /// Splits `target` in two for a pane that is not in the layout, with the
+    /// pane on its `edge` side along `axis`, as [`Self::move_beside`] does
+    /// for one that is. Returns false, leaving the layout untouched, when
+    /// the pane is already in it or the target is not.
+    pub fn insert_beside(&mut self, pane: usize, target: usize, axis: Axis, edge: Edge) -> bool {
+        if self.contains(pane) || !self.split(target, pane, axis) {
+            return false;
+        }
+        if edge == Edge::Start {
+            self.swap_children_of(target, pane);
+        }
+        true
     }
 
     /// A chain of splits along this axis can expose a pane at the whole edge
