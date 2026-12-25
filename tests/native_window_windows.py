@@ -318,7 +318,38 @@ def standalone(binary, output):
         fixture.close()
 
 
-def session(binary, output):
+def serve(fixture):
+    """Start the session's host as a child of this harness and wait until it is listed.
+
+    A window starts its host detached, outside every job object it is in. A
+    shell or a CI runner whose job forbids that makes the launch fail, so
+    there the harness starts the host the way the host tests do.
+    """
+    made = fixture.run('--init', str(fixture.project))
+    assert made.returncode == 0, f'session: --init failed: {made.stderr[-2000:]!r}'
+    log = open(fixture.storage / 'window-host.log', 'w')
+    fixture.logs.append(log)
+    host = subprocess.Popen(
+        [str(fixture.binary), '--config', str(fixture.config), '--serve', '--detached-host',
+         '--project-root', str(fixture.project)],
+        cwd=fixture.project, env=fixture.env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+        creationflags=subprocess.CREATE_NO_WINDOW)
+    fixture.processes.append(host)
+
+    def listed():
+        try:
+            found = session_in(fixture.sessions(), fixture.project)
+        except SessionsUnavailable:
+            return False
+        return bool(found) and found['state'] == 'running'
+    try:
+        wait_until(listed, 'host', timeout=60, alive=lambda: host.poll() is None, interval=.1)
+    except AssertionError:
+        raise AssertionError('session: the host this harness started did not become ready\n'
+                             + fixture.log_text()) from None
+
+
+def session(binary, output, own_host=False):
     """A window attached to a session: type and save, detach, attach again, stop the session."""
     fixture = Fixture(binary, output, 'session')
     try:
@@ -326,6 +357,8 @@ def session(binary, output):
         notes.write_text('')
         # A binary that cannot report sessions fails here, before any wait depends on it.
         fixture.sessions(timeout=60)
+        if own_host:
+            serve(fixture)
         # A session launch names the project directory, which makes it a workspace.
         process = fixture.launch('--mux', str(fixture.project))
         handle = fixture.window(process)
@@ -411,6 +444,10 @@ def main():
     parser.add_argument('--output', type=pathlib.Path,
                         help='a directory for window captures')
     parser.add_argument('--scenario', choices=['standalone', 'session', 'all'], default='all')
+    parser.add_argument('--own-host', action='store_true',
+                        help='start the session host as a child of the harness instead of letting the '
+                             'window start a detached one; needed where a job object forbids breakaway, '
+                             'as in a hosted CI job')
     args = parser.parse_args()
     binary = args.binary.resolve()
     assert binary.is_file(), f'{binary} does not exist'
@@ -419,7 +456,7 @@ def main():
     if args.scenario in ('standalone', 'all'):
         standalone(binary, args.output)
     if args.scenario in ('session', 'all'):
-        session(binary, args.output)
+        session(binary, args.output, args.own_host)
 
 
 if __name__ == '__main__':
