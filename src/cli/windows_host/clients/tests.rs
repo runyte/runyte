@@ -48,11 +48,21 @@ impl Fixture {
     }
 
     fn connect(&mut self, clients: &mut Clients, id: u64) -> ResponseReceiver {
-        self.connect_with_role(clients, id, false)
+        self.connect_with_role(clients, id, false, false)
     }
 
     fn connect_interactive(&mut self, clients: &mut Clients, id: u64) -> ResponseReceiver {
-        self.connect_with_role(clients, id, true)
+        self.connect_with_role(clients, id, true, false)
+    }
+
+    /// An interactive client that draws into a window.
+    fn connect_window(&mut self, clients: &mut Clients, id: u64) -> ResponseReceiver {
+        self.connect_with_role(clients, id, true, true)
+    }
+
+    fn command(&mut self, command: &str) {
+        let command = crate::command::parse_colon_command(command).unwrap();
+        self.host.app_mut().execute(command).unwrap();
     }
 
     fn acknowledge_initial_frame(&mut self, clients: &mut Clients, id: u64) {
@@ -72,6 +82,7 @@ impl Fixture {
         clients: &mut Clients,
         id: u64,
         interactive: bool,
+        native_media: bool,
     ) -> ResponseReceiver {
         let (tx, rx) = response_channel();
         clients.connected(
@@ -82,6 +93,7 @@ impl Fixture {
                 proof: self.proof.clone(),
                 responses: tx,
                 interactive,
+                native_media,
                 directory_handoff: false,
                 geometry: crate::app::FrameGeometry::default(),
             },
@@ -511,6 +523,7 @@ fn interactive_peer_is_unique_and_pending_control_wait_protects_shutdown() {
             responses: tx,
             interactive: true,
             directory_handoff: false,
+            native_media: false,
             geometry: crate::app::FrameGeometry::default(),
         },
     );
@@ -525,6 +538,7 @@ fn interactive_peer_is_unique_and_pending_control_wait_protects_shutdown() {
             responses: refused,
             interactive: true,
             directory_handoff: false,
+            native_media: false,
             geometry: crate::app::FrameGeometry::default(),
         },
     );
@@ -560,6 +574,7 @@ fn stale_interactive_connection_id_cannot_redirect_input_or_clear_replacement() 
             responses: first,
             interactive: true,
             directory_handoff: false,
+            native_media: false,
             geometry: crate::app::FrameGeometry::default(),
         },
     );
@@ -579,6 +594,7 @@ fn stale_interactive_connection_id_cannot_redirect_input_or_clear_replacement() 
             responses: replacement,
             interactive: true,
             directory_handoff: false,
+            native_media: false,
             geometry: crate::app::FrameGeometry::default(),
         },
     );
@@ -721,6 +737,234 @@ fn the_reported_attachment_is_the_active_console_and_never_a_drawn_window() {
 }
 
 #[test]
+fn a_window_is_reported_as_one_and_as_drawn_once_it_acknowledges_a_frame() {
+    let mut fixture = Fixture::new();
+    let mut clients = Clients::default();
+    let _window = fixture.connect_window(&mut clients, 4);
+    let health = |clients: &Clients, drawn| {
+        assert_eq!(
+            clients.attachment(),
+            Some(crate::protocol::AttachmentHealth {
+                id: 4,
+                window: true,
+                drawn: Some(drawn),
+            })
+        );
+    };
+    health(&clients, false);
+    let issued = clients.peers[&4].pending_ready_frames.unwrap().1;
+    // A frame this attachment was never sent says nothing about its window.
+    request(
+        &mut clients,
+        &mut fixture.host,
+        4,
+        ClientRequest::FrameDrawn {
+            frame: crate::protocol::FrameId::from_raw(issued.get() + 1),
+        },
+    );
+    health(&clients, false);
+    fixture.acknowledge_initial_frame(&mut clients, 4);
+    health(&clients, true);
+    clients.disconnected(&mut fixture.host, 4);
+    assert_eq!(clients.attachment(), None);
+}
+
+fn key(clients: &mut Clients, host: &mut WorkspaceHost, id: u64, character: char) {
+    let presented = clients.peers[&id].last_frame.as_ref().map(|frame| frame.id);
+    request(
+        clients,
+        host,
+        id,
+        ClientRequest::Input {
+            event: crate::input::InputEvent::Key(crate::input::KeyStroke::char(character)).into(),
+            repeated: false,
+            presented_frame: presented,
+        },
+    );
+}
+
+fn page_lines(host: &WorkspaceHost) -> usize {
+    host.app().active_buffer().text().len_lines()
+}
+
+/// The capability belongs to the attachment. A window shows a retained media
+/// buffer in a pane and serves it; a console attached to the same session
+/// gets what a terminal gets, and the next window shows the pane again.
+#[test]
+fn native_media_follows_the_attached_window_across_console_attachments() {
+    let mut fixture = Fixture::new();
+    let mut clients = Clients::default();
+    let paper = fixture.root.join("paper.pdf");
+    let photo = fixture.root.join("photo.png");
+    std::fs::write(&paper, b"%PDF fixture").unwrap();
+    std::fs::write(&photo, b"\x89PNG fixture").unwrap();
+    let pages = |pages| ClientRequest::MediaPages {
+        path: encode_path(&paper),
+        pages,
+    };
+    assert!(!fixture.host.app().native_media);
+
+    let _window = fixture.connect_window(&mut clients, 1);
+    assert!(fixture.host.app().native_media);
+    fixture.command(&format!("open {}", paper.display()));
+    assert_eq!(
+        fixture.host.app().active_buffer().media_path.as_deref(),
+        Some(paper.as_path())
+    );
+    let pane = fixture.host.app().active_pane;
+    // The window counted the pages, and its wheel turned one.
+    request(&mut clients, &mut fixture.host, 1, pages(3));
+    assert_eq!(page_lines(&fixture.host), 3);
+    assert!(clients.take_publish_requested());
+    request(
+        &mut clients,
+        &mut fixture.host,
+        1,
+        ClientRequest::MediaNavigate {
+            pane,
+            path: encode_path(&paper),
+            delta: 1,
+        },
+    );
+    assert_eq!(fixture.host.app().cursor_position().row, 1);
+    assert!(clients.take_publish_requested());
+    // A zoom key becomes a request for the window, sent with the next frame.
+    clients.publish_frame(&mut fixture.host);
+    key(&mut clients, &mut fixture.host, 1, '+');
+    assert_eq!(fixture.host.app().media_requests.len(), 1);
+    let revision = fixture.host.app().media_requests[0].revision;
+    clients.publish_frame(&mut fixture.host);
+    assert!(fixture.host.app().media_requests.is_empty());
+    // The window's report of the zoomed page draws nothing new.
+    clients.take_publish_requested();
+    request(
+        &mut clients,
+        &mut fixture.host,
+        1,
+        ClientRequest::MediaView {
+            pane,
+            path: encode_path(&paper),
+            page: 2,
+            revision,
+            zoom: 1.25,
+            actual_zoom: Some(2.),
+            selected: false,
+        },
+    );
+    assert!(!clients.take_publish_requested());
+    assert_eq!(clients.active_id(), Some(1), "no request was refused");
+
+    // The window leaves. Nothing is left to show media or to ask.
+    key(&mut clients, &mut fixture.host, 1, '+');
+    assert_eq!(fixture.host.app().media_requests.len(), 1);
+    clients.disconnected(&mut fixture.host, 1);
+    assert!(!fixture.host.app().native_media);
+    assert!(fixture.host.app().media_requests.is_empty());
+
+    // A console shows the retained buffer the way a terminal does: no pane to
+    // zoom, no preview, and an image is handed to another program.
+    let _console = fixture.connect_interactive(&mut clients, 2);
+    assert!(!fixture.host.app().native_media);
+    assert_eq!(
+        fixture.host.app().active_buffer().media_path.as_deref(),
+        Some(paper.as_path())
+    );
+    assert_eq!(page_lines(&fixture.host), 3, "the page list is retained");
+    key(&mut clients, &mut fixture.host, 2, '+');
+    assert!(fixture.host.app().media_requests.is_empty());
+    request(&mut clients, &mut fixture.host, 2, pages(7));
+    assert_eq!(page_lines(&fixture.host), 3, "a console counts no pages");
+    assert_eq!(clients.active_id(), Some(2), "and is not refused for it");
+    fixture.command(&format!("open {}", photo.display()));
+    assert!(fixture.host.app().external_target.is_some());
+    assert!(
+        fixture
+            .host
+            .app()
+            .buffers
+            .iter()
+            .all(|buffer| buffer.media_path.as_deref() != Some(photo.as_path()))
+    );
+    clients.disconnected(&mut fixture.host, 2);
+
+    // The next window finds the same buffer, shown as a pane again.
+    let _window = fixture.connect_window(&mut clients, 3);
+    assert!(fixture.host.app().native_media);
+    assert_eq!(
+        clients.attachment().map(|attachment| attachment.window),
+        Some(true)
+    );
+    request(&mut clients, &mut fixture.host, 3, pages(7));
+    let paper_buffer = fixture
+        .host
+        .app()
+        .buffers
+        .iter()
+        .find(|buffer| buffer.media_path.as_deref() == Some(paper.as_path()))
+        .expect("the media buffer outlives its attachments");
+    assert_eq!(paper_buffer.text().len_lines(), 7);
+}
+
+/// `:preview` needs a window to draw its pane, and the window closes it.
+#[test]
+fn a_window_opens_and_dismisses_a_document_preview() {
+    let mut fixture = Fixture::new();
+    let mut clients = Clients::default();
+    let notes = fixture.root.join("notes.md");
+    std::fs::write(&notes, "# Notes\n\ntext\n").unwrap();
+    fixture.command(&format!("open {}", notes.display()));
+
+    let _console = fixture.connect_interactive(&mut clients, 1);
+    fixture.command("preview");
+    assert_eq!(
+        fixture.host.app().status,
+        crate::cli::edition::PREVIEW_WINDOW,
+        "a console has no pane for it"
+    );
+    assert!(fixture.host.app().document_previews.is_empty());
+    clients.disconnected(&mut fixture.host, 1);
+
+    let _window = fixture.connect_window(&mut clients, 2);
+    fixture.command("preview");
+    let pane = fixture.host.app().active_pane;
+    let generation = fixture.host.app().document_previews[&pane].generation;
+    let dismiss = |generation| ClientRequest::DismissDocumentPreview { pane, generation };
+    clients.take_publish_requested();
+    // A dismissal of an older capture leaves the current one open.
+    request(&mut clients, &mut fixture.host, 2, dismiss(generation + 1));
+    assert!(fixture.host.app().document_previews.contains_key(&pane));
+    assert!(!clients.take_publish_requested());
+    request(&mut clients, &mut fixture.host, 2, dismiss(generation));
+    assert!(fixture.host.app().document_previews.is_empty());
+    assert!(clients.take_publish_requested());
+    assert_eq!(clients.active_id(), Some(2));
+}
+
+/// While a switch is being confirmed the source session takes nothing from
+/// its frontend, a window's media and preview requests included.
+#[test]
+fn a_pending_switch_drops_media_and_preview_requests() {
+    let mut fixture = Fixture::new();
+    let mut clients = Clients::default();
+    let notes = fixture.root.join("notes.md");
+    std::fs::write(&notes, "text\n").unwrap();
+    fixture.command(&format!("open {}", notes.display()));
+    let _window = fixture.connect_window(&mut clients, 1);
+    fixture.command("preview");
+    let pane = fixture.host.app().active_pane;
+    let generation = fixture.host.app().document_previews[&pane].generation;
+    assert!(clients.reserve_switch(&mut fixture.host, 1, 5));
+    request(
+        &mut clients,
+        &mut fixture.host,
+        1,
+        ClientRequest::DismissDocumentPreview { pane, generation },
+    );
+    assert!(fixture.host.app().document_previews.contains_key(&pane));
+    assert_eq!(clients.active_id(), Some(1));
+}
+
+#[test]
 fn any_issued_pre_ready_frame_can_acknowledge_the_current_attachment() {
     let mut fixture = Fixture::new();
     let mut clients = Clients::default();
@@ -829,6 +1073,7 @@ fn deferred_parent_wait_is_revalidated_after_attachment_replacement() {
             responses,
             interactive: false,
             directory_handoff: false,
+            native_media: false,
             geometry: crate::app::FrameGeometry::default(),
         },
     );
