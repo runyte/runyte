@@ -175,7 +175,8 @@ curl -fsSL https://raw.githubusercontent.com/runyte/runyte/main/install.sh | sh
 ```
 
 The script verifies the release checksum and installs `runyte` and `runed` in
-`~/.local/bin`, without sudo. Add that directory to `PATH` if needed.
+`~/.local/bin`, without sudo. Add that directory to `PATH` if needed, as shown
+under [post-install setup](#post-install-setup).
 
 For Windows, use the x86-64 ZIP from
 [GitHub Releases](https://github.com/runyte/runyte/releases) and follow the
@@ -200,7 +201,8 @@ You can also download the **desktop** archive for your system and CPU from
 
 We also provide a `dmg` image for macOS 11 or later:
 download the signed and notarized `Runyte-X.Y.Z.dmg` from releases and
-drag Runyte into Applications.
+drag Runyte into Applications. The disk image installs no `runyte` command, so
+create the [command-line links](INSTALLATION.md#macos) afterwards.
 
 The desktop executable can also run in a terminal:
 
@@ -228,17 +230,38 @@ explain how to install the desktop build as `runyte`.
 
 ### Post-install setup
 
-For Git and external-editor requests from Codex or Claude Code, set both
-variables in `~/.bashrc` or `~/.zshrc`:
+For Git and external-editor requests from Codex or Claude Code, put `runyte`
+on `PATH` and set `EDITOR` and `VISUAL`.
+
+On Linux and macOS, add this to `~/.bashrc` or `~/.zshrc` (for Bash on macOS,
+`~/.bash_profile`):
 
 ```sh
+export PATH="$HOME/.local/bin:$PATH"
 export EDITOR='runyte --wait'
 export VISUAL='runyte --wait'
 ```
 
+On Windows, add the folder that contains `runyte.exe` to your user `PATH`, then
+set both as user variables in PowerShell:
+
+```powershell
+[Environment]::SetEnvironmentVariable('EDITOR', 'runyte --wait', 'User')
+[Environment]::SetEnvironmentVariable('VISUAL', 'runyte --wait', 'User')
+```
+
+Open a new shell and restart running agents afterwards. On Windows, restart a
+running persistent session as well. The complete steps, including fish, the
+macOS disk image, the Windows `PATH` and how to check the result, are in the
+installation guide for [Linux](INSTALLATION.md#linux-setup),
+[macOS](INSTALLATION.md#macos-setup) and [Windows](INSTALLATION.md#windows-setup).
+
 Start `runyte --mux` (or `runyte --window --mux`) in your project, then run the
 agent in an integrated terminal. Its `Ctrl-g` edit opens in the parent
 persistent session; `:wq` saves and closes the buffer so the agent resumes.
+Keep `runyte --wait` in these variables: with `runed`, `Ctrl-g`
+[opens a second Runyte](docs/faq.md#why-does-ctrl-g-open-a-second-runyte)
+in the terminal pane.
 
 ### First run
 
