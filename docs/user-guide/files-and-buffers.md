@@ -728,9 +728,8 @@ pane is drawn. If the editor falls behind with input, the window shows "Some
 input was lost. Click to dismiss."
 
 On Windows the window comes from a desktop edition built from source. It shows
-images, PDFs and document previews in `ide` and `editor` modes. A window
-attached to a persistent session does not show them yet: there an image or PDF
-opens as it does in a terminal. `Alt-F4` always closes the window. Characters
+images, PDFs and document previews in every mode, including a window attached
+to a persistent session. `Alt-F4` always closes the window. Characters
 typed with AltGr or with a dead key work, and a composed character such as `é`
 also works as a key, for example after `f`. Input methods (IME) work, with two
 rough edges: the candidate list opens in the corner of the window, and the

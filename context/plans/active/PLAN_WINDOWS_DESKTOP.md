@@ -3,12 +3,13 @@
 Status: active. Tracking issue:
 [#283](https://github.com/runyte/runyte/issues/283). Steps 1 to 8 below are
 merged to `main` (#352). Dead keys and input methods followed
-([#354](https://github.com/runyte/runyte/issues/354)). Still open, each with
-its own issue under #283: media in a session window (#355), the CI job's
-cache (#362), an installer (#363) and how an input method's composition is
-shown (#370). Idle processor use (#360) is resolved by drawing on demand, CI
-opens a window with the acceptance harness (#356), and the release archive
-(#357) is a zip with a launcher.
+([#354](https://github.com/runyte/runyte/issues/354)), then media in a session
+window ([#355](https://github.com/runyte/runyte/issues/355)). Still open, each
+with its own issue under #283: the CI job's cache (#362), an installer (#363)
+and how an input method's composition is shown (#370). Idle processor use
+(#360) is resolved by drawing on demand, CI opens a window with the
+acceptance harness (#356), and the release archive (#357) is a zip with a
+launcher.
 
 The [editions plan](../completed/PLAN_EDITIONS_AND_EXTENSIONS.md) left a
 Windows desktop edition out of scope and said it needs its own plan. This is
@@ -116,7 +117,8 @@ ones; revise in place and keep the date.
   sessions. A window is a frontend of its own, so `--window` skips that route
   on Windows and attaches by itself. The host still allows one interactive
   client per session and refuses the window while another is attached.
-- **2026-12-24 — No native media in a session window yet.** The Windows host
+- **2026-12-24 — No native media in a session window yet.** Superseded on
+  2026-12-25 by the entry "A session window shows media" below. The Windows host
   ignores a client's `native_media` capability and has no media requests,
   views or actions, and the Windows client announces `native_media: false`. In
   a window attached to a session an image or PDF therefore opens as it does
@@ -233,6 +235,33 @@ ones; revise in place and keep the date.
   every frame and once a second while idle; a check on demand only would
   leave a window that lost its device stale until the next input. Figures are
   in the [desktop reference](../../reference/desktop-edition.md).
+- **2026-12-25 — A session window shows media.** The Windows host now does
+  what the Unix host does with a client's `native_media` capability
+  ([#355](https://github.com/runyte/runyte/issues/355)). The Windows client
+  announces it when it drives a window, for the first session and for every
+  session a switch or a return reaches. On attachment the host sets the
+  editor's native-media state from it and defers plugin presentation to the
+  frames the window acknowledges; when the interactive client disconnects it
+  clears both. So a console that attaches after a window gets the terminal's
+  view of a retained media buffer, and a window that attaches after a console
+  shows the pane again. The host applies `MediaNavigate`, `MediaView`,
+  `MediaPages` and `DismissDocumentPreview` for a window and drops them
+  without an error for a console, and it sends the editor's view requests
+  (`MediaAction`) ahead of the frame they name. The client forwards what the
+  window reports on every window event and hands each `MediaAction` to the
+  window. The session protocol is unchanged: every message already existed and
+  the shared transport already carried it. Applying the four requests and
+  building the view requests moved to `cli/host_requests.rs`, which both hosts
+  call, and `cli/attachment.rs` is now built on Windows as well. Three smaller
+  things follow the Unix host with it. `FrameDrawn` from a window is a paint
+  acknowledgement; input from a window that needs the person to have seen the
+  current frame, such as a plugin approval, is dropped when it was made
+  against an older one; and the host's health reports a window attachment as
+  `window: true` with `drawn`, where it used to report every client as a
+  console ([#356](https://github.com/runyte/runyte/issues/356) waits on
+  `drawn`). A console attachment behaves as before. Opening launch targets in
+  an already attached window (`OpenLaunchTargets`) is still not served on
+  Windows; that is separate from media.
 - **2026-12-25 — The window acceptance on Windows posts messages to its own
   window and reads that window's pixels.**
   ([#356](https://github.com/runyte/runyte/issues/356))
@@ -289,8 +318,6 @@ ones; revise in place and keep the date.
 
 - Where an input method's candidate list opens and how its composition is
   shown ([#370](https://github.com/runyte/runyte/issues/370)).
-- Native media in a session window: the Windows host needs the media
-  capability, requests and view reports that the Unix host has.
 - Packaging: an installer with a shortcut and a file association
   ([#363](https://github.com/runyte/runyte/issues/363)), and code signing.
 

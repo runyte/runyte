@@ -5,10 +5,82 @@
 //! the platform host loop. Merely compiling this module enables no CLI mode.
 
 use crate::{
-    protocol::{AttachmentHealth, ClientRequest, HostResponse, TransportChange, decode_path},
+    protocol::{
+        AttachmentHealth, ClientRequest, FrameId, HostResponse, TransportChange, decode_path,
+        encode_path,
+    },
     workspace::WorkspaceHost,
 };
 use std::io;
+
+/// Applies what a window reports of its media and preview panes (a page turn,
+/// a viewport, a page count or a dismissed preview) and returns whether a
+/// frame should follow. Only an attachment that announced the capability is
+/// heard: a console shows no media pane to report on. Any other request is
+/// left alone.
+pub(super) fn handle_media_request(
+    host: &mut WorkspaceHost,
+    request: ClientRequest,
+) -> io::Result<bool> {
+    if !host.app().native_media {
+        return Ok(false);
+    }
+    Ok(match request {
+        ClientRequest::MediaNavigate { pane, path, delta } => {
+            host.app_mut()
+                .navigate_native_media(pane, &decode_path(path)?, delta);
+            true
+        }
+        ClientRequest::MediaView {
+            pane,
+            path,
+            page,
+            revision,
+            zoom,
+            actual_zoom,
+            selected,
+        } => {
+            host.app_mut().note_media_view(crate::media::ViewReport {
+                pane,
+                path: decode_path(path)?,
+                page,
+                revision,
+                state: crate::media::ViewState {
+                    zoom,
+                    actual_zoom,
+                    selected,
+                },
+            });
+            false
+        }
+        ClientRequest::DismissDocumentPreview { pane, generation } => {
+            host.app_mut().dismiss_document_preview(pane, generation)
+        }
+        ClientRequest::MediaPages { path, pages } => {
+            host.app_mut()
+                .update_native_media_pages(&decode_path(path)?, pages);
+            true
+        }
+        _ => false,
+    })
+}
+
+/// The view requests the editor made since the last frame, addressed to the
+/// window that will draw `frame`. They are sent ahead of that frame.
+pub(super) fn media_actions(host: &mut WorkspaceHost, frame: FrameId) -> Vec<HostResponse> {
+    host.app_mut()
+        .media_requests
+        .drain(..)
+        .map(|request| HostResponse::MediaAction {
+            frame,
+            pane: request.pane,
+            path: encode_path(&request.path),
+            page: request.page,
+            action: request.action.into(),
+            revision: request.revision,
+        })
+        .collect()
+}
 
 pub(super) fn is_workspace_request(request: &ClientRequest) -> bool {
     matches!(
