@@ -81,6 +81,9 @@ pub struct RefreshSpec {
     /// Selected log identities that must survive a refresh while reachable.
     pub log_anchors: Vec<String>,
     pub stashes: bool,
+    /// Whether the changes tree is shown and needs the files that differ
+    /// between the commit and the working tree.
+    pub changes: bool,
 }
 
 impl RefreshSpec {
@@ -103,6 +106,7 @@ impl RefreshSpec {
                 .iter()
                 .all(|oid| self.log_anchors.contains(oid))
             && (!required.stashes || self.stashes)
+            && (!required.changes || self.changes)
     }
 
     pub(crate) fn merge(&mut self, other: &Self) {
@@ -125,6 +129,7 @@ impl RefreshSpec {
         self.log_anchors.sort();
         self.log_anchors.dedup();
         self.stashes |= other.stashes;
+        self.changes |= other.changes;
     }
 }
 
@@ -634,6 +639,9 @@ pub struct RepositorySnapshot {
     pub requested_log_anchors: Vec<String>,
     pub reachable_log_anchors: Vec<String>,
     pub stashes: Option<Vec<StashEntry>>,
+    /// Its own result: a change set that can't be read, such as one past the
+    /// output limit, must not take the rest of the snapshot with it.
+    pub changes: Option<Result<super::ChangeSet>>,
 }
 
 #[derive(Clone, Debug)]
@@ -1010,7 +1018,7 @@ enum ReadKey {
 
 fn refresh_key(spec: &RefreshSpec) -> String {
     format!(
-        "{:?}|{}|{}|{}|{:?}|{}|{}|{:?}|{}",
+        "{:?}|{}|{}|{}|{:?}|{}|{}|{:?}|{}|{}",
         spec.staged_paths,
         spec.branches,
         spec.stats,
@@ -1019,7 +1027,8 @@ fn refresh_key(spec: &RefreshSpec) -> String {
         spec.worktrees,
         spec.log,
         spec.log_anchors,
-        spec.stashes
+        spec.stashes,
+        spec.changes
     )
 }
 
@@ -1868,6 +1877,9 @@ fn refresh(
         .stashes
         .then(|| provider.stashes(repository))
         .transpose()?;
+    let changes = spec
+        .changes
+        .then(|| provider.change_set(repository, &status, head_oid.as_deref()));
     Ok(RepositorySnapshot {
         repository: repository.clone(),
         generation,
@@ -1885,6 +1897,7 @@ fn refresh(
         requested_log_anchors: spec.log_anchors.clone(),
         reachable_log_anchors,
         stashes,
+        changes,
     })
 }
 
@@ -1965,6 +1978,7 @@ mod tests {
                         requested_log_anchors: Vec::new(),
                         reachable_log_anchors: Vec::new(),
                         stashes: None,
+                        changes: None,
                     }))
                 }
                 GitOperation::Mutate {
@@ -1998,6 +2012,7 @@ mod tests {
                         requested_log_anchors: Vec::new(),
                         reachable_log_anchors: Vec::new(),
                         stashes: None,
+                        changes: None,
                     })),
                 },
                 _ => panic!("unexpected operation in controlled worker"),

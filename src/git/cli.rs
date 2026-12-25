@@ -12,6 +12,7 @@
 //! to hold it: the child is killed and the call fails with
 //! [`GitError::TooLarge`].
 
+mod changes;
 mod comparison;
 mod conflicts;
 mod fetch;
@@ -2375,6 +2376,15 @@ impl GitProvider for GitCliProvider {
         Ok(stats)
     }
 
+    fn change_set(
+        &self,
+        repository: &Repository,
+        status: &RepositoryStatus,
+        head: Option<&str>,
+    ) -> Result<super::ChangeSet> {
+        self.read_change_set(repository, status, head)
+    }
+
     fn head_oid(&self, repository: &Repository) -> Result<Option<String>> {
         self.run_text(repository.workdir(), &["rev-parse", "--verify", "HEAD"])
             .map(Some)
@@ -4192,6 +4202,10 @@ mod executable;
 #[cfg(windows)]
 #[path = "paths_windows.rs"]
 mod paths_windows;
+
+#[cfg(test)]
+#[path = "tests/changes.rs"]
+mod changes_tests;
 
 #[cfg(all(test, unix))]
 #[path = "tests/discovery.rs"]

@@ -21,6 +21,7 @@ use std::{
 
 pub mod blame;
 pub mod branch_view;
+pub mod changes;
 pub mod cli;
 pub mod comparison;
 pub mod conflict_regions;
@@ -41,6 +42,7 @@ pub mod worktree;
 pub use blame::{BlameLine, BlameRequest, MAX_BLAME_INPUT_BYTES, MAX_BLAME_LINES, parse_blame};
 pub(crate) use branch_view::display_path;
 pub use branch_view::{BranchRow, branch_rows};
+pub use changes::{ChangeSet, ChangeSize, ChangedEntry, ChangedFile, MAX_UNTRACKED_CHANGES};
 pub use cli::GitCliProvider;
 pub use comparison::{ComparisonTarget, RevisionComparison, RevisionFile, RevisionFileView};
 pub use diff::{DiffLine, LineChange, RowChange, changed_rows, classify_line};
@@ -827,6 +829,23 @@ pub trait GitProvider {
         _status: &RepositoryStatus,
     ) -> Result<StatusStats> {
         Ok(StatusStats::default())
+    }
+
+    /// Which files differ between a commit and the working tree, whatever is
+    /// staged, with one entry for each file.
+    ///
+    /// `head` is the commit and absent before the first one. It and `status`
+    /// come from the same refresh, so what one refresh shows can't describe
+    /// two commits.
+    fn change_set(
+        &self,
+        _repository: &Repository,
+        _status: &RepositoryStatus,
+        _head: Option<&str>,
+    ) -> Result<ChangeSet> {
+        Err(GitError::Unavailable {
+            detail: "this Git provider cannot compare the working tree with a commit".to_owned(),
+        })
     }
 
     /// Current commit object, absent before the first commit. Services use it

@@ -740,6 +740,7 @@ impl App {
             stashes: self.panes.iter().any(|(pane, value)| {
                 visible_panes.contains(pane) && self.buffers[value.buffer].is_git_stash()
             }),
+            changes: false,
         }
     }
 
