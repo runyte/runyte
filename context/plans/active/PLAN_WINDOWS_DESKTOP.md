@@ -503,12 +503,10 @@ list's drawn window:
   step does.
 - Before #355 the same scenarios passed three times in a row with a
   readiness wait that did not ask for the drawn report.
-- On a hosted `windows-latest` runner the standalone scenario passed
-  (workflow run 51777314568, before `--own-host` existed; the session
-  scenario failed there at the detached launch).
-
-Not exercised: the `--own-host` session scenario on a hosted runner; the
-pull request's own run is the first.
+- On a hosted `windows-latest` runner both scenarios passed with
+  `--own-host` (workflow run 51804970984). An earlier run without it
+  (51777314568) passed the standalone scenario and failed the session
+  scenario at the detached launch.
 
 ### 2026-12-25 — the release archive
 
