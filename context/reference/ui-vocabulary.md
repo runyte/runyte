@@ -1104,7 +1104,10 @@ the quoted lines in a code fence, and an empty line for the comment. It is no
 file and no scratch buffer: it starts from no text, shows `[+]` while it holds
 any, never counts as unsaved work, and is put away, not closed, by `:q`. In the
 review it is shown in the terminal area, over the terminal there. Elsewhere it
-opens in a split.
+opens in a split. `agent-feedback-show` shows it there without adding an entry,
+and in the buffer itself **puts it away**: the pane shows the terminal it
+covered again, a split or a terminal area that was made for the buffer closes,
+and any other pane jumps back to what it showed before. The text stays.
 
 The **recipient** is the terminal `agent-feedback-send` pastes into: the one
 the terminal area shows or has under the feedback buffer, else the

@@ -1001,6 +1001,7 @@ editor_commands! {
     AgentReviewSnapshot => ("agent-review-snapshot", "Take a snapshot of the working tree to compare later changes with"),
     AgentFeedback => ("agent-feedback", "Quote the selected lines into the feedback for a terminal"),
     AgentFeedbackSend => ("agent-feedback-send", "Paste the feedback into a terminal without pressing Enter"),
+    AgentFeedbackShow => ("agent-feedback-show", "Show or hide the feedback for a terminal"),
     ToggleFullscreen => (
         "toggle-fullscreen",
         "Toggle the active pane across the whole editor area"
@@ -1688,6 +1689,7 @@ impl EditorCommand {
             | Self::AgentReviewSnapshot
             | Self::AgentFeedback
             | Self::AgentFeedbackSend
+            | Self::AgentFeedbackShow
             | Self::ToggleFullscreen => CommandCategory::View,
             Self::OpenExplorer
             | Self::ToggleDirectoryTree

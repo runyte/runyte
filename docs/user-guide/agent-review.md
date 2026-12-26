@@ -31,6 +31,7 @@ mode.
 | `Space a t` | Choose the terminal below the diff |
 | `Space a h` | Hide or show that terminal |
 | `Space a c` | Quote the selected lines as feedback |
+| `Space a f` | Show or hide the feedback |
 | `Space a s` | Paste the feedback into a terminal |
 | `Space a p` | Take a [snapshot](#snapshots) of the working tree |
 
@@ -280,6 +281,18 @@ you can edit all of it. In the review it takes the place of the terminal below
 the diff. In your own panes it opens in a split. `:q` puts it away and keeps
 its text. Where there are no lines of a file to quote, such as in a terminal,
 `Space a c` only goes to the buffer.
+
+`Space a f` shows the feedback buffer without quoting anything, in the same
+place, with the caret on its last line. Before the first quote the buffer is
+empty. `Space a f` in the buffer puts it away again and keeps its text:
+
+- The terminal that it covered comes back and has the focus.
+- A split that was opened for the buffer closes, and so does the area below
+  the diff if the review had no terminal there. The pane you came from has the
+  focus again.
+- Any other pane goes back to what it showed before, at the place you left.
+  This is the case in a maximized pane, which isn't split, and in a pane where
+  you chose the buffer from the list of buffers.
 
 `Space a s` pastes the feedback into a terminal, shows that terminal and
 focuses it. It does **not** press `Enter`: you read what arrived and submit it

@@ -596,6 +596,7 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::AgentReviewCompare
         | C::AgentFeedback
         | C::AgentFeedbackSend
+        | C::AgentFeedbackShow
         | C::ToggleFloatingTerminal
         | C::NewFloatingTerminal
         | C::NextFloatingTerminal

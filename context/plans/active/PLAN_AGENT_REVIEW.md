@@ -798,6 +798,19 @@ changelog. Later steps update the same pages.
   `[no parent]`.
 - 2026-12-26: The protocol and the snapshot types are unchanged. The title of
   the sidebar is the existing field.
+- 2026-12-26: `agent-feedback-show` on `Space a f` shows the feedback buffer
+  without quoting anything, where `Space a c` shows it, and makes an empty one
+  if there is none
+  ([#400](https://github.com/runyte/runyte/issues/400)). In the buffer the
+  same key puts it away and keeps the text. A covered terminal comes back
+  through the return that `:q` uses and has the focus, as after a send. A pane
+  that was made for the buffer closes, and the pane the person came from has
+  the focus again: this is the split outside the review, which the session
+  remembers by its pane, and the terminal area of a review that has no
+  terminal to show there. Any other pane, such as a maximized one or one where
+  the buffer was chosen from the list of buffers, jumps back across buffers
+  through its jump list. The layout stays as it is while a pane is maximized.
+  The action has no colon command, like the other actions of the review.
 - 2026-12-26: A snapshot is stored as a tree object that no reference names,
   written through a temporary index. Its objects stay in the object database
   until Git's garbage collection removes them, which is after two weeks by
