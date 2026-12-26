@@ -10,7 +10,7 @@ use super::super::{
 };
 use super::*;
 use crate::diff::align_text;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 /// How many files that left the index but not the disk are compared by
 /// reading both sides. Each takes a process, and past this many the rows are
@@ -80,7 +80,9 @@ impl GitCliProvider {
         } else {
             None
         };
-        if let ReviewBaseSource::Object(id) | ReviewBaseSource::Commit(id) = source
+        if let ReviewBaseSource::Object(id)
+        | ReviewBaseSource::Commit(id)
+        | ReviewBaseSource::Tree(id) = source
             && !valid_object_id(id)
         {
             return Err(GitError::Malformed {
@@ -103,13 +105,14 @@ impl GitCliProvider {
                     None => return Ok(ReviewBase::Absent),
                 }
             }
-            ReviewBaseSource::Commit(commit) => {
+            // A commit and the tree of a snapshot both name a tree of files.
+            ReviewBaseSource::Commit(tree) | ReviewBaseSource::Tree(tree) => {
                 let arguments = [
                     OsStr::new("--literal-pathspecs"),
                     OsStr::new("ls-tree"),
                     OsStr::new("--full-tree"),
                     OsStr::new("-z"),
-                    OsStr::new(commit),
+                    OsStr::new(tree),
                     OsStr::new("--"),
                     path.as_os_str(),
                 ];
@@ -312,6 +315,31 @@ impl GitCliProvider {
                     old_is_head: false,
                 })
             }
+            ChangesComparison::SinceSnapshot(snapshot) => {
+                if !valid_object_id(&snapshot.tree) {
+                    return Err(GitError::Malformed {
+                        command: "git cat-file".to_owned(),
+                        detail: "invalid tree identity".to_owned(),
+                    });
+                }
+                // No reference names the tree, so Git's garbage collection
+                // removes it in time. Only the object ID is named here.
+                let object = format!("{}^{{tree}}", snapshot.tree);
+                let arguments = ["cat-file", "-e", &object];
+                match self.run_read_bounded(directory, &arguments, self.max_output_bytes) {
+                    Ok(_) => Ok(ChangeSides {
+                        old: OldSide::Snapshot(snapshot.clone()),
+                        new: NewSide::WorkingTree,
+                        // A snapshot is no commit, even one of a clean tree.
+                        old_is_head: false,
+                    }),
+                    Err(GitError::Failed { .. }) => Err(refused(format!(
+                        "{} is gone: Git has removed its objects",
+                        snapshot.name()
+                    ))),
+                    Err(error) => Err(error),
+                }
+            }
         }
     }
 
@@ -349,7 +377,8 @@ impl GitCliProvider {
         let invalid = || malformed("git rev-parse", "invalid commit identity".into());
         let old_side = match &sides.old {
             OldSide::Commit(oid) if valid_object_id(oid) => oid.clone(),
-            OldSide::Commit(_) => return Err(invalid()),
+            OldSide::Snapshot(snapshot) if valid_object_id(&snapshot.tree) => snapshot.tree.clone(),
+            OldSide::Commit(_) | OldSide::Snapshot(_) => return Err(invalid()),
             // Before the first commit everything is new. The empty tree's
             // name depends on the repository's hash; standard input is empty.
             OldSide::EmptyTree => {
@@ -396,15 +425,31 @@ impl GitCliProvider {
         let parsed = parse_changes(&output, sides, status)
             .map_err(|detail| malformed("git diff", detail))?;
         let mut files = parsed.files;
-        self.drop_unchanged_binaries(repository, &mut files, &parsed.undecided)?;
-        let base = match &sides.old {
-            OldSide::Commit(oid) => Some(oid.clone()),
-            OldSide::EmptyTree => None,
+        let mut comparisons = MAX_UNINDEXED_COMPARISONS;
+        let mut budget = MAX_UNTRACKED_STAT_BUDGET;
+        // Files outside the index that are what a snapshot has.
+        let mut same = HashSet::new();
+        let (base, snapshot) = match &sides.old {
+            OldSide::Commit(oid) => (Some(oid.clone()), None),
+            OldSide::Snapshot(snapshot) => (None, Some(snapshot.clone())),
+            OldSide::EmptyTree => (None, None),
         };
+        if snapshot.is_some() {
+            same = self.settle_against_snapshot(
+                repository,
+                &mut files,
+                &parsed.undecided,
+                &mut comparisons,
+                &mut budget,
+            )?;
+        } else {
+            self.drop_unchanged_binaries(repository, &mut files, &parsed.undecided)?;
+        }
         // Only a working tree has files that Git doesn't track.
         if sides.new != NewSide::WorkingTree {
             return Ok(ChangeSet {
                 base,
+                snapshot,
                 new_side: sides.new.clone(),
                 files: files.into_values().collect(),
                 omitted: 0,
@@ -416,8 +461,6 @@ impl GitCliProvider {
         let (untracked, omitted) =
             parse_untracked(&output).map_err(|detail| malformed("git ls-files", detail))?;
 
-        let mut budget = MAX_UNTRACKED_STAT_BUDGET;
-        let mut comparisons = MAX_UNINDEXED_COMPARISONS;
         for (path, entry) in untracked {
             match files.get(&path) {
                 // Removed from the index and still on disk. Git reports the
@@ -430,6 +473,8 @@ impl GitCliProvider {
                     };
                 }
                 Some(_) => {}
+                // Untracked when the snapshot was taken, and unchanged since.
+                None if same.contains(&path) => {}
                 None => {
                     let (entry, size) = self.untracked_size(repository, &path, entry, &mut budget);
                     files.insert(
@@ -450,6 +495,7 @@ impl GitCliProvider {
         }
         Ok(ChangeSet {
             base,
+            snapshot,
             new_side: NewSide::WorkingTree,
             files: files.into_values().collect(),
             omitted,
@@ -488,7 +534,7 @@ impl GitCliProvider {
         Ok(())
     }
 
-    fn untracked_size(
+    pub(super) fn untracked_size(
         &self,
         repository: &Repository,
         path: &Path,
@@ -513,7 +559,7 @@ impl GitCliProvider {
 
     /// The change to a file Git calls deleted because the index no longer has
     /// it, or `None` when the text on disk is still the old text.
-    fn unindexed_change(
+    pub(super) fn unindexed_change(
         &self,
         repository: &Repository,
         mut file: ChangedFile,

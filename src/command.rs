@@ -998,6 +998,7 @@ editor_commands! {
     AgentReviewTerminal => ("agent-review-terminal", "Choose the terminal below the reviewed diff"),
     AgentReviewHideTerminal => ("agent-review-hide-terminal", "Hide or show the terminal below the reviewed diff"),
     AgentReviewCompare => ("agent-review-compare", "Choose what the changes tree compares"),
+    AgentReviewSnapshot => ("agent-review-snapshot", "Take a snapshot of the working tree to compare later changes with"),
     AgentFeedback => ("agent-feedback", "Quote the selected lines into the feedback for a terminal"),
     AgentFeedbackSend => ("agent-feedback-send", "Paste the feedback into a terminal without pressing Enter"),
     ToggleFullscreen => (
@@ -1684,6 +1685,7 @@ impl EditorCommand {
             | Self::AgentReviewTerminal
             | Self::AgentReviewHideTerminal
             | Self::AgentReviewCompare
+            | Self::AgentReviewSnapshot
             | Self::AgentFeedback
             | Self::AgentFeedbackSend
             | Self::ToggleFullscreen => CommandCategory::View,

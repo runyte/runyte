@@ -1304,7 +1304,20 @@ impl App {
                             if matches!(operation, GitOperation::Mutate { .. }) {
                                 self.mark_action_feedback_failed(action, &message);
                             }
-                            self.error_from("Git", "Git operation failed", message);
+                            // A snapshot that holds too much is refused
+                            // before Git writes anything. Nothing failed.
+                            let refused_snapshot = matches!(
+                                (&operation, &error),
+                                (
+                                    GitOperation::ReviewSnapshot { .. },
+                                    crate::git::GitError::Refused { .. }
+                                )
+                            );
+                            if refused_snapshot {
+                                self.action_failed(message);
+                            } else {
+                                self.error_from("Git", "Git operation failed", message);
+                            }
                             #[cfg(windows)]
                             if let GitOperation::Mutate {
                                 mutation: GitMutation::DeleteBranch { plan, .. },
@@ -1486,6 +1499,7 @@ impl App {
                     self.open_review_comparison_list(choices);
                 }
             }
+            GitResponse::ReviewSnapshot(snapshot) => self.receive_review_snapshot(snapshot),
             GitResponse::RevisionFile(view) => {
                 if self.receive_merge_detail(request, view.clone()) {
                     return;

@@ -30,6 +30,7 @@ fn changed(path: &str) -> ChangedFile {
 fn set(base: &str, files: Vec<ChangedFile>) -> ChangeSet {
     ChangeSet {
         base: Some(base.into()),
+        snapshot: None,
         new_side: NewSide::WorkingTree,
         files,
         omitted: 0,

@@ -4598,6 +4598,7 @@ impl App {
             Command::AgentReviewTerminal => self.open_review_terminal_list(),
             Command::AgentReviewHideTerminal => self.toggle_review_terminal(),
             Command::AgentReviewCompare => self.choose_review_comparison(),
+            Command::AgentReviewSnapshot => self.take_review_snapshot(),
             Command::AgentFeedback => self.quote_for_feedback(),
             Command::AgentFeedbackSend => self.send_feedback(),
             Command::ToggleFullscreen => self.toggle_maximized(MaximizedView::Fullscreen),
