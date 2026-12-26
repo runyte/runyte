@@ -48,8 +48,17 @@ fn invoke(host: &mut WorkspaceHost, command: &str) {
         .unwrap();
     host.sync_pipe();
 }
+/// How long a test waits for a filter job to complete.
+///
+/// Longer than the 30 seconds a job is allowed, so a job that runs out of time
+/// reports that itself and the test fails on what the job said. A shorter wait
+/// gave up on jobs that were still within their time: starting the filter
+/// shell takes about 0.3 seconds on an idle Windows machine and over five when
+/// every core is busy, as when the whole test suite runs in parallel.
+const COMPLETION_WAIT: std::time::Duration = std::time::Duration::from_secs(45);
+
 async fn finish(host: &mut WorkspaceHost, receiver: &mut tokio::sync::mpsc::Receiver<Completion>) {
-    let completion = tokio::time::timeout(std::time::Duration::from_secs(10), receiver.recv())
+    let completion = tokio::time::timeout(COMPLETION_WAIT, receiver.recv())
         .await
         .unwrap()
         .unwrap();
