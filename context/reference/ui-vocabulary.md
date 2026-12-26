@@ -1055,6 +1055,24 @@ text is selected in the diff, and the title then ends in `[changed]`. The diff
 **ends** when something else is shown in one of its panes, and the next one
 opens in that pane.
 
+The **feedback buffer** is the one editable text of a session that is pasted
+into a terminal. `agent-feedback` adds an **entry** to it: a line with the path,
+the line numbers and the **source label** (`working tree`, `commit <short id>`,
+`unsaved`, or `commit <short id> → working tree` for rows of a unified diff),
+the quoted lines in a code fence, and an empty line for the comment. It is no
+file and no scratch buffer: it starts from no text, shows `[+]` while it holds
+any, never counts as unsaved work, and is put away, not closed, by `:q`. In the
+review it is shown in the terminal area, over the terminal there. Elsewhere it
+opens in a split.
+
+The **recipient** is the terminal `agent-feedback-send` pastes into: the one
+the terminal area shows or has under the feedback buffer, else the
+**remembered recipient**, which is the terminal that last received feedback
+and whose program still runs. The title is `[feedback] → #2 claude` with the
+recipient's number and name, or `[feedback] → sending asks which terminal`
+when a list of the running terminals will be shown. Sending never presses
+Enter.
+
 ## Floating panes
 
 A **docked pane** belongs to the split layout. A **floating pane** has an
