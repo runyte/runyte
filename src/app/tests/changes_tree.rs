@@ -27,6 +27,7 @@ pub(super) fn file(path: &str, state: FileState) -> ChangedFile {
 pub(super) fn changes(files: Vec<ChangedFile>) -> ChangeSet {
     ChangeSet {
         base: Some("1a2b3c4d5e6f".into()),
+        snapshot: None,
         new_side: NewSide::WorkingTree,
         files,
         omitted: 0,

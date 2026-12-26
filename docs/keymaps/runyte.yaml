@@ -284,6 +284,7 @@ key-tables:
       Agent c: agent-feedback
       Agent s: agent-feedback-send
       Agent f: agent-feedback-show
+      Agent p: agent-review-snapshot
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open

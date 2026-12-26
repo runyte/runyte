@@ -290,6 +290,7 @@ mod file_workflows;
 mod list_close;
 mod live_diff;
 mod review_comparison;
+mod review_snapshots;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 mod action_menus;

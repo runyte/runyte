@@ -1156,7 +1156,7 @@ mod tests {
                 CommandId::Editor(_) | CommandId::Plugin(_) | CommandId::PluginName(_) => None,
             }))
             .collect::<Vec<_>>();
-        assert_eq!(targets.len(), 575, "the command inventory changed");
+        assert_eq!(targets.len(), 576, "the command inventory changed");
         for target in targets {
             let mut row = KeyHintRow {
                 sequence: KeySequence::default(),
