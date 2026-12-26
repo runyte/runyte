@@ -6,10 +6,11 @@
 //! The snapshot is written through a copy of the index in a directory of
 //! Runyte's own, outside the repository. The copy has the time of the index,
 //! so Git reads the same files as it would for the index itself. The
-//! commands that write get that copy as their index and nothing else of the repository to write to but
-//! the object database: the index of the repository, the working tree, the
-//! references and the stash are not touched. What a snapshot holds and when
-//! it is refused is decided in [`snapshots`](super::super::snapshots).
+//! commands that write get that copy as their index, and nothing else of the
+//! repository to write to but the object database: the index of the
+//! repository, the working tree, the references and the stash are not
+//! touched. What a snapshot holds and when it is refused is decided in
+//! [`snapshots`](super::super::snapshots).
 
 use super::super::{
     ChangeSize, ChangedEntry, ChangedFile, FileState,
