@@ -768,8 +768,10 @@ pub struct GitServiceProgress {
 }
 
 #[derive(Clone, Debug)]
-// Native metadata enlarges operations on Windows; the bounded queue owns them inline.
-#[cfg_attr(windows, allow(clippy::large_enum_variant))]
+// A completed operation carries its request back, with the refresh that
+// follows it. The bounded queue owns the events inline, and one is handled at
+// a time, so the size of the larger variant costs no allocation.
+#[allow(clippy::large_enum_variant)]
 pub enum GitServiceEvent {
     Progress(GitServiceProgress),
     Completed {
