@@ -190,6 +190,7 @@ pub fn assert_preferred(mut rows: Vec<String>) {
             "agent-review-snapshot",
             "agent-feedback",
             "agent-feedback-send",
+            "agent-feedback-show",
         ]
         .iter()
         .any(|name| line.split('|').nth(2) == Some(*name))

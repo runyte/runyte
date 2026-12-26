@@ -416,10 +416,8 @@ impl App {
         // Feedback written where no terminal is shown has nothing to hide.
         let terminal = self.review_terminal();
         if let Some(pane) = self.review_terminal_area().filter(|_| terminal.is_some()) {
-            self.review.diff_share = share_above(&self.layout, pane).or(self.review.diff_share);
-            if self.remove_pane(pane) {
+            if self.close_review_terminal_area(pane) {
                 self.review.hidden_terminal = terminal;
-                self.review.terminal_pane = None;
                 self.status("terminal hidden");
             } else {
                 self.action_failed("this is the last pane of the review");
@@ -435,6 +433,17 @@ impl App {
             Some(terminal) => self.choose_review_terminal(terminal),
             None => self.open_review_terminal_list(),
         }
+    }
+
+    /// Closes the area below the diff and remembers its share of the height
+    /// for the next one.
+    pub(super) fn close_review_terminal_area(&mut self, pane: usize) -> bool {
+        self.review.diff_share = share_above(&self.layout, pane).or(self.review.diff_share);
+        let closed = self.remove_pane(pane);
+        if closed {
+            self.review.terminal_pane = None;
+        }
+        closed
     }
 
     /// Shows a terminal below the diff, unless the review shows it already.
