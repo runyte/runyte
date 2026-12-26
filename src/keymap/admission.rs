@@ -280,6 +280,7 @@ pub(crate) const TREE_PASSES: &[C] = &[
     C::AgentReviewCompare,
     C::AgentFeedback,
     C::AgentFeedbackSend,
+    C::AgentFeedbackShow,
     C::ToggleFullscreen,
     C::ToggleZen,
     C::ToggleZenLeft,

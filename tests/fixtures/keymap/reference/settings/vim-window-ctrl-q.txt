@@ -361,6 +361,7 @@ Space Space => session-list # Session manager and native controls
 Space a c => agent-feedback # Quote the selected lines into the feedback for a terminal
 Space a d => agent-review-form # Switch the reviewed diff between side by side and unified
 Space a e => agent-review-open-file # Open the reviewed file at this line
+Space a f => agent-feedback-show # Show or hide the feedback for a terminal
 Space a h => agent-review-hide-terminal # Hide or show the terminal below the reviewed diff
 Space a r => agent-review # Switch between your panes and the review of changes
 Space a s => agent-feedback-send # Paste the feedback into a terminal without pressing Enter

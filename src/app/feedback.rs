@@ -23,11 +23,16 @@ const ASKS: &str = "[feedback] → sending asks which terminal";
 /// What is kept about feedback between two uses of it.
 #[derive(Default)]
 pub(super) struct Feedback {
-    /// The buffer, once something was quoted. Buffer numbers are not reused,
-    /// but the person can close it, and then the next quote makes another.
+    /// The buffer, once something was quoted or it was shown. Buffer numbers
+    /// are not reused, but the person can close it, and then the next use
+    /// makes another.
     buffer: Option<usize>,
     /// The terminal that last received feedback, until its program ends.
     recipient: Option<TerminalId>,
+    /// The pane that a split made for the buffer outside the review. Hiding
+    /// the buffer closes this pane, and gives any other pane back what it
+    /// showed before. Pane numbers are not reused.
+    split: Option<usize>,
 }
 
 impl App {
@@ -79,6 +84,78 @@ impl App {
             1 => "quoted the selected lines".to_owned(),
             count => format!("quoted {count} selections"),
         });
+    }
+
+    /// Goes to the feedback buffer without quoting anything, or puts it away
+    /// when the active pane shows it. The text stays either way.
+    pub(super) fn show_or_hide_feedback(&mut self) {
+        let reading = !self.directory_tree.focused && self.active_terminal().is_none();
+        // The selection stays in its pane, and its mode ends with it.
+        if reading && self.motion_extends() {
+            self.enter_normal_mode();
+        }
+        if reading && self.shows_feedback(self.active_pane) {
+            self.hide_feedback_buffer();
+            return;
+        }
+        let buffer = self.feedback_buffer();
+        self.show_feedback_buffer(buffer);
+        self.title_feedback_buffer();
+        self.status("feedback");
+    }
+
+    /// Puts the feedback buffer in the active pane away. A terminal it covers
+    /// comes back as after `:q`. Else a pane that was made for the buffer
+    /// closes, and any other pane jumps back to what it showed before.
+    fn hide_feedback_buffer(&mut self) {
+        let pane = self.active_pane;
+        let buffer = self.active().buffer;
+        let put_away = self.uncover_terminal(pane, buffer) || self.close_feedback_pane(pane);
+        if !put_away {
+            // The jump says so itself when the pane has shown nothing else.
+            self.jump_in(true, true);
+        }
+        if !self.shows_feedback(pane) {
+            self.status("feedback hidden");
+        }
+    }
+
+    /// Closes the active pane if it was made for the feedback buffer: the
+    /// review's area below the diff, or the split outside the review. The
+    /// focus returns to the pane it came from. A maximized pane stays, as it
+    /// does when the buffer is shown.
+    fn close_feedback_pane(&mut self, pane: usize) -> bool {
+        let area = self.reviewing() && self.review.terminal_pane == Some(pane);
+        let split = self.review.feedback.split == Some(pane);
+        let made = area || split;
+        let fixed = self.maximized.is_some() && !self.is_floating(pane);
+        if !made || fixed || self.is_last_docked_pane(pane) {
+            return false;
+        }
+        // The pane to return to takes the focus first. Closing the active
+        // pane would give it to the first pane of the layout.
+        let back = self
+            .previously_focused_pane
+            .filter(|back| *back != pane && self.visible_pane_ids().contains(back));
+        if let Some(back) = back {
+            self.activate_pane(back);
+        }
+        let closed = if area {
+            self.close_review_terminal_area(pane)
+        } else {
+            self.remove_pane(pane)
+        };
+        if !closed {
+            self.activate_pane(pane);
+            return false;
+        }
+        if split {
+            self.review.feedback.split = None;
+        }
+        if let Some(terminal) = self.active_terminal() {
+            self.settle_terminal_focus(terminal);
+        }
+        true
     }
 
     /// One entry for each run of selected rows, in the order of the text.
@@ -228,7 +305,9 @@ impl App {
             } else {
                 // A maximized pane can't be split. The buffer is shown in it,
                 // and the way back is the one from any other buffer.
-                if self.split(Axis::Vertical, None).is_err() {
+                if self.split(Axis::Vertical, None).is_ok() {
+                    self.review.feedback.split = Some(self.active_pane);
+                } else {
                     self.push_jump();
                 }
                 self.active_pane

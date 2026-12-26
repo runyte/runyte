@@ -283,6 +283,7 @@ key-tables:
       Agent h: agent-review-hide-terminal
       Agent c: agent-feedback
       Agent s: agent-feedback-send
+      Agent f: agent-feedback-show
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
