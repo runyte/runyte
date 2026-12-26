@@ -12,7 +12,7 @@ use crate::{
 };
 
 const OLD: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
-const NEW: &str = "one\ntwo\nthree\nfour\nfive\nSIX\nseven\neight\nnine\nten\n";
+pub(super) const NEW: &str = "one\ntwo\nthree\nfour\nfive\nSIX\nseven\neight\nnine\nten\n";
 
 fn changed(path: &str) -> ChangedFile {
     ChangedFile {
@@ -34,14 +34,14 @@ fn set(base: &str, files: Vec<ChangedFile>) -> ChangeSet {
     }
 }
 
-fn draw(app: &mut App, width: u16, height: u16) -> Vec<usize> {
+pub(super) fn draw(app: &mut App, width: u16, height: u16) -> Vec<usize> {
     let area = ratatui::layout::Rect::new(0, 0, width, height);
     let view = app.prepare_view(crate::ui::frame_geometry(area));
     view.panes.iter().map(|pane| pane.pane_id).collect()
 }
 
 /// A review of `a.txt` and `b.txt`, whose old text is [`OLD`].
-fn review(width: u16) -> App {
+pub(super) fn review(width: u16) -> App {
     let mut app = App::new(Config::default(), None).unwrap();
     let repository = Repository::new(app.project_root.clone());
     let git = MemoryGitProvider::new(repository.clone())
@@ -60,7 +60,7 @@ fn review(width: u16) -> App {
 }
 
 /// Opens a file as `Enter` does. The test says what the disk has.
-fn open(app: &mut App, path: &str, content: ReviewContent) {
+pub(super) fn open(app: &mut App, path: &str, content: ReviewContent) {
     app.enter_directory_tree();
     app.review.changes.tree.reveal(Path::new(path));
     key(app, KeyCode::Enter, Modifiers::NONE);
@@ -74,11 +74,11 @@ fn disk(app: &mut App, text: &str) {
     app.settle_review_diff();
 }
 
-fn content(text: &str) -> ReviewContent {
+pub(super) fn content(text: &str) -> ReviewContent {
     ReviewContent::Text(text.into())
 }
 
-fn names(app: &App) -> Vec<String> {
+pub(super) fn names(app: &App) -> Vec<String> {
     let mut panes = app.arranged_pane_ids();
     panes.sort_by_key(|pane| app.areas.get(pane).map(|area| (area.y, area.x)));
     panes
@@ -92,12 +92,12 @@ fn line(app: &App) -> String {
     app.active_buffer().text().line_string(row)
 }
 
-fn go_to(app: &mut App, row: usize) {
+pub(super) fn go_to(app: &mut App, row: usize) {
     let offset = app.active_buffer().line_to_offset(row);
     app.active_mut().replace_selection(Selection::point(offset));
 }
 
-fn run(app: &mut App, second: char) {
+pub(super) fn run(app: &mut App, second: char) {
     press(app, ' ');
     press(app, 'a');
     press(app, second);
@@ -502,7 +502,7 @@ fn both_sides_are_as_private_as_their_file() {
     fs::remove_dir_all(root).unwrap();
 }
 
-fn with_terminal() -> (App, TerminalId) {
+pub(super) fn with_terminal() -> (App, TerminalId) {
     let mut app = review(140);
     app.toggle_agent_review();
     let id = app.terminals.insert_test_session(80, 24);

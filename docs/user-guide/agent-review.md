@@ -28,6 +28,8 @@ mode.
 | `Space a e` | Open the file itself at this line |
 | `Space a t` | Choose the terminal below the diff |
 | `Space a h` | Hide or show that terminal |
+| `Space a c` | Quote the selected lines as feedback |
+| `Space a s` | Paste the feedback into a terminal |
 
 `Ctrl-w r` also works while you type in a terminal.
 
@@ -81,7 +83,8 @@ LFS: its old text would be the filter's text and not the file's.
 ### The terminal below
 
 The terminal you open the review from is shown below the diff. From any other
-pane no terminal is shown until you choose one with `Space a t`.
+pane it is the terminal that last received [feedback](#feedback-on-lines), and
+before any was sent no terminal is shown until you choose one with `Space a t`.
 
 It is the same terminal as in your own pane, not a copy. Its size changes when
 the review shows it, as it does in zen, and changes back when you leave.
@@ -89,11 +92,61 @@ the review shows it, as it does in zen, and changes back when you leave.
 running. On a low screen the terminal starts hidden. When the program ends, its
 area closes.
 
+### Feedback on lines
+
+Select the lines you want to comment on and press `Space a c`. They are quoted
+into the **feedback buffer**, with the file and line numbers above them and an
+empty line below for your comment:
+
+````text
+src/terminal/emulator.rs:642-643 (working tree)
+```rust
+b"7" => {
+    self.save_cursor();
+```
+The saved position is lost when the screen is resized.
+````
+
+This works on either side of a diff, in a unified diff and in an ordinary file.
+Without a selection the line under the caret is quoted. The label says which
+text the lines are from: `working tree`, `commit` with the commit's short id
+for the old side, or `unsaved` for a file with edits that aren't saved. Deleted
+lines of a unified diff are quoted from the old file. A selection with lines of
+both files is quoted as it stands, as a `diff` block.
+
+There is one feedback buffer. Each `Space a c` adds an entry at its end, and
+you can edit all of it. In the review it takes the place of the terminal below
+the diff. In your own panes it opens in a split. `:q` puts it away and keeps
+its text. Where there are no lines of a file to quote, such as in a terminal,
+`Space a c` only goes to the buffer.
+
+`Space a s` pastes the feedback into a terminal, shows that terminal and
+focuses it. It does **not** press `Enter`: you read what arrived and submit it
+yourself. The title of the buffer names the terminal that will receive it:
+
+| Title | The feedback goes to |
+| --- | --- |
+| `[feedback] → #2 claude` | The terminal below the diff, while the review is open. Otherwise the terminal that received feedback last. |
+| `[feedback] → sending asks which terminal` | A terminal you choose from a list of the running ones, most recently used first. |
+
+After the paste the buffer is empty, and `u` in it brings the text back. If the
+paste fails, the text stays.
+
+A program that hasn't turned on bracketed paste takes every line break as
+`Enter`, so a shell would run the quoted lines as commands. Runyte doesn't send
+feedback of more than one line to such a program, and says why. Agent programs
+with a prompt of their own usually turn bracketed paste on.
+
+The terminal that received feedback last is remembered until its program ends
+or the session does. When you open the review from a pane that is not a
+terminal, that terminal is shown below the diff.
+
 ### What agents can read
 
 An agent with a [grant](agent-access-to-workspace-context.md) sees the panes
 that are visible, so during a review it sees those of the review. A diff is
-private in the same cases as its file.
+private in the same cases as its file, and the feedback buffer is private once
+it quotes such a file.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: MCP server](agent-access-to-workspace-context.md) · [Next: Plugins](plugins.md)

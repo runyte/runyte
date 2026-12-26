@@ -285,6 +285,7 @@ mod cursor_search;
 mod directory_tree;
 mod editing;
 mod external_opening;
+mod feedback;
 mod file_workflows;
 mod list_close;
 mod live_diff;
@@ -4611,6 +4612,8 @@ enum ListAction {
     Destination(OpenDestination),
     /// A terminal to show below the reviewed diff.
     ReviewTerminal(TerminalId),
+    /// A terminal to send the feedback to.
+    FeedbackRecipient(TerminalId),
     LspTrust {
         allowed: bool,
         remember: bool,

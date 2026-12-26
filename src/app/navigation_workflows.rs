@@ -169,6 +169,17 @@ impl App {
             self.action_failed("open the agent review first");
             return;
         }
+        self.open_running_terminal_list("terminal below the diff", ListAction::ReviewTerminal);
+    }
+
+    /// Offers the running terminals as recipients of the feedback.
+    pub(super) fn open_feedback_recipient_list(&mut self) {
+        self.open_running_terminal_list("send feedback to", ListAction::FeedbackRecipient);
+    }
+
+    /// Lists the running terminals, most recently used first, and says so
+    /// when there is none.
+    fn open_running_terminal_list(&mut self, title: &str, action: fn(TerminalId) -> ListAction) {
         let (rows, actions) = self
             .destination_rows(DestinationScope::Terminals)
             .into_iter()
@@ -177,7 +188,7 @@ impl App {
                     return None;
                 };
                 let live = self.terminals.get(terminal)?.live();
-                live.then_some((row, ListAction::ReviewTerminal(terminal)))
+                live.then_some((row, action(terminal)))
             })
             .unzip::<_, _, Vec<_>, Vec<_>>();
         if rows.is_empty() {
@@ -189,10 +200,8 @@ impl App {
         }
         let order = (0..rows.len()).collect::<Vec<_>>();
         let (items, header) = self.destination_items(rows, &order);
-        self.list = Some(
-            ListPicker::fuzzy("terminal below the diff", items)
-                .with_column_header(header.0, "", header.1),
-        );
+        self.list =
+            Some(ListPicker::fuzzy(title, items).with_column_header(header.0, "", header.1));
         self.list_actions = actions;
     }
 

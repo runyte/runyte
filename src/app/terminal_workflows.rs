@@ -504,6 +504,7 @@ impl App {
         self.remove_terminal_float(id);
         self.terminals.close(id);
         self.close_review_terminal(id);
+        self.forget_feedback_recipient(id);
         self.reveal_terminal_buffers(id);
         self.focused_terminals.retain(|other| *other != id);
         if self.active_terminal().is_none() {
@@ -704,6 +705,7 @@ impl App {
             self.remove_terminal_float(id);
         }
         self.close_review_terminal(id);
+        self.forget_feedback_recipient(id);
         self.reveal_terminal_buffers(id);
         if was_active && self.active_terminal().is_none() {
             if self.mode == Mode::Command {

@@ -1,8 +1,8 @@
 # Agent review
 
 Status: active. Tracking issue:
-[#373](https://github.com/runyte/runyte/issues/373). Nothing is implemented
-yet.
+[#373](https://github.com/runyte/runyte/issues/373). Steps 1 to 5 are
+implemented.
 
 `:agent-review`, with the alias `:review`, switches to a second pane
 arrangement for the same workspace. It has room for a tree of changes, the diff
@@ -49,7 +49,7 @@ branch, `feat/agent-review`, and proposed for `main` together, because a command
 that opens an empty arrangement is of no use by itself. Steps 5 to 8 are
 separate pull requests to `main`.
 
-Steps 1 to 4 are implemented. [Changes made while building](#changes-made-while-building)
+Steps 1 to 5 are implemented. [Changes made while building](#changes-made-while-building)
 lists where the result differs from the sections below.
 
 ## Terms
@@ -610,3 +610,38 @@ changelog. Later steps update the same pages.
 - 2026-12-25: The actions that only mean something in the review have keys and
   no colon command: `Space a d`, `Space a e`, `Space a t` and `Space a h`.
 - 2026-12-25: A diff in a floating pane is always unified.
+- 2026-12-25: The action that sends feedback is `agent-feedback-send`. Like the
+  other review actions, it and `agent-feedback` have keys and no colon command.
+- 2026-12-25: Whole lines are quoted. Each selection is an entry of its own, and
+  selections on touching lines are one entry. Without a selection it is the
+  line under the caret.
+- 2026-12-25: The labels are `working tree`, `commit <short id>` for the old
+  side, `commit <short id> → working tree` for a `diff` block, whose line
+  numbers are those of the new file, and `unsaved` for an ordinary file with
+  edits that aren't on disk. Paths are written with `/` on every system.
+- 2026-12-25: Where there are no lines of a file to quote (a terminal, the
+  changes tree, a page, a text shown in place of a diff, the header of a hunk),
+  `Space a c` only goes to the feedback buffer.
+- 2026-12-25: The feedback buffer is a buffer kind of its own next to scratch:
+  editable, never saved, never unsaved work for the session host, and kept out
+  of the retirement of unused pages, so that the undo after a send still has
+  its buffer. `:q` in it keeps the text and shows what was there before. Quitting
+  the editor with unsent feedback asks for `:q!`, as with a scratch buffer.
+- 2026-12-25: In the review the feedback buffer covers the terminal in the
+  terminal area, and that terminal stays the recipient. The area counts as the
+  terminal area while it shows the buffer, so a terminal shown later uses it.
+  `Space a h` hides the area only when a terminal is in it.
+- 2026-12-25: The title is `[feedback] → #2 claude` or `[feedback] → sending
+  asks which terminal`. The terminal shown in the review is the recipient only
+  while the review is visible. Without a recipient the list is shown even when
+  one terminal runs, so that nothing is pasted into a terminal nobody named.
+- 2026-12-25: What is pasted has no empty lines around it, line feeds between
+  its lines, and no control characters other than line feeds and tabs. A quoted
+  escape character could otherwise end the bracketed paste, and the rest would
+  reach the program as keys.
+- 2026-12-25: `:agent-review` from something that is not a terminal shows the
+  remembered recipient only if the review shows no terminal and the person has
+  not hidden one.
+- 2026-12-25: The feedback buffer is private for context readers from the first
+  quote of a private file or its diff until the session ends, because an undo
+  can bring a sent quote back.

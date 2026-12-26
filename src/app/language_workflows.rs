@@ -3268,6 +3268,10 @@ impl App {
         if !buffer_state.dirty {
             return vec![BufferAction::Close];
         }
+        // Unsent feedback has nowhere to be saved, like a scratch buffer.
+        if buffer_state.is_agent_feedback() {
+            return vec![BufferAction::Discard];
+        }
         match buffer_state.kind {
             BufferKind::File => vec![BufferAction::Save, BufferAction::Discard],
             BufferKind::Provider(_) | BufferKind::Scratch | BufferKind::CommitMessage => {
@@ -3418,7 +3422,11 @@ impl App {
                 self.abandon_commit_message(buffer);
                 return Ok(());
             }
-            BufferKind::Scratch => {
+            BufferKind::Scratch
+            | BufferKind::Virtual {
+                identity: crate::buffer::GeneratedViewIdentity::AgentFeedback,
+                ..
+            } => {
                 self.buffers[buffer].discard_changes_to("")?;
                 self.clear_syntax_history(buffer);
                 self.retire_syntax(buffer);
@@ -3772,6 +3780,7 @@ impl App {
                         && !buffer.dirty
                         && !self.is_page_of_open_document(*index)
                         && !self.is_open_review_buffer(*index)
+                        && !self.is_feedback_buffer(*index)
                 })
                 .count();
             if clean_special_count <= SPECIAL_BUFFER_RETENTION_LIMIT {
@@ -3785,6 +3794,8 @@ impl App {
                     && !self.buffers[*index].dirty
                     && !self.is_page_of_open_document(*index)
                     && !self.is_open_review_buffer(*index)
+                    // Sent feedback is empty, and an undo brings it back.
+                    && !self.is_feedback_buffer(*index)
             });
             let Some(candidate) = candidate else {
                 break;
@@ -3937,6 +3948,7 @@ impl App {
                 self.visit_open_destination(destination);
             }
             Some(ListAction::ReviewTerminal(terminal)) => self.choose_review_terminal(terminal),
+            Some(ListAction::FeedbackRecipient(terminal)) => self.send_feedback_to(terminal),
             Some(ListAction::PluginCommand {
                 command,
                 buffer,

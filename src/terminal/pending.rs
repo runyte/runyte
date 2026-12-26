@@ -211,6 +211,8 @@ impl TerminalPreparation {
                 proposal_deliveries: Vec::new(),
                 scroll: 0,
                 revision: 1,
+                #[cfg(test)]
+                recorded_input: None,
             }),
         };
         if !pending

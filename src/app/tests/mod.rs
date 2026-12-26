@@ -199,6 +199,7 @@ mod editing_and_buffers;
 mod editor_mode;
 mod emoji;
 mod external_dispatch;
+mod feedback;
 mod final_line_break;
 mod floating;
 mod git;
