@@ -143,7 +143,9 @@ Nothing refers to these objects: no branch, no tag, no stash and no other
 reference. So they are never pushed, and no Git command lists them among your
 work. They stay on your disk until Git's garbage collection removes them. By
 default `git gc` removes objects that nothing refers to once they are two
-weeks old.
+weeks old. Git has no schedule for it: it runs by itself only when a
+repository has gathered enough loose objects, so in a quiet repository they
+can stay much longer.
 
 This includes a secret in a file that Git doesn't ignore, such as a `.env`
 file that is missing from `.gitignore`: its content is stored in the
