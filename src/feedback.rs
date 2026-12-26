@@ -5,7 +5,10 @@
 //!
 //! This module knows nothing about buffers, panes or terminals.
 
-use std::ops::RangeInclusive;
+use std::{
+    ops::RangeInclusive,
+    path::{Component, Path},
+};
 
 use crate::{
     diff::Side,
@@ -61,6 +64,52 @@ pub fn append(feedback: &str, entry: &str) -> String {
     } else {
         format!("{before}\n\n{entry}")
     }
+}
+
+/// `path` as a reader in `root` writes it: relative, with `/` between its
+/// parts on every system, and with `..` when it lies outside. A path that
+/// shares nothing with `root`, such as one on another drive, stays as it is.
+pub fn relative_path(root: &Path, path: &Path) -> String {
+    let (from, to) = (parts(root), parts(path));
+    let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let anchored = |parts: &[Component]| {
+        matches!(
+            parts.first(),
+            Some(Component::Prefix(_) | Component::RootDir)
+        )
+    };
+    if shared == 0 && (anchored(&from) || anchored(&to)) {
+        return path.display().to_string();
+    }
+    let up = std::iter::repeat_n("..".to_owned(), from.len() - shared);
+    let down = to[shared..]
+        .iter()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned());
+    let relative = up.chain(down).collect::<Vec<_>>().join("/");
+    if relative.is_empty() {
+        ".".to_owned()
+    } else {
+        relative
+    }
+}
+
+fn parts(path: &Path) -> Vec<Component<'_>> {
+    path.components()
+        .filter(|part| *part != Component::CurDir)
+        .collect()
+}
+
+/// The feedback as it is pasted: without the empty lines around it, with
+/// line feeds between its lines, and without control characters. A pasted
+/// escape character could end the paste early, and what follows it would
+/// reach the program as typed keys.
+pub fn paste_text(feedback: &str) -> String {
+    feedback
+        .replace("\r\n", "\n")
+        .trim()
+        .chars()
+        .filter(|character| matches!(character, '\n' | '\t') || !character.is_control())
+        .collect()
 }
 
 /// What selected rows of a unified diff stand for.
@@ -178,6 +227,46 @@ mod tests {
         assert_eq!(append(" \n", "b\n"), "b\n");
         assert_eq!(append("a\ncomment", "b\n"), "a\ncomment\n\nb\n");
         assert_eq!(append("a\ncomment\n\n\n", "b\n"), "a\ncomment\n\nb\n");
+    }
+
+    #[test]
+    fn a_path_is_written_from_the_workspace() {
+        let root = Path::new("/work/project");
+        let relative = |path: &str| relative_path(root, Path::new(path));
+        assert_eq!(relative("/work/project/src/app.rs"), "src/app.rs");
+        assert_eq!(relative("/work/project/./src/app.rs"), "src/app.rs");
+        assert_eq!(relative("/work/other/notes.md"), "../other/notes.md");
+        assert_eq!(relative("/etc/hosts"), "../../etc/hosts");
+        assert_eq!(relative("/work/project"), ".");
+        assert_eq!(
+            relative_path(Path::new("project"), Path::new("project/a b.rs")),
+            "a b.rs"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_on_another_drive_stays_whole() {
+        let root = Path::new(r"C:\work\project");
+        assert_eq!(
+            relative_path(root, Path::new(r"C:\work\project\src\app.rs")),
+            "src/app.rs"
+        );
+        assert_eq!(
+            relative_path(root, Path::new(r"C:\work\notes.md")),
+            "../notes.md"
+        );
+        assert_eq!(
+            relative_path(root, Path::new(r"D:\notes.md")),
+            r"D:\notes.md"
+        );
+    }
+
+    #[test]
+    fn pasted_feedback_has_no_keys_in_it() {
+        assert_eq!(paste_text("\n\na\r\n\tb\n\n"), "a\n\tb");
+        assert_eq!(paste_text("a\u{1b}[201~\nrm\u{7f}\u{9b}"), "a[201~\nrm");
+        assert_eq!(paste_text(" \n\t\n"), "");
     }
 
     /// Rows: header, 1, 2, 3, -4, +four, 5, 6, 7, then a second hunk.
