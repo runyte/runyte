@@ -274,7 +274,11 @@ impl App {
 
             for side in [Side::Left, Side::Right] {
                 let target = self.diffs[index].side(side);
-                let row = self.diffs[index].row_at_or_above(side, aligned);
+                // The row after the last line is only there in a buffer that
+                // ends with a line break.
+                let row = self.diffs[index]
+                    .row_at_or_above(side, aligned)
+                    .min(self.buffers[target.buffer].last_row());
                 if let Some(pane) = self.panes.get_mut(&target.pane) {
                     pane.scroll_row = row;
                     pane.scroll_wrap = 0;

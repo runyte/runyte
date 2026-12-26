@@ -438,6 +438,141 @@ fn scrolling_one_side_moves_the_other_to_the_line_facing_it() {
     assert_eq!(app.panes[&left].scroll_row, 17);
 }
 
+/// Puts a pane's caret on the last row of its buffer and focuses the pane.
+fn focus_last_row(app: &mut App, pane: usize) {
+    let buffer = app.panes[&pane].buffer;
+    let end = app.buffers[buffer].len_chars();
+    app.panes.get_mut(&pane).unwrap().selection = Selection::point(end);
+    app.activate_pane(pane);
+}
+
+/// A new file, a deleted file, lines added at the end and lines taken from
+/// the end: the caret on the last row of the side that ends first stays
+/// beside the text there, and the view does not go to the bottom.
+#[test]
+fn the_side_that_ends_first_keeps_the_view_where_its_last_row_is() {
+    let long = (0..30).map(|line| format!("{line}\n")).collect::<String>();
+    for (short, short_is_left) in [("", true), ("", false), ("0\n1\n", true), ("0\n1\n", false)] {
+        let (mut app, _, _) = if short_is_left {
+            compared(short, &long)
+        } else {
+            compared(&long, short)
+        };
+        let (left, right) = sides(&app);
+        let (short_pane, long_pane) = if short_is_left {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        let lines = short.lines().count();
+        let case = format!("short={short:?} left={short_is_left}");
+
+        // Whichever side is focused, both show the top of the comparison: the
+        // lines of the shorter side, the row after them, and then filler.
+        for focused in [short_pane, long_pane, short_pane] {
+            if focused == short_pane {
+                focus_last_row(&mut app, short_pane);
+            } else {
+                app.activate_pane(long_pane);
+            }
+            let view = prepare(&mut app);
+            assert_eq!(app.diffs[0].aligned_start(), 0, "{case}");
+            let mut expected = (0..=lines).map(Some).collect::<Vec<_>>();
+            expected.resize(lines + 4, None);
+            assert_eq!(rows(&view, short_pane, lines + 4), expected, "{case}");
+            assert_eq!(
+                rows(&view, long_pane, 4),
+                [Some(0), Some(1), Some(2), Some(3)],
+                "{case}"
+            );
+            assert_eq!(app.panes[&short_pane].scroll_row, 0, "{case}");
+            assert_eq!(app.panes[&long_pane].scroll_row, 0, "{case}");
+        }
+    }
+}
+
+/// With the longer side scrolled into the lines only it has, the shorter
+/// side shows filler all the way down, and its scroll stays on a row it has.
+#[test]
+fn the_shorter_side_follows_into_the_lines_only_the_longer_side_has() {
+    let long = (0..30).map(|line| format!("{line}\n")).collect::<String>();
+    // The second text has no line break at its end, so no row after `1`.
+    for (short, last_row) in [("0\n1\n", 2), ("0\n1", 1)] {
+        let (mut app, _, _) = compared(short, &long);
+        let (left, right) = sides(&app);
+        app.activate_pane(right);
+        app.panes.get_mut(&right).unwrap().scroll_row = 10;
+        app.panes.get_mut(&right).unwrap().preserve_scroll = true;
+        let view = prepare(&mut app);
+        assert_eq!(app.diffs[0].aligned_start(), 10, "{short:?}");
+        assert_eq!(rows(&view, right, 2), [Some(10), Some(11)], "{short:?}");
+        assert_eq!(rows(&view, left, 2), [None, None], "{short:?}");
+        assert_eq!(app.panes[&left].scroll_row, last_row, "{short:?}");
+    }
+}
+
+/// The caret on the row after the last line of the shorter side is on screen
+/// when that side is taller than the pane, with the lines above it.
+#[test]
+fn the_row_after_a_tall_shorter_side_is_shown_below_its_last_line() {
+    let short = (0..40).map(|line| format!("{line}\n")).collect::<String>();
+    let long = (0..70).map(|line| format!("{line}\n")).collect::<String>();
+    for short_is_left in [true, false] {
+        let (mut app, _, _) = if short_is_left {
+            compared(&short, &long)
+        } else {
+            compared(&long, &short)
+        };
+        let (left, right) = sides(&app);
+        let (short_pane, long_pane) = if short_is_left {
+            (left, right)
+        } else {
+            (right, left)
+        };
+        focus_last_row(&mut app, short_pane);
+        let view = prepare(&mut app);
+        let shown = rows(&view, short_pane, usize::MAX);
+        let at = shown
+            .iter()
+            .position(|row| *row == Some(40))
+            .expect("the caret's row is on screen");
+        assert!(at > 0, "left={short_is_left}");
+        assert_eq!(shown[at - 1], Some(39), "left={short_is_left}");
+        // The longer side shows its own line 40 level with it.
+        assert_eq!(
+            rows(&view, long_pane, usize::MAX)[at],
+            Some(40),
+            "left={short_is_left}"
+        );
+    }
+}
+
+/// Below the last line of a longer side that has no line break at its end,
+/// neither side shows anything: filler stands for lines, and there are none.
+#[test]
+fn nothing_is_shown_below_a_longer_side_without_a_final_line_break() {
+    let (mut app, _, _) = compared("a\n", "a\nb");
+    let view = prepare(&mut app);
+    let (left, right) = sides(&app);
+    assert_eq!(rows(&view, left, usize::MAX), [Some(0), Some(1)]);
+    assert_eq!(rows(&view, right, usize::MAX), [Some(0), Some(1)]);
+}
+
+/// A shorter side without a line break at its end has no row after its last
+/// line, and filler stands in that place as it does below.
+#[test]
+fn a_shorter_side_without_a_final_line_break_shows_filler_after_its_last_line() {
+    let long = (0..30).map(|line| format!("{line}\n")).collect::<String>();
+    let (mut app, _, _) = compared("0\n1", &long);
+    let (left, right) = sides(&app);
+    for focused in [left, right] {
+        app.activate_pane(focused);
+        let view = prepare(&mut app);
+        assert_eq!(rows(&view, left, 5), [Some(0), Some(1), None, None, None]);
+        assert_eq!(rows(&view, right, 3), [Some(0), Some(1), Some(2)]);
+    }
+}
+
 /// Both sides stay editable, and the alignment follows the text rather
 /// than describing what the files used to say.
 #[test]
