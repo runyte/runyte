@@ -35,6 +35,8 @@ const fn editor(command: EditorCommand) -> Option<&'static str> {
         C::AgentReview => "Switch to or from the agent review",
         C::AgentReviewForm => "Switch between side by side and unified",
         C::AgentReviewHideTerminal => "Hide or show the terminal below",
+        C::AgentFeedback => "Quote selected lines as feedback",
+        C::AgentFeedbackSend => "Paste the feedback into a terminal",
         C::SwapWindow => "Swap with the previous pane",
         C::EqualizeWindows => "Equalize pane sizes",
 

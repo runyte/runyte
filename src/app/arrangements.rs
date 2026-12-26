@@ -14,7 +14,7 @@
 
 use super::{
     App, Axis, Buffer, ContentAlignment, GeneratedViewIdentity, Layout, MaximizedPane, Mode, Pane,
-    Rect, TerminalId, binding_modes::ActiveMode, changes_tree::ReviewChanges,
+    Rect, TerminalId, binding_modes::ActiveMode, changes_tree::ReviewChanges, feedback::Feedback,
     floating::FloatingPanes, live_diff::ReviewDiff,
 };
 
@@ -62,6 +62,7 @@ pub(super) struct AgentReview {
     diff_share: Option<u16>,
     pub(super) diff: ReviewDiff,
     pub(super) changes: ReviewChanges,
+    pub(super) feedback: Feedback,
 }
 
 impl App {
@@ -213,6 +214,13 @@ impl App {
             self.review.parked = Some(self.new_review_arrangement());
         }
         self.switch_arrangement();
+        // A review opened from something else shows the terminal that feedback
+        // went to, unless the review shows one or the person hid it.
+        let terminal = terminal.or_else(|| {
+            let free =
+                self.review_terminal_area().is_none() && self.review.hidden_terminal.is_none();
+            self.remembered_feedback_recipient().filter(|_| free)
+        });
         if let Some(terminal) = terminal {
             self.show_review_terminal(terminal, false);
         }
@@ -347,11 +355,45 @@ impl App {
         pane
     }
 
-    /// The pane below the diff, if it shows a terminal.
+    /// The pane below the diff, if it shows a terminal or the feedback that
+    /// is written in a terminal's place.
     fn review_terminal_area(&self) -> Option<usize> {
         self.review.terminal_pane.filter(|pane| {
-            self.arranged_pane_ids().contains(pane) && self.terminal_of_pane(*pane).is_some()
+            self.arranged_pane_ids().contains(pane)
+                && (self.terminal_of_pane(*pane).is_some() || self.shows_feedback(*pane))
         })
+    }
+
+    /// The terminal the review shows below the diff, also while feedback
+    /// covers it.
+    pub(super) fn review_terminal(&self) -> Option<TerminalId> {
+        let pane = self.review_terminal_area()?;
+        self.terminal_of_pane(pane)
+            .or_else(|| self.covered_terminal(pane, self.panes.get(&pane)?.buffer))
+    }
+
+    /// The pane in the terminal area's place, made below the diff when the
+    /// review has none.
+    pub(super) fn review_feedback_area(&mut self) -> usize {
+        self.maximized = None;
+        self.review_terminal_area()
+            .unwrap_or_else(|| self.new_review_terminal_area())
+    }
+
+    fn new_review_terminal_area(&mut self) -> usize {
+        let page = self.review_page();
+        let pane = self.new_pane(page);
+        let above = std::mem::replace(&mut self.layout, Layout::Pane(pane));
+        self.layout = Layout::Split {
+            axis: Axis::Vertical,
+            ratio: self.review.diff_share.unwrap_or(DIFF_SHARE),
+            first: Box::new(above),
+            second: Box::new(Layout::Pane(pane)),
+        };
+        self.review.terminal_pane = Some(pane);
+        // A program is told one size, so the area has its own first.
+        self.place_panes(self.floating.editor);
+        pane
     }
 
     pub(super) fn choose_review_terminal(&mut self, terminal: TerminalId) {
@@ -371,8 +413,9 @@ impl App {
             self.action_failed("open the agent review first");
             return;
         }
-        if let Some(pane) = self.review_terminal_area() {
-            let terminal = self.terminal_of_pane(pane);
+        // Feedback written where no terminal is shown has nothing to hide.
+        let terminal = self.review_terminal();
+        if let Some(pane) = self.review_terminal_area().filter(|_| terminal.is_some()) {
             self.review.diff_share = share_above(&self.layout, pane).or(self.review.diff_share);
             if self.remove_pane(pane) {
                 self.review.hidden_terminal = terminal;
@@ -396,7 +439,7 @@ impl App {
 
     /// Shows a terminal below the diff, unless the review shows it already.
     /// On a screen too short for both it stays hidden, unless `asked` for.
-    fn show_review_terminal(&mut self, terminal: TerminalId, asked: bool) {
+    pub(super) fn show_review_terminal(&mut self, terminal: TerminalId, asked: bool) {
         if self
             .arranged_panes()
             .any(|(_, pane)| pane.terminal == Some(terminal))
@@ -412,19 +455,7 @@ impl App {
                     self.review.hidden_terminal = Some(terminal);
                     return;
                 }
-                let page = self.review_page();
-                let pane = self.new_pane(page);
-                let above = std::mem::replace(&mut self.layout, Layout::Pane(pane));
-                self.layout = Layout::Split {
-                    axis: Axis::Vertical,
-                    ratio: self.review.diff_share.unwrap_or(DIFF_SHARE),
-                    first: Box::new(above),
-                    second: Box::new(Layout::Pane(pane)),
-                };
-                self.review.terminal_pane = Some(pane);
-                // The program is told one size, so its area comes first.
-                self.place_panes(self.floating.editor);
-                pane
+                self.new_review_terminal_area()
             }
         };
         self.move_terminal_to_pane(terminal, pane);

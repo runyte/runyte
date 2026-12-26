@@ -789,6 +789,10 @@ pub struct TerminalSession {
     scroll: usize,
     /// Bumped whenever anything a frame would draw has changed.
     revision: u64,
+    /// What a test session without a child was sent, once it is asked to
+    /// keep that.
+    #[cfg(test)]
+    recorded_input: Option<Vec<u8>>,
 }
 
 impl Drop for TerminalSession {
@@ -1977,6 +1981,11 @@ impl TerminalSession {
     }
 
     fn write(&mut self, bytes: Vec<u8>) -> bool {
+        #[cfg(test)]
+        if let Some(recorded) = self.recorded_input.as_mut() {
+            recorded.extend_from_slice(&bytes);
+            return true;
+        }
         #[cfg(any(unix, windows))]
         if let Some(pty) = self.pty.as_ref() {
             return pty.write(bytes);
@@ -2107,6 +2116,24 @@ impl TerminalSession {
         self.scroll = 0;
         self.discard_review();
         self.write(bytes)
+    }
+
+    /// Whether the child asked for pasted text between paste brackets.
+    /// Without them every line break of a paste reaches it as Enter.
+    pub fn bracketed_paste(&self) -> bool {
+        self.emulator.modes.bracketed_paste
+    }
+
+    /// Makes a session without a child accept input and keep it, so a test
+    /// can read what a child would have received.
+    #[cfg(test)]
+    pub(crate) fn record_input(&mut self) {
+        self.recorded_input = Some(Vec::new());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn recorded_input(&self) -> &[u8] {
+        self.recorded_input.as_deref().unwrap_or_default()
     }
 
     /// Sends literal text, bracketed when the child asked for that.
@@ -3221,6 +3248,8 @@ impl TerminalSessions {
                 proposal_deliveries: Vec::new(),
                 scroll: 0,
                 revision: 1,
+                #[cfg(test)]
+                recorded_input: None,
             },
         );
         Ok(id)
@@ -3418,6 +3447,7 @@ mod tests {
             proposal_deliveries: Vec::new(),
             scroll: 0,
             revision: 1,
+            recorded_input: None,
         }
     }
 

@@ -10,6 +10,7 @@
 use std::{
     collections::HashMap,
     ffi::OsString,
+    ops::RangeInclusive,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -21,6 +22,7 @@ use super::{
 use crate::{
     diff::Side,
     diff_view::{DiffSession, DiffSide, MAX_DIFF_BYTES},
+    feedback::{UnifiedSelection, unified_selection},
     git::{ChangedEntry, ChangedFile, GitOperation, Repository, ReviewBase, ReviewBaseSource},
     review_diff::{ReviewComparison, TextDifference},
     review_file::{ReviewContent, ReviewFileWatch, ReviewTarget},
@@ -65,6 +67,22 @@ struct Place {
 
 /// One side's text, or why there is none to compare.
 type SideText = Result<Arc<str>, String>;
+
+/// Lines of the reviewed file as rows of the diff show them.
+pub(super) struct ReviewedLines {
+    /// The file the lines are in. The old side of a renamed file has the
+    /// old name.
+    pub(super) path: PathBuf,
+    /// Zero-based.
+    pub(super) first: usize,
+    pub(super) last: usize,
+    /// Which text the lines come from.
+    pub(super) source: String,
+    /// Whether `text` is rows of the unified diff instead of lines of the
+    /// file.
+    pub(super) diff: bool,
+    pub(super) text: String,
+}
 
 struct OpenDiff {
     repository: Repository,
@@ -1376,6 +1394,83 @@ impl App {
         self.settle_review_diff();
     }
 
+    /// What rows of one of the diff's buffers show of the reviewed file.
+    /// `None` when they show no line of it: a hunk header alone, a short
+    /// text in place of a diff, or a buffer the diff doesn't own.
+    pub(super) fn reviewed_lines(
+        &self,
+        buffer: usize,
+        rows: RangeInclusive<usize>,
+    ) -> Option<ReviewedLines> {
+        let open = self.review.diff.open.as_ref()?;
+        let shown = open
+            .shown
+            .as_ref()
+            .filter(|_| open.shape != Shape::Message)?;
+        let buffers = self.review.diff.buffers;
+        let (side, first, last, unified_rows) = if Some(buffer) == buffers.unified {
+            // Without a changed line the buffer holds a sentence, not rows.
+            if shown.difference != TextDifference::Lines {
+                return None;
+            }
+            match unified_selection(&shown.unified, rows)? {
+                UnifiedSelection::Side { side, first, last } => (side, first, last, None),
+                UnifiedSelection::Diff {
+                    first_row,
+                    last_row,
+                    side,
+                    first,
+                    last,
+                } => (side, first, last, Some(first_row..=last_row)),
+            }
+        } else if Some(buffer) == buffers.left {
+            (Side::Left, *rows.start(), *rows.end(), None)
+        } else if Some(buffer) == buffers.right {
+            (Side::Right, *rows.start(), *rows.end(), None)
+        } else {
+            return None;
+        };
+        let commit = open.base.as_deref().map_or_else(
+            || "no commit".to_owned(),
+            |base| format!("commit {}", short(base)),
+        );
+        let diff = unified_rows.is_some();
+        let (text, last, source) = match unified_rows {
+            Some(rows) => {
+                let text = lines(&shown.unified.text, rows);
+                (text, last, format!("{commit} → working tree"))
+            }
+            None => {
+                let file = match side {
+                    Side::Left => &shown.left,
+                    Side::Right => &shown.right,
+                };
+                // The row after the last line break is no line of the file.
+                let last = last.min(file.lines().count().checked_sub(1)?);
+                let source = match side {
+                    Side::Left => commit,
+                    Side::Right => "working tree".to_owned(),
+                };
+                (lines(file, first..=last), last, source)
+            }
+        };
+        if text.is_empty() {
+            return None;
+        }
+        let path = match side {
+            Side::Left => open.original_path.as_ref().unwrap_or(&open.path),
+            Side::Right => &open.path,
+        };
+        Some(ReviewedLines {
+            path: open.repository.workdir().join(path),
+            first,
+            last,
+            source,
+            diff,
+            text,
+        })
+    }
+
     /// Follows the file again when a jump or the buffer list leads back to a
     /// diff that has ended.
     pub(super) fn resume_review_diff(&mut self) {
@@ -1431,6 +1526,15 @@ pub(super) fn git_spelling(relative: &Path) -> PathBuf {
 
 fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
+}
+
+/// The given lines of a text, each ending in a line feed.
+fn lines(text: &str, rows: RangeInclusive<usize>) -> String {
+    text.lines()
+        .skip(*rows.start())
+        .take(rows.end().saturating_sub(*rows.start()) + 1)
+        .flat_map(|line| [line, "\n"])
+        .collect()
 }
 
 /// A comparison without a changed line has no rows, and an empty page would

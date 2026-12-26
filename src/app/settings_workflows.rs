@@ -991,9 +991,11 @@ impl App {
             return;
         }
 
-        let displayed_elsewhere = self.panes.iter().any(|(pane_id, pane)| {
-            *pane_id != self.active_pane && pane.terminal.is_none() && pane.buffer == buffer
-        });
+        // Feedback stays until it is sent; leaving its pane only hides it.
+        let displayed_elsewhere = self.is_feedback_buffer(buffer)
+            || self.panes.iter().any(|(pane_id, pane)| {
+                *pane_id != self.active_pane && pane.terminal.is_none() && pane.buffer == buffer
+            });
         if !displayed_elsewhere {
             if self.buffers[buffer].dirty && !force {
                 self.action_warning(
@@ -1024,9 +1026,10 @@ impl App {
         if self.covered_terminal(pane_id, buffer).is_none() {
             return false;
         }
-        let displayed_elsewhere = self.panes.iter().any(|(other, pane)| {
-            *other != pane_id && pane.terminal.is_none() && pane.buffer == buffer
-        });
+        let displayed_elsewhere = self.is_feedback_buffer(buffer)
+            || self.panes.iter().any(|(other, pane)| {
+                *other != pane_id && pane.terminal.is_none() && pane.buffer == buffer
+            });
         if !displayed_elsewhere {
             if self.buffers[buffer].dirty && !force {
                 self.action_warning(

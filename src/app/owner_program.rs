@@ -354,6 +354,7 @@ impl App {
                 | ListAction::OpenPathAtHeading(..)
                 | ListAction::Destination(_)
                 | ListAction::ReviewTerminal(_)
+                | ListAction::FeedbackRecipient(_)
                 | ListAction::SyntaxOutline { .. }
                 | ListAction::ActionDetails(_)
                 | ListAction::CopyMacro(_)

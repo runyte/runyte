@@ -277,6 +277,8 @@ pub(crate) const TREE_PASSES: &[C] = &[
     C::AgentReviewOpenFile,
     C::AgentReviewTerminal,
     C::AgentReviewHideTerminal,
+    C::AgentFeedback,
+    C::AgentFeedbackSend,
     C::ToggleFullscreen,
     C::ToggleZen,
     C::ToggleZenLeft,

@@ -424,6 +424,8 @@ key-tables:
       Agent e: agent-review-open-file
       Agent t: agent-review-terminal
       Agent h: agent-review-hide-terminal
+      Agent c: agent-feedback
+      Agent s: agent-feedback-send
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
