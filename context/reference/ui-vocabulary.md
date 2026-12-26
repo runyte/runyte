@@ -1049,11 +1049,25 @@ the review was opened from, and it closes when that program ends.
 The **comparison** of a review is what its changes tree compares, chosen with
 `agent-review-compare`: **Uncommitted** (`HEAD` and the working tree, the
 default), **Staged** (`HEAD` and the index), **Since a branch** (the merge base
-of `HEAD` and that branch, and the working tree) or **One commit** (its first
-parent and the commit). Each has an **old side** and a **new side**. The title
-of the tree names it: `[changes: uncommitted]`, `[changes: staged]`,
-`[changes: since main]`, `[changes: commit 1a2b3c4]`. A comparison that Git
-can't make is **refused** with the reason, and the current one stays.
+of `HEAD` and that branch, and the working tree), **One commit** (its first
+parent and the commit) or **Since a snapshot** (the snapshot and the working
+tree). Each has an **old side** and a **new side**. The title of the tree
+names it: `[changes: uncommitted]`, `[changes: staged]`,
+`[changes: since main]`, `[changes: commit 1a2b3c4]`,
+`[changes: since snapshot 3 (14:32)]`. A comparison that Git can't make is
+**refused** with the reason, and the current one stays.
+
+A **snapshot** is the working tree as it was when the person ran
+`agent-review-snapshot`: every tracked file as it was on disk, and the
+untracked files that Git doesn't ignore. It is a tree object that no reference
+names, so Git's garbage collection removes it in time. A snapshot is named by
+its **number**, which counts the snapshots of the repository in the session,
+and the time it was taken: `snapshot 3`, `Since snapshot 3 (14:32)`. Untracked
+files that it doesn't hold are **left out**, and the notice of the snapshot
+counts them. The session **remembers** a snapshot while it offers it as a
+comparison, and **forgets** it after a week, when five newer ones exist, or in
+another repository. A snapshot whose objects Git has removed is **gone**: the
+tree then compares uncommitted changes again.
 
 The **diff area** shows the diff of one file, side by side or unified, or a
 short text in its place. The old side is an object read from Git. The new side
@@ -1061,7 +1075,8 @@ of a comparison with the working tree is a **disk projection**: a read-only
 copy that follows the file, where an ordinary buffer would keep its text and be
 marked `[STALE]`. Its title is `[on disk path]`. The new side of the other
 comparisons is an object read from Git too, titled `[staged path]` or with the
-short id of the commit, and no file is watched for it. A diff has at most
+short id of the commit, and no file is watched for it. The old side of a
+comparison with a snapshot is titled `[snapshot 3 path]`. A diff has at most
 three buffers, which are used again for the next file. An update waits while
 text is selected in the diff, and the title then ends in `[changed]`. The diff
 **ends** when something else is shown in one of its panes, and the next one
@@ -1083,7 +1098,7 @@ labels, and they carry the path of their file.
 The **feedback buffer** is the one editable text of a session that is pasted
 into a terminal. `agent-feedback` adds an **entry** to it: a line with the path,
 the line numbers and the **source label** (`working tree`, `staged`,
-`commit <short id>`, `unsaved`, or both sides, such as
+`commit <short id>`, `snapshot <number>`, `unsaved`, or both sides, such as
 `commit <short id> → working tree`, for rows of a unified diff),
 the quoted lines in a code fence, and an empty line for the comment. It is no
 file and no scratch buffer: it starts from no text, shows `[+]` while it holds
