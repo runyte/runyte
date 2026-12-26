@@ -6,18 +6,34 @@
 //! the pointer and the labels that act on "the sidebar" come here. Whether the
 //! sidebar is shown and focused is state of the arrangement, so both trees use
 //! the same two fields in [`DirectoryTree`](crate::directory_tree::DirectoryTree).
+//!
+//! The hunks of an expanded file are listed by a worker thread. A frame only
+//! shows what has arrived, and a row says that the hunks are being read until
+//! then.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use anyhow::Result;
 
 use super::{App, BufferKind, EditorCommand, Mode, PromptKind, Rect, directory_tree::wrap_words};
 use crate::{
-    changes_tree::{ChangesRow, ChangesRowKind, ChangesTree},
+    changes_tree::{ChangesRow, ChangesRowKind, ChangesTree, FileHunks},
+    diff_view::MAX_DIFF_BYTES,
     fs_plan::EntryKind,
-    git::{ChangeSet, ChangeSize, ChangedEntry, ChangedFile, GitError, Repository},
+    git::{
+        ChangeSet, ChangeSize, ChangedEntry, ChangedFile, GitError, GitOperation, Repository,
+        ReviewBase, ReviewBaseSource,
+    },
+    review_hunks::{HunkReader, HunkRequest, NewText},
     snapshot::{DirectoryTreeRowSnapshot, DirectoryTreeSnapshot, RowSize, escape_tree_controls},
 };
+
+/// The most characters of a reason that a row shows.
+const NOTE_CHARACTERS: usize = 200;
 
 /// The changed files of a review, for the repository they were read from.
 #[derive(Default)]
@@ -26,6 +42,26 @@ pub(super) struct ReviewChanges {
     repository: Option<Repository>,
     /// A file to select when the changes have been read.
     select: Option<PathBuf>,
+    /// Lists the hunks of expanded files. It starts with the first of them.
+    reader: Option<HunkReader>,
+    /// The newest read of each file's hunks that has no answer yet, and the
+    /// old text it still waits for from Git.
+    reading: HashMap<PathBuf, (u64, Option<ReviewBaseSource>)>,
+    /// Counts the reads, so the answer to an earlier one is dropped.
+    generation: u64,
+}
+
+#[cfg(test)]
+impl ReviewChanges {
+    /// Whether the worker that lists hunks has started.
+    pub(super) fn lists_hunks(&self) -> bool {
+        self.reader.is_some()
+    }
+
+    /// How many files wait for their hunks.
+    pub(super) fn awaited_hunks(&self) -> usize {
+        self.reading.len()
+    }
 }
 
 impl App {
@@ -33,11 +69,27 @@ impl App {
         self.forget_changes_of_another_repository();
         match changes {
             Ok(changes) => {
-                self.review.changes.tree.replace(changes);
+                let tree = &mut self.review.changes.tree;
+                let listed = tree
+                    .expanded_files()
+                    .filter_map(|path| tree.changes()?.get(path).cloned())
+                    .collect::<Vec<_>>();
+                tree.replace(changes);
                 if let Some(path) = self.review.changes.select.take() {
                     self.review.changes.tree.reveal(&path);
                 }
                 self.review_changes_arrived();
+                // The hunks of an expanded file are as old as its entry. The
+                // file in the open diff has them from the diff.
+                for before in listed {
+                    let changes = self.review.changes.tree.changes();
+                    let now = changes.and_then(|changes| changes.get(&before.path));
+                    if now.is_some_and(|now| *now != before)
+                        && self.review_diff_texts(&before.path).is_none()
+                    {
+                        self.read_hunks(&before.path);
+                    }
+                }
             }
             Err(error) => self.review.changes.tree.fail(error.to_string()),
         }
@@ -48,8 +100,161 @@ impl App {
         if self.review.changes.repository.as_ref() != repository {
             let repository = repository.cloned();
             self.review.changes.tree.clear();
+            self.review.changes.reading.clear();
             self.review.changes.repository = repository;
         }
+    }
+
+    /// Starts listing the hunks of an expanded file. They arrive later, from
+    /// the texts of the open diff if the file is in it, and otherwise from
+    /// the old text that Git has and the file on disk.
+    pub(super) fn read_hunks(&mut self, path: &Path) {
+        if self.review.changes.tree.hunks(path).is_none() {
+            return;
+        }
+        let Some(repository) = self.review.changes.repository.clone() else {
+            return;
+        };
+        let changes = &mut self.review.changes;
+        changes.generation += 1;
+        let generation = changes.generation;
+        changes
+            .reading
+            .insert(path.to_path_buf(), (generation, None));
+        let (entry, source) = self.review_base_source(path);
+        if entry != ChangedEntry::File {
+            self.note_hunks(path, generation, "not a text file");
+            return;
+        }
+        if let Some((old, new)) = self.review_diff_texts(path) {
+            self.submit_hunks(path, generation, old, NewText::Text(new));
+            return;
+        }
+        let Some(source) = source else {
+            // A new file has no old text.
+            let new = NewText::Disk {
+                root: repository.workdir().to_path_buf(),
+                limit: MAX_DIFF_BYTES,
+                converted: false,
+            };
+            self.submit_hunks(path, generation, "".into(), new);
+            return;
+        };
+        let waiting = (generation, Some(source.clone()));
+        self.review
+            .changes
+            .reading
+            .insert(path.to_path_buf(), waiting);
+        let operation = GitOperation::ReviewBase {
+            repository: repository.clone(),
+            path: path.to_path_buf(),
+            source: source.clone(),
+            limit: MAX_DIFF_BYTES,
+        };
+        let base = if self.ports.git_service.is_some() {
+            match self.request_git_for_action(operation, None) {
+                Some(_) => return,
+                None => ReviewBase::Unreadable("Git is busy".to_owned()),
+            }
+        } else if let Some(git) = self.ports.git.as_deref() {
+            git.review_base(&repository, path, &source, MAX_DIFF_BYTES)
+                .unwrap_or_else(|error| ReviewBase::Unreadable(error.to_string()))
+        } else {
+            ReviewBase::Unreadable("Git is unavailable".to_owned())
+        };
+        self.receive_hunk_base(path, &source, &base);
+    }
+
+    /// Takes the old text of a file whose hunks wait for it.
+    pub(super) fn receive_hunk_base(
+        &mut self,
+        path: &Path,
+        source: &ReviewBaseSource,
+        base: &ReviewBase,
+    ) {
+        let changes = &mut self.review.changes;
+        let Some((generation, awaited)) = changes.reading.get_mut(path) else {
+            return;
+        };
+        if awaited.as_ref() != Some(source) {
+            return;
+        }
+        *awaited = None;
+        let generation = *generation;
+        let Some(root) = changes.repository.as_ref().map(Repository::workdir) else {
+            return;
+        };
+        let root = root.to_path_buf();
+        let old = match base {
+            ReviewBase::Text(text) => Ok((text.as_str(), false)),
+            ReviewBase::ConvertedText(text) => Ok((text.as_str(), true)),
+            ReviewBase::Absent => Ok(("", false)),
+            ReviewBase::Binary => Err("binary file".to_owned()),
+            ReviewBase::TooLarge => Err("too large to compare".to_owned()),
+            ReviewBase::Filtered(_) => Err("stored through a content filter".to_owned()),
+            ReviewBase::Unreadable(reason) => Err(format!("can't be read: {reason}")),
+        };
+        match old {
+            Ok((old, converted)) => {
+                let new = NewText::Disk {
+                    root,
+                    limit: MAX_DIFF_BYTES,
+                    converted,
+                };
+                self.submit_hunks(path, generation, old.into(), new);
+            }
+            Err(reason) => self.note_hunks(path, generation, &reason),
+        }
+    }
+
+    fn submit_hunks(&mut self, path: &Path, generation: u64, old: Arc<str>, new: NewText) {
+        let wake = self.directory_tree.wake();
+        let registry = Arc::clone(&self.registry);
+        let changes = &mut self.review.changes;
+        let reader = changes
+            .reader
+            .get_or_insert_with(|| HunkReader::new(wake, registry));
+        reader.read(HunkRequest {
+            path: path.to_path_buf(),
+            generation,
+            old,
+            new,
+        });
+    }
+
+    /// Says in place of hunks why a file has none.
+    fn note_hunks(&mut self, path: &Path, generation: u64, reason: &str) {
+        let changes = &mut self.review.changes;
+        if changes.reading.get(path).map(|(newest, _)| *newest) == Some(generation) {
+            changes.reading.remove(path);
+            let reason = reason.chars().take(NOTE_CHARACTERS).collect();
+            changes.tree.set_hunks(path, FileHunks::None(reason));
+        }
+    }
+
+    /// Takes the hunks that the worker has listed, and says whether the tree
+    /// changed.
+    pub(super) fn receive_hunks(&mut self) -> bool {
+        let answers = match &mut self.review.changes.reader {
+            Some(reader) => reader.take(),
+            None => return false,
+        };
+        let mut changed = false;
+        for (path, generation, answer) in answers {
+            let changes = &mut self.review.changes;
+            if changes.reading.get(&path).map(|(newest, _)| *newest) != Some(generation) {
+                continue;
+            }
+            match answer {
+                Ok(hunks) => {
+                    changes.reading.remove(&path);
+                    changes.tree.set_hunks(&path, FileHunks::Listed(hunks));
+                }
+                Err(reason) => self.note_hunks(&path, generation, &reason),
+            }
+            changed = true;
+        }
+        changed
     }
 
     /// Makes the active file the selected one, now or once the changes have
@@ -96,7 +301,11 @@ impl App {
             Command::DirectoryTreeDown => tree.select_relative(1),
             Command::DirectoryTreeCollapse => tree.collapse_selected(),
             Command::DirectoryTreeSelectParent => tree.select_parent(),
-            Command::DirectoryTreeExpand => tree.expand_selected(),
+            Command::DirectoryTreeExpand => {
+                if let Some(path) = tree.expand_selected() {
+                    self.read_hunks(&path);
+                }
+            }
             Command::DirectoryTreeSelectFirstChild => tree.select_first_child(),
             Command::DirectoryTreeFirst => tree.select_first(),
             Command::DirectoryTreeLast => tree.select_last(),
@@ -178,7 +387,7 @@ impl App {
         }
         let tree = &self.review.changes.tree;
         tree.selected()
-            .and_then(|row| tree.rows()[row].path.clone())
+            .and_then(|row| tree.rows()[row].token())
             .unwrap_or_default()
     }
 
@@ -198,10 +407,11 @@ impl App {
         }
     }
 
-    /// Selects a path that the sidebar showed, if it still has a row.
+    /// Selects a path that the sidebar showed, if it still has a row. In the
+    /// changes tree it is the token of a row.
     pub(super) fn select_sidebar_entry(&mut self, path: &Path) {
         if self.reviewing() {
-            self.review.changes.tree.select_path(path);
+            self.review.changes.tree.select_token(path);
         } else if self
             .directory_tree
             .rows()
@@ -214,7 +424,9 @@ impl App {
 
     pub(super) fn toggle_sidebar_entry(&mut self) {
         if self.reviewing() {
-            self.review.changes.tree.toggle_selected();
+            if let Some(path) = self.review.changes.tree.toggle_selected() {
+                self.read_hunks(&path);
+            }
         } else {
             let show_hidden = self
                 .directory_tree
@@ -239,8 +451,8 @@ impl App {
         }
     }
 
-    /// Fits the tree into its area, and returns the paths of the shown rows.
-    /// Only the last row can be without one, so the paths are in row order.
+    /// Fits the tree into its area, and returns the tokens of the shown rows.
+    /// Only the last row can be without one, so the tokens are in row order.
     pub(super) fn prepare_changes_tree(&mut self, area: Rect) -> Vec<PathBuf> {
         self.forget_changes_of_another_repository();
         let height = self.tree_body_height(area);
@@ -250,7 +462,7 @@ impl App {
             .iter()
             .skip(tree.scroll)
             .take(height)
-            .filter_map(|row| row.path.clone())
+            .filter_map(ChangesRow::token)
             .collect()
     }
 
@@ -260,7 +472,7 @@ impl App {
         let rows = tree
             .rows()
             .iter()
-            .filter_map(|row| Some((row.path.clone()?, row.depth)))
+            .filter_map(|row| Some((row.token()?, row.depth)))
             .collect();
         (rows, tree.selected().unwrap_or(0), tree.scroll)
     }
@@ -323,10 +535,11 @@ impl App {
                     let mut shown = self.changes_row(row);
                     shown.selected = selected == Some(index);
                     if jumping {
+                        let token = row.token();
                         let offset = self
                             .directory_tree_jump_paths
                             .iter()
-                            .position(|path| Some(path) == row.path.as_ref())
+                            .position(|path| Some(path) == token.as_ref())
                             .map(|index| index * 2);
                         shown.jump_label = std::array::from_fn(|cell| {
                             self.jump.as_ref()?.label_at(offset? + cell)
@@ -360,6 +573,29 @@ impl App {
             }
             ChangesRowKind::Omitted(count) => {
                 shown.label = format!("{count} more untracked files");
+            }
+            ChangesRowKind::Hunk { .. } => {
+                if let Some(hunk) = self.review.changes.tree.hunk_of(row) {
+                    shown.label = escape_tree_controls(&hunk.label());
+                    shown.size = RowSize::Lines {
+                        added: hunk.added,
+                        removed: hunk.removed,
+                    };
+                }
+            }
+            ChangesRowKind::Note(_) => {
+                let tree = &self.review.changes.tree;
+                match row.path.as_deref().and_then(|path| tree.hunks(path)) {
+                    Some(FileHunks::Listed(_)) => shown.label = "no changed lines".to_owned(),
+                    Some(FileHunks::None(reason)) => {
+                        shown.label = escape_tree_controls(reason);
+                        shown.error = Some(shown.label.clone());
+                    }
+                    Some(FileHunks::Reading) | None => {
+                        shown.label = "reading…".to_owned();
+                        shown.loading = true;
+                    }
+                }
             }
             ChangesRowKind::File(index) => {
                 let changes = self.review.changes.tree.changes();

@@ -223,8 +223,9 @@ impl HelpTopic {
             ],
             Self::ChangesTree => &[
                 "The [changes] sidebar lists the files that differ between the last commit and the working tree, untracked files included. A letter gives the kind of change: M modified, A added, D deleted, R renamed, T type changed, U unmerged and ? untracked. The numbers are added and removed lines.",
-                "{binding:j}/{binding:k} move and {literal-key:h}/{literal-key:l} collapse and expand directories. {binding:Enter} opens the selected change in the diff pane. Nothing opens until you choose it.",
-                "The tree follows the automatic Git refresh, so git.refresh_interval_seconds sets how often it updates. {binding:Space r} reads the changes at once. The selection stays on its file while others come and go.",
+                "{binding:j}/{binding:k} move and {literal-key:h}/{literal-key:l} collapse and expand directories. {literal-key:l} on a file lists its hunks below it, and {literal-key:h} puts them away. The row of a hunk has the number of its first changed line, the function or heading around it where the language is known, and its added and removed lines.",
+                "{binding:Enter} opens the selected change in the diff pane, at the selected hunk if one is. Nothing opens until you choose it.",
+                "The tree follows the automatic Git refresh, so git.refresh_interval_seconds sets how often it updates. {binding:Space r} reads the changes at once. The selection stays on its file while others come and go. Listed hunks are read again when their file changes, and the selection stays on its hunk.",
                 "{binding:g w} labels onscreen entries. {binding:/} searches visible names by regular expression, ignoring case, and {binding:Ctrl-n}/{binding:Ctrl-p} repeat the search.",
                 "{binding:Esc} returns focus to the pane. {binding:Space d d} focuses the tree and selects the active file if it changed; {binding:Space d t} shows or hides it. :agent-review goes back to your own panes, where the sidebar is the directory tree again.",
             ],

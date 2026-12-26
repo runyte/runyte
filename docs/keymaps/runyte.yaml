@@ -683,15 +683,15 @@ key-tables:
       Up: directory-tree-up
       h:
         steps: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]}]
-        description: Collapse or select the parent directory
+        description: Collapse or select the parent
       Left:
         steps: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]}]
-        description: Collapse or select the parent directory
+        description: Collapse or select the parent
       l:
-        steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []}]
+        steps: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}]
         description: Expand or select the first child
       Right:
-        steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []}]
+        steps: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}]
         description: Expand or select the first child
       Home: directory-tree-first
       End: directory-tree-last

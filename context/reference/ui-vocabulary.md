@@ -1055,6 +1055,19 @@ text is selected in the diff, and the title then ends in `[changed]`. The diff
 **ends** when something else is shown in one of its panes, and the next one
 opens in that pane.
 
+The **changes tree** is the sidebar of the review. A file in it can be
+**expanded** like a directory, and then lists its hunks below itself. A **hunk
+row** has the number of the hunk's first changed line in the new text, the
+**enclosing name** (the innermost declaration or heading of the outline around
+that line, where the language is known) and the added and removed lines. The
+hunks are those of the diff: the same two texts, the same alignment and the
+same three unchanged lines around a change. A **note row** stands in place of
+hunks: `reading…` until they arrive, `no changed lines`, or a short reason
+such as `binary file`. A hunk is **recognized** after an update by its changed
+lines, and otherwise the nearest one takes its place. Hunk rows and note rows
+are rows of the sidebar like any other for the selection, the search and jump
+labels, and they carry the path of their file.
+
 The **feedback buffer** is the one editable text of a session that is pasted
 into a terminal. `agent-feedback` adds an **entry** to it: a line with the path,
 the line numbers and the **source label** (`working tree`, `commit <short id>`,

@@ -1,7 +1,7 @@
 # Agent review
 
 Status: active. Tracking issue:
-[#373](https://github.com/runyte/runyte/issues/373). Steps 1 to 5 are
+[#373](https://github.com/runyte/runyte/issues/373). Steps 1 to 6 are
 implemented.
 
 `:agent-review`, with the alias `:review`, switches to a second pane
@@ -49,7 +49,7 @@ branch, `feat/agent-review`, and proposed for `main` together, because a command
 that opens an empty arrangement is of no use by itself. Steps 5 to 8 are
 separate pull requests to `main`.
 
-Steps 1 to 5 are implemented. [Changes made while building](#changes-made-while-building)
+Steps 1 to 6 are implemented. [Changes made while building](#changes-made-while-building)
 lists where the result differs from the sections below.
 
 ## Terms
@@ -645,3 +645,53 @@ changelog. Later steps update the same pages.
 - 2026-12-25: The feedback buffer is private for context readers from the first
   quote of a private file or its diff until the session ends, because an undo
   can bring a sent quote back.
+- 2026-12-26: Hunks have no action of their own. In the changes tree `l` and
+  `Right` expand the selected row or, if it is expanded, select the first row
+  below it, for a file as for a directory. `h` on a hunk selects its file and
+  `h` on the file puts the hunks away. `Enter` is as before, and
+  `directory-tree-open` opens the diff at the selected hunk.
+- 2026-12-26: The row of a hunk is the number of its first changed line in the
+  new text and the name around it, with the counts at the right edge like
+  those of a file. A hunk that only removes lines has the number of the line
+  that stands in their place.
+- 2026-12-26: `Enter` on a hunk puts the caret on its first changed line: an
+  added one, or on the old side the first removed one where the first change
+  adds nothing. The window starts four rows above it, one more than the
+  unchanged lines before a change. In the unified form that row is the hunk's
+  header, unless removed lines come before the first added one. This place
+  replaces the remembered one of the file.
+- 2026-12-26: The name around a hunk doesn't depend on an open buffer. The new
+  text is parsed where the hunks are listed, and the name is the innermost
+  item of the outline around the first changed line. A language without an
+  outline gives rows without names.
+- 2026-12-26: Hunks are listed by a worker thread of their own,
+  `src/review_hunks.rs`, not by the one that computes gutter diffs, so a slow
+  parse holds up nothing else. It reads the file through `read_review_file`
+  under the rules of the reviewed file and wakes the interface the way the
+  watcher of the reviewed file does. The old text is asked from Git as for
+  the diff, and a file without an old object is compared with an empty text.
+- 2026-12-26: A hunk is recognized by a digest of its removed and added lines.
+  Among several with the same digest, and without any, the one nearest to the
+  old first line is taken.
+- 2026-12-26: An expanded file always has a row below it. In place of hunks it
+  says `reading…`, `no changed lines`, or why there are no lines to compare:
+  `binary file`, `too large to compare`, `not a text file` for a link or a
+  submodule, `stored through a content filter`, `not a regular file`, or that
+  it can't be read. `Enter` on that row opens the diff of the file.
+- 2026-12-26: While an expanded file is read again its old rows stay, so
+  nothing moves until the new list is there. A file stays expanded while it
+  is in the change set and is closed when it leaves it.
+- 2026-12-26: The file in the open diff gives its hunks from the texts of each
+  comparison the diff shows, without reading anything. While the diff shows a
+  text in place of a comparison, such as for a file that became binary, its
+  hunks are read like those of any other file, after the next Git refresh
+  that changed its entry.
+- 2026-12-26: An answer is used only if it is the newest request for its file.
+  Another repository drops the list and what was asked for it.
+- 2026-12-26: The protocol and the snapshot types are unchanged. A hunk is an
+  ordinary sidebar row with the path of its file. Inside the editor, the code
+  that tells sidebar rows apart by path (jump labels, the pointer, the kept
+  selection) gets a token for these rows: the path with one more part that
+  starts with a NUL character, which is never looked up on disk and never
+  leaves the process.
+- 2026-12-26: The tree search also matches the text of a hunk's row.
