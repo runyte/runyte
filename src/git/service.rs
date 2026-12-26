@@ -81,9 +81,9 @@ pub struct RefreshSpec {
     /// Selected log identities that must survive a refresh while reachable.
     pub log_anchors: Vec<String>,
     pub stashes: bool,
-    /// Whether the changes tree is shown and needs the files that differ
-    /// between the commit and the working tree.
-    pub changes: bool,
+    /// What the changes tree compares, if it is shown and needs the files
+    /// that differ. The commits it means are looked up by each refresh.
+    pub changes: Option<super::ChangesComparison>,
 }
 
 impl RefreshSpec {
@@ -106,7 +106,7 @@ impl RefreshSpec {
                 .iter()
                 .all(|oid| self.log_anchors.contains(oid))
             && (!required.stashes || self.stashes)
-            && (!required.changes || self.changes)
+            && (required.changes.is_none() || self.changes == required.changes)
     }
 
     pub(crate) fn merge(&mut self, other: &Self) {
@@ -129,7 +129,10 @@ impl RefreshSpec {
         self.log_anchors.sort();
         self.log_anchors.dedup();
         self.stashes |= other.stashes;
-        self.changes |= other.changes;
+        // One refresh reads one comparison. The newer request says which.
+        if other.changes.is_some() {
+            self.changes.clone_from(&other.changes);
+        }
     }
 }
 
@@ -303,12 +306,18 @@ pub enum GitOperation {
         repository: Repository,
         target: super::ComparisonTarget,
     },
-    /// The old text of the file open in an agent review.
+    /// The text of one side of a file in an agent review.
     ReviewBase {
         repository: Repository,
         path: PathBuf,
         source: super::ReviewBaseSource,
+        /// Whether the text is compared with the file on disk.
+        against_file: bool,
         limit: usize,
+    },
+    /// The branches that an agent review can list changes since.
+    ReviewChoices {
+        repository: Repository,
     },
     RevisionFile {
         repository: Repository,
@@ -437,6 +446,7 @@ impl GitOperation {
             | Self::CompareRevisions { repository, .. }
             | Self::RevisionFile { repository, .. }
             | Self::ReviewBase { repository, .. }
+            | Self::ReviewChoices { repository }
             | Self::FileComparison { repository, .. }
             | Self::Branches { repository }
             | Self::Worktrees { repository }
@@ -485,6 +495,7 @@ impl GitOperation {
                 | Self::CompareRevisions { .. }
                 | Self::RevisionFile { .. }
                 | Self::ReviewBase { .. }
+                | Self::ReviewChoices { .. }
                 | Self::FileComparison { .. }
                 | Self::SearchCommits { .. }
                 | Self::PreparePartial { .. }
@@ -517,6 +528,7 @@ impl GitOperation {
             Self::CompareRevisions { .. } => "compare committed tips",
             Self::RevisionFile { .. } => "read committed diff",
             Self::ReviewBase { .. } => "read reviewed file",
+            Self::ReviewChoices { .. } => "list branches to compare with",
             Self::Branches { .. } => "list branches",
             Self::Worktrees { .. } => "list worktrees",
             Self::PrepareBranchDeletion { .. } => "review branch deletion",
@@ -544,7 +556,8 @@ impl GitOperation {
             | Self::PrepareMergeCompletion { .. }
             | Self::CompareRevisions { .. }
             | Self::RevisionFile { .. }
-            | Self::ReviewBase { .. } => None,
+            | Self::ReviewBase { .. }
+            | Self::ReviewChoices { .. } => None,
             Self::Discover { start } => Some(ReadKey::Discover(start.clone())),
             Self::Status { repository } => {
                 Some(ReadKey::Status(repository.workdir().to_path_buf()))
@@ -672,6 +685,7 @@ pub enum GitResponse {
     RevisionComparison(super::RevisionComparison),
     RevisionFile(super::RevisionFileView),
     ReviewBase(super::ReviewBase),
+    ReviewChoices(super::ComparisonChoices),
     Discovered(Option<Repository>),
     Status(RepositoryStatus),
     StagedContent {
@@ -754,8 +768,10 @@ pub struct GitServiceProgress {
 }
 
 #[derive(Clone, Debug)]
-// Native metadata enlarges operations on Windows; the bounded queue owns them inline.
-#[cfg_attr(windows, allow(clippy::large_enum_variant))]
+// A completed operation carries its request back, with the refresh that
+// follows it. The bounded queue owns the events inline, and one is handled at
+// a time, so the size of the larger variant costs no allocation.
+#[allow(clippy::large_enum_variant)]
 pub enum GitServiceEvent {
     Progress(GitServiceProgress),
     Completed {
@@ -1030,7 +1046,7 @@ enum ReadKey {
 
 fn refresh_key(spec: &RefreshSpec) -> String {
     format!(
-        "{:?}|{}|{}|{}|{:?}|{}|{}|{:?}|{}|{}",
+        "{:?}|{}|{}|{}|{:?}|{}|{}|{:?}|{}|{:?}",
         spec.staged_paths,
         spec.branches,
         spec.stats,
@@ -1523,12 +1539,16 @@ fn execute(
             repository,
             path,
             source,
+            against_file,
             limit,
         } => Ok(GitResponse::ReviewBase(
             provider
-                .review_base(repository, path, source, *limit)
+                .review_base(repository, path, source, *against_file, *limit)
                 .unwrap_or_else(|error| super::ReviewBase::Unreadable(error.to_string())),
         )),
+        GitOperation::ReviewChoices { repository } => provider
+            .comparison_choices(repository)
+            .map(GitResponse::ReviewChoices),
         GitOperation::Discover { start } => provider.discover(start).map(GitResponse::Discovered),
         GitOperation::Status { repository } => provider.status(repository).map(GitResponse::Status),
         GitOperation::StagedContent { repository, path } => provider
@@ -1900,9 +1920,12 @@ fn refresh(
         .stashes
         .then(|| provider.stashes(repository))
         .transpose()?;
-    let changes = spec
-        .changes
-        .then(|| provider.change_set(repository, &status, head_oid.as_deref()));
+    // The commits are looked up here and not by whoever asked, because a
+    // branch can move between two refreshes.
+    let changes = spec.changes.as_ref().map(|comparison| {
+        let sides = provider.resolve_comparison(repository, comparison, head_oid.as_deref())?;
+        provider.change_set(repository, &status, &sides)
+    });
     Ok(RepositorySnapshot {
         repository: repository.clone(),
         generation,
@@ -2215,6 +2238,50 @@ mod tests {
         .unwrap();
 
         assert!(snapshot.stats.is_empty());
+        assert_eq!(snapshot.status.head, Head::Branch("main".to_owned()));
+    }
+
+    fn comparing(comparison: crate::git::ChangesComparison) -> RefreshSpec {
+        RefreshSpec {
+            changes: Some(comparison),
+            ..RefreshSpec::default()
+        }
+    }
+
+    #[test]
+    fn a_refresh_for_one_comparison_does_not_stand_for_another() {
+        let nothing = RefreshSpec::default();
+        let uncommitted = comparing(crate::git::ChangesComparison::Uncommitted);
+        let staged = comparing(crate::git::ChangesComparison::Staged);
+        assert!(uncommitted.covers(&nothing));
+        assert!(uncommitted.covers(&uncommitted));
+        assert!(!uncommitted.covers(&staged));
+        assert!(!nothing.covers(&staged));
+        assert_ne!(refresh_key(&uncommitted), refresh_key(&staged));
+
+        // Of two requests that are read as one, the newer choice is read.
+        let mut merged = uncommitted;
+        merged.merge(&staged);
+        assert_eq!(merged, staged);
+        merged.merge(&nothing);
+        assert_eq!(merged, staged);
+    }
+
+    #[test]
+    fn a_comparison_that_cannot_be_made_does_not_fail_the_refresh() {
+        let repository = Repository::new("/repository");
+        let provider = MemoryGitProvider::new(repository.clone());
+        let branch = "refs/heads/main".to_owned();
+        let spec = comparing(crate::git::ChangesComparison::SinceBranch(branch));
+
+        let generation = RepositoryGeneration::default();
+        let snapshot = refresh(&provider, &repository, &spec, generation).unwrap();
+
+        assert!(matches!(
+            snapshot.changes,
+            Some(Err(GitError::Unavailable { .. }))
+        ));
+        assert_eq!(snapshot.requested, spec);
         assert_eq!(snapshot.status.head, Head::Branch("main".to_owned()));
     }
 

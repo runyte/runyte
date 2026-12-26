@@ -23,7 +23,10 @@ use crate::{
     diff::Side,
     diff_view::{DiffSession, DiffSide, MAX_DIFF_BYTES},
     feedback::{UnifiedSelection, unified_selection},
-    git::{ChangedEntry, ChangedFile, GitOperation, Repository, ReviewBase, ReviewBaseSource},
+    git::{
+        ChangedEntry, ChangedFile, FileState, GitOperation, NewSide, Repository, ReviewBase,
+        ReviewBaseSource,
+    },
     review_diff::{ReviewComparison, TextDifference},
     review_file::{ReviewContent, ReviewFileWatch, ReviewTarget},
     selection::{Range, Selection},
@@ -95,6 +98,13 @@ struct OpenDiff {
     source: Option<ReviewBaseSource>,
     /// Whether the text of `source` still has to be asked for.
     ask: bool,
+    /// What the file is compared with: the file on disk, which is watched,
+    /// or its text in the index or in a commit.
+    new_side: NewSide,
+    /// Where the new text is in Git. A working tree has it on disk.
+    new_source: Option<ReviewBaseSource>,
+    /// Whether the text of `new_source` still has to be asked for.
+    ask_new: bool,
     old: Option<SideText>,
     new: Option<SideText>,
     /// Git takes a CRLF on disk as the LF it stores.
@@ -125,26 +135,61 @@ impl OpenDiff {
             .collect()
     }
 
+    /// Takes what the change set says of the file now. A side that is read
+    /// from another place has no text until Git has answered, so the text of
+    /// one comparison is never shown beside the text of another.
     fn describe(&mut self, file: &ReviewedFile) {
         self.original_path.clone_from(&file.original_path);
         self.entry = file.entry;
         self.mode_changed = file.mode_changed;
         self.base.clone_from(&file.base);
-        if self.source != file.source {
+        // Git gives the old text another way for a file than for a text of
+        // its own, so a text that was read for the one isn't kept for the
+        // other.
+        let against_file = file.new_side == NewSide::WorkingTree;
+        if self.source != file.source || self.against_file() != against_file {
             self.source.clone_from(&file.source);
             self.ask = true;
+            self.old = None;
+        }
+        if self.new_side != file.new_side || self.new_source != file.new_source {
+            self.new_side.clone_from(&file.new_side);
+            self.new_source.clone_from(&file.new_source);
+            self.ask_new = !against_file;
+            self.new = None;
         }
         self.changed = true;
+    }
+
+    /// Whether the new text is the file on disk. Git then says how the old
+    /// text compares with a file: through a filter, or with other line ends.
+    fn against_file(&self) -> bool {
+        self.new_side == NewSide::WorkingTree
+    }
+
+    /// The commit of the old side as a title names it.
+    fn base_label(&self) -> &str {
+        match (&self.base, &self.new_side) {
+            (Some(base), _) => short(base),
+            // A commit without a parent is compared with nothing.
+            (None, NewSide::Commit(_)) => "no parent",
+            (None, _) => "no commit",
+        }
     }
 }
 
 /// What the change set says about a path, or can be said without it.
-struct ReviewedFile {
+pub(super) struct ReviewedFile {
     original_path: Option<PathBuf>,
-    entry: ChangedEntry,
+    pub(super) entry: ChangedEntry,
     mode_changed: bool,
     base: Option<String>,
-    source: Option<ReviewBaseSource>,
+    /// Where the old text is in Git. `None` where there was no file.
+    pub(super) source: Option<ReviewBaseSource>,
+    pub(super) new_side: NewSide,
+    /// Where the new text is in Git, for a side that isn't the working tree.
+    /// `None` where that side has no file.
+    pub(super) new_source: Option<ReviewBaseSource>,
 }
 
 #[derive(Default)]
@@ -187,6 +232,13 @@ impl ReviewDiff {
         self.watch = None;
     }
 
+    /// Whether a file on disk is followed.
+    #[cfg(test)]
+    pub(super) fn follows_a_file(&self) -> bool {
+        let watch = self.watch.as_ref();
+        watch.is_some_and(|watch| watch.target().is_some())
+    }
+
     fn receive_file(&mut self) -> bool {
         let content = self.watch.as_mut().and_then(ReviewFileWatch::take);
         content.is_some_and(|content| self.receive_content(content))
@@ -196,6 +248,10 @@ impl ReviewDiff {
         let Some(open) = &mut self.open else {
             return false;
         };
+        // What the watcher read before the comparison changed is too late.
+        if open.new_side != NewSide::WorkingTree {
+            return false;
+        }
         open.new_absent = content == ReviewContent::Absent;
         open.new = Some(match content {
             ReviewContent::Text(text) => Ok(text),
@@ -213,29 +269,51 @@ impl ReviewDiff {
         true
     }
 
-    fn receive_base(&mut self, path: &Path, source: &ReviewBaseSource, base: ReviewBase) {
+    /// Takes a text that Git was asked for. Both sides wait for the same
+    /// object where a file was only renamed.
+    fn receive_base(
+        &mut self,
+        path: &Path,
+        source: &ReviewBaseSource,
+        against_file: bool,
+        base: ReviewBase,
+    ) {
         let Some(open) = &mut self.open else {
             return;
         };
-        if open.path != path || open.source.as_ref() != Some(source) {
+        // An answer for another comparison is too late.
+        if open.path != path || open.against_file() != against_file {
             return;
         }
-        open.old_absent = base == ReviewBase::Absent;
-        open.converted = matches!(base, ReviewBase::ConvertedText(_));
-        open.old = Some(match base {
-            ReviewBase::Text(text) | ReviewBase::ConvertedText(text) => Ok(text.into()),
-            ReviewBase::Absent => Ok("".into()),
-            ReviewBase::Binary => Err(BINARY.to_owned()),
-            ReviewBase::TooLarge => Err(too_large()),
-            ReviewBase::Filtered(filter) => Err(format!(
-                "Git stores this file through the content filter \"{filter}\", so its old text \
-                 can't be compared with the file."
-            )),
-            ReviewBase::Unreadable(reason) => {
-                Err(format!("The old text of this file can't be read: {reason}"))
+        let absent = base == ReviewBase::Absent;
+        let side_text = |which: &str| -> SideText {
+            match &base {
+                ReviewBase::Text(text) | ReviewBase::ConvertedText(text) => {
+                    Ok(text.as_str().into())
+                }
+                ReviewBase::Absent => Ok("".into()),
+                ReviewBase::Binary => Err(BINARY.to_owned()),
+                ReviewBase::TooLarge => Err(too_large()),
+                ReviewBase::Filtered(filter) => Err(format!(
+                    "Git stores this file through the content filter \"{filter}\", so its old \
+                     text can't be compared with the file."
+                )),
+                ReviewBase::Unreadable(reason) => Err(format!(
+                    "The {which} text of this file can't be read: {reason}"
+                )),
             }
-        });
-        open.changed = true;
+        };
+        if open.source.as_ref() == Some(source) {
+            open.old_absent = absent;
+            open.converted = matches!(base, ReviewBase::ConvertedText(_));
+            open.old = Some(side_text("old"));
+            open.changed = true;
+        }
+        if !against_file && open.new_source.as_ref() == Some(source) {
+            open.new_absent = absent;
+            open.new = Some(side_text("new"));
+            open.changed = true;
+        }
     }
 }
 
@@ -268,10 +346,17 @@ impl App {
     }
 
     pub(super) fn receive_review_base(&mut self, operation: &GitOperation, base: ReviewBase) {
-        if let GitOperation::ReviewBase { path, source, .. } = operation {
+        if let GitOperation::ReviewBase {
+            path,
+            source,
+            against_file,
+            ..
+        } = operation
+        {
             // The diff and the hunks of the tree each know what they asked.
-            self.receive_hunk_base(path, source, &base);
-            self.review.diff.receive_base(path, source, base);
+            self.receive_hunk_base(path, source, *against_file, &base);
+            let diff = &mut self.review.diff;
+            diff.receive_base(path, source, *against_file, base);
         }
     }
 
@@ -307,10 +392,10 @@ impl App {
             open.path == path && open.repository == repository && self.review_panes_intact()
         }) {
             // Asking again may help where Git was busy.
-            if let Some(open) = &mut self.review.diff.open
-                && matches!(open.old, Some(Err(_)))
-            {
-                open.ask = true;
+            if let Some(open) = &mut self.review.diff.open {
+                open.ask |= matches!(open.old, Some(Err(_)));
+                open.ask_new |=
+                    open.new_side != NewSide::WorkingTree && matches!(open.new, Some(Err(_)));
             }
             if let Some(open) = &mut self.review.diff.open
                 && start.is_some()
@@ -339,13 +424,6 @@ impl App {
         let place = start.or_else(|| self.review.diff.places.get(&path).copied());
         let diff = &mut self.review.diff;
         diff.generation += 1;
-        diff.watch
-            .get_or_insert_with(|| ReviewFileWatch::new(self.directory_tree.wake()))
-            .watch(Some(ReviewTarget {
-                root: repository.workdir().to_path_buf(),
-                path: path.clone(),
-                limit: MAX_DIFF_BYTES,
-            }));
         let mut open = OpenDiff {
             repository,
             path,
@@ -355,6 +433,9 @@ impl App {
             base: None,
             source: None,
             ask: true,
+            new_side: NewSide::WorkingTree,
+            new_source: None,
+            ask_new: false,
             old: None,
             new: None,
             converted: false,
@@ -371,6 +452,7 @@ impl App {
         };
         open.describe(&file);
         diff.open = Some(open);
+        self.watch_reviewed_file();
         self.prepare_review_buffers();
         if reading {
             self.show_review_message("Reading…");
@@ -380,19 +462,23 @@ impl App {
         self.settle_review_diff();
     }
 
-    /// What the change set says of a path. A file that isn't in it is the
-    /// same as in the commit.
-    fn reviewed_file(&self, path: &Path) -> ReviewedFile {
+    /// What the change set says of a path: what kind of thing it is, and
+    /// where its two texts are. A file that isn't in the change set is the
+    /// same on both sides, and each side has it under this path.
+    pub(super) fn reviewed_file(&self, path: &Path) -> ReviewedFile {
         let changes = self.review.changes.tree.changes();
         let base = changes.and_then(|changes| changes.base.clone());
+        let new_side = changes.map_or(NewSide::WorkingTree, |changes| changes.new_side.clone());
         let listed =
             changes.and_then(|changes| changes.files.iter().find(|file| file.path == path));
         match listed {
             Some(ChangedFile {
                 original_path,
+                state,
                 entry,
                 mode_changed,
                 old_object,
+                new_object,
                 ..
             }) => ReviewedFile {
                 original_path: original_path.clone(),
@@ -400,6 +486,18 @@ impl App {
                 mode_changed: *mode_changed,
                 base,
                 source: old_object.clone().map(ReviewBaseSource::Object),
+                new_source: match new_side {
+                    NewSide::WorkingTree => None,
+                    // The index has several texts of an unmerged file, and
+                    // Git says so in place of one of them.
+                    NewSide::Index if *state == FileState::Conflicted => {
+                        Some(ReviewBaseSource::Index)
+                    }
+                    NewSide::Index | NewSide::Commit(_) => {
+                        new_object.clone().map(ReviewBaseSource::Object)
+                    }
+                },
+                new_side,
             },
             None => ReviewedFile {
                 original_path: None,
@@ -407,17 +505,34 @@ impl App {
                 mode_changed: false,
                 source: base.clone().map(ReviewBaseSource::Commit),
                 base,
+                new_source: match &new_side {
+                    NewSide::WorkingTree => None,
+                    NewSide::Index => Some(ReviewBaseSource::Index),
+                    NewSide::Commit(commit) => Some(ReviewBaseSource::Commit(commit.clone())),
+                },
+                new_side,
             },
         }
     }
 
-    /// Whether a path is a file with text, and where its old text is in Git.
-    pub(super) fn review_base_source(
-        &self,
-        path: &Path,
-    ) -> (ChangedEntry, Option<ReviewBaseSource>) {
-        let file = self.reviewed_file(path);
-        (file.entry, file.source)
+    /// Follows the file on disk if it is the new side of the open diff. The
+    /// index and a commit are not on disk, and Git is asked for their text.
+    fn watch_reviewed_file(&mut self) {
+        let wake = self.directory_tree.wake();
+        let diff = &mut self.review.diff;
+        let Some(open) = &diff.open else {
+            return;
+        };
+        let target = (open.new_side == NewSide::WorkingTree).then(|| ReviewTarget {
+            root: open.repository.workdir().to_path_buf(),
+            path: open.path.clone(),
+            limit: MAX_DIFF_BYTES,
+        });
+        if let Some(watch) = &mut diff.watch {
+            watch.watch(target);
+        } else if target.is_some() {
+            diff.watch.insert(ReviewFileWatch::new(wake)).watch(target);
+        }
     }
 
     /// The old and the new text that the open diff shows, if it is the diff
@@ -443,8 +558,25 @@ impl App {
             return;
         };
         let file = self.reviewed_file(&path);
+        let mut moved = false;
         if let Some(open) = &mut self.review.diff.open {
+            let on_disk = open.against_file();
             open.describe(&file);
+            moved = on_disk != open.against_file();
+        }
+        // Another comparison can have the new text in another place.
+        if moved {
+            self.watch_reviewed_file();
+        }
+    }
+
+    /// Puts away the two texts of the open diff, because the tree compares
+    /// something else now. The titles name the new comparison at once, so
+    /// the texts of the one before don't stay below them, and no line of
+    /// them can be quoted under the new names.
+    pub(super) fn review_comparison_changed(&mut self) {
+        if self.review.diff.open.is_some() {
+            self.show_review_message("Reading the two texts of this comparison…");
         }
     }
 
@@ -472,39 +604,59 @@ impl App {
         area
     }
 
+    /// Asks Git for the texts of the open diff that it has and that weren't
+    /// asked for yet: the old one, and the new one unless it is on disk.
     fn ask_for_review_base(&mut self) {
-        let Some(open) = &mut self.review.diff.open else {
-            return;
-        };
-        if !std::mem::take(&mut open.ask) {
-            return;
-        }
-        let Some(source) = open.source.clone() else {
-            open.old = Some(Ok("".into()));
-            open.old_absent = true;
-            open.changed = true;
-            return;
-        };
-        let operation = GitOperation::ReviewBase {
-            repository: open.repository.clone(),
-            path: open.path.clone(),
-            source: source.clone(),
-            limit: MAX_DIFF_BYTES,
-        };
-        let path = open.path.clone();
-        let base = if self.ports.git_service.is_some() {
-            match self.request_git_for_action(operation, None) {
-                Some(_) => return,
-                None => ReviewBase::Unreadable("Git is busy. Open the file again.".to_owned()),
+        for side in [Side::Left, Side::Right] {
+            let Some(open) = &mut self.review.diff.open else {
+                return;
+            };
+            let (ask, source) = match side {
+                Side::Left => (&mut open.ask, &open.source),
+                Side::Right => (&mut open.ask_new, &open.new_source),
+            };
+            if !std::mem::take(ask) {
+                continue;
             }
-        } else if let Some(git) = self.ports.git.as_deref() {
-            let repository = &self.review.diff.open.as_ref().expect("open").repository;
-            git.review_base(repository, &path, &source, MAX_DIFF_BYTES)
-                .unwrap_or_else(|error| ReviewBase::Unreadable(error.to_string()))
-        } else {
-            ReviewBase::Unreadable("Git is unavailable".to_owned())
-        };
-        self.review.diff.receive_base(&path, &source, base);
+            let Some(source) = source.clone() else {
+                // The side has no such file.
+                match side {
+                    Side::Left => {
+                        open.old = Some(Ok("".into()));
+                        open.old_absent = true;
+                    }
+                    Side::Right => {
+                        open.new = Some(Ok("".into()));
+                        open.new_absent = true;
+                    }
+                }
+                open.changed = true;
+                continue;
+            };
+            let against_file = open.against_file();
+            let repository = open.repository.clone();
+            let path = open.path.clone();
+            let operation = GitOperation::ReviewBase {
+                repository: repository.clone(),
+                path: path.clone(),
+                source: source.clone(),
+                against_file,
+                limit: MAX_DIFF_BYTES,
+            };
+            let base = if self.ports.git_service.is_some() {
+                match self.request_git_for_action(operation, None) {
+                    Some(_) => continue,
+                    None => ReviewBase::Unreadable("Git is busy. Open the file again.".to_owned()),
+                }
+            } else if let Some(git) = self.ports.git.as_deref() {
+                git.review_base(&repository, &path, &source, against_file, MAX_DIFF_BYTES)
+                    .unwrap_or_else(|error| ReviewBase::Unreadable(error.to_string()))
+            } else {
+                ReviewBase::Unreadable("Git is unavailable".to_owned())
+            };
+            let diff = &mut self.review.diff;
+            diff.receive_base(&path, &source, against_file, base);
+        }
     }
 
     /// Shows what arrived since the last frame, and notices when the person
@@ -621,9 +773,22 @@ impl App {
             TextDifference::None if open.mode_changed => {
                 Some("Only the file mode changed.".to_owned())
             }
-            TextDifference::None => Some(match open.base.as_deref() {
-                Some(base) => format!("This file no longer differs from {}.", short(base)),
-                None => "This file has no text.".to_owned(),
+            TextDifference::None => Some(match (&open.new_side, open.base.as_deref()) {
+                (NewSide::Commit(commit), _) => {
+                    format!("The commit {} doesn't change this file.", short(commit))
+                }
+                (NewSide::Index, Some(base)) => {
+                    format!(
+                        "The staged text of this file doesn't differ from {}.",
+                        short(base)
+                    )
+                }
+                (NewSide::WorkingTree, Some(base)) => {
+                    format!("This file no longer differs from {}.", short(base))
+                }
+                (NewSide::Index | NewSide::WorkingTree, None) => {
+                    "This file has no text.".to_owned()
+                }
             }),
         };
         match message {
@@ -1046,7 +1211,13 @@ impl App {
         let path = crate::git::display_path(&open.path);
         let old_path = open.original_path.as_deref().unwrap_or(&open.path);
         let old_path = crate::git::display_path(old_path);
-        let base = open.base.as_deref().map_or("no commit", short);
+        let base = open.base_label();
+        // What the new text is: the file, or what the index or a commit has.
+        let new = match &open.new_side {
+            NewSide::WorkingTree => "on disk",
+            NewSide::Index => "staged",
+            NewSide::Commit(commit) => short(commit),
+        };
         let note = match &open.shown {
             _ if open.held => " [changed]",
             Some(shown) => match shown.difference {
@@ -1056,17 +1227,26 @@ impl App {
             },
             None => "",
         };
-        let left = if open.old_absent {
-            format!("[not in {base}]")
-        } else {
-            format!("[{base} {old_path}]")
+        let left = match (&open.base, open.old_absent) {
+            // Without a commit to name, the title says that there is none.
+            (None, true) => format!("[{base}]"),
+            (Some(_), true) => format!("[not in {base}]"),
+            (_, false) => format!("[{base} {old_path}]"),
         };
-        let right = match open.shape {
-            Shape::Message => format!("[{path}]"),
-            Shape::Diff(_) if open.new_absent => format!("[deleted {path}]{note}"),
-            Shape::Diff(_) => format!("[on disk {path}]{note}"),
+        let right = match (open.shape, &open.new_side) {
+            (Shape::Message, _) => format!("[{path}]"),
+            (Shape::Diff(_), NewSide::WorkingTree) if open.new_absent => {
+                format!("[deleted {path}]{note}")
+            }
+            (Shape::Diff(_), NewSide::Index) if open.new_absent => {
+                format!("[deleted in the index {path}]{note}")
+            }
+            (Shape::Diff(_), NewSide::Commit(_)) if open.new_absent => {
+                format!("[deleted in {new} {path}]{note}")
+            }
+            (Shape::Diff(_), _) => format!("[{new} {path}]{note}"),
         };
-        let unified = format!("[{base} → on disk {path}]{note}");
+        let unified = format!("[{base} → {new} {path}]{note}");
         let buffers = self.review.diff.buffers;
         for (buffer, name) in [
             (buffers.left, left),
@@ -1474,15 +1654,21 @@ impl App {
         } else {
             return None;
         };
-        let commit = open.base.as_deref().map_or_else(
-            || "no commit".to_owned(),
-            |base| format!("commit {}", short(base)),
-        );
+        // The labels name the two texts that are shown.
+        let commit = match &open.base {
+            Some(base) => format!("commit {}", short(base)),
+            None => open.base_label().to_owned(),
+        };
+        let new = match &open.new_side {
+            NewSide::WorkingTree => "working tree".to_owned(),
+            NewSide::Index => "staged".to_owned(),
+            NewSide::Commit(commit) => format!("commit {}", short(commit)),
+        };
         let diff = unified_rows.is_some();
         let (text, last, source) = match unified_rows {
             Some(rows) => {
                 let text = lines(&shown.unified.text, rows);
-                (text, last, format!("{commit} → working tree"))
+                (text, last, format!("{commit} → {new}"))
             }
             None => {
                 let file = match side {
@@ -1493,7 +1679,7 @@ impl App {
                 let last = last.min(file.lines().count().checked_sub(1)?);
                 let source = match side {
                     Side::Left => commit,
-                    Side::Right => "working tree".to_owned(),
+                    Side::Right => new,
                 };
                 (lines(file, first..=last), last, source)
             }

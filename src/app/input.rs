@@ -4597,6 +4597,7 @@ impl App {
             Command::AgentReviewOpenFile => self.open_reviewed_file(),
             Command::AgentReviewTerminal => self.open_review_terminal_list(),
             Command::AgentReviewHideTerminal => self.toggle_review_terminal(),
+            Command::AgentReviewCompare => self.choose_review_comparison(),
             Command::AgentFeedback => self.quote_for_feedback(),
             Command::AgentFeedbackSend => self.send_feedback(),
             Command::ToggleFullscreen => self.toggle_maximized(MaximizedView::Fullscreen),

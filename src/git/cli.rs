@@ -2376,13 +2376,26 @@ impl GitProvider for GitCliProvider {
         Ok(stats)
     }
 
+    fn resolve_comparison(
+        &self,
+        repository: &Repository,
+        comparison: &super::ChangesComparison,
+        head: Option<&str>,
+    ) -> Result<super::ChangeSides> {
+        self.resolve_change_sides(repository, comparison, head)
+    }
+
     fn change_set(
         &self,
         repository: &Repository,
         status: &RepositoryStatus,
-        head: Option<&str>,
+        sides: &super::ChangeSides,
     ) -> Result<super::ChangeSet> {
-        self.read_change_set(repository, status, head)
+        self.read_change_set(repository, status, sides)
+    }
+
+    fn comparison_choices(&self, repository: &Repository) -> Result<super::ComparisonChoices> {
+        self.read_comparison_choices(repository)
     }
 
     fn review_base(
@@ -2390,9 +2403,10 @@ impl GitProvider for GitCliProvider {
         repository: &Repository,
         path: &Path,
         source: &super::ReviewBaseSource,
+        against_file: bool,
         limit: usize,
     ) -> Result<super::ReviewBase> {
-        self.read_review_base(repository, path, source, limit)
+        self.read_review_base(repository, path, source, against_file, limit)
     }
 
     fn head_oid(&self, repository: &Repository) -> Result<Option<String>> {

@@ -19,14 +19,18 @@ use std::{
 
 use anyhow::Result;
 
-use super::{App, BufferKind, EditorCommand, Mode, PromptKind, Rect, directory_tree::wrap_words};
+use super::{
+    App, BufferKind, EditorCommand, Mode, PromptKind, Rect, directory_tree::wrap_words,
+    review_comparison::ChosenComparison,
+};
 use crate::{
     changes_tree::{ChangesRow, ChangesRowKind, ChangesTree, FileHunks},
     diff_view::MAX_DIFF_BYTES,
     fs_plan::EntryKind,
     git::{
-        ChangeSet, ChangeSize, ChangedEntry, ChangedFile, GitError, GitOperation, Repository,
-        ReviewBase, ReviewBaseSource,
+        ChangeSet, ChangeSize, ChangedEntry, ChangedFile, ChangesComparison, GitError,
+        GitOperation, NewSide, Repository, ReviewBase, ReviewBaseSource, short_branch,
+        short_commit,
     },
     review_hunks::{HunkReader, HunkRequest, NewText},
     snapshot::{DirectoryTreeRowSnapshot, DirectoryTreeSnapshot, RowSize, escape_tree_controls},
@@ -35,18 +39,41 @@ use crate::{
 /// The most characters of a reason that a row shows.
 const NOTE_CHARACTERS: usize = 200;
 
+/// One of the two texts of a file whose hunks are being listed.
+enum HunkText {
+    /// Git was asked for it.
+    Asked(ReviewBaseSource),
+    /// The text, and whether Git takes a CRLF in the file on disk as the LF
+    /// that this text has.
+    Known(Arc<str>, bool),
+}
+
+/// The newest read of a file's hunks that has no answer yet.
+struct HunkRead {
+    generation: u64,
+    old: HunkText,
+    /// `None` for the file on disk, which the worker reads.
+    new: Option<HunkText>,
+    /// Whether Git was asked how the old text compares with a file.
+    against_file: bool,
+    /// Whether the worker has the texts, and nothing is awaited from Git.
+    submitted: bool,
+}
+
 /// The changed files of a review, for the repository they were read from.
 #[derive(Default)]
 pub(super) struct ReviewChanges {
     pub(super) tree: ChangesTree,
+    /// What the tree compares, and the choice of something else.
+    pub(super) compared: ChosenComparison,
     repository: Option<Repository>,
     /// A file to select when the changes have been read.
     select: Option<PathBuf>,
     /// Lists the hunks of expanded files. It starts with the first of them.
     reader: Option<HunkReader>,
-    /// The newest read of each file's hunks that has no answer yet, and the
-    /// old text it still waits for from Git.
-    reading: HashMap<PathBuf, (u64, Option<ReviewBaseSource>)>,
+    /// The reads of hunks that have no answer yet, and the texts that they
+    /// still wait for from Git.
+    reading: HashMap<PathBuf, HunkRead>,
     /// Counts the reads, so the answer to an earlier one is dropped.
     generation: u64,
 }
@@ -95,60 +122,74 @@ impl App {
         }
     }
 
-    fn forget_changes_of_another_repository(&mut self) {
+    pub(super) fn forget_changes_of_another_repository(&mut self) {
         let repository = self.git.repository();
         if self.review.changes.repository.as_ref() != repository {
             let repository = repository.cloned();
             self.review.changes.tree.clear();
             self.review.changes.reading.clear();
             self.review.changes.repository = repository;
+            self.forget_review_comparison();
         }
     }
 
     /// Starts listing the hunks of an expanded file. They arrive later, from
     /// the texts of the open diff if the file is in it, and otherwise from
-    /// the old text that Git has and the file on disk.
+    /// the same two places as the texts of its diff: the old text from Git,
+    /// and the new one from the file on disk, the index or a commit.
     pub(super) fn read_hunks(&mut self, path: &Path) {
         if self.review.changes.tree.hunks(path).is_none() {
             return;
         }
-        let Some(repository) = self.review.changes.repository.clone() else {
+        if self.review.changes.repository.is_none() {
             return;
-        };
+        }
+        let file = self.reviewed_file(path);
+        let against_file = file.new_side == NewSide::WorkingTree;
+        let absent = || HunkText::Known("".into(), false);
         let changes = &mut self.review.changes;
         changes.generation += 1;
         let generation = changes.generation;
-        changes
-            .reading
-            .insert(path.to_path_buf(), (generation, None));
-        let (entry, source) = self.review_base_source(path);
-        if entry != ChangedEntry::File {
+        let read = HunkRead {
+            generation,
+            // A file that one side doesn't have is compared with no text.
+            old: file.source.clone().map_or_else(absent, HunkText::Asked),
+            new: match (&file.new_side, &file.new_source) {
+                (NewSide::WorkingTree, _) => None,
+                (_, Some(source)) => Some(HunkText::Asked(source.clone())),
+                (_, None) => Some(absent()),
+            },
+            against_file,
+            submitted: false,
+        };
+        changes.reading.insert(path.to_path_buf(), read);
+        if file.entry != ChangedEntry::File {
             self.note_hunks(path, generation, "not a text file");
             return;
         }
         if let Some((old, new)) = self.review_diff_texts(path) {
+            if let Some(read) = self.review.changes.reading.get_mut(path) {
+                read.submitted = true;
+            }
             self.submit_hunks(path, generation, old, NewText::Text(new));
             return;
         }
-        let Some(source) = source else {
-            // A new file has no old text.
-            let new = NewText::Disk {
-                root: repository.workdir().to_path_buf(),
-                limit: MAX_DIFF_BYTES,
-                converted: false,
-            };
-            self.submit_hunks(path, generation, "".into(), new);
+        for source in [file.source, file.new_source].into_iter().flatten() {
+            self.ask_for_hunk_text(path, source, against_file);
+        }
+        self.submit_known_hunk_texts(path);
+    }
+
+    /// Asks Git for one text of a file whose hunks are being listed.
+    fn ask_for_hunk_text(&mut self, path: &Path, source: ReviewBaseSource, against_file: bool) {
+        let Some(repository) = self.review.changes.repository.clone() else {
             return;
         };
-        let waiting = (generation, Some(source.clone()));
-        self.review
-            .changes
-            .reading
-            .insert(path.to_path_buf(), waiting);
         let operation = GitOperation::ReviewBase {
             repository: repository.clone(),
             path: path.to_path_buf(),
             source: source.clone(),
+            against_file,
             limit: MAX_DIFF_BYTES,
         };
         let base = if self.ports.git_service.is_some() {
@@ -157,54 +198,90 @@ impl App {
                 None => ReviewBase::Unreadable("Git is busy".to_owned()),
             }
         } else if let Some(git) = self.ports.git.as_deref() {
-            git.review_base(&repository, path, &source, MAX_DIFF_BYTES)
+            git.review_base(&repository, path, &source, against_file, MAX_DIFF_BYTES)
                 .unwrap_or_else(|error| ReviewBase::Unreadable(error.to_string()))
         } else {
             ReviewBase::Unreadable("Git is unavailable".to_owned())
         };
-        self.receive_hunk_base(path, &source, &base);
+        self.receive_hunk_base(path, &source, against_file, &base);
     }
 
-    /// Takes the old text of a file whose hunks wait for it.
+    /// Takes a text from Git that the hunks of a file wait for. Both sides
+    /// wait for the same object where a file was only renamed.
     pub(super) fn receive_hunk_base(
         &mut self,
         path: &Path,
         source: &ReviewBaseSource,
+        against_file: bool,
         base: &ReviewBase,
     ) {
-        let changes = &mut self.review.changes;
-        let Some((generation, awaited)) = changes.reading.get_mut(path) else {
+        let Some(read) = self.review.changes.reading.get_mut(path) else {
             return;
         };
-        if awaited.as_ref() != Some(source) {
+        // An answer for another comparison is too late.
+        if read.against_file != against_file || read.submitted {
             return;
         }
-        *awaited = None;
-        let generation = *generation;
-        let Some(root) = changes.repository.as_ref().map(Repository::workdir) else {
-            return;
-        };
-        let root = root.to_path_buf();
-        let old = match base {
-            ReviewBase::Text(text) => Ok((text.as_str(), false)),
-            ReviewBase::ConvertedText(text) => Ok((text.as_str(), true)),
-            ReviewBase::Absent => Ok(("", false)),
+        let generation = read.generation;
+        let text: Result<(Arc<str>, bool), String> = match base {
+            ReviewBase::Text(text) => Ok((text.as_str().into(), false)),
+            ReviewBase::ConvertedText(text) => Ok((text.as_str().into(), true)),
+            ReviewBase::Absent => Ok(("".into(), false)),
             ReviewBase::Binary => Err("binary file".to_owned()),
             ReviewBase::TooLarge => Err("too large to compare".to_owned()),
             ReviewBase::Filtered(_) => Err("stored through a content filter".to_owned()),
             ReviewBase::Unreadable(reason) => Err(format!("can't be read: {reason}")),
         };
-        match old {
-            Ok((old, converted)) => {
-                let new = NewText::Disk {
-                    root,
-                    limit: MAX_DIFF_BYTES,
-                    converted,
-                };
-                self.submit_hunks(path, generation, old.into(), new);
+        let mut awaited = false;
+        let mut failed = None;
+        for side in [Some(&mut read.old), read.new.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            if matches!(&*side, HunkText::Asked(asked) if asked == source) {
+                awaited = true;
+                match &text {
+                    Ok((text, converted)) => *side = HunkText::Known(Arc::clone(text), *converted),
+                    Err(reason) => failed = Some(reason.clone()),
+                }
             }
-            Err(reason) => self.note_hunks(path, generation, &reason),
         }
+        match failed {
+            Some(reason) => self.note_hunks(path, generation, &reason),
+            None if awaited => self.submit_known_hunk_texts(path),
+            None => {}
+        }
+    }
+
+    /// Gives the two texts of a file to the worker, once Git has answered
+    /// for each that it was asked for.
+    fn submit_known_hunk_texts(&mut self, path: &Path) {
+        let changes = &mut self.review.changes;
+        let Some(root) = changes.repository.as_ref().map(Repository::workdir) else {
+            return;
+        };
+        let root = root.to_path_buf();
+        let Some(read) = changes.reading.get_mut(path) else {
+            return;
+        };
+        if read.submitted {
+            return;
+        }
+        let HunkText::Known(old, converted) = &read.old else {
+            return;
+        };
+        let new = match &read.new {
+            None => NewText::Disk {
+                root,
+                limit: MAX_DIFF_BYTES,
+                converted: *converted,
+            },
+            Some(HunkText::Known(new, _)) => NewText::Text(Arc::clone(new)),
+            Some(HunkText::Asked(_)) => return,
+        };
+        let (old, generation) = (Arc::clone(old), read.generation);
+        read.submitted = true;
+        self.submit_hunks(path, generation, old, new);
     }
 
     fn submit_hunks(&mut self, path: &Path, generation: u64, old: Arc<str>, new: NewText) {
@@ -225,7 +302,7 @@ impl App {
     /// Says in place of hunks why a file has none.
     fn note_hunks(&mut self, path: &Path, generation: u64, reason: &str) {
         let changes = &mut self.review.changes;
-        if changes.reading.get(path).map(|(newest, _)| *newest) == Some(generation) {
+        if changes.reading.get(path).map(|read| read.generation) == Some(generation) {
             changes.reading.remove(path);
             let reason = reason.chars().take(NOTE_CHARACTERS).collect();
             changes.tree.set_hunks(path, FileHunks::None(reason));
@@ -242,7 +319,7 @@ impl App {
         let mut changed = false;
         for (path, generation, answer) in answers {
             let changes = &mut self.review.changes;
-            if changes.reading.get(&path).map(|(newest, _)| *newest) != Some(generation) {
+            if changes.reading.get(&path).map(|read| read.generation) != Some(generation) {
                 continue;
             }
             match answer {
@@ -501,15 +578,28 @@ impl App {
         if self.git.repository().is_none() {
             return "This project has no Git repository.".to_owned();
         }
-        match tree.changes() {
-            None => "Reading changes…".to_owned(),
-            Some(ChangeSet {
-                base: Some(base), ..
-            }) => {
-                let short = base.get(..7).unwrap_or(base);
-                format!("No uncommitted changes since {short}")
+        let Some(changes) = tree.changes() else {
+            return "Reading changes…".to_owned();
+        };
+        let base = changes.base.as_deref().map(short_commit);
+        match (self.review.changes.compared.current(), base) {
+            (ChangesComparison::Uncommitted, Some(base)) => {
+                format!("No uncommitted changes since {base}")
             }
-            Some(_) => "No files yet".to_owned(),
+            (ChangesComparison::Uncommitted, None) => "No files yet".to_owned(),
+            (ChangesComparison::Staged, Some(base)) => format!("No staged changes since {base}"),
+            (ChangesComparison::Staged, None) => "Nothing is staged".to_owned(),
+            (ChangesComparison::SinceBranch(reference), base) => {
+                let branch = escape_tree_controls(short_branch(reference));
+                // The commit is the one where the current branch left it.
+                match base {
+                    Some(base) => format!("No changes since {branch} ({base})"),
+                    None => format!("No changes since {branch}"),
+                }
+            }
+            (ChangesComparison::Commit(commit), _) => {
+                format!("The commit {} changes no files", short_commit(commit))
+            }
         }
     }
 
@@ -554,7 +644,10 @@ impl App {
             jump_active: jumping,
             area,
             focused,
-            title: "[changes]".into(),
+            title: format!(
+                "[changes: {}]",
+                escape_tree_controls(&self.review.changes.compared.label())
+            ),
             total_rows,
             selected: tree.selected(),
             rows,

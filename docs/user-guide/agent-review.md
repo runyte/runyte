@@ -37,16 +37,17 @@ mode.
 
 ### The changed files
 
-The tree lists every file that differs from the last commit: staged, unstaged
-and untracked. Before the first commit it lists all files. Each row has a letter
-for the kind of change and the number of added and removed lines. `[+]` marks a
-file with unsaved edits in Runyte, which the diff doesn't have.
+The tree starts with every file that differs from the last commit: staged,
+unstaged and untracked. Before the first commit it lists all files. Each row has
+a letter for the kind of change and the number of added and removed lines. `[+]`
+marks a file with unsaved edits in Runyte, which the diff doesn't have.
 
 | Key | Action |
 | --- | --- |
 | `j`, `k`, `g g`, `G` | Move |
 | `h`, `l` | Close or open a directory, or the hunks of a file |
 | `Enter` | Open the diff of the file, at the selected hunk if one is |
+| `c` | [Choose what is compared](#what-the-review-compares) |
 | `/`, then `n` and `N` | Search |
 | `g w` | Jump to a row by its label |
 | `Esc` | Go to the panes |
@@ -58,6 +59,43 @@ selected.
 
 Changes that are only in a submodule's own files are not listed, and neither
 are changes in another worktree. That worktree has its own session.
+
+#### What the review compares
+
+`c` in the tree lists what to compare. The title of the tree names the current
+choice, for example `[changes: since main]`.
+
+| Choice | Old side | New side |
+| --- | --- | --- |
+| Uncommitted | The last commit | The files on disk |
+| Staged | The last commit | The index |
+| Since a branch | The commit where your branch left that branch | The files on disk |
+| One commit | The parent of the commit | The commit |
+
+**Uncommitted** is what the review starts with. **Staged** is what `git commit`
+would record now. **Since a branch** is everything the current branch adds to
+another one: its commits, and what is staged, unstaged and untracked on top of
+them. **One commit** is what that commit changed. A merge is compared with its
+first parent, and the first commit of a repository with no files at all.
+
+When Git knows the default branch of `origin`, the list offers it by name, for
+example `Since origin/main`. The row below it, `Since another branch…`, lists
+every local and remote branch. Without a default branch that row is
+`Since a branch…`. `One commit…` lists the commits of the current branch,
+newest first, up to 5,000. Type in either list to narrow it.
+
+The choice stays until the session ends, also while you are in your own panes.
+The tree shows what it has until the changes of the new choice are read.
+
+Some comparisons can't be made. Two branches without a common commit have no
+place where one left the other, and two branches that were merged both ways can
+have several. Runyte then says why, and the tree keeps the comparison it has.
+The place where your branch left the other one is looked up at every refresh,
+so it follows a rebase or a merge of that branch into yours.
+
+Untracked files are listed only where the new side is the files on disk. For
+staged changes, a file with merge conflicts has the letter `U` and no staged
+text.
 
 #### The hunks of a file
 
@@ -81,7 +119,8 @@ lines between them are one hunk. New, deleted and renamed files have them too.
 A file without lines to compare says why in their place, for example
 `binary file`, and a file that no longer differs says `no changed lines`.
 
-Nothing is read for a file until you open its hunks. After that the list
+Nothing is read for a file until you open its hunks. They are made from the
+same two texts as the diff, whatever the review compares. After that the list
 follows the file at the pace of the tree, and the file in the open diff
 follows the diff. The selection stays on its hunk when lines above it come and
 go. If the hunk is gone, the nearest one is selected. `/` also finds the text
@@ -91,6 +130,20 @@ of a hunk's row.
 
 The old side is the file in the last commit. The new side is the file on disk,
 also when you have it open with unsaved edits. Both are read-only.
+
+With [another comparison](#what-the-review-compares) the two sides are the ones
+it names, and so are the titles:
+
+| Comparison | Old side | New side |
+| --- | --- | --- |
+| Uncommitted, Since a branch | `[1a2b3c4 path]` | `[on disk path]` |
+| Staged | `[1a2b3c4 path]` | `[staged path]` |
+| One commit | `[1a2b3c4 path]`, the parent | `[9f8e7d6 path]`, the commit |
+
+Only the files on disk are watched. A staged text follows the Git refresh, and
+the text of a commit doesn't change. Two texts that are both in Git are
+compared as Git stores them, so a content filter doesn't prevent the diff and
+line endings are not converted.
 
 The diff opens side by side, or unified if there is little room. `Space a d`
 switches, and Runyte keeps the form you chose until the session ends. One diff
@@ -139,8 +192,8 @@ The saved position is lost when the screen is resized.
 
 This works on either side of a diff, in a unified diff and in an ordinary file.
 Without a selection the line under the caret is quoted. The label says which
-text the lines are from: `working tree`, `commit` with the commit's short id
-for the old side, or `unsaved` for a file with edits that aren't saved. Deleted
+text the lines are from: `working tree`, `staged`, `commit` with the commit's
+short id, or `unsaved` for a file with edits that aren't saved. Deleted
 lines of a unified diff are quoted from the old file. A selection with lines of
 both files is quoted as it stands, as a `diff` block.
 

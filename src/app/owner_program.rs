@@ -341,7 +341,8 @@ impl App {
                 | ListAction::GitNetworkRef(_)
                 | ListAction::GitCommit(_)
                 | ListAction::CheckoutGitBranch(_)
-                | ListAction::WorktreeGitBranch(_),
+                | ListAction::WorktreeGitBranch(_)
+                | ListAction::ReviewComparison(_),
             )
             | None => false,
             #[cfg(any(unix, windows))]
