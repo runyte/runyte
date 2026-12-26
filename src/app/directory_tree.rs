@@ -46,6 +46,28 @@ impl App {
     /// can interpret them. The ordinary pane remains the file destination.
     pub(super) fn handle_directory_tree_command(&mut self, command: EditorCommand) -> Result<bool> {
         use EditorCommand as Command;
+        // A list that was opened from the tree is over it. Its commands act
+        // on the list, and not on the pane that the tree covers.
+        if self.list.is_some()
+            && matches!(
+                command,
+                Command::ListAccept
+                    | Command::ListOpenActions
+                    | Command::ListBackspace
+                    | Command::ListCloseTarget
+                    | Command::ListNext
+                    | Command::ListPrevious
+                    | Command::ListPageDown
+                    | Command::ListPageUp
+                    | Command::ListFirst
+                    | Command::ListLast
+                    | Command::ListTogglePreview
+                    | Command::ListClearFilter
+                    | Command::ListClose
+            )
+        {
+            return Ok(false);
+        }
         if matches!(
             command,
             Command::DirectoryTreeSearch
