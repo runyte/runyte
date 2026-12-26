@@ -288,6 +288,11 @@ still run a content filter that the repository configures, as `git status`
 does. Runyte never applies such a filter itself: the diff of a filtered file
 names the filter instead. The file under review is read by one worker thread
 (`src/review_file.rs`) that never follows links or leaves the working tree.
+The hunks that the changes tree lists for an expanded file come from a second
+worker thread (`src/review_hunks.rs`), which reads the file through the same
+function under the same rules and the same size limit, compares it with the
+old text from Git, and parses the new text for the names around the changes.
+Neither thread starts a process, and a frame waits for neither.
 
 ## Choosing a tier
 

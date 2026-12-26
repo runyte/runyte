@@ -16,6 +16,8 @@ mode.
 1. In the terminal your agent runs in, press `Ctrl-w r`. The review opens with
    that terminal below, and the changed files are focused.
 2. Move with `j` and `k`, and press `Enter` on a file. Its diff opens.
+   `l` on a file lists its hunks first, and `Enter` on one opens the diff
+   there.
 3. Read on while the agent works. The diff follows the file.
 4. Press `Ctrl-w r` again. You are back in the agent's prompt.
 
@@ -43,8 +45,8 @@ file with unsaved edits in Runyte, which the diff doesn't have.
 | Key | Action |
 | --- | --- |
 | `j`, `k`, `g g`, `G` | Move |
-| `h`, `l` | Close or open a directory |
-| `Enter` | Open the diff of the file |
+| `h`, `l` | Close or open a directory, or the hunks of a file |
+| `Enter` | Open the diff of the file, at the selected hunk if one is |
 | `/`, then `n` and `N` | Search |
 | `g w` | Jump to a row by its label |
 | `Esc` | Go to the panes |
@@ -56,6 +58,34 @@ selected.
 
 Changes that are only in a submodule's own files are not listed, and neither
 are changes in another worktree. That worktree has its own session.
+
+#### The hunks of a file
+
+`l` on a file lists its hunks below it, and `l` again goes to the first one.
+`h` on a hunk goes back to the file, and `h` on the file puts the hunks away.
+
+```text
+M emulator.rs                 +9 -3
+    118 save_cursor           +2 -1
+    642 resize                +7 -2
+```
+
+A row has the number of the first changed line in the file as it is now, and
+the lines the hunk adds and removes. Where Runyte knows the language, the
+function, type or heading around that line follows the number. `Enter` opens
+the diff at that line. If the first change of the hunk only removes lines, the
+caret is on the old side, at the first removed line.
+
+The hunks are the ones the diff shows: changes with fewer than seven unchanged
+lines between them are one hunk. New, deleted and renamed files have them too.
+A file without lines to compare says why in their place, for example
+`binary file`, and a file that no longer differs says `no changed lines`.
+
+Nothing is read for a file until you open its hunks. After that the list
+follows the file at the pace of the tree, and the file in the open diff
+follows the diff. The selection stays on its hunk when lines above it come and
+go. If the hunk is gone, the nearest one is selected. `/` also finds the text
+of a hunk's row.
 
 ### The diff
 
