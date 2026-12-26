@@ -38,6 +38,7 @@ const fn editor(command: EditorCommand) -> Option<&'static str> {
         C::AgentReviewCompare => "Choose what the tree compares",
         C::AgentFeedback => "Quote selected lines as feedback",
         C::AgentFeedbackSend => "Paste the feedback into a terminal",
+        C::AgentFeedbackShow => "Show or hide the feedback",
         C::SwapWindow => "Swap with the previous pane",
         C::EqualizeWindows => "Equalize pane sizes",
 

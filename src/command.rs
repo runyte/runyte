@@ -1000,6 +1000,7 @@ editor_commands! {
     AgentReviewCompare => ("agent-review-compare", "Choose what the changes tree compares"),
     AgentFeedback => ("agent-feedback", "Quote the selected lines into the feedback for a terminal"),
     AgentFeedbackSend => ("agent-feedback-send", "Paste the feedback into a terminal without pressing Enter"),
+    AgentFeedbackShow => ("agent-feedback-show", "Show or hide the feedback for a terminal"),
     ToggleFullscreen => (
         "toggle-fullscreen",
         "Toggle the active pane across the whole editor area"
@@ -1686,6 +1687,7 @@ impl EditorCommand {
             | Self::AgentReviewCompare
             | Self::AgentFeedback
             | Self::AgentFeedbackSend
+            | Self::AgentFeedbackShow
             | Self::ToggleFullscreen => CommandCategory::View,
             Self::OpenExplorer
             | Self::ToggleDirectoryTree

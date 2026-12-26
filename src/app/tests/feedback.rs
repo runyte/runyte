@@ -410,3 +410,157 @@ fn a_recipient_whose_program_ended_is_forgotten() {
     );
     assert_eq!(app.arranged_pane_ids().len(), 1);
 }
+
+#[test]
+fn the_show_key_covers_the_terminal_without_quoting_and_gives_it_back() {
+    let (mut app, id) = with_terminal();
+    open(&mut app, "a.txt", content(NEW));
+    app.rename_terminal_id(id, "claude");
+    let area = app.find_pane(|pane| pane.terminal == Some(id)).unwrap();
+    let diff = app.active_pane;
+
+    // A selection in the diff stays where it is and is not quoted.
+    select_rows(&mut app, 1, 2);
+    let selection = app.active().selection.clone();
+    run(&mut app, 'f');
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(app.status, "feedback");
+    // The buffer is made empty, where a quote would show it.
+    assert_eq!(feedback(&app), "");
+    assert_eq!(app.active_pane, area);
+    assert!(app.active_buffer().is_agent_feedback());
+    assert_eq!(app.terminal_of_pane(area), None);
+    assert_eq!(title(&app), "[feedback] → #1 claude");
+    assert_eq!(app.panes[&diff].selection, selection);
+    assert_eq!(app.arranged_pane_ids().len(), 3);
+
+    // The same key in the buffer shows the terminal again and keeps the text.
+    app.edit(Transaction::insert(0, "Check the length.\n"));
+    run(&mut app, 'f');
+    assert_eq!(app.status, "feedback hidden");
+    assert_eq!(
+        (app.active_pane, app.active_terminal(), app.mode),
+        (area, Some(id), Mode::Insert)
+    );
+    assert_eq!(feedback(&app), "Check the length.\n");
+    assert_eq!(draw(&mut app, 140, 40).len(), 3);
+
+    // It comes back with its text, and the caret is on the last line.
+    app.set_editing_role(Mode::Normal);
+    app.activate_pane(diff);
+    run(&mut app, 'f');
+    assert_eq!(app.active_pane, area);
+    assert_eq!(app.terminal_of_pane(area), None);
+    assert_eq!(feedback(&app), "Check the length.\n");
+    assert_eq!(app.cursor_position().row, 1);
+
+    // A quote goes to the same buffer, and the key hides that as well.
+    app.activate_pane(diff);
+    run(&mut app, 'c');
+    let text = feedback(&app);
+    assert!(text.starts_with("Check the length.\n\na.txt:"), "{text}");
+    run(&mut app, 'f');
+    assert_eq!(app.terminal_of_pane(area), Some(id));
+    assert_eq!(feedback(&app), text);
+}
+
+#[test]
+fn the_show_key_makes_an_area_in_a_review_without_a_terminal_and_closes_it() {
+    let mut app = review(140);
+    open(&mut app, "a.txt", content(NEW));
+    let diff = app.active_pane;
+    assert_eq!(app.arranged_pane_ids().len(), 2);
+
+    run(&mut app, 'f');
+    assert!(!app.status_error, "{}", app.status);
+    draw(&mut app, 140, 40);
+    assert_eq!(names(&app), ["[1a2b3c4 a.txt]", "[on disk a.txt]", ASKS]);
+    assert!(app.active_buffer().is_agent_feedback());
+    assert_eq!(feedback(&app), "");
+
+    // The area was made for the buffer, so it closes with it, and the pane
+    // the key was pressed in has the focus again.
+    app.edit(Transaction::insert(0, "Later.\n"));
+    run(&mut app, 'f');
+    assert_eq!(app.status, "feedback hidden");
+    assert_eq!(app.active_pane, diff);
+    draw(&mut app, 140, 40);
+    assert_eq!(names(&app), ["[1a2b3c4 a.txt]", "[on disk a.txt]"]);
+    assert_eq!(feedback(&app), "Later.\n");
+
+    // From the changes tree the key goes to the buffer.
+    app.enter_directory_tree();
+    run(&mut app, 'f');
+    assert!(!app.status_error, "{}", app.status);
+    assert!(!app.directory_tree.focused);
+    assert!(app.active_buffer().is_agent_feedback());
+    assert_eq!(app.cursor_position().row, 1);
+    assert_eq!(app.arranged_pane_ids().len(), 3);
+}
+
+#[test]
+fn outside_the_review_the_show_key_opens_a_split_and_closes_it() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    file(&mut app, "notes.txt", "one\ntwo\n");
+    let source = app.active_pane;
+    select_rows(&mut app, 0, 1);
+    run(&mut app, 'f');
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(feedback(&app), "", "the selection is not quoted");
+    assert_eq!(app.arranged_pane_ids().len(), 2);
+    assert_ne!(app.active_pane, source);
+    assert!(app.active_buffer().is_agent_feedback());
+    assert_eq!(title(&app), ASKS);
+
+    app.edit(Transaction::insert(0, "Later.\n"));
+    run(&mut app, 'f');
+    assert_eq!(app.status, "feedback hidden");
+    assert_eq!(app.arranged_pane_ids(), [source]);
+    assert_eq!(app.active_pane, source);
+    assert_eq!(feedback(&app), "Later.\n");
+
+    // While the buffer is on the screen, the key in another pane goes to it.
+    run(&mut app, 'f');
+    assert_eq!(app.cursor_position().row, 1);
+    app.activate_pane(source);
+    run(&mut app, 'f');
+    assert_eq!(app.arranged_pane_ids().len(), 2);
+    assert!(app.active_buffer().is_agent_feedback());
+    run(&mut app, 'f');
+    assert_eq!(app.arranged_pane_ids(), [source]);
+
+    // The split of a terminal's pane closes back to that terminal.
+    let id = terminal(&mut app, "shell", false);
+    app.show_terminal(id);
+    app.set_editing_role(Mode::Normal);
+    app.show_or_hide_feedback();
+    assert_eq!(app.arranged_pane_ids().len(), 2);
+    assert!(app.active_buffer().is_agent_feedback());
+    assert_eq!(app.terminal_of_pane(source), Some(id));
+    app.show_or_hide_feedback();
+    assert_eq!(app.arranged_pane_ids(), [source]);
+    assert_eq!(app.active_terminal(), Some(id));
+    assert_eq!(feedback(&app), "Later.\n");
+}
+
+#[test]
+fn a_pane_that_was_not_made_for_the_feedback_goes_back_to_what_it_showed() {
+    let mut app = App::new(Config::default(), None).unwrap();
+    file(&mut app, "notes.txt", "one\ntwo\n");
+    let source = app.active_pane;
+    app.active_mut().replace_selection(Selection::point(4));
+    // A maximized pane isn't split, so the buffer is shown in it.
+    app.toggle_maximized(MaximizedView::Zen);
+    run(&mut app, 'f');
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(app.arranged_pane_ids(), [source]);
+    assert!(app.active_buffer().is_agent_feedback());
+
+    app.edit(Transaction::insert(0, "Later.\n"));
+    run(&mut app, 'f');
+    assert_eq!(app.status, "feedback hidden");
+    assert_eq!(app.arranged_pane_ids(), [source]);
+    assert_eq!((app.active().buffer, app.active().head()), (0, 4));
+    assert!(app.maximized.is_some());
+    assert_eq!(feedback(&app), "Later.\n");
+}

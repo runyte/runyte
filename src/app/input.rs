@@ -4600,6 +4600,7 @@ impl App {
             Command::AgentReviewCompare => self.choose_review_comparison(),
             Command::AgentFeedback => self.quote_for_feedback(),
             Command::AgentFeedbackSend => self.send_feedback(),
+            Command::AgentFeedbackShow => self.show_or_hide_feedback(),
             Command::ToggleFullscreen => self.toggle_maximized(MaximizedView::Fullscreen),
             Command::OpenExplorer => self.open_active_directory_explorer()?,
             Command::OpenWorkingDirectoryExplorer => self.open_explorer(None)?,
