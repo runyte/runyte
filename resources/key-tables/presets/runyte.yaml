@@ -1321,6 +1321,7 @@ key-tables:
         target: directory-tree-open
       Esc: directory-tree-close
       Leader r: directory-tree-refresh
+      c: agent-review-compare
   changes-tree-select:
     motions: extend
     display-name: SEL

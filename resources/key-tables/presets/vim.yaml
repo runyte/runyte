@@ -511,7 +511,7 @@ key-tables:
     motions: move
     display-name: NORMAL
     bind:
-      c: null
+      # c stays the tree's own key, which chooses what is compared.
       y: null
       '>': null
       '<': null

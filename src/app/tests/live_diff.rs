@@ -5,7 +5,7 @@ use crate::{
     diff::Side,
     git::{
         ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, GitOperation, LineStats,
-        MemoryGitProvider, Repository, ReviewBase, ReviewBaseSource,
+        MemoryGitProvider, NewSide, Repository, ReviewBase, ReviewBaseSource,
     },
     review_file::ReviewContent,
     terminal::{TerminalId, TerminalOutput},
@@ -21,6 +21,7 @@ fn changed(path: &str) -> ChangedFile {
         state: FileState::Modified,
         entry: ChangedEntry::File,
         old_object: Some(format!("{path} at 1a2b3c4")),
+        new_object: None,
         mode_changed: false,
         size: ChangeSize::Lines(LineStats::new(1, 1)),
     }
@@ -29,6 +30,7 @@ fn changed(path: &str) -> ChangedFile {
 fn set(base: &str, files: Vec<ChangedFile>) -> ChangeSet {
     ChangeSet {
         base: Some(base.into()),
+        new_side: NewSide::WorkingTree,
         files,
         omitted: 0,
     }
@@ -637,6 +639,7 @@ fn line_endings_that_git_converts_are_no_change() {
         repository: app.git.repository().unwrap().clone(),
         path: "a.txt".into(),
         source: ReviewBaseSource::Object("a.txt at 1a2b3c4".into()),
+        against_file: true,
         limit: 100,
     };
     app.receive_review_base(&old, ReviewBase::ConvertedText(OLD.into()));
@@ -707,6 +710,7 @@ fn opening_the_same_file_again_asks_git_again_after_a_failure() {
         repository: app.git.repository().unwrap().clone(),
         path: "a.txt".into(),
         source: ReviewBaseSource::Object("a.txt at 1a2b3c4".into()),
+        against_file: true,
         limit: 100,
     };
     app.receive_review_base(&old, ReviewBase::Unreadable("busy".into()));

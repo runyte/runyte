@@ -43,8 +43,9 @@ pub use blame::{BlameLine, BlameRequest, MAX_BLAME_INPUT_BYTES, MAX_BLAME_LINES,
 pub(crate) use branch_view::display_path;
 pub use branch_view::{BranchRow, branch_rows};
 pub use changes::{
-    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, MAX_UNTRACKED_CHANGES, ReviewBase,
-    ReviewBaseSource,
+    ChangeSet, ChangeSides, ChangeSize, ChangedEntry, ChangedFile, ChangesComparison,
+    ComparedBranch, ComparisonChoices, MAX_UNTRACKED_CHANGES, NewSide, OldSide, ReviewBase,
+    ReviewBaseSource, short_branch, short_commit,
 };
 pub use cli::GitCliProvider;
 pub use comparison::{ComparisonTarget, RevisionComparison, RevisionFile, RevisionFileView};
@@ -130,6 +131,10 @@ pub enum GitError {
     Cancelled { command: String },
     /// Git succeeded but said something this parser does not understand.
     Malformed { command: String, detail: String },
+    /// What was asked can't be done in this repository as it is, such as a
+    /// comparison of two branches without a common commit. The reason is
+    /// written for the person and holds only names of branches and commits.
+    Refused { reason: String },
     Io {
         action: &'static str,
         path: PathBuf,
@@ -171,6 +176,7 @@ impl GitError {
             Self::TimedOut { seconds, .. } => format!("Git timed out after {seconds}s"),
             Self::Cancelled { .. } => "Git was cancelled".to_owned(),
             Self::Malformed { .. } => "Git output could not be parsed".to_owned(),
+            Self::Refused { .. } => "the request does not fit the repository".to_owned(),
             Self::Io { action, .. } => format!("Git {action} failed"),
         }
     }
@@ -229,6 +235,7 @@ impl fmt::Display for GitError {
             Self::Malformed { command, detail } => {
                 write!(formatter, "cannot read the output of `{command}`: {detail}")
             }
+            Self::Refused { reason } => formatter.write_str(reason),
             Self::Io {
                 action,
                 path,
@@ -834,34 +841,70 @@ pub trait GitProvider {
         Ok(StatusStats::default())
     }
 
-    /// Which files differ between a commit and the working tree, whatever is
-    /// staged, with one entry for each file.
+    /// Looks up the commits that a comparison means now. `head` is the
+    /// current commit and absent before the first one.
     ///
-    /// `head` is the commit and absent before the first one. It and `status`
-    /// come from the same refresh, so what one refresh shows can't describe
-    /// two commits.
+    /// The result holds object IDs only. A comparison that can't be made,
+    /// such as one with a branch that has no commit in common with `head`,
+    /// is [`GitError::Refused`] with the reason.
+    fn resolve_comparison(
+        &self,
+        _repository: &Repository,
+        comparison: &ChangesComparison,
+        head: Option<&str>,
+    ) -> Result<ChangeSides> {
+        match comparison {
+            ChangesComparison::Uncommitted => Ok(ChangeSides::of_head(head, NewSide::WorkingTree)),
+            ChangesComparison::Staged => Ok(ChangeSides::of_head(head, NewSide::Index)),
+            ChangesComparison::SinceBranch(_) | ChangesComparison::Commit(_) => {
+                Err(GitError::Unavailable {
+                    detail: "this Git provider cannot look up commits to compare".to_owned(),
+                })
+            }
+        }
+    }
+
+    /// Which files differ between the two sides, with one entry for each
+    /// file. Against the working tree that is whatever is staged.
+    ///
+    /// `sides` and `status` come from the same refresh, so what one refresh
+    /// shows can't describe two commits.
     fn change_set(
         &self,
         _repository: &Repository,
         _status: &RepositoryStatus,
-        _head: Option<&str>,
+        _sides: &ChangeSides,
     ) -> Result<ChangeSet> {
         Err(GitError::Unavailable {
-            detail: "this Git provider cannot compare the working tree with a commit".to_owned(),
+            detail: "this Git provider cannot list the files that differ".to_owned(),
         })
     }
 
-    /// The old text of one changed file, at most `limit` bytes of it. `path`
-    /// is relative to the repository.
+    /// The branches that changes can be listed since, and the default one of
+    /// the origin if the repository knows it.
+    fn comparison_choices(&self, _repository: &Repository) -> Result<ComparisonChoices> {
+        Err(GitError::Unavailable {
+            detail: "this Git provider cannot list branches to compare with".to_owned(),
+        })
+    }
+
+    /// The text of one side of a changed file as Git has it, at most `limit`
+    /// bytes of it. `path` is relative to the repository.
+    ///
+    /// `against_file` says that the text is compared with the file on disk.
+    /// Then a content filter between the two makes them incomparable, and a
+    /// conversion of line endings is reported. Two texts from Git are
+    /// compared as they are stored.
     fn review_base(
         &self,
         _repository: &Repository,
         _path: &Path,
         _source: &ReviewBaseSource,
+        _against_file: bool,
         _limit: usize,
     ) -> Result<ReviewBase> {
         Err(GitError::Unavailable {
-            detail: "this Git provider cannot read the old text of a file".to_owned(),
+            detail: "this Git provider cannot read the text of a file in Git".to_owned(),
         })
     }
 
@@ -1364,6 +1407,11 @@ pub struct MemoryGitProvider {
     /// Refuses only commits, so a test can reach the commit path with
     /// everything before it working.
     refuse_commits: bool,
+    /// Texts that `review_base` gives for an object or a commit, by its
+    /// identity. Any other one has what `HEAD` holds.
+    objects: std::collections::HashMap<String, String>,
+    /// The branch that the origin's `HEAD` names, as a full reference.
+    default_branch: Option<String>,
     calls: std::cell::Cell<usize>,
 }
 
@@ -1400,8 +1448,23 @@ impl MemoryGitProvider {
             diff: String::new(),
             failing: false,
             refuse_commits: false,
+            objects: std::collections::HashMap::new(),
+            default_branch: None,
             calls: std::cell::Cell::new(0),
         }
+    }
+
+    /// Gives the text that an object or a commit has for every path.
+    #[must_use]
+    pub fn with_object(mut self, identity: &str, text: &str) -> Self {
+        self.objects.insert(identity.to_owned(), text.to_owned());
+        self
+    }
+
+    #[must_use]
+    pub fn with_default_branch(mut self, reference: &str) -> Self {
+        self.default_branch = Some(reference.to_owned());
+        self
     }
 
     #[must_use]
@@ -1667,13 +1730,39 @@ impl GitProvider for MemoryGitProvider {
         &self,
         _repository: &Repository,
         path: &Path,
-        _source: &ReviewBaseSource,
+        source: &ReviewBaseSource,
+        _against_file: bool,
         _limit: usize,
     ) -> Result<ReviewBase> {
-        Ok(match self.head.get(path) {
+        let staged = self.staged.borrow();
+        let content = match source {
+            ReviewBaseSource::Object(identity) | ReviewBaseSource::Commit(identity) => {
+                if let Some(text) = self.objects.get(identity) {
+                    return Ok(ReviewBase::Text(text.clone()));
+                }
+                self.head.get(path)
+            }
+            ReviewBaseSource::Index => staged.get(path).or_else(|| self.head.get(path)),
+        };
+        Ok(match content {
             Some(BaseContent::Text(text)) => ReviewBase::Text(text.clone()),
             Some(BaseContent::Binary) => ReviewBase::Binary,
             Some(BaseContent::Absent) | None => ReviewBase::Absent,
+        })
+    }
+
+    fn comparison_choices(&self, _repository: &Repository) -> Result<ComparisonChoices> {
+        let local = self.branches.borrow();
+        let local = local
+            .iter()
+            .map(|branch| ComparedBranch::new(format!("refs/heads/{}", branch.name)));
+        let remote = self.remote_branches.borrow();
+        let remote = remote
+            .iter()
+            .map(|branch| ComparedBranch::new(branch.reference.clone()));
+        Ok(ComparisonChoices {
+            default_branch: self.default_branch.clone().map(ComparedBranch::new),
+            branches: local.chain(remote).collect(),
         })
     }
 

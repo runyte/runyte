@@ -1359,7 +1359,8 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::AgentReviewForm
         | C::AgentReviewOpenFile
         | C::AgentReviewTerminal
-        | C::AgentReviewHideTerminal => ActionPolicy {
+        | C::AgentReviewHideTerminal
+        | C::AgentReviewCompare => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Pane, View],
             count: CountBehavior::Reject,

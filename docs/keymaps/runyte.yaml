@@ -702,6 +702,7 @@ key-tables:
         description: Open or expand the selected change
       Esc: directory-tree-close
       Leader r: directory-tree-refresh
+      c: agent-review-compare
   changes-tree-select: {inherits: changes-tree-normal, motions: extend, display-name: SEL}
   # The settings page.
   settings-normal:

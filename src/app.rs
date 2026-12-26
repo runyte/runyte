@@ -289,6 +289,7 @@ mod feedback;
 mod file_workflows;
 mod list_close;
 mod live_diff;
+mod review_comparison;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 mod action_menus;
@@ -4614,6 +4615,8 @@ enum ListAction {
     ReviewTerminal(TerminalId),
     /// A terminal to send the feedback to.
     FeedbackRecipient(TerminalId),
+    /// Something for the changes tree to compare, or a list to choose it from.
+    ReviewComparison(review_comparison::ReviewChoice),
     LspTrust {
         allowed: bool,
         remember: bool,

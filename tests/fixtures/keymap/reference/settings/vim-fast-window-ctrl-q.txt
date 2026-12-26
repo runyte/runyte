@@ -971,6 +971,7 @@ w => select-word-for-change # select-word-for-change
 Enter => {if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-expand]}], else: [directory-tree-open]} # Open or expand the selected change
 Left => {if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]} # Collapse or select the parent
 Right => {if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]} # Expand or select the first child
+c => agent-review-compare # Choose what the changes tree compares
 h => {if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]} # Collapse or select the parent
 l => {if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]} # Expand or select the first child
 n => directory-tree-search-next # Select the next matching tree entry

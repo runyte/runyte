@@ -4,34 +4,36 @@ use super::*;
 use crate::{
     changes_tree::FileHunks,
     git::{
-        ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, GitError, LineStats,
-        MemoryGitProvider, Repository,
+        ChangeSet, ChangeSize, ChangedEntry, ChangedFile, ChangesComparison, FileState, GitError,
+        LineStats, MemoryGitProvider, NewSide, Repository,
     },
     review_file::ReviewContent,
     snapshot::{DirectoryTreeSnapshot, RowSize},
 };
 
-fn file(path: &str, state: FileState) -> ChangedFile {
+pub(super) fn file(path: &str, state: FileState) -> ChangedFile {
     ChangedFile {
         path: path.into(),
         original_path: None,
         state,
         entry: ChangedEntry::File,
         old_object: None,
+        new_object: None,
         mode_changed: false,
         size: ChangeSize::Lines(LineStats::new(3, 1)),
     }
 }
 
-fn changes(files: Vec<ChangedFile>) -> ChangeSet {
+pub(super) fn changes(files: Vec<ChangedFile>) -> ChangeSet {
     ChangeSet {
         base: Some("1a2b3c4d5e6f".into()),
+        new_side: NewSide::WorkingTree,
         files,
         omitted: 0,
     }
 }
 
-fn three() -> ChangeSet {
+pub(super) fn three() -> ChangeSet {
     changes(vec![
         file("a.txt", FileState::Modified),
         file("src/one.rs", FileState::Added),
@@ -52,11 +54,11 @@ fn sized(app: &mut App, width: u16, height: u16) -> Option<DirectoryTreeSnapshot
     app.snapshot(&view).directory_tree
 }
 
-fn tree(app: &mut App) -> DirectoryTreeSnapshot {
+pub(super) fn tree(app: &mut App) -> DirectoryTreeSnapshot {
     sized(app, 100, 40).expect("a sidebar")
 }
 
-fn labels(app: &mut App) -> Vec<String> {
+pub(super) fn labels(app: &mut App) -> Vec<String> {
     tree(app).rows.into_iter().map(|row| row.label).collect()
 }
 
@@ -95,7 +97,7 @@ fn the_review_opens_with_focus_in_the_changes() {
     assert_eq!(app.key_binding_scope(), BindingScope::ChangesTree);
     let shown = tree(&mut app);
     assert!(shown.focused);
-    assert_eq!(shown.title, "[changes]");
+    assert_eq!(shown.title, "[changes: uncommitted]");
     assert_eq!(shown.selected, None);
     assert_eq!(labels(&mut app), ["Reading changes…"]);
 
@@ -279,9 +281,10 @@ fn an_open_review_keeps_git_refreshing() {
     let repository = app.git.repository().unwrap().clone();
     app.leave_directory_tree();
     assert!(app.has_visible_git_state());
-    assert!(app.git_refresh_spec(&repository).changes);
+    let uncommitted = Some(ChangesComparison::Uncommitted);
+    assert_eq!(app.git_refresh_spec(&repository).changes, uncommitted);
     app.toggle_agent_review();
-    assert!(!app.git_refresh_spec(&repository).changes);
+    assert_eq!(app.git_refresh_spec(&repository).changes, None);
 }
 
 #[test]
@@ -322,17 +325,17 @@ fn modified(path: &str) -> ChangedFile {
     }
 }
 
-fn numbered(count: usize) -> Vec<String> {
+pub(super) fn numbered(count: usize) -> Vec<String> {
     (1..=count).map(|line| line.to_string()).collect()
 }
 
-fn joined(lines: &[String]) -> String {
+pub(super) fn joined(lines: &[String]) -> String {
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
 /// Sixty numbered lines with three changes far enough apart for a hunk each:
 /// line 5 is another one, line 30 is two others, and lines 50 and 51 are gone.
-fn three_hunks() -> String {
+pub(super) fn three_hunks() -> String {
     let mut lines = numbered(60);
     lines[4] = "five".into();
     lines[29] = "thirty".into();
@@ -396,7 +399,7 @@ fn chosen(app: &mut App) -> String {
     row.map_or_else(String::new, |row| row.label)
 }
 
-fn wait_for_rows(app: &mut App, expected: &[&str]) {
+pub(super) fn wait_for_rows(app: &mut App, expected: &[&str]) {
     wait_until(app, "rows", |app| shown(app) == expected);
 }
 

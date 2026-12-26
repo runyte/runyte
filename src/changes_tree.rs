@@ -563,6 +563,7 @@ mod tests {
                 state: FileState::Modified,
                 entry: ChangedEntry::File,
                 old_object: None,
+                new_object: None,
                 mode_changed: false,
                 size: ChangeSize::Unknown,
             })
@@ -570,6 +571,7 @@ mod tests {
         files.sort_by(|left, right| left.path.cmp(&right.path));
         ChangeSet {
             base: None,
+            new_side: crate::git::NewSide::WorkingTree,
             files,
             omitted: 0,
         }
