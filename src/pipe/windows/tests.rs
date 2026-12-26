@@ -251,7 +251,7 @@ fn marker_write_failure_preserves_the_authored_powershell_error() {
         &command,
         vec![String::new()],
         &AtomicBool::new(false),
-        Duration::from_secs(15),
+        JOB_BUDGET,
     )
     .unwrap_err()
     .to_string();
@@ -260,13 +260,21 @@ fn marker_write_failure_preserves_the_authored_powershell_error() {
     assert!(!error.contains("marker-directory"), "{error}");
 }
 
+/// The time a job gets in tests that are not about the deadline.
+///
+/// Far more than these jobs need on an idle machine, where starting the
+/// filter shell takes about 0.3 seconds. With every core busy, as when the
+/// whole test suite runs in parallel, one start takes over five seconds, and
+/// a shorter budget expired before the job reached what the test checks.
+const JOB_BUDGET: Duration = Duration::from_secs(60);
+
 fn execute(text: &str, input: Vec<String>) -> Result<Vec<String>> {
     let root = crate::test_support::TestRuntimeRoot::new("native-pipe").unwrap();
     run_command(
         &configured(text, root.path()),
         input,
         &AtomicBool::new(false),
-        Duration::from_secs(15),
+        JOB_BUDGET,
     )
 }
 
@@ -383,7 +391,7 @@ fn bootstrap_initializes_utf8_without_cmdlet_module_autoloading() {
             &command,
             vec![input.into()],
             &AtomicBool::new(false),
-            Duration::from_secs(15),
+            JOB_BUDGET,
         )
         .unwrap(),
         [input]
@@ -399,7 +407,7 @@ fn direct_native_stdin_stderr_exit_and_environment_contract() {
         &echo_command,
         vec![input.into()],
         &AtomicBool::new(false),
-        Duration::from_secs(15),
+        JOB_BUDGET,
     )
     .unwrap();
     let marker = echo_command
@@ -421,7 +429,7 @@ fn direct_native_stdin_stderr_exit_and_environment_contract() {
         &native(root.path(), "exit"),
         vec![String::new()],
         &AtomicBool::new(false),
-        Duration::from_secs(15),
+        JOB_BUDGET,
     )
     .unwrap_err()
     .to_string();
@@ -501,7 +509,7 @@ fn invalid_native_stdout_is_refused_without_lossy_replacement() {
         &fixture_command(root.path(), "invalid"),
         vec![String::new()],
         &AtomicBool::new(false),
-        Duration::from_secs(15),
+        JOB_BUDGET,
     )
     .unwrap_err();
     assert!(error.to_string().contains("stdout is not valid UTF-8"));
