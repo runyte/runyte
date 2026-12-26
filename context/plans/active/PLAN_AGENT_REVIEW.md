@@ -1,7 +1,7 @@
 # Agent review
 
 Status: active. Tracking issue:
-[#373](https://github.com/runyte/runyte/issues/373). Steps 1 to 6 are
+[#373](https://github.com/runyte/runyte/issues/373). Steps 1 to 7 are
 implemented.
 
 `:agent-review`, with the alias `:review`, switches to a second pane
@@ -49,7 +49,7 @@ branch, `feat/agent-review`, and proposed for `main` together, because a command
 that opens an empty arrangement is of no use by itself. Steps 5 to 8 are
 separate pull requests to `main`.
 
-Steps 1 to 6 are implemented. [Changes made while building](#changes-made-while-building)
+Steps 1 to 7 are implemented. [Changes made while building](#changes-made-while-building)
 lists where the result differs from the sections below.
 
 ## Terms
@@ -695,3 +695,79 @@ changelog. Later steps update the same pages.
   starts with a NUL character, which is never looked up on disk and never
   leaves the process.
 - 2026-12-26: The tree search also matches the text of a hunk's row.
+- 2026-12-26: The key for the comparisons is `c` in the changes tree. The
+  action is `agent-review-compare`, with no colon command, like the other
+  actions of the review. The Vim preset keeps the key.
+- 2026-12-26: The refresh request carries what the person chose
+  (`ChangesComparison`), and the Git service turns it into two sides of object
+  IDs (`ChangeSides`) before every read. The change set says which commit is
+  its old side and what its new side is. Nothing in the editor keeps a
+  resolved merge base.
+- 2026-12-26: A new choice becomes the comparison when its changes have been
+  read. Until then the tree and its title stay. If Git can't make the
+  comparison, the reason is reported and the comparison stays. Another
+  repository starts with Uncommitted again.
+- 2026-12-26: The title is `[changes: uncommitted]`, `[changes: staged]`,
+  `[changes: since main]` or `[changes: commit 1a2b3c4]`. A name longer than
+  60 characters is cut. An empty tree names the comparison as well, for
+  example `No changes since main (1a2b3c4)` with the commit where the branch
+  was left.
+- 2026-12-26: A branch is chosen from Git's own list of local and remote
+  branches and kept as a full reference name. Any other name is refused. It is
+  resolved with `rev-parse --verify --end-of-options`, and only object IDs
+  reach `merge-base` and `diff`. A symbolic reference such as
+  `refs/remotes/origin/HEAD` is not listed as a branch.
+- 2026-12-26: The first list has Uncommitted, Staged, `Since <branch>` when
+  `refs/remotes/origin/HEAD` names a branch, a row that leads to the list of
+  all branches, and a row that leads to a list of commits. The branches are
+  read from Git when the key is pressed.
+- 2026-12-26: "One commit" is chosen from the commits reachable from `HEAD`,
+  newest first, with the reader of the commit search and its limit of 5,000.
+  A commit is not typed as an expression.
+- 2026-12-26: A comparison is refused, with a reason of its own kind
+  (`GitError::Refused`), when the two branches have no common commit or
+  several merge bases, when the branch is gone, when there is no commit yet,
+  and when the chosen object is missing or not a commit.
+- 2026-12-26: A merge commit is compared with its first parent. A commit
+  without a parent is compared with the empty tree, and the old side of its
+  files is titled `[no parent]`.
+- 2026-12-26: Untracked files, and files that left the index but are on disk,
+  are listed only where the new side is the working tree.
+- 2026-12-26: The rule for a binary file that the status doesn't list depends
+  on the old side. Against `HEAD` the status decides, as in section 2. Against
+  another commit, a record with an object ID for the new side is a change. A
+  record without one whose file the status doesn't list has the content of the
+  index, so the object in the index is compared with the old one, with one
+  `ls-files --stage` for at most 64 such files. Beyond that they stay listed.
+  With the index or a commit as the new side nothing is dropped, because Git
+  compares stored objects.
+- 2026-12-26: For Staged, an unmerged file has the letter `U` and no staged
+  text: the diff says why in its place. One commit ignores the conflicts of
+  the working tree.
+- 2026-12-26: Staged and One commit ask Git for the new text as well, by the
+  object ID of the change set. Two texts from Git are compared as stored: a
+  content filter doesn't prevent the diff, and line endings aren't converted.
+  The file watcher runs only where the new side is the working tree.
+- 2026-12-26: The new side of a diff is titled `[on disk path]`,
+  `[staged path]` or `[<short id> path]`, an absent one `[deleted path]`,
+  `[deleted in the index path]` or `[deleted in <short id> path]`, and the
+  unified form `[<old> → on disk|staged|<short id> path]`. The feedback labels
+  are `working tree`, `staged` and `commit <short id>`, and a `diff` block
+  names both.
+- 2026-12-26: When the comparison changes while a diff is open, the diff shows
+  a line of text until both texts of the new comparison are there. The texts
+  of the comparison before are not kept below the new titles. An answer from
+  Git that was asked for under the other kind of new side is dropped.
+- 2026-12-26: The hunks of an expanded file wait for both texts from Git where
+  the new side isn't the working tree, and are listed again when the file's
+  entry changes with the comparison.
+- 2026-12-26: A list that is open while the changes tree or the directory tree
+  has the focus takes the list actions, such as the next row and closing.
+  Before, the focused tree refused them as actions that don't apply to a tree,
+  so the rows of a list opened from a tree could not be reached with the
+  keys.
+- 2026-12-26: A file that the old side doesn't have, in a repository or a
+  comparison without a commit to name, has the old side `[no commit]` or
+  `[no parent]`.
+- 2026-12-26: The protocol and the snapshot types are unchanged. The title of
+  the sidebar is the existing field.

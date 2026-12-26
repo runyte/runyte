@@ -294,6 +294,16 @@ function under the same rules and the same size limit, compares it with the
 old text from Git, and parses the new text for the names around the changes.
 Neither thread starts a process, and a frame waits for neither.
 
+The other comparisons of a review (staged changes, changes since a branch, one
+commit) use the same commands with other sides, and the same rule about the
+index. The Git service resolves a comparison to object IDs before each read. A
+branch name comes from Git's own list, is checked to be a full reference name
+of a branch, and is given to `rev-parse` after `--end-of-options`. The commands
+that compare and read (`merge-base`, `diff`, `rev-list`, `ls-tree`, `cat-file`)
+receive object IDs only. The lists of branches and commits to choose from are read by the Git
+service as well, and no comparison adds a process, a thread or a protocol
+value. Where both texts of a diff are in Git, no file is read or watched.
+
 ## Choosing a tier
 
 - Third-party code belongs in a plugin or a context client, according to who

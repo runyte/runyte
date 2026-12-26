@@ -1046,10 +1046,22 @@ the review was opened from, and it closes when that program ends.
 `agent-review-terminal` shows another one there, and
 `agent-review-hide-terminal` hides the area or shows it again.
 
+The **comparison** of a review is what its changes tree compares, chosen with
+`agent-review-compare`: **Uncommitted** (`HEAD` and the working tree, the
+default), **Staged** (`HEAD` and the index), **Since a branch** (the merge base
+of `HEAD` and that branch, and the working tree) or **One commit** (its first
+parent and the commit). Each has an **old side** and a **new side**. The title
+of the tree names it: `[changes: uncommitted]`, `[changes: staged]`,
+`[changes: since main]`, `[changes: commit 1a2b3c4]`. A comparison that Git
+can't make is **refused** with the reason, and the current one stays.
+
 The **diff area** shows the diff of one file, side by side or unified, or a
 short text in its place. The old side is an object read from Git. The new side
-is a **disk projection**: a read-only copy that follows the file, where an
-ordinary buffer would keep its text and be marked `[STALE]`. A diff has at most
+of a comparison with the working tree is a **disk projection**: a read-only
+copy that follows the file, where an ordinary buffer would keep its text and be
+marked `[STALE]`. Its title is `[on disk path]`. The new side of the other
+comparisons is an object read from Git too, titled `[staged path]` or with the
+short id of the commit, and no file is watched for it. A diff has at most
 three buffers, which are used again for the next file. An update waits while
 text is selected in the diff, and the title then ends in `[changed]`. The diff
 **ends** when something else is shown in one of its panes, and the next one
@@ -1070,8 +1082,9 @@ labels, and they carry the path of their file.
 
 The **feedback buffer** is the one editable text of a session that is pasted
 into a terminal. `agent-feedback` adds an **entry** to it: a line with the path,
-the line numbers and the **source label** (`working tree`, `commit <short id>`,
-`unsaved`, or `commit <short id> → working tree` for rows of a unified diff),
+the line numbers and the **source label** (`working tree`, `staged`,
+`commit <short id>`, `unsaved`, or both sides, such as
+`commit <short id> → working tree`, for rows of a unified diff),
 the quoted lines in a code fence, and an empty line for the comment. It is no
 file and no scratch buffer: it starts from no text, shows `[+]` while it holds
 any, never counts as unsaved work, and is put away, not closed, by `:q`. In the
