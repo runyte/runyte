@@ -345,6 +345,9 @@ without the colon, such as `plugin.case.uppercase`, in Normal and Select; it is 
 | `agent-review-open-file` | normal, select | — | — | — | — | any | Open the reviewed file at this line |
 | `agent-review-terminal` | normal, select | — | — | — | — | any | Choose the terminal below the reviewed diff |
 | `agent-review-hide-terminal` | normal, select | — | — | — | — | any | Hide or show the terminal below the reviewed diff |
+| `agent-review-compare` | normal, select | — | — | — | — | any | Choose what the changes tree compares |
+| `agent-feedback` | normal, select | — | — | — | — | any | Quote the selected lines into the feedback for a terminal |
+| `agent-feedback-send` | normal, select | — | — | — | — | any | Paste the feedback into a terminal without pressing Enter |
 | `toggle-fullscreen` | normal, select | — | — | — | — | any | Toggle the active pane across the whole editor area |
 
 ### File actions
@@ -1125,6 +1128,9 @@ Generated from built-in descriptors. Effects include owned continuations and spe
 | `agent-review-open-file` | pane, presentation | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `agent-review-terminal` | pane, presentation | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `agent-review-hide-terminal` | pane, presentation | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `agent-review-compare` | pane, presentation | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `agent-feedback` | pane, presentation, text | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
+| `agent-feedback-send` | terminal input, pane, presentation, text, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |
 | `toggle-fullscreen` | presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Restores the previous editor mode when leaving directory-tree focus before changing the window presentation. |
 | `directory-open` | file, presentation, prompt | not accepted | false | false | none | none | palette argument, if any |  | atomic operation |
 | `directory-tree-toggle` | pane, presentation, mode | not accepted | false | false | none | none | palette argument, if any |  | decision: Activates or restores a destination and its mode as one guarded workflow. |

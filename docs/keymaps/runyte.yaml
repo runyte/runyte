@@ -281,6 +281,8 @@ key-tables:
       Agent e: agent-review-open-file
       Agent t: agent-review-terminal
       Agent h: agent-review-hide-terminal
+      Agent c: agent-feedback
+      Agent s: agent-feedback-send
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
@@ -681,15 +683,15 @@ key-tables:
       Up: directory-tree-up
       h:
         steps: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]}]
-        description: Collapse or select the parent directory
+        description: Collapse or select the parent
       Left:
         steps: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]}]
-        description: Collapse or select the parent directory
+        description: Collapse or select the parent
       l:
-        steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []}]
+        steps: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}]
         description: Expand or select the first child
       Right:
-        steps: [{if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []}]
+        steps: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}]
         description: Expand or select the first child
       Home: directory-tree-first
       End: directory-tree-last
@@ -700,6 +702,7 @@ key-tables:
         description: Open or expand the selected change
       Esc: directory-tree-close
       Leader r: directory-tree-refresh
+      c: agent-review-compare
   changes-tree-select: {inherits: changes-tree-normal, motions: extend, display-name: SEL}
   # The settings page.
   settings-normal:

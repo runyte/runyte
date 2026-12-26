@@ -16,6 +16,8 @@ mode.
 1. In the terminal your agent runs in, press `Ctrl-w r`. The review opens with
    that terminal below, and the changed files are focused.
 2. Move with `j` and `k`, and press `Enter` on a file. Its diff opens.
+   `l` on a file lists its hunks first, and `Enter` on one opens the diff
+   there.
 3. Read on while the agent works. The diff follows the file.
 4. Press `Ctrl-w r` again. You are back in the agent's prompt.
 
@@ -28,21 +30,24 @@ mode.
 | `Space a e` | Open the file itself at this line |
 | `Space a t` | Choose the terminal below the diff |
 | `Space a h` | Hide or show that terminal |
+| `Space a c` | Quote the selected lines as feedback |
+| `Space a s` | Paste the feedback into a terminal |
 
 `Ctrl-w r` also works while you type in a terminal.
 
 ### The changed files
 
-The tree lists every file that differs from the last commit: staged, unstaged
-and untracked. Before the first commit it lists all files. Each row has a letter
-for the kind of change and the number of added and removed lines. `[+]` marks a
-file with unsaved edits in Runyte, which the diff doesn't have.
+The tree starts with every file that differs from the last commit: staged,
+unstaged and untracked. Before the first commit it lists all files. Each row has
+a letter for the kind of change and the number of added and removed lines. `[+]`
+marks a file with unsaved edits in Runyte, which the diff doesn't have.
 
 | Key | Action |
 | --- | --- |
 | `j`, `k`, `g g`, `G` | Move |
-| `h`, `l` | Close or open a directory |
-| `Enter` | Open the diff of the file |
+| `h`, `l` | Close or open a directory, or the hunks of a file |
+| `Enter` | Open the diff of the file, at the selected hunk if one is |
+| `c` | [Choose what is compared](#what-the-review-compares) |
 | `/`, then `n` and `N` | Search |
 | `g w` | Jump to a row by its label |
 | `Esc` | Go to the panes |
@@ -55,10 +60,90 @@ selected.
 Changes that are only in a submodule's own files are not listed, and neither
 are changes in another worktree. That worktree has its own session.
 
+#### What the review compares
+
+`c` in the tree lists what to compare. The title of the tree names the current
+choice, for example `[changes: since main]`.
+
+| Choice | Old side | New side |
+| --- | --- | --- |
+| Uncommitted | The last commit | The files on disk |
+| Staged | The last commit | The index |
+| Since a branch | The commit where your branch left that branch | The files on disk |
+| One commit | The parent of the commit | The commit |
+
+**Uncommitted** is what the review starts with. **Staged** is what `git commit`
+would record now. **Since a branch** is everything the current branch adds to
+another one: its commits, and what is staged, unstaged and untracked on top of
+them. **One commit** is what that commit changed. A merge is compared with its
+first parent, and the first commit of a repository with no files at all.
+
+When Git knows the default branch of `origin`, the list offers it by name, for
+example `Since origin/main`. The row below it, `Since another branch…`, lists
+every local and remote branch. Without a default branch that row is
+`Since a branch…`. `One commit…` lists the commits of the current branch,
+newest first, up to 5,000. Type in either list to narrow it.
+
+The choice stays until the session ends, also while you are in your own panes.
+The tree shows what it has until the changes of the new choice are read.
+
+Some comparisons can't be made. Two branches without a common commit have no
+place where one left the other, and two branches that were merged both ways can
+have several. Runyte then says why, and the tree keeps the comparison it has.
+The place where your branch left the other one is looked up at every refresh,
+so it follows a rebase or a merge of that branch into yours.
+
+Untracked files are listed only where the new side is the files on disk. For
+staged changes, a file with merge conflicts has the letter `U` and no staged
+text.
+
+#### The hunks of a file
+
+`l` on a file lists its hunks below it, and `l` again goes to the first one.
+`h` on a hunk goes back to the file, and `h` on the file puts the hunks away.
+
+```text
+M emulator.rs                 +9 -3
+    118 save_cursor           +2 -1
+    642 resize                +7 -2
+```
+
+A row has the number of the first changed line in the file as it is now, and
+the lines the hunk adds and removes. Where Runyte knows the language, the
+function, type or heading around that line follows the number. `Enter` opens
+the diff at that line. If the first change of the hunk only removes lines, the
+caret is on the old side, at the first removed line.
+
+The hunks are the ones the diff shows: changes with fewer than seven unchanged
+lines between them are one hunk. New, deleted and renamed files have them too.
+A file without lines to compare says why in their place, for example
+`binary file`, and a file that no longer differs says `no changed lines`.
+
+Nothing is read for a file until you open its hunks. They are made from the
+same two texts as the diff, whatever the review compares. After that the list
+follows the file at the pace of the tree, and the file in the open diff
+follows the diff. The selection stays on its hunk when lines above it come and
+go. If the hunk is gone, the nearest one is selected. `/` also finds the text
+of a hunk's row.
+
 ### The diff
 
 The old side is the file in the last commit. The new side is the file on disk,
 also when you have it open with unsaved edits. Both are read-only.
+
+With [another comparison](#what-the-review-compares) the two sides are the ones
+it names, and so are the titles:
+
+| Comparison | Old side | New side |
+| --- | --- | --- |
+| Uncommitted, Since a branch | `[1a2b3c4 path]` | `[on disk path]` |
+| Staged | `[1a2b3c4 path]` | `[staged path]` |
+| One commit | `[1a2b3c4 path]`, the parent | `[9f8e7d6 path]`, the commit |
+
+Only the files on disk are watched. A staged text follows the Git refresh, and
+the text of a commit doesn't change. Two texts that are both in Git are
+compared as Git stores them, so a content filter doesn't prevent the diff and
+line endings are not converted.
 
 The diff opens side by side, or unified if there is little room. `Space a d`
 switches, and Runyte keeps the form you chose until the session ends. One diff
@@ -81,7 +166,8 @@ LFS: its old text would be the filter's text and not the file's.
 ### The terminal below
 
 The terminal you open the review from is shown below the diff. From any other
-pane no terminal is shown until you choose one with `Space a t`.
+pane it is the terminal that last received [feedback](#feedback-on-lines), and
+before any was sent no terminal is shown until you choose one with `Space a t`.
 
 It is the same terminal as in your own pane, not a copy. Its size changes when
 the review shows it, as it does in zen, and changes back when you leave.
@@ -89,11 +175,61 @@ the review shows it, as it does in zen, and changes back when you leave.
 running. On a low screen the terminal starts hidden. When the program ends, its
 area closes.
 
+### Feedback on lines
+
+Select the lines you want to comment on and press `Space a c`. They are quoted
+into the **feedback buffer**, with the file and line numbers above them and an
+empty line below for your comment:
+
+````text
+src/terminal/emulator.rs:642-643 (working tree)
+```rust
+b"7" => {
+    self.save_cursor();
+```
+The saved position is lost when the screen is resized.
+````
+
+This works on either side of a diff, in a unified diff and in an ordinary file.
+Without a selection the line under the caret is quoted. The label says which
+text the lines are from: `working tree`, `staged`, `commit` with the commit's
+short id, or `unsaved` for a file with edits that aren't saved. Deleted
+lines of a unified diff are quoted from the old file. A selection with lines of
+both files is quoted as it stands, as a `diff` block.
+
+There is one feedback buffer. Each `Space a c` adds an entry at its end, and
+you can edit all of it. In the review it takes the place of the terminal below
+the diff. In your own panes it opens in a split. `:q` puts it away and keeps
+its text. Where there are no lines of a file to quote, such as in a terminal,
+`Space a c` only goes to the buffer.
+
+`Space a s` pastes the feedback into a terminal, shows that terminal and
+focuses it. It does **not** press `Enter`: you read what arrived and submit it
+yourself. The title of the buffer names the terminal that will receive it:
+
+| Title | The feedback goes to |
+| --- | --- |
+| `[feedback] → #2 claude` | The terminal below the diff, while the review is open. Otherwise the terminal that received feedback last. |
+| `[feedback] → sending asks which terminal` | A terminal you choose from a list of the running ones, most recently used first. |
+
+After the paste the buffer is empty, and `u` in it brings the text back. If the
+paste fails, the text stays.
+
+A program that hasn't turned on bracketed paste takes every line break as
+`Enter`, so a shell would run the quoted lines as commands. Runyte doesn't send
+feedback of more than one line to such a program, and says why. Agent programs
+with a prompt of their own usually turn bracketed paste on.
+
+The terminal that received feedback last is remembered until its program ends
+or the session does. When you open the review from a pane that is not a
+terminal, that terminal is shown below the diff.
+
 ### What agents can read
 
 An agent with a [grant](agent-access-to-workspace-context.md) sees the panes
 that are visible, so during a review it sees those of the review. A diff is
-private in the same cases as its file.
+private in the same cases as its file, and the feedback buffer is private once
+it quotes such a file.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: MCP server](agent-access-to-workspace-context.md) · [Next: Plugins](plugins.md)

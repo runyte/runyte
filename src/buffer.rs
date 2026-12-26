@@ -260,6 +260,9 @@ pub enum GeneratedViewIdentity {
         path: PathBuf,
         side: Option<crate::diff::Side>,
     },
+    /// The feedback a person writes for the program in a terminal. Unlike
+    /// the other generated buffers it is edited: its text is what gets sent.
+    AgentFeedback,
     GitIndex,
     GitComparison {
         repository: PathBuf,
@@ -2839,6 +2842,10 @@ impl Buffer {
                 identity: GeneratedViewIdentity::DriveList,
                 ..
             } => Some("the drive list is read-only"),
+            BufferKind::Virtual {
+                identity: GeneratedViewIdentity::AgentFeedback,
+                ..
+            } => None,
             BufferKind::Virtual { .. } => Some("this buffer is read-only"),
             BufferKind::Help => Some("help is read-only"),
             BufferKind::Settings { .. } => Some("config is read-only"),
@@ -2890,7 +2897,13 @@ impl Buffer {
     /// never be stopped, and could never retire while idle — for text nobody
     /// asked to keep.
     pub fn holds_unsaved_work(&self) -> bool {
-        self.dirty && self.kind != BufferKind::Scratch
+        self.dirty && self.kind != BufferKind::Scratch && !self.is_agent_feedback()
+    }
+
+    /// Whether this is the feedback written for a terminal. Like a scratch
+    /// buffer it has nowhere to be saved, and it starts from no text.
+    pub fn is_agent_feedback(&self) -> bool {
+        self.generated_view_identity() == Some(&GeneratedViewIdentity::AgentFeedback)
     }
 
     pub fn is_directory(&self) -> bool {
@@ -4335,6 +4348,15 @@ mod tests {
 
         assert!(scratch.apply(&Transaction::delete(0, scratch.len_chars())));
         assert!(!scratch.dirty);
+
+        // Feedback is a generated buffer that is written in, with the same
+        // empty baseline.
+        let identity = GeneratedViewIdentity::AgentFeedback;
+        let mut feedback = Buffer::virtual_text_identified(identity, "[feedback]", "");
+        assert!(feedback.is_agent_feedback() && !feedback.is_read_only());
+        assert!(feedback.apply(&Transaction::insert(0, "a comment")));
+        assert!(feedback.dirty && !feedback.holds_unsaved_work());
+        assert!(feedback.undo() && !feedback.dirty);
     }
 
     #[test]

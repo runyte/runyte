@@ -414,6 +414,7 @@ impl App {
         self.poll_diff_work();
         self.poll_followed_files();
         self.settle_review_diff();
+        self.title_feedback_buffer();
         self.settle_background_notifications();
         if !self.plugins.deferred_presentation {
             self.plugins.presented_views = self.plugin_view_presentation();

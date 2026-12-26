@@ -424,6 +424,8 @@ key-tables:
       Agent e: agent-review-open-file
       Agent t: agent-review-terminal
       Agent h: agent-review-hide-terminal
+      Agent c: agent-feedback
+      Agent s: agent-feedback-send
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
@@ -1271,7 +1273,7 @@ key-tables:
               - directory-tree-collapse
             else:
               - directory-tree-select-parent
-        description: Collapse or select the parent directory
+        description: Collapse or select the parent
         target: directory-tree-collapse
       Left:
         steps:
@@ -1280,30 +1282,24 @@ key-tables:
               - directory-tree-collapse
             else:
               - directory-tree-select-parent
-        description: Collapse or select the parent directory
+        description: Collapse or select the parent
         target: directory-tree-collapse
       l:
         steps:
-          - if: tree-entry-is-directory
+          - if: tree-entry-expanded
             then:
-              - if: tree-entry-expanded
-                then:
-                  - directory-tree-select-first-child
-                else:
-                  - directory-tree-expand
-            else: []
+              - directory-tree-select-first-child
+            else:
+              - directory-tree-expand
         description: Expand or select the first child
         target: directory-tree-expand
       Right:
         steps:
-          - if: tree-entry-is-directory
+          - if: tree-entry-expanded
             then:
-              - if: tree-entry-expanded
-                then:
-                  - directory-tree-select-first-child
-                else:
-                  - directory-tree-expand
-            else: []
+              - directory-tree-select-first-child
+            else:
+              - directory-tree-expand
         description: Expand or select the first child
         target: directory-tree-expand
       Home: directory-tree-first
@@ -1325,6 +1321,7 @@ key-tables:
         target: directory-tree-open
       Esc: directory-tree-close
       Leader r: directory-tree-refresh
+      c: agent-review-compare
   changes-tree-select:
     motions: extend
     display-name: SEL

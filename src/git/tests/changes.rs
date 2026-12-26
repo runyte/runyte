@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::git::{
-    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, ReviewBase, ReviewBaseSource,
+    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, ChangesComparison, FileState, NewSide,
+    ReviewBase, ReviewBaseSource,
 };
 use std::{
     fs,
@@ -68,18 +69,47 @@ impl Fixture {
         self.run(&["commit", "-qm", "commit"]);
     }
 
-    fn try_changes(&self) -> Result<ChangeSet> {
+    /// What one refresh does: the status, the commits that the comparison
+    /// means now, and the files that differ between them.
+    fn try_compared(&self, comparison: &ChangesComparison) -> Result<ChangeSet> {
         let status = self.git.status(&self.repository).unwrap();
         let head = match status.head {
             Head::Unborn(_) => None,
             _ => self.git.head_oid(&self.repository).unwrap(),
         };
-        self.git
-            .change_set(&self.repository, &status, head.as_deref())
+        let sides = self
+            .git
+            .resolve_comparison(&self.repository, comparison, head.as_deref())?;
+        self.git.change_set(&self.repository, &status, &sides)
+    }
+
+    fn compared(&self, comparison: &ChangesComparison) -> ChangeSet {
+        self.try_compared(comparison).unwrap()
+    }
+
+    fn try_changes(&self) -> Result<ChangeSet> {
+        self.try_compared(&ChangesComparison::Uncommitted)
     }
 
     fn changes(&self) -> ChangeSet {
         self.try_changes().unwrap()
+    }
+
+    /// The full object ID that a revision names.
+    fn rev(&self, revision: &str) -> String {
+        let output = try_run(&self.root, &["rev-parse", "--verify", revision]);
+        assert!(output.status.success(), "{revision}");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    /// Holds the lock of the index, as a Git command of somebody else does
+    /// while it runs.
+    fn lock_index(&self) {
+        fs::write(self.root.join(".git/index.lock"), b"").unwrap();
+    }
+
+    fn unlock_index(&self) {
+        fs::remove_file(self.root.join(".git/index.lock")).unwrap();
     }
 
     fn index(&self) -> Vec<u8> {
@@ -310,10 +340,9 @@ fn more_output_than_the_limit_is_an_error_and_not_a_shorter_list() {
         files: Vec::new(),
     };
     let head = fixture.git.head_oid(&fixture.repository).unwrap();
+    let sides = crate::git::ChangeSides::of_head(head.as_deref(), NewSide::WorkingTree);
     assert!(matches!(
-        fixture
-            .git
-            .change_set(&fixture.repository, &status, head.as_deref()),
+        fixture.git.change_set(&fixture.repository, &status, &sides),
         Err(GitError::TooLarge { .. })
     ));
 }
@@ -342,7 +371,15 @@ fn base(fixture: &Fixture, path: &str, source: ReviewBaseSource, limit: usize) -
     let path = Path::new(path);
     let provider = &fixture.git;
     provider
-        .review_base(&fixture.repository, path, &source, limit)
+        .review_base(&fixture.repository, path, &source, true, limit)
+        .unwrap()
+}
+
+/// A text that is compared with another text from Git and not with a file.
+fn stored(fixture: &Fixture, path: &str, source: ReviewBaseSource) -> ReviewBase {
+    let provider = &fixture.git;
+    provider
+        .review_base(&fixture.repository, Path::new(path), &source, false, 100)
         .unwrap()
 }
 
@@ -407,8 +444,16 @@ fn an_option_is_not_accepted_as_an_object() {
         ReviewBaseSource::Commit("HEAD".into()),
     ] {
         let git = &fixture.git;
-        git.review_base(&fixture.repository, Path::new("a"), &source, 100)
+        for against_file in [true, false] {
+            git.review_base(
+                &fixture.repository,
+                Path::new("a"),
+                &source,
+                against_file,
+                100,
+            )
             .unwrap_err();
+        }
     }
 }
 
@@ -483,4 +528,501 @@ fn text_whose_line_endings_git_converts_is_marked() {
     fixture.run(&["config", "--unset", "core.autocrlf"]);
     fixture.run(&["config", "core.autocrlf", "input"]);
     assert!(converted("none"));
+}
+
+const STAGED: ChangesComparison = ChangesComparison::Staged;
+
+fn since(reference: &str) -> ChangesComparison {
+    ChangesComparison::SinceBranch(reference.to_owned())
+}
+
+fn commit(fixture: &Fixture, revision: &str) -> ChangesComparison {
+    ChangesComparison::Commit(fixture.rev(revision))
+}
+
+/// Why a comparison was refused, in the words the person reads.
+fn refusal(fixture: &Fixture, comparison: &ChangesComparison) -> String {
+    match fixture.try_compared(comparison) {
+        Err(error @ GitError::Refused { .. }) => error.to_string(),
+        other => panic!("{comparison:?} was not refused: {other:?}"),
+    }
+}
+
+#[test]
+fn staged_changes_are_the_index_against_head() {
+    let fixture = Fixture::with(&[
+        ("both.txt", b"1\n2\n3\n"),
+        ("unstaged.txt", b"1\n"),
+        ("removed.txt", b"1\n2\n"),
+        ("old/name.txt", b"a\nb\nc\nd\ne\nf\ng\nh\n"),
+        ("image.bin", b"a\0b"),
+        ("same.bin", b"a\0b"),
+    ]);
+    fixture.write("both.txt", b"1\n2\n3\nstaged\n");
+    fixture.write("image.bin", b"a\0c");
+    // Not the text of the removed file, which would make it a rename.
+    fixture.write("added.txt", b"x\ny\n");
+    fixture.run(&["add", "both.txt", "image.bin", "added.txt"]);
+    fixture.run(&["rm", "-q", "removed.txt"]);
+    fixture.run(&["mv", "old/name.txt", "new name.txt"]);
+    // None of this is staged.
+    fixture.write("both.txt", b"1\n2\n3\nstaged\nunstaged\n");
+    fixture.write("unstaged.txt", b"2\n");
+    fixture.write("untracked.txt", b"1\n");
+    fixture.touch("same.bin");
+    let before = fixture.index();
+    fixture.lock_index();
+
+    let changes = fixture.compared(&STAGED);
+
+    assert_eq!(
+        paths(&changes),
+        [
+            "added.txt",
+            "both.txt",
+            "image.bin",
+            "new name.txt",
+            "removed.txt"
+        ]
+    );
+    assert_eq!(changes.new_side, NewSide::Index);
+    assert_eq!(changes.base, Some(fixture.rev("HEAD")));
+    assert_eq!(changes.omitted, 0);
+    let both = file(&changes, "both.txt");
+    assert_eq!((both.state, both.size), (FileState::Modified, lines(1, 0)));
+    // The two texts of the diff are these two objects.
+    assert_eq!(both.old_object, Some(fixture.rev("HEAD:both.txt")));
+    assert_eq!(both.new_object, Some(fixture.rev(":both.txt")));
+    let added = file(&changes, "added.txt");
+    assert_eq!((added.state, added.size), (FileState::Added, lines(2, 0)));
+    assert_eq!(added.old_object, None);
+    let removed = file(&changes, "removed.txt");
+    assert_eq!(removed.state, FileState::Deleted);
+    assert_eq!(removed.new_object, None);
+    assert_eq!(file(&changes, "image.bin").size, ChangeSize::Binary);
+    assert_eq!(file(&changes, "new name.txt").state, FileState::Renamed);
+    assert!(before == fixture.index(), "the index was written");
+
+    // The texts are read from the index, also for a file that isn't listed.
+    let index = ReviewBaseSource::Index;
+    let staged = ReviewBase::Text("1\n2\n3\nstaged\n".into());
+    assert_eq!(stored(&fixture, "both.txt", index.clone()), staged);
+    let object = ReviewBaseSource::Object(both.new_object.clone().unwrap());
+    assert_eq!(stored(&fixture, "both.txt", object), staged);
+    let unstaged = ReviewBase::Text("1\n".into());
+    assert_eq!(stored(&fixture, "unstaged.txt", index.clone()), unstaged);
+    assert_eq!(
+        stored(&fixture, "removed.txt", index.clone()),
+        ReviewBase::Absent
+    );
+    assert_eq!(stored(&fixture, "untracked.txt", index), ReviewBase::Absent);
+    assert!(before == fixture.index(), "the index was written");
+    fixture.unlock_index();
+}
+
+#[test]
+fn nothing_staged_is_an_empty_list_and_everything_staged_before_the_first_commit_is_new() {
+    let fixture = Fixture::with(&[("file.txt", b"1\n")]);
+    fixture.write("file.txt", b"2\n");
+    fixture.write("untracked.txt", b"1\n");
+    assert_eq!(paths(&fixture.compared(&STAGED)), [""; 0]);
+
+    for format in ["--object-format=sha1", "--object-format=sha256"] {
+        let fixture = Fixture::new(&[format]);
+        fixture.write("staged.txt", b"1\n");
+        fixture.run(&["add", "staged.txt"]);
+        fixture.write("untracked.txt", b"1\n2\n");
+        let changes = fixture.compared(&STAGED);
+        assert_eq!(changes.base, None);
+        assert_eq!(paths(&changes), ["staged.txt"]);
+        assert_eq!(file(&changes, "staged.txt").state, FileState::Added);
+    }
+}
+
+#[test]
+fn an_unmerged_file_has_no_staged_text() {
+    let fixture = Fixture::with(&[("both.txt", b"base\n")]);
+    fixture.run(&["checkout", "-qb", "other"]);
+    fixture.write("both.txt", b"other\n");
+    fixture.commit();
+    fixture.run(&["checkout", "-q", "main"]);
+    fixture.write("both.txt", b"main\n");
+    fixture.commit();
+    assert!(!try_run(&fixture.root, &["merge", "other"]).status.success());
+    let changes = fixture.compared(&STAGED);
+    let both = file(&changes, "both.txt");
+    assert_eq!(both.state, FileState::Conflicted);
+    assert_eq!(both.new_object, None);
+    let text = stored(&fixture, "both.txt", ReviewBaseSource::Index);
+    assert!(matches!(text, ReviewBase::Unreadable(_)), "{text:?}");
+}
+
+/// `main` has a commit, `work` leaves it there, and both go on.
+fn branched() -> Fixture {
+    let fixture = Fixture::with(&[
+        ("committed.txt", b"1\n"),
+        ("staged.txt", b"1\n"),
+        ("unstaged.txt", b"1\n"),
+        ("main only.txt", b"1\n"),
+        ("same.txt", b"same\n"),
+        ("same.bin", b"a\0b"),
+        ("moved.bin", b"a\0b"),
+    ]);
+    fixture.run(&["checkout", "-qb", "work"]);
+    fixture.write("committed.txt", b"1\n2\n");
+    fixture.write("moved.bin", b"a\0c");
+    fixture.write("new in a commit.txt", b"1\n2\n3\n");
+    fixture.commit();
+    fixture.run(&["checkout", "-q", "main"]);
+    fixture.write("main only.txt", b"2\n");
+    fixture.commit();
+    fixture.run(&["checkout", "-q", "work"]);
+    fixture
+}
+
+#[test]
+fn since_a_branch_lists_committed_staged_unstaged_and_untracked_changes() {
+    let fixture = branched();
+    let parted = fixture.rev("main~1");
+    fixture.write("staged.txt", b"1\nstaged\n");
+    fixture.run(&["add", "staged.txt"]);
+    fixture.write("unstaged.txt", b"1\nunstaged\n");
+    fixture.write("untracked/new.txt", b"1\n");
+    // A new time and the same content is no change, whatever the old side.
+    fixture.touch("same.txt");
+    fixture.touch("same.bin");
+    fixture.touch("moved.bin");
+    let before = fixture.index();
+    fixture.lock_index();
+
+    let changes = fixture.compared(&since("refs/heads/main"));
+
+    // The default comparison doesn't show what was committed.
+    assert_eq!(
+        paths(&fixture.changes()),
+        ["staged.txt", "unstaged.txt", "untracked/new.txt"]
+    );
+    fixture.unlock_index();
+    assert_eq!(
+        paths(&changes),
+        [
+            "committed.txt",
+            "moved.bin",
+            "new in a commit.txt",
+            "staged.txt",
+            "unstaged.txt",
+            "untracked/new.txt"
+        ]
+    );
+    // The old side is where the branches parted, not the tip of `main`.
+    assert_eq!(changes.base, Some(parted.clone()));
+    assert_eq!(changes.new_side, NewSide::WorkingTree);
+    let committed = file(&changes, "committed.txt");
+    assert_eq!(
+        (committed.state, committed.size),
+        (FileState::Modified, lines(1, 0))
+    );
+    let old = fixture.rev(&format!("{parted}:committed.txt"));
+    assert_eq!(committed.old_object, Some(old));
+    assert_eq!(committed.new_object, None);
+    assert_eq!(file(&changes, "moved.bin").size, ChangeSize::Binary);
+    let new = file(&changes, "new in a commit.txt");
+    assert_eq!((new.state, new.size), (FileState::Added, lines(3, 0)));
+    assert_eq!(
+        file(&changes, "untracked/new.txt").state,
+        FileState::Untracked
+    );
+    assert!(before == fixture.index(), "the index was written");
+}
+
+#[test]
+fn the_place_where_two_branches_parted_is_looked_up_for_each_read() {
+    let fixture = branched();
+    let main = since("refs/heads/main");
+    let first = fixture.compared(&main);
+    assert_eq!(first.base, Some(fixture.rev("main~1")));
+    assert_eq!(
+        paths(&first),
+        ["committed.txt", "moved.bin", "new in a commit.txt"]
+    );
+
+    // After taking in `main`, the branches part at its tip.
+    fixture.run(&["merge", "-q", "--no-edit", "main"]);
+    let merged = fixture.compared(&main);
+    assert_eq!(merged.base, Some(fixture.rev("main")));
+    assert_eq!(paths(&merged), paths(&first));
+
+    // On the branch itself nothing was committed since, and the comparison
+    // is the default one.
+    fixture.run(&["checkout", "-q", "main"]);
+    fixture.write("same.txt", b"edited\n");
+    fixture.touch("same.bin");
+    let own = fixture.compared(&main);
+    assert_eq!(own.base, Some(fixture.rev("HEAD")));
+    assert_eq!(paths(&own), ["same.txt"]);
+}
+
+#[test]
+fn branches_without_one_place_where_they_parted_are_refused() {
+    let fixture = branched();
+    fixture.run(&["checkout", "-q", "--orphan", "unrelated"]);
+    fixture.commit();
+    let reason = refusal(&fixture, &since("refs/heads/main"));
+    assert!(reason.contains("main"), "{reason}");
+    assert!(reason.contains("no commit in common"), "{reason}");
+
+    // Two branches that have each merged the other's earlier tip have two
+    // merge bases.
+    let fixture = Fixture::with(&[("base.txt", b"1\n")]);
+    fixture.run(&["checkout", "-qb", "one"]);
+    fixture.write("one.txt", b"1\n");
+    fixture.commit();
+    fixture.run(&["checkout", "-qb", "two", "main"]);
+    fixture.write("two.txt", b"1\n");
+    fixture.commit();
+    let (one, two) = (fixture.rev("one"), fixture.rev("two"));
+    fixture.run(&["merge", "-q", "--no-edit", &one]);
+    fixture.run(&["checkout", "-q", "one"]);
+    fixture.run(&["merge", "-q", "--no-edit", &two]);
+    let reason = refusal(&fixture, &since("refs/heads/two"));
+    assert!(reason.contains("2 merge bases"), "{reason}");
+
+    // A branch that is gone, and a name that is no branch.
+    let reason = refusal(&fixture, &since("refs/heads/missing"));
+    assert!(reason.contains("missing"), "{reason}");
+    let reason = refusal(&fixture, &since("main"));
+    assert!(reason.contains("not the name of a branch"), "{reason}");
+
+    // Before the first commit there is nothing to compare a branch with.
+    let fixture = Fixture::new(&[]);
+    let reason = refusal(&fixture, &since("refs/heads/main"));
+    assert!(reason.contains("no commit yet"), "{reason}");
+}
+
+#[test]
+fn one_commit_is_compared_with_its_first_parent() {
+    for format in ["--object-format=sha1", "--object-format=sha256"] {
+        let fixture = Fixture::new(&[format]);
+        fixture.write("first.txt", b"1\n2\n");
+        fixture.write("image.bin", b"a\0b");
+        fixture.commit();
+        fixture.write("first.txt", b"1\n2\n3\n");
+        fixture.write("image.bin", b"a\0c");
+        fixture.write("second.txt", b"1\n");
+        fixture.commit();
+        fixture.run(&["checkout", "-qb", "side", "HEAD~1"]);
+        fixture.write("side.txt", b"1\n2\n");
+        fixture.commit();
+        fixture.run(&["checkout", "-q", "main"]);
+        fixture.run(&["merge", "-q", "--no-edit", "side"]);
+        // The working tree and the index are no part of a commit.
+        fixture.write("first.txt", b"edited\n");
+        fixture.write("untracked.txt", b"1\n");
+        fixture.write("staged.txt", b"1\n");
+        fixture.run(&["add", "staged.txt"]);
+        fixture.touch("image.bin");
+        let before = fixture.index();
+        fixture.lock_index();
+
+        // A commit without a parent adds everything it has.
+        let root = fixture.compared(&commit(&fixture, "HEAD~1^"));
+        assert_eq!(root.base, None);
+        assert_eq!(paths(&root), ["first.txt", "image.bin"]);
+        assert_eq!(file(&root, "first.txt").state, FileState::Added);
+        assert_eq!(file(&root, "first.txt").size, lines(2, 0));
+
+        let second = fixture.compared(&commit(&fixture, "HEAD~1"));
+        assert_eq!(second.base, Some(fixture.rev("HEAD~2")));
+        assert_eq!(second.new_side, NewSide::Commit(fixture.rev("HEAD~1")));
+        assert_eq!(paths(&second), ["first.txt", "image.bin", "second.txt"]);
+        let first = file(&second, "first.txt");
+        assert_eq!(
+            (first.state, first.size),
+            (FileState::Modified, lines(1, 0))
+        );
+        assert_eq!(first.old_object, Some(fixture.rev("HEAD~2:first.txt")));
+        assert_eq!(first.new_object, Some(fixture.rev("HEAD~1:first.txt")));
+        assert_eq!(file(&second, "image.bin").size, ChangeSize::Binary);
+        assert_eq!(second.omitted, 0);
+
+        // A merge shows what it brought to its first parent.
+        let merge = fixture.compared(&commit(&fixture, "HEAD"));
+        assert_eq!(merge.base, Some(fixture.rev("HEAD^1")));
+        assert_eq!(paths(&merge), ["side.txt"]);
+
+        // The text of a file that the commit didn't change is in the commit.
+        let commit = ReviewBaseSource::Commit(fixture.rev("HEAD~1"));
+        let text = ReviewBase::Text("1\n".into());
+        assert_eq!(stored(&fixture, "second.txt", commit), text);
+        assert!(before == fixture.index(), "the index was written");
+        fixture.unlock_index();
+    }
+}
+
+#[test]
+fn a_commit_that_is_not_there_is_refused() {
+    let fixture = Fixture::with(&[("file.txt", b"1\n")]);
+    let missing = ChangesComparison::Commit("1234567".repeat(6)[..40].to_owned());
+    let reason = refusal(&fixture, &missing);
+    assert!(reason.contains("1234567"), "{reason}");
+    // A file's object is no commit.
+    let blob = ChangesComparison::Commit(fixture.rev("HEAD:file.txt"));
+    refusal(&fixture, &blob);
+}
+
+#[test]
+fn a_name_is_never_read_as_an_option() {
+    let fixture = branched();
+    // Git itself accepts such a name for a reference.
+    let odd = "refs/heads/--output=leak.txt";
+    fixture.run(&["update-ref", odd, "main"]);
+    let changes = fixture.compared(&since(odd));
+    assert_eq!(changes.base, Some(fixture.rev("main~1")));
+    let choices = fixture.git.comparison_choices(&fixture.repository).unwrap();
+    assert!(
+        choices
+            .branches
+            .iter()
+            .any(|branch| branch.reference == odd)
+    );
+
+    for comparison in [
+        since("--output=leak.txt"),
+        since("-h"),
+        since("HEAD"),
+        since("refs/tags/v1"),
+        ChangesComparison::Commit("--all".to_owned()),
+        ChangesComparison::Commit("HEAD".to_owned()),
+        ChangesComparison::Commit("main".to_owned()),
+    ] {
+        fixture.try_compared(&comparison).unwrap_err();
+    }
+    assert!(!fixture.root.join("leak.txt").exists());
+
+    // The comparing command takes object IDs and nothing else.
+    let status = fixture.git.status(&fixture.repository).unwrap();
+    for name in ["main", "--cached", "HEAD"] {
+        let sides = crate::git::ChangeSides {
+            old: crate::git::OldSide::Commit(name.to_owned()),
+            new: NewSide::WorkingTree,
+            old_is_head: false,
+        };
+        let git = &fixture.git;
+        git.change_set(&fixture.repository, &status, &sides)
+            .unwrap_err();
+        let sides = crate::git::ChangeSides {
+            old: crate::git::OldSide::Commit(fixture.rev("HEAD")),
+            new: NewSide::Commit(name.to_owned()),
+            old_is_head: true,
+        };
+        git.change_set(&fixture.repository, &status, &sides)
+            .unwrap_err();
+    }
+}
+
+#[test]
+fn the_default_branch_of_the_origin_is_suggested_when_git_knows_it() {
+    let fixture = branched();
+    let choices = fixture.git.comparison_choices(&fixture.repository).unwrap();
+    assert_eq!(choices.default_branch, None);
+    let names = |choices: &crate::git::ComparisonChoices| {
+        let names = choices.branches.iter().map(|branch| branch.name.clone());
+        names.collect::<Vec<_>>()
+    };
+    assert_eq!(names(&choices), ["main", "work"]);
+
+    fixture.run(&["update-ref", "refs/remotes/origin/main", "main"]);
+    fixture.run(&["update-ref", "refs/remotes/origin/topic/x", "work"]);
+    let head = "refs/remotes/origin/HEAD";
+    fixture.run(&["symbolic-ref", head, "refs/remotes/origin/main"]);
+    let choices = fixture.git.comparison_choices(&fixture.repository).unwrap();
+    let default = choices.default_branch.clone().unwrap();
+    assert_eq!(default.reference, "refs/remotes/origin/main");
+    assert_eq!(default.name, "origin/main");
+    assert_eq!(
+        names(&choices),
+        ["main", "work", "origin/main", "origin/topic/x"]
+    );
+    // What is suggested can be compared with.
+    let changes = fixture.compared(&since(&default.reference));
+    assert_eq!(changes.base, Some(fixture.rev("main~1")));
+}
+
+#[test]
+fn configuration_does_not_change_the_other_comparisons() {
+    let fixture = branched();
+    fixture.write("staged.txt", b"1\nstaged\n");
+    fixture.run(&["mv", "same.txt", "s\u{e4}me.txt"]);
+    fixture.run(&["add", "staged.txt"]);
+    for (key, value) in [
+        ("status.showUntrackedFiles", "no"),
+        ("diff.renames", "false"),
+        ("diff.noprefix", "true"),
+        ("diff.relative", "true"),
+        ("diff.external", "a-program-that-does-not-exist"),
+        ("diff.ignoreSubmodules", "all"),
+        ("diff.autoRefreshIndex", "true"),
+        ("core.quotePath", "true"),
+        ("core.abbrev", "4"),
+        ("color.ui", "always"),
+        ("merge.conflictStyle", "diff3"),
+    ] {
+        fixture.run(&["config", key, value]);
+    }
+    fixture.write("new/c.txt", b"1\n");
+    let before = fixture.index();
+
+    let staged = fixture.compared(&STAGED);
+    assert_eq!(paths(&staged), ["staged.txt", "s\u{e4}me.txt"]);
+    assert_eq!(file(&staged, "s\u{e4}me.txt").state, FileState::Renamed);
+    let since = fixture.compared(&since("refs/heads/main"));
+    assert_eq!(
+        paths(&since),
+        [
+            "committed.txt",
+            "moved.bin",
+            // A directory comes before a longer name that starts like it.
+            "new/c.txt",
+            "new in a commit.txt",
+            "staged.txt",
+            "s\u{e4}me.txt"
+        ]
+    );
+    let one = fixture.compared(&commit(&fixture, "HEAD"));
+    assert_eq!(
+        paths(&one),
+        ["committed.txt", "moved.bin", "new in a commit.txt"]
+    );
+    assert_eq!(
+        file(&one, "committed.txt")
+            .old_object
+            .as_ref()
+            .map(String::len),
+        Some(40)
+    );
+    assert!(before == fixture.index(), "the index was written");
+}
+
+#[test]
+fn two_texts_from_git_are_compared_as_they_are_stored() {
+    let fixture = Fixture::with(&[
+        (".gitattributes", b"*.bin filter=lfs\n*.txt text\n"),
+        ("large.bin", b"version https://git-lfs.example/spec/v1\n"),
+        ("plain.txt", b"plain\n"),
+    ]);
+    let head = ReviewBaseSource::Commit(fixture.rev("HEAD"));
+    // Against the file on disk the filter and the line endings matter.
+    let filtered = ReviewBase::Filtered("lfs".into());
+    assert_eq!(base(&fixture, "large.bin", head.clone(), 100), filtered);
+    let converted = ReviewBase::ConvertedText("plain\n".into());
+    assert_eq!(base(&fixture, "plain.txt", head.clone(), 100), converted);
+    // Two stored texts have both been through them.
+    let pointer = ReviewBase::Text("version https://git-lfs.example/spec/v1\n".into());
+    assert_eq!(stored(&fixture, "large.bin", head.clone()), pointer);
+    assert_eq!(
+        stored(&fixture, "large.bin", ReviewBaseSource::Index),
+        pointer
+    );
+    let plain = ReviewBase::Text("plain\n".into());
+    assert_eq!(stored(&fixture, "plain.txt", head), plain);
 }

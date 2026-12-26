@@ -1359,13 +1359,30 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         C::AgentReviewForm
         | C::AgentReviewOpenFile
         | C::AgentReviewTerminal
-        | C::AgentReviewHideTerminal => ActionPolicy {
+        | C::AgentReviewHideTerminal
+        | C::AgentReviewCompare => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Pane, View],
             count: CountBehavior::Reject,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
+        },
+        C::AgentFeedback => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Pane, View, Text],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::MayMutate,
+        },
+        C::AgentFeedbackSend => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[TerminalInput, Pane, View, Text, Mode],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::MayMutate,
         },
         C::AgentReview => ActionPolicy {
             global_binding_modes: ALL,

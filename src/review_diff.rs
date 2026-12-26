@@ -131,6 +131,11 @@ pub struct Hunk {
     pub removed: usize,
     /// The first changed row on the right, or where the lines were removed.
     pub first_change: usize,
+    /// The first changed line: an added one, or a removed one where the first
+    /// change adds none.
+    pub start: (Side, usize),
+    /// How many changed runs of the alignment are in the hunk.
+    pub changes: usize,
 }
 
 pub fn hunks(alignment: &Alignment, context: usize) -> Vec<Hunk> {
@@ -145,6 +150,7 @@ pub fn hunks(alignment: &Alignment, context: usize) -> Vec<Hunk> {
                 last.right.end = right.end;
                 last.added += run.right.len();
                 last.removed += run.left.len();
+                last.changes += 1;
             }
             _ => hunks.push(Hunk {
                 left,
@@ -152,6 +158,12 @@ pub fn hunks(alignment: &Alignment, context: usize) -> Vec<Hunk> {
                 added: run.right.len(),
                 removed: run.left.len(),
                 first_change: run.right.start,
+                start: if run.right.is_empty() {
+                    (Side::Left, run.left.start)
+                } else {
+                    (Side::Right, run.right.start)
+                },
+                changes: 1,
             }),
         }
     }
@@ -374,8 +386,23 @@ mod tests {
             assert_eq!(hunks.len(), expected, "changes in rows 1 and {second}");
             assert_eq!(hunks[0].left.start, 0);
             assert_eq!(hunks[0].first_change, 1);
+            assert_eq!(hunks[0].start, (Side::Right, 1));
             assert_eq!(hunks.iter().map(|hunk| hunk.added).sum::<usize>(), 2);
+            assert_eq!(hunks.iter().map(|hunk| hunk.changes).sum::<usize>(), 2);
         }
+    }
+
+    #[test]
+    fn a_hunk_that_only_removes_lines_starts_on_the_old_side() {
+        let old = numbered(20);
+        let mut new = old.clone();
+        new.drain(9..11);
+        let alignment = align_text(&text(&old), &text(&new));
+        let hunks = hunks(&alignment, CONTEXT_LINES);
+        assert_eq!(hunks.len(), 1);
+        assert_eq!(hunks[0].start, (Side::Left, 9));
+        assert_eq!(hunks[0].first_change, 9);
+        assert_eq!((hunks[0].added, hunks[0].removed), (0, 2));
     }
 
     #[test]

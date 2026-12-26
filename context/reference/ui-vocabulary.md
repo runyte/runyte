@@ -1046,14 +1046,58 @@ the review was opened from, and it closes when that program ends.
 `agent-review-terminal` shows another one there, and
 `agent-review-hide-terminal` hides the area or shows it again.
 
+The **comparison** of a review is what its changes tree compares, chosen with
+`agent-review-compare`: **Uncommitted** (`HEAD` and the working tree, the
+default), **Staged** (`HEAD` and the index), **Since a branch** (the merge base
+of `HEAD` and that branch, and the working tree) or **One commit** (its first
+parent and the commit). Each has an **old side** and a **new side**. The title
+of the tree names it: `[changes: uncommitted]`, `[changes: staged]`,
+`[changes: since main]`, `[changes: commit 1a2b3c4]`. A comparison that Git
+can't make is **refused** with the reason, and the current one stays.
+
 The **diff area** shows the diff of one file, side by side or unified, or a
 short text in its place. The old side is an object read from Git. The new side
-is a **disk projection**: a read-only copy that follows the file, where an
-ordinary buffer would keep its text and be marked `[STALE]`. A diff has at most
+of a comparison with the working tree is a **disk projection**: a read-only
+copy that follows the file, where an ordinary buffer would keep its text and be
+marked `[STALE]`. Its title is `[on disk path]`. The new side of the other
+comparisons is an object read from Git too, titled `[staged path]` or with the
+short id of the commit, and no file is watched for it. A diff has at most
 three buffers, which are used again for the next file. An update waits while
 text is selected in the diff, and the title then ends in `[changed]`. The diff
 **ends** when something else is shown in one of its panes, and the next one
 opens in that pane.
+
+The **changes tree** is the sidebar of the review. A file in it can be
+**expanded** like a directory, and then lists its hunks below itself. A **hunk
+row** has the number of the hunk's first changed line in the new text, the
+**enclosing name** (the innermost declaration or heading of the outline around
+that line, where the language is known) and the added and removed lines. The
+hunks are those of the diff: the same two texts, the same alignment and the
+same three unchanged lines around a change. A **note row** stands in place of
+hunks: `reading…` until they arrive, `no changed lines`, or a short reason
+such as `binary file`. A hunk is **recognized** after an update by its changed
+lines, and otherwise the nearest one takes its place. Hunk rows and note rows
+are rows of the sidebar like any other for the selection, the search and jump
+labels, and they carry the path of their file.
+
+The **feedback buffer** is the one editable text of a session that is pasted
+into a terminal. `agent-feedback` adds an **entry** to it: a line with the path,
+the line numbers and the **source label** (`working tree`, `staged`,
+`commit <short id>`, `unsaved`, or both sides, such as
+`commit <short id> → working tree`, for rows of a unified diff),
+the quoted lines in a code fence, and an empty line for the comment. It is no
+file and no scratch buffer: it starts from no text, shows `[+]` while it holds
+any, never counts as unsaved work, and is put away, not closed, by `:q`. In the
+review it is shown in the terminal area, over the terminal there. Elsewhere it
+opens in a split.
+
+The **recipient** is the terminal `agent-feedback-send` pastes into: the one
+the terminal area shows or has under the feedback buffer, else the
+**remembered recipient**, which is the terminal that last received feedback
+and whose program still runs. The title is `[feedback] → #2 claude` with the
+recipient's number and name, or `[feedback] → sending asks which terminal`
+when a list of the running terminals will be shown. Sending never presses
+Enter.
 
 ## Floating panes
 

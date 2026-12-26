@@ -1,17 +1,31 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use super::super::{
-    ChangeSet, ChangeSize, ChangedEntry, ChangedFile, FileState, RepositoryStatus, ReviewBase,
-    ReviewBaseSource,
-    changes::{parse_changes, parse_untracked},
+    ChangeSet, ChangeSides, ChangeSize, ChangedEntry, ChangedFile, ChangesComparison,
+    ComparisonChoices, FileState, NewSide, OldSide, RepositoryStatus, ReviewBase, ReviewBaseSource,
+    changes::{
+        IndexEntry, is_branch_reference, parse_changes, parse_comparison_choices,
+        parse_index_entries, parse_untracked, short_branch, short_commit,
+    },
 };
 use super::*;
 use crate::diff::align_text;
+use std::collections::BTreeMap;
 
 /// How many files that left the index but not the disk are compared by
 /// reading both sides. Each takes a process, and past this many the rows are
 /// shown without counts.
 const MAX_UNINDEXED_COMPARISONS: usize = 64;
+
+/// How many binary files with a new time are looked up in the index by one
+/// command. Their paths are arguments, and a command line has a limit. Past
+/// this many the files keep their rows.
+const MAX_INDEX_LOOKUPS: usize = 64;
+
+/// A request that doesn't fit the repository as it is.
+fn refused(reason: String) -> GitError {
+    GitError::Refused { reason }
+}
 
 /// What the attributes of a path say about its content in Git.
 struct ContentAttributes {
@@ -45,20 +59,30 @@ impl ContentAttributes {
 }
 
 impl GitCliProvider {
-    /// The old text of a changed file, as Git stores it.
+    /// The text of one side of a changed file, as Git stores it.
+    ///
+    /// Only a text that is compared with the file on disk depends on the
+    /// attributes of the path. Two texts from Git are both as stored.
     pub(super) fn read_review_base(
         &self,
         repository: &Repository,
         path: &Path,
         source: &ReviewBaseSource,
+        against_file: bool,
         limit: usize,
     ) -> Result<ReviewBase> {
-        let attributes = self.content_attributes(repository, path)?;
-        if let Some(filter) = attributes.filter {
-            return Ok(ReviewBase::Filtered(filter));
-        }
-        let (ReviewBaseSource::Object(id) | ReviewBaseSource::Commit(id)) = source;
-        if !valid_object_id(id) {
+        let attributes = if against_file {
+            let mut attributes = self.content_attributes(repository, path)?;
+            if let Some(filter) = attributes.filter.take() {
+                return Ok(ReviewBase::Filtered(filter));
+            }
+            Some(attributes)
+        } else {
+            None
+        };
+        if let ReviewBaseSource::Object(id) | ReviewBaseSource::Commit(id) = source
+            && !valid_object_id(id)
+        {
             return Err(GitError::Malformed {
                 command: "git cat-file".to_owned(),
                 detail: "invalid object identity".to_owned(),
@@ -66,6 +90,19 @@ impl GitCliProvider {
         }
         let object = match source {
             ReviewBaseSource::Object(object) => object.clone(),
+            ReviewBaseSource::Index => {
+                let entries = self.index_entries(repository, std::slice::from_ref(&path))?;
+                let mut entries = entries.into_iter().filter(|entry| entry.0 == path);
+                match entries.next() {
+                    Some((_, object, 0)) => object,
+                    Some(_) => {
+                        return Ok(ReviewBase::Unreadable(
+                            "the file is unmerged, so the index has no one text of it".to_owned(),
+                        ));
+                    }
+                    None => return Ok(ReviewBase::Absent),
+                }
+            }
             ReviewBaseSource::Commit(commit) => {
                 let arguments = [
                     OsStr::new("--literal-pathspecs"),
@@ -96,9 +133,12 @@ impl GitCliProvider {
         let Ok(text) = String::from_utf8(content) else {
             return Ok(ReviewBase::Binary);
         };
-        let converts = match attributes.converts_line_endings {
-            Some(converts) => converts,
-            None => self.auto_crlf(repository),
+        let converts = match attributes {
+            None => false,
+            Some(attributes) => match attributes.converts_line_endings {
+                Some(converts) => converts,
+                None => self.auto_crlf(repository),
+            },
         };
         // Git leaves the line endings of a file alone that has a CRLF stored.
         Ok(if converts && !text.contains("\r\n") {
@@ -143,37 +183,187 @@ impl GitCliProvider {
         )
     }
 
-    /// What differs between a commit and the working tree.
+    /// The entries that the index has for the given paths, each relative to
+    /// the repository. Reading them writes nothing.
+    fn index_entries(&self, repository: &Repository, paths: &[&Path]) -> Result<Vec<IndexEntry>> {
+        let mut arguments = ["--literal-pathspecs", "ls-files", "--stage", "-z", "--"]
+            .map(OsStr::new)
+            .to_vec();
+        arguments.extend(paths.iter().map(|path| path.as_os_str()));
+        let output =
+            self.run_read_bounded(repository.workdir(), &arguments, self.max_output_bytes)?;
+        parse_index_entries(&output).map_err(|detail| GitError::Malformed {
+            command: "git ls-files".to_owned(),
+            detail,
+        })
+    }
+
+    /// The commit that a full reference or an object ID names.
     ///
-    /// `head` and `status` come from the same refresh, so everything it shows
-    /// describes one commit even if the branch moves meanwhile.
+    /// The name is checked by the callers: it starts with `refs/` or is an
+    /// object ID, so it can't be an option. Git is told so as well.
+    fn commit_of(&self, directory: &Path, name: &str) -> Result<String> {
+        let revision = format!("{name}^{{commit}}");
+        let arguments = ["rev-parse", "--verify", "--end-of-options", &revision];
+        let oid = self.run_text(directory, &arguments)?;
+        if !valid_object_id(&oid) {
+            return Err(GitError::Malformed {
+                command: "git rev-parse".to_owned(),
+                detail: "invalid commit identity".to_owned(),
+            });
+        }
+        Ok(oid)
+    }
+
+    /// Looks up the commits that a comparison means now. Every name becomes
+    /// an object ID here, and only those go on to the comparing command.
+    pub(super) fn resolve_change_sides(
+        &self,
+        repository: &Repository,
+        comparison: &ChangesComparison,
+        head: Option<&str>,
+    ) -> Result<ChangeSides> {
+        let directory = repository.workdir();
+        // Git says in its own words why a name is no commit. The person
+        // gets what that means for the comparison.
+        let or_refused = |result: Result<String>, reason: String| match result {
+            Err(GitError::Failed { .. }) => Err(refused(reason)),
+            other => other,
+        };
+        match comparison {
+            ChangesComparison::Uncommitted => Ok(ChangeSides::of_head(head, NewSide::WorkingTree)),
+            ChangesComparison::Staged => Ok(ChangeSides::of_head(head, NewSide::Index)),
+            ChangesComparison::SinceBranch(reference) => {
+                let name = short_branch(reference);
+                if !is_branch_reference(reference) {
+                    return Err(refused(format!("{name} is not the name of a branch")));
+                }
+                let Some(head) = head.filter(|head| valid_object_id(head)) else {
+                    return Err(refused(format!(
+                        "there is no commit yet, so nothing has changed since {name}"
+                    )));
+                };
+                let tip = or_refused(
+                    self.commit_of(directory, reference),
+                    format!("the branch {name} is not there anymore"),
+                )?;
+                let arguments = ["merge-base", "--all", head, &tip];
+                // Without a common commit the command prints nothing and
+                // ends with the status 1.
+                let bases = match self.run_text(directory, &arguments) {
+                    Err(GitError::Failed { code: Some(1), .. }) => String::new(),
+                    other => other?,
+                };
+                let bases = bases.lines().collect::<Vec<_>>();
+                match bases[..] {
+                    [] => Err(refused(format!(
+                        "{name} and the current commit have no commit in common, so there \
+                         is no place where they parted"
+                    ))),
+                    [base] if valid_object_id(base) => Ok(ChangeSides {
+                        old: OldSide::Commit(base.to_owned()),
+                        new: NewSide::WorkingTree,
+                        old_is_head: base == head,
+                    }),
+                    [_] => Err(GitError::Malformed {
+                        command: "git merge-base".to_owned(),
+                        detail: "invalid commit identity".to_owned(),
+                    }),
+                    // Each of them is as good a start as the others, and
+                    // each gives another list of changes.
+                    _ => Err(refused(format!(
+                        "{name} and the current commit have {} merge bases, so there is \
+                         no one place where they parted",
+                        bases.len()
+                    ))),
+                }
+            }
+            ChangesComparison::Commit(commit) => {
+                if !valid_object_id(commit) {
+                    return Err(GitError::Malformed {
+                        command: "git rev-list".to_owned(),
+                        detail: "invalid commit identity".to_owned(),
+                    });
+                }
+                // The commit and its parents on one line.
+                let arguments = ["rev-list", "--no-walk", "--parents", commit, "--"];
+                let line = or_refused(
+                    self.run_text(directory, &arguments),
+                    format!(
+                        "the commit {} is not in this repository",
+                        short_commit(commit)
+                    ),
+                )?;
+                let mut identities = line.split_whitespace();
+                let found = identities.next().filter(|found| valid_object_id(found));
+                let parent = identities.next().filter(|parent| valid_object_id(parent));
+                // For an object that is no commit, such as a file, the
+                // command prints nothing.
+                let Some(found) = found else {
+                    return Err(refused(format!("{} is not a commit", short_commit(commit))));
+                };
+                Ok(ChangeSides {
+                    // A merge is compared with its first parent, and a
+                    // commit without a parent with nothing.
+                    old: parent.map_or(OldSide::EmptyTree, |parent| {
+                        OldSide::Commit(parent.to_owned())
+                    }),
+                    new: NewSide::Commit(found.to_owned()),
+                    old_is_head: false,
+                })
+            }
+        }
+    }
+
+    /// The branches that changes can be listed since.
+    pub(super) fn read_comparison_choices(
+        &self,
+        repository: &Repository,
+    ) -> Result<ComparisonChoices> {
+        let arguments = [
+            "for-each-ref",
+            "--format=%(refname)%00%(symref)",
+            "refs/heads",
+            "refs/remotes",
+        ];
+        let output =
+            self.run_read_bounded(repository.workdir(), &arguments, self.max_output_bytes)?;
+        Ok(parse_comparison_choices(&output))
+    }
+
+    /// What differs between the two sides of a comparison.
+    ///
+    /// `sides` and `status` come from the same refresh, so everything it
+    /// shows describes one commit even if the branch moves meanwhile.
     pub(super) fn read_change_set(
         &self,
         repository: &Repository,
         status: &RepositoryStatus,
-        head: Option<&str>,
+        sides: &ChangeSides,
     ) -> Result<ChangeSet> {
         let directory = repository.workdir();
         let malformed = |command: &str, detail: String| GitError::Malformed {
             command: command.to_owned(),
             detail,
         };
-        let old_side = match head {
-            Some(oid) if valid_object_id(oid) => oid.to_owned(),
-            Some(_) => {
-                return Err(malformed("git rev-parse", "invalid commit identity".into()));
-            }
+        let invalid = || malformed("git rev-parse", "invalid commit identity".into());
+        let old_side = match &sides.old {
+            OldSide::Commit(oid) if valid_object_id(oid) => oid.clone(),
+            OldSide::Commit(_) => return Err(invalid()),
             // Before the first commit everything is new. The empty tree's
             // name depends on the repository's hash; standard input is empty.
-            None => self.run_text(directory, &["hash-object", "-t", "tree", "--stdin"])?,
+            OldSide::EmptyTree => {
+                self.run_text(directory, &["hash-object", "-t", "tree", "--stdin"])?
+            }
         };
 
         // One command for the changes and their line counts, so a file
         // written in between can't make them disagree.
-        let arguments = [
+        let mut arguments = vec![
             // `git diff` otherwise writes a refreshed index, whatever
             // `--no-optional-locks` says, and competes for its lock with a
-            // Git command running at the same time.
+            // Git command running at the same time. A comparison that doesn't
+            // read the working tree refreshes nothing either way.
             "-c",
             "diff.autoRefreshIndex=false",
             "--literal-pathspecs",
@@ -191,12 +381,35 @@ impl GitCliProvider {
             "--numstat",
             "--no-abbrev",
             "-z",
-            &old_side,
-            "--",
         ];
+        // Only object IDs from here on. A name could be read as an option.
+        match &sides.new {
+            NewSide::WorkingTree => arguments.push(&old_side),
+            NewSide::Index => arguments.extend(["--cached", &old_side]),
+            NewSide::Commit(new) if valid_object_id(new) => {
+                arguments.extend([old_side.as_str(), new.as_str()]);
+            }
+            NewSide::Commit(_) => return Err(invalid()),
+        }
+        arguments.push("--");
         let output = self.run_read_bounded(directory, &arguments, self.max_output_bytes)?;
-        let mut files =
-            parse_changes(&output, status).map_err(|detail| malformed("git diff", detail))?;
+        let parsed = parse_changes(&output, sides, status)
+            .map_err(|detail| malformed("git diff", detail))?;
+        let mut files = parsed.files;
+        self.drop_unchanged_binaries(repository, &mut files, &parsed.undecided)?;
+        let base = match &sides.old {
+            OldSide::Commit(oid) => Some(oid.clone()),
+            OldSide::EmptyTree => None,
+        };
+        // Only a working tree has files that Git doesn't track.
+        if sides.new != NewSide::WorkingTree {
+            return Ok(ChangeSet {
+                base,
+                new_side: sides.new.clone(),
+                files: files.into_values().collect(),
+                omitted: 0,
+            });
+        }
 
         let arguments = ["ls-files", "--others", "--exclude-standard", "-z"];
         let output = self.run_read_bounded(directory, &arguments, self.max_output_bytes)?;
@@ -227,6 +440,7 @@ impl GitCliProvider {
                             state: FileState::Untracked,
                             entry,
                             old_object: None,
+                            new_object: None,
                             mode_changed: false,
                             size,
                         },
@@ -235,10 +449,43 @@ impl GitCliProvider {
             }
         }
         Ok(ChangeSet {
-            base: head.map(str::to_owned),
+            base,
+            new_side: NewSide::WorkingTree,
             files: files.into_values().collect(),
             omitted,
         })
+    }
+
+    /// Removes binary files that have only a new time, where the old side
+    /// isn't `HEAD` and the status therefore doesn't say which they are.
+    ///
+    /// Each of `undecided` is what the index has. It is no change if the
+    /// index has the old object for it.
+    fn drop_unchanged_binaries(
+        &self,
+        repository: &Repository,
+        files: &mut BTreeMap<PathBuf, ChangedFile>,
+        undecided: &[PathBuf],
+    ) -> Result<()> {
+        let paths = undecided
+            .iter()
+            .take(MAX_INDEX_LOOKUPS)
+            .map(PathBuf::as_path)
+            .collect::<Vec<_>>();
+        if paths.is_empty() {
+            return Ok(());
+        }
+        for (path, object, stage) in self.index_entries(repository, &paths)? {
+            let unchanged = stage == 0
+                && undecided.contains(&path)
+                && files
+                    .get(&path)
+                    .is_some_and(|file| file.old_object.as_deref() == Some(object.as_str()));
+            if unchanged {
+                files.remove(&path);
+            }
+        }
+        Ok(())
     }
 
     fn untracked_size(

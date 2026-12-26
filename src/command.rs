@@ -997,6 +997,9 @@ editor_commands! {
     AgentReviewOpenFile => ("agent-review-open-file", "Open the reviewed file at this line"),
     AgentReviewTerminal => ("agent-review-terminal", "Choose the terminal below the reviewed diff"),
     AgentReviewHideTerminal => ("agent-review-hide-terminal", "Hide or show the terminal below the reviewed diff"),
+    AgentReviewCompare => ("agent-review-compare", "Choose what the changes tree compares"),
+    AgentFeedback => ("agent-feedback", "Quote the selected lines into the feedback for a terminal"),
+    AgentFeedbackSend => ("agent-feedback-send", "Paste the feedback into a terminal without pressing Enter"),
     ToggleFullscreen => (
         "toggle-fullscreen",
         "Toggle the active pane across the whole editor area"
@@ -1680,6 +1683,9 @@ impl EditorCommand {
             | Self::AgentReviewOpenFile
             | Self::AgentReviewTerminal
             | Self::AgentReviewHideTerminal
+            | Self::AgentReviewCompare
+            | Self::AgentFeedback
+            | Self::AgentFeedbackSend
             | Self::ToggleFullscreen => CommandCategory::View,
             Self::OpenExplorer
             | Self::ToggleDirectoryTree

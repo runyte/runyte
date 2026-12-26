@@ -1,8 +1,8 @@
 # Agent review
 
 Status: active. Tracking issue:
-[#373](https://github.com/runyte/runyte/issues/373). Nothing is implemented
-yet.
+[#373](https://github.com/runyte/runyte/issues/373). Steps 1 to 7 are
+implemented.
 
 `:agent-review`, with the alias `:review`, switches to a second pane
 arrangement for the same workspace. It has room for a tree of changes, the diff
@@ -49,7 +49,7 @@ branch, `feat/agent-review`, and proposed for `main` together, because a command
 that opens an empty arrangement is of no use by itself. Steps 5 to 8 are
 separate pull requests to `main`.
 
-Steps 1 to 4 are implemented. [Changes made while building](#changes-made-while-building)
+Steps 1 to 7 are implemented. [Changes made while building](#changes-made-while-building)
 lists where the result differs from the sections below.
 
 ## Terms
@@ -610,3 +610,164 @@ changelog. Later steps update the same pages.
 - 2026-12-25: The actions that only mean something in the review have keys and
   no colon command: `Space a d`, `Space a e`, `Space a t` and `Space a h`.
 - 2026-12-25: A diff in a floating pane is always unified.
+- 2026-12-25: The action that sends feedback is `agent-feedback-send`. Like the
+  other review actions, it and `agent-feedback` have keys and no colon command.
+- 2026-12-25: Whole lines are quoted. Each selection is an entry of its own, and
+  selections on touching lines are one entry. Without a selection it is the
+  line under the caret.
+- 2026-12-25: The labels are `working tree`, `commit <short id>` for the old
+  side, `commit <short id> → working tree` for a `diff` block, whose line
+  numbers are those of the new file, and `unsaved` for an ordinary file with
+  edits that aren't on disk. Paths are written with `/` on every system.
+- 2026-12-25: Where there are no lines of a file to quote (a terminal, the
+  changes tree, a page, a text shown in place of a diff, the header of a hunk),
+  `Space a c` only goes to the feedback buffer.
+- 2026-12-25: The feedback buffer is a buffer kind of its own next to scratch:
+  editable, never saved, never unsaved work for the session host, and kept out
+  of the retirement of unused pages, so that the undo after a send still has
+  its buffer. `:q` in it keeps the text and shows what was there before. Quitting
+  the editor with unsent feedback asks for `:q!`, as with a scratch buffer.
+- 2026-12-25: In the review the feedback buffer covers the terminal in the
+  terminal area, and that terminal stays the recipient. The area counts as the
+  terminal area while it shows the buffer, so a terminal shown later uses it.
+  `Space a h` hides the area only when a terminal is in it.
+- 2026-12-25: The title is `[feedback] → #2 claude` or `[feedback] → sending
+  asks which terminal`. The terminal shown in the review is the recipient only
+  while the review is visible. Without a recipient the list is shown even when
+  one terminal runs, so that nothing is pasted into a terminal nobody named.
+- 2026-12-25: What is pasted has no empty lines around it, line feeds between
+  its lines, and no control characters other than line feeds and tabs. A quoted
+  escape character could otherwise end the bracketed paste, and the rest would
+  reach the program as keys.
+- 2026-12-25: `:agent-review` from something that is not a terminal shows the
+  remembered recipient only if the review shows no terminal and the person has
+  not hidden one.
+- 2026-12-25: The feedback buffer is private for context readers from the first
+  quote of a private file or its diff until the session ends, because an undo
+  can bring a sent quote back.
+- 2026-12-26: Hunks have no action of their own. In the changes tree `l` and
+  `Right` expand the selected row or, if it is expanded, select the first row
+  below it, for a file as for a directory. `h` on a hunk selects its file and
+  `h` on the file puts the hunks away. `Enter` is as before, and
+  `directory-tree-open` opens the diff at the selected hunk.
+- 2026-12-26: The row of a hunk is the number of its first changed line in the
+  new text and the name around it, with the counts at the right edge like
+  those of a file. A hunk that only removes lines has the number of the line
+  that stands in their place.
+- 2026-12-26: `Enter` on a hunk puts the caret on its first changed line: an
+  added one, or on the old side the first removed one where the first change
+  adds nothing. The window starts four rows above it, one more than the
+  unchanged lines before a change. In the unified form that row is the hunk's
+  header, unless removed lines come before the first added one. This place
+  replaces the remembered one of the file.
+- 2026-12-26: The name around a hunk doesn't depend on an open buffer. The new
+  text is parsed where the hunks are listed, and the name is the innermost
+  item of the outline around the first changed line. A language without an
+  outline gives rows without names.
+- 2026-12-26: Hunks are listed by a worker thread of their own,
+  `src/review_hunks.rs`, not by the one that computes gutter diffs, so a slow
+  parse holds up nothing else. It reads the file through `read_review_file`
+  under the rules of the reviewed file and wakes the interface the way the
+  watcher of the reviewed file does. The old text is asked from Git as for
+  the diff, and a file without an old object is compared with an empty text.
+- 2026-12-26: A hunk is recognized by a digest of its removed and added lines.
+  Among several with the same digest, and without any, the one nearest to the
+  old first line is taken.
+- 2026-12-26: An expanded file always has a row below it. In place of hunks it
+  says `reading…`, `no changed lines`, or why there are no lines to compare:
+  `binary file`, `too large to compare`, `not a text file` for a link or a
+  submodule, `stored through a content filter`, `not a regular file`, or that
+  it can't be read. `Enter` on that row opens the diff of the file.
+- 2026-12-26: While an expanded file is read again its old rows stay, so
+  nothing moves until the new list is there. A file stays expanded while it
+  is in the change set and is closed when it leaves it.
+- 2026-12-26: The file in the open diff gives its hunks from the texts of each
+  comparison the diff shows, without reading anything. While the diff shows a
+  text in place of a comparison, such as for a file that became binary, its
+  hunks are read like those of any other file, after the next Git refresh
+  that changed its entry.
+- 2026-12-26: An answer is used only if it is the newest request for its file.
+  Another repository drops the list and what was asked for it.
+- 2026-12-26: The protocol and the snapshot types are unchanged. A hunk is an
+  ordinary sidebar row with the path of its file. Inside the editor, the code
+  that tells sidebar rows apart by path (jump labels, the pointer, the kept
+  selection) gets a token for these rows: the path with one more part that
+  starts with a NUL character, which is never looked up on disk and never
+  leaves the process.
+- 2026-12-26: The tree search also matches the text of a hunk's row.
+- 2026-12-26: The key for the comparisons is `c` in the changes tree. The
+  action is `agent-review-compare`, with no colon command, like the other
+  actions of the review. The Vim preset keeps the key.
+- 2026-12-26: The refresh request carries what the person chose
+  (`ChangesComparison`), and the Git service turns it into two sides of object
+  IDs (`ChangeSides`) before every read. The change set says which commit is
+  its old side and what its new side is. Nothing in the editor keeps a
+  resolved merge base.
+- 2026-12-26: A new choice becomes the comparison when its changes have been
+  read. Until then the tree and its title stay. If Git can't make the
+  comparison, the reason is reported and the comparison stays. Another
+  repository starts with Uncommitted again.
+- 2026-12-26: The title is `[changes: uncommitted]`, `[changes: staged]`,
+  `[changes: since main]` or `[changes: commit 1a2b3c4]`. A name longer than
+  60 characters is cut. An empty tree names the comparison as well, for
+  example `No changes since main (1a2b3c4)` with the commit where the branch
+  was left.
+- 2026-12-26: A branch is chosen from Git's own list of local and remote
+  branches and kept as a full reference name. Any other name is refused. It is
+  resolved with `rev-parse --verify --end-of-options`, and only object IDs
+  reach `merge-base` and `diff`. A symbolic reference such as
+  `refs/remotes/origin/HEAD` is not listed as a branch.
+- 2026-12-26: The first list has Uncommitted, Staged, `Since <branch>` when
+  `refs/remotes/origin/HEAD` names a branch, a row that leads to the list of
+  all branches, and a row that leads to a list of commits. The branches are
+  read from Git when the key is pressed.
+- 2026-12-26: "One commit" is chosen from the commits reachable from `HEAD`,
+  newest first, with the reader of the commit search and its limit of 5,000.
+  A commit is not typed as an expression.
+- 2026-12-26: A comparison is refused, with a reason of its own kind
+  (`GitError::Refused`), when the two branches have no common commit or
+  several merge bases, when the branch is gone, when there is no commit yet,
+  and when the chosen object is missing or not a commit.
+- 2026-12-26: A merge commit is compared with its first parent. A commit
+  without a parent is compared with the empty tree, and the old side of its
+  files is titled `[no parent]`.
+- 2026-12-26: Untracked files, and files that left the index but are on disk,
+  are listed only where the new side is the working tree.
+- 2026-12-26: The rule for a binary file that the status doesn't list depends
+  on the old side. Against `HEAD` the status decides, as in section 2. Against
+  another commit, a record with an object ID for the new side is a change. A
+  record without one whose file the status doesn't list has the content of the
+  index, so the object in the index is compared with the old one, with one
+  `ls-files --stage` for at most 64 such files. Beyond that they stay listed.
+  With the index or a commit as the new side nothing is dropped, because Git
+  compares stored objects.
+- 2026-12-26: For Staged, an unmerged file has the letter `U` and no staged
+  text: the diff says why in its place. One commit ignores the conflicts of
+  the working tree.
+- 2026-12-26: Staged and One commit ask Git for the new text as well, by the
+  object ID of the change set. Two texts from Git are compared as stored: a
+  content filter doesn't prevent the diff, and line endings aren't converted.
+  The file watcher runs only where the new side is the working tree.
+- 2026-12-26: The new side of a diff is titled `[on disk path]`,
+  `[staged path]` or `[<short id> path]`, an absent one `[deleted path]`,
+  `[deleted in the index path]` or `[deleted in <short id> path]`, and the
+  unified form `[<old> → on disk|staged|<short id> path]`. The feedback labels
+  are `working tree`, `staged` and `commit <short id>`, and a `diff` block
+  names both.
+- 2026-12-26: When the comparison changes while a diff is open, the diff shows
+  a line of text until both texts of the new comparison are there. The texts
+  of the comparison before are not kept below the new titles. An answer from
+  Git that was asked for under the other kind of new side is dropped.
+- 2026-12-26: The hunks of an expanded file wait for both texts from Git where
+  the new side isn't the working tree, and are listed again when the file's
+  entry changes with the comparison.
+- 2026-12-26: A list that is open while the changes tree or the directory tree
+  has the focus takes the list actions, such as the next row and closing.
+  Before, the focused tree refused them as actions that don't apply to a tree,
+  so the rows of a list opened from a tree could not be reached with the
+  keys.
+- 2026-12-26: A file that the old side doesn't have, in a repository or a
+  comparison without a commit to name, has the old side `[no commit]` or
+  `[no parent]`.
+- 2026-12-26: The protocol and the snapshot types are unchanged. The title of
+  the sidebar is the existing field.

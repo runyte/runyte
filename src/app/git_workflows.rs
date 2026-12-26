@@ -740,7 +740,9 @@ impl App {
             stashes: self.panes.iter().any(|(pane, value)| {
                 visible_panes.contains(pane) && self.buffers[value.buffer].is_git_stash()
             }),
-            changes: self.reviewing(),
+            changes: self
+                .reviewing()
+                .then(|| self.review.changes.compared.to_read().clone()),
         }
     }
 
@@ -1479,6 +1481,11 @@ impl App {
                 }
             }
             GitResponse::ReviewBase(base) => self.receive_review_base(&operation, base),
+            GitResponse::ReviewChoices(choices) => {
+                if self.page_may_open(page_origin, |_| false) {
+                    self.open_review_comparison_list(choices);
+                }
+            }
             GitResponse::RevisionFile(view) => {
                 if self.receive_merge_detail(request, view.clone()) {
                     return;
@@ -1631,8 +1638,14 @@ impl App {
                 self.open_git_log_result(request, page, target, activate);
             }
             GitResponse::SearchCommits(result) => {
+                // The same commits are listed to open one and to compare one.
+                let compared = self.review_awaits_commits(request);
                 if self.page_may_open(page_origin, |_| false) {
-                    self.open_git_commit_search_result(result);
+                    if compared {
+                        self.open_review_commit_list(result);
+                    } else {
+                        self.open_git_commit_search_result(result);
+                    }
                 }
             }
             GitResponse::Stashes(entries) => {
@@ -1788,8 +1801,8 @@ impl App {
         }
         self.refresh_git_status_buffer();
         self.check_network_roots();
-        if let Some(changes) = snapshot.changes {
-            self.apply_change_set(changes);
+        if let (Some(changes), Some(comparison)) = (snapshot.changes, &snapshot.requested.changes) {
+            self.receive_changes(comparison, changes);
         }
         if let Some(branches) = snapshot.branches {
             self.refresh_git_branches_from(branches, "");
