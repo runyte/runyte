@@ -263,35 +263,46 @@ impl App {
     /// and says whether anything changed.
     pub(crate) fn poll_followed_files(&mut self) -> bool {
         let tree = self.directory_tree.poll();
-        self.review.diff.receive_file() || tree
+        let hunks = self.receive_hunks();
+        self.review.diff.receive_file() || tree || hunks
     }
 
     pub(super) fn receive_review_base(&mut self, operation: &GitOperation, base: ReviewBase) {
         if let GitOperation::ReviewBase { path, source, .. } = operation {
+            // The diff and the hunks of the tree each know what they asked.
+            self.receive_hunk_base(path, source, &base);
             self.review.diff.receive_base(path, source, base);
         }
     }
 
-    /// Opens the diff of the file selected in the changes tree.
+    /// Opens the diff of the file selected in the changes tree, at the
+    /// selected hunk if one is.
     pub(super) fn open_selected_change(&mut self) {
-        let Some(path) = self
-            .review
-            .changes
-            .tree
-            .selected_file()
-            .map(|file| file.path.clone())
-        else {
+        let tree = &self.review.changes.tree;
+        let Some(path) = tree.selected_file().map(|file| file.path.clone()) else {
             self.action_failed("select a file to open its changes");
             return;
         };
-        self.open_review_diff(path);
+        let start = tree.selected_hunk().map(|hunk| hunk.start);
+        self.open_review_diff(path, start);
     }
 
-    pub(super) fn open_review_diff(&mut self, path: PathBuf) {
+    /// Shows the diff of a file. `start` is a line to go to. Without one the
+    /// diff opens where the reader was in the file, or at its first change.
+    pub(super) fn open_review_diff(&mut self, path: PathBuf, start: Option<(Side, usize)>) {
         let Some(repository) = self.git.repository().cloned() else {
             self.action_failed("this project has no Git repository");
             return;
         };
+        // One more row above than the unchanged lines before a change. In
+        // the unified form that row is the hunk's own line, unless removed
+        // lines come before the first added one.
+        let start = start.map(|(side, line)| Place {
+            side,
+            line,
+            column: 0,
+            above: crate::review_diff::CONTEXT_LINES + 1,
+        });
         if self.review.diff.open.as_ref().is_some_and(|open| {
             open.path == path && open.repository == repository && self.review_panes_intact()
         }) {
@@ -300,6 +311,12 @@ impl App {
                 && matches!(open.old, Some(Err(_)))
             {
                 open.ask = true;
+            }
+            if let Some(open) = &mut self.review.diff.open
+                && start.is_some()
+            {
+                open.place = start;
+                self.restore_review_place();
             }
             self.focus_review_diff();
             self.settle_review_diff();
@@ -319,7 +336,7 @@ impl App {
         let reading = taken.is_none();
         let (shape, panes) =
             taken.unwrap_or_else(|| (Shape::Message, vec![self.review_diff_area()]));
-        let place = self.review.diff.places.get(&path).copied();
+        let place = start.or_else(|| self.review.diff.places.get(&path).copied());
         let diff = &mut self.review.diff;
         diff.generation += 1;
         diff.watch
@@ -391,6 +408,32 @@ impl App {
                 source: base.clone().map(ReviewBaseSource::Commit),
                 base,
             },
+        }
+    }
+
+    /// Whether a path is a file with text, and where its old text is in Git.
+    pub(super) fn review_base_source(
+        &self,
+        path: &Path,
+    ) -> (ChangedEntry, Option<ReviewBaseSource>) {
+        let file = self.reviewed_file(path);
+        (file.entry, file.source)
+    }
+
+    /// The old and the new text that the open diff shows, if it is the diff
+    /// of this file.
+    pub(super) fn review_diff_texts(&self, path: &Path) -> Option<(Arc<str>, Arc<str>)> {
+        let open = self.review.diff.open.as_ref()?;
+        let shown = open.shown.as_ref()?;
+        (open.path == path && self.git.repository() == Some(&open.repository))
+            .then(|| shown.texts())
+    }
+
+    /// Lists the hunks of the open file again, if the tree shows them. They
+    /// follow the diff, which follows the file.
+    fn list_hunks_of_open_diff(&mut self) {
+        if let Some(path) = self.review.diff.open.as_ref().map(|open| open.path.clone()) {
+            self.read_hunks(&path);
         }
     }
 
@@ -653,6 +696,7 @@ impl App {
             self.follow_file_privacy(buffer, &paths);
         }
         self.link_review_sides();
+        self.list_hunks_of_open_diff();
     }
 
     /// Puts the texts into the buffers without regard for positions.
@@ -1503,7 +1547,7 @@ impl App {
                 self.review.diff.places.insert(relative.clone(), place);
             }
             self.review.diff.area = Some(self.active_pane);
-            self.open_review_diff(relative);
+            self.open_review_diff(relative, None);
         }
     }
 }

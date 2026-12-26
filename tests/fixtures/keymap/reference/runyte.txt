@@ -645,14 +645,12 @@ Home => directory-tree-first # Select the workspace root
 N => directory-tree-search-previous # Select the previous matching tree entry
 PageDown => directory-tree-page-down # Move down one tree page
 PageUp => directory-tree-page-up # Move up one tree page
-Right => {if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []} # Expand or select the first child
 Space r => directory-tree-refresh # Refresh the selected tree directory
 Up => directory-tree-up # Select the previous tree entry
 g e => directory-tree-last # Select the last visible tree entry
 g g => directory-tree-first # Select the workspace root
 j => directory-tree-down # Select the next tree entry
 k => directory-tree-up # Select the previous tree entry
-l => {if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []} # Expand or select the first child
 [bindings in: directory-normal, directory-select, directory-tree-normal, directory-tree-select]
 . => directory-toggle-hidden-files # Show or hide dotfiles
 [bindings in: git-comparison-normal, git-comparison-select, git-status-normal, git-status-select]
@@ -666,8 +664,10 @@ Shift-Left => session-previous-running # Visit the previous running persistent s
 Shift-Right => session-next-running # Visit the next running persistent session (when persistent-session)
 [bindings in: changes-tree-normal, changes-tree-select]
 Enter => {if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-expand]}], else: [directory-tree-open]} # Open or expand the selected change
-Left => {if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]} # Collapse or select the parent directory
-h => {if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]} # Collapse or select the parent directory
+Left => {if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]} # Collapse or select the parent
+Right => {if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]} # Expand or select the first child
+h => {if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]} # Collapse or select the parent
+l => {if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]} # Expand or select the first child
 n => directory-tree-search-next # Select the next matching tree entry
 [bindings in: directory-normal, directory-select]
 - => directory-open-parent # Open the parent directory
@@ -687,9 +687,11 @@ p => [directory-paste, {action: mode-enter, arg: normal}] # Stage directory entr
 9 => directory-tree-pane-9 # Open the file in pane 9
 Enter => {if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-expand]}], else: [directory-tree-open]} # Open or expand the selected tree entry
 Left => {if: tree-entry-is-root, then: [directory-tree-select-parent], else: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]}]} # Collapse or select the parent directory
+Right => {if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []} # Expand or select the first child
 Tab => directory-tree-legend # Toggle the directory tree legend
 d => directory-tree-delete # Delete the selected entry
 h => {if: tree-entry-is-root, then: [directory-tree-select-parent], else: [{if: tree-entry-expanded, then: [directory-tree-collapse], else: [directory-tree-select-parent]}]} # Collapse or select the parent directory
+l => {if: tree-entry-is-directory, then: [{if: tree-entry-expanded, then: [directory-tree-select-first-child], else: [directory-tree-expand]}], else: []} # Expand or select the first child
 m => directory-tree-move # Move the selected entry
 n => directory-tree-new # Create a file or directory
 r => directory-tree-rename # Rename the selected entry
