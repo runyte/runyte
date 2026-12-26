@@ -9,7 +9,9 @@
 //! the reason is reported and the current comparison stays.
 //!
 //! The branches and commits of the lists come from Git, off the interface
-//! thread, and a list opens when its answer arrives.
+//! thread, and a list opens when its answer arrives. The snapshots of the
+//! working tree come from the session, which remembers the ones that the
+//! person took.
 
 use super::{App, ListAction, ListPicker, PickerItem};
 use crate::git::{
@@ -74,14 +76,17 @@ fn label(comparison: &ChangesComparison) -> String {
 }
 
 /// The two sides of a comparison in a few words.
-fn sides(comparison: &ChangesComparison) -> &'static str {
+fn sides(comparison: &ChangesComparison) -> String {
     match comparison {
-        ChangesComparison::Uncommitted => "HEAD with the working tree",
-        ChangesComparison::Staged => "HEAD with the index",
+        ChangesComparison::Uncommitted => "HEAD with the working tree".to_owned(),
+        ChangesComparison::Staged => "HEAD with the index".to_owned(),
         ChangesComparison::SinceBranch(_) => {
-            "the commit where the current branch left it, with the working tree"
+            "the commit where the current branch left it, with the working tree".to_owned()
         }
-        ChangesComparison::Commit(_) => "the commit with its parent",
+        ChangesComparison::Commit(_) => "the commit with its parent".to_owned(),
+        ChangesComparison::SinceSnapshot(snapshot) => {
+            format!("{} with the working tree", snapshot.name())
+        }
     }
 }
 
@@ -145,14 +150,23 @@ impl App {
             } else {
                 "Since a branch…".to_owned()
             },
-            "choose the branch",
+            "choose the branch".to_owned(),
             ReviewChoice::Branches,
         ));
         rows.push((
             "One commit…".to_owned(),
-            "choose the commit, which is compared with its parent",
+            "choose the commit, which is compared with its parent".to_owned(),
             ReviewChoice::Commits,
         ));
+        // One row for each snapshot that the session remembers, newest first.
+        for snapshot in self.offered_review_snapshots() {
+            let compared = snapshot.compared();
+            rows.push((
+                format!("Since {} ({})", compared.name(), compared.time),
+                snapshot.detail(),
+                ReviewChoice::Compare(ChangesComparison::SinceSnapshot(compared)),
+            ));
+        }
         let (items, actions) = rows
             .into_iter()
             .enumerate()
@@ -295,12 +309,29 @@ impl App {
     /// The changes of a new choice make it the current comparison. Without
     /// them the choice is dropped, with the reason, and what the tree shows
     /// stays. Changes of a comparison that is neither are too late.
+    ///
+    /// A snapshot whose objects Git has removed is forgotten. If the tree
+    /// compares with it, the comparison goes back to the uncommitted changes
+    /// and they are read.
     pub(super) fn receive_changes(
         &mut self,
         comparison: &ChangesComparison,
         changes: Result<ChangeSet, GitError>,
     ) {
         self.forget_changes_of_another_repository();
+        let compared = &mut self.review.changes.compared;
+        // Git refuses a snapshot only when its objects are gone.
+        let gone = matches!(
+            (comparison, &changes),
+            (
+                ChangesComparison::SinceSnapshot(_),
+                Err(GitError::Refused { .. })
+            )
+        );
+        if gone && (compared.wanted.as_ref() == Some(comparison) || compared.current == *comparison)
+        {
+            self.forget_gone_review_snapshot(comparison);
+        }
         let compared = &mut self.review.changes.compared;
         if compared.wanted.as_ref() == Some(comparison) {
             compared.wanted = None;
@@ -322,7 +353,18 @@ impl App {
                 }
             }
         } else if compared.current == *comparison {
-            self.apply_change_set(changes);
+            match changes {
+                Err(error) if gone => {
+                    // Nothing can be compared with it any more, so the tree
+                    // shows the uncommitted changes again.
+                    compared.current = ChangesComparison::Uncommitted;
+                    self.action_failed(format!("{error}. The comparison is: uncommitted"));
+                    self.review_comparison_changed();
+                    self.review.changes.tree.clear();
+                    let _ = self.request_git_refresh();
+                }
+                changes => self.apply_change_set(changes),
+            }
         }
     }
 

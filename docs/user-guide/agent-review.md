@@ -32,6 +32,7 @@ mode.
 | `Space a h` | Hide or show that terminal |
 | `Space a c` | Quote the selected lines as feedback |
 | `Space a s` | Paste the feedback into a terminal |
+| `Space a p` | Take a [snapshot](#snapshots) of the working tree |
 
 `Ctrl-w r` also works while you type in a terminal.
 
@@ -71,6 +72,7 @@ choice, for example `[changes: since main]`.
 | Staged | The last commit | The index |
 | Since a branch | The commit where your branch left that branch | The files on disk |
 | One commit | The parent of the commit | The commit |
+| Since a snapshot | The files as they were when you took the [snapshot](#snapshots) | The files on disk |
 
 **Uncommitted** is what the review starts with. **Staged** is what `git commit`
 would record now. **Since a branch** is everything the current branch adds to
@@ -96,6 +98,80 @@ so it follows a rebase or a merge of that branch into yours.
 Untracked files are listed only where the new side is the files on disk. For
 staged changes, a file with merge conflicts has the letter `U` and no staged
 text.
+
+#### Snapshots
+
+A **snapshot** records the files of the working tree as they are at one moment,
+so that you can see later what changed after it. Take one before you give an
+agent its next task. When the task is done, the comparison with the snapshot
+shows that task alone, without the earlier work that isn't committed yet.
+
+`Space a p` takes a snapshot while the review is open. Runyte says which one it
+is, for example `took snapshot 3 (14:32)`, and the tree keeps the comparison it
+has. `c` then offers the snapshot as `Since snapshot 3 (14:32)`. Runyte never
+takes a snapshot by itself.
+
+A snapshot holds every tracked file as it is on disk, and the untracked files
+that Git doesn't ignore. Whether a change was staged makes no difference. Some
+untracked files are left out, and the notice says how many and why:
+
+- a directory that is a Git repository of its own
+- a file over 4 MiB
+- a file that Git would store through a content filter, such as Git LFS
+- everything under `.runyte/`
+- a link or another special file
+
+A file that was left out is listed as new when you compare with the snapshot,
+also if it didn't change. Runyte refuses a snapshot of more than 2,000
+untracked files, or of untracked files with more than 64 MiB together, and
+writes nothing then. Ignore or remove the files that are no part of the work,
+such as build output, and take it again.
+
+In the comparison, a file that was untracked when you took the snapshot is
+listed only if its content changed since, as a modified file. Committing the
+work doesn't change the comparison.
+
+##### Where a snapshot is stored
+
+Taking a snapshot writes into the object database of the repository, under
+`.git`. Git stores the content of every changed tracked file and of every
+untracked file that it doesn't ignore, and one list of all files, as objects.
+A changed tracked file that Git stores through a content filter goes through
+that filter, as it does for `git add`.
+
+Nothing refers to these objects: no branch, no tag, no stash and no other
+reference. So they are never pushed, and no Git command lists them among your
+work. They stay on your disk until Git's garbage collection removes them. By
+default `git gc` removes objects that nothing refers to once they are two
+weeks old. Git has no schedule for it: it runs by itself only when a
+repository has gathered enough loose objects, so in a quiet repository they
+can stay much longer.
+
+This includes a secret in a file that Git doesn't ignore, such as a `.env`
+file that is missing from `.gitignore`: its content is stored in the
+repository until the garbage collection removes it. To remove such objects at
+once, run `git prune --expire=now`. It removes every object that nothing
+refers to, also those of work you might want to recover, such as a dropped
+stash.
+
+Nothing is written unless you take a snapshot. Taking one changes neither
+your files, the index, your branches nor the stash.
+
+Runyte itself only remembers which snapshots you took, and only in memory:
+
+- the five newest of a repository, so a sixth forgets the oldest
+- for a week at most
+- until the session ends, or the project has another repository
+
+A snapshot that Runyte has forgotten is no longer offered. If the tree compares
+with it at that moment, it goes on doing so until you choose something else.
+When Git has removed the objects of a snapshot, Runyte says that the snapshot
+is gone, and the tree compares uncommitted changes again.
+
+Comparing with a snapshot reads the content of the files that were untracked
+when it was taken, to tell whether they changed. It does so for up to 4,096
+files. Beyond that, and for such a file that is over 4 MiB now or has a
+content filter now, the file is listed as modified without line counts.
 
 #### The hunks of a file
 
@@ -139,6 +215,7 @@ it names, and so are the titles:
 | Uncommitted, Since a branch | `[1a2b3c4 path]` | `[on disk path]` |
 | Staged | `[1a2b3c4 path]` | `[staged path]` |
 | One commit | `[1a2b3c4 path]`, the parent | `[9f8e7d6 path]`, the commit |
+| Since a snapshot | `[snapshot 3 path]` | `[on disk path]` |
 
 Only the files on disk are watched. A staged text follows the Git refresh, and
 the text of a commit doesn't change. Two texts that are both in Git are
@@ -193,7 +270,8 @@ The saved position is lost when the screen is resized.
 This works on either side of a diff, in a unified diff and in an ordinary file.
 Without a selection the line under the caret is quoted. The label says which
 text the lines are from: `working tree`, `staged`, `commit` with the commit's
-short id, or `unsaved` for a file with edits that aren't saved. Deleted
+short id, `snapshot` with its number, or `unsaved` for a file with edits that
+aren't saved. Deleted
 lines of a unified diff are quoted from the old file. A selection with lines of
 both files is quoted as it stands, as a `diff` block.
 

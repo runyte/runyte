@@ -13,14 +13,16 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-struct Fixture {
-    root: PathBuf,
-    git: GitCliProvider,
-    repository: Repository,
+/// A real repository in a temporary directory. The tests of snapshots use
+/// it as well.
+pub(super) struct Fixture {
+    pub(super) root: PathBuf,
+    pub(super) git: GitCliProvider,
+    pub(super) repository: Repository,
 }
 
 impl Fixture {
-    fn new(arguments: &[&str]) -> Self {
+    pub(super) fn new(arguments: &[&str]) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
             "runyte-changes-{}-{}",
@@ -45,7 +47,7 @@ impl Fixture {
         }
     }
 
-    fn with(files: &[(&str, &[u8])]) -> Self {
+    pub(super) fn with(files: &[(&str, &[u8])]) -> Self {
         let fixture = Self::new(&[]);
         for (path, content) in files {
             fixture.write(path, content);
@@ -54,24 +56,24 @@ impl Fixture {
         fixture
     }
 
-    fn write(&self, path: &str, content: &[u8]) {
+    pub(super) fn write(&self, path: &str, content: &[u8]) {
         let path = self.root.join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
     }
 
-    fn run(&self, arguments: &[&str]) {
+    pub(super) fn run(&self, arguments: &[&str]) {
         run(&self.root, arguments);
     }
 
-    fn commit(&self) {
+    pub(super) fn commit(&self) {
         self.run(&["add", "-A"]);
         self.run(&["commit", "-qm", "commit"]);
     }
 
     /// What one refresh does: the status, the commits that the comparison
     /// means now, and the files that differ between them.
-    fn try_compared(&self, comparison: &ChangesComparison) -> Result<ChangeSet> {
+    pub(super) fn try_compared(&self, comparison: &ChangesComparison) -> Result<ChangeSet> {
         let status = self.git.status(&self.repository).unwrap();
         let head = match status.head {
             Head::Unborn(_) => None,
@@ -83,7 +85,7 @@ impl Fixture {
         self.git.change_set(&self.repository, &status, &sides)
     }
 
-    fn compared(&self, comparison: &ChangesComparison) -> ChangeSet {
+    pub(super) fn compared(&self, comparison: &ChangesComparison) -> ChangeSet {
         self.try_compared(comparison).unwrap()
     }
 
@@ -91,12 +93,12 @@ impl Fixture {
         self.try_compared(&ChangesComparison::Uncommitted)
     }
 
-    fn changes(&self) -> ChangeSet {
+    pub(super) fn changes(&self) -> ChangeSet {
         self.try_changes().unwrap()
     }
 
     /// The full object ID that a revision names.
-    fn rev(&self, revision: &str) -> String {
+    pub(super) fn rev(&self, revision: &str) -> String {
         let output = try_run(&self.root, &["rev-parse", "--verify", revision]);
         assert!(output.status.success(), "{revision}");
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
@@ -104,15 +106,15 @@ impl Fixture {
 
     /// Holds the lock of the index, as a Git command of somebody else does
     /// while it runs.
-    fn lock_index(&self) {
+    pub(super) fn lock_index(&self) {
         fs::write(self.root.join(".git/index.lock"), b"").unwrap();
     }
 
-    fn unlock_index(&self) {
+    pub(super) fn unlock_index(&self) {
         fs::remove_file(self.root.join(".git/index.lock")).unwrap();
     }
 
-    fn index(&self) -> Vec<u8> {
+    pub(super) fn index(&self) -> Vec<u8> {
         fs::read(self.root.join(".git/index")).unwrap()
     }
 
@@ -134,7 +136,7 @@ impl Drop for Fixture {
     }
 }
 
-fn run(root: &Path, arguments: &[&str]) {
+pub(super) fn run(root: &Path, arguments: &[&str]) {
     let output = try_run(root, arguments);
     assert!(
         output.status.success(),
@@ -143,7 +145,7 @@ fn run(root: &Path, arguments: &[&str]) {
     );
 }
 
-fn try_run(root: &Path, arguments: &[&str]) -> std::process::Output {
+pub(super) fn try_run(root: &Path, arguments: &[&str]) -> std::process::Output {
     Command::new("git")
         .args(arguments)
         .current_dir(root)
@@ -156,17 +158,17 @@ fn try_run(root: &Path, arguments: &[&str]) -> std::process::Output {
         .unwrap()
 }
 
-fn lines(added: usize, removed: usize) -> ChangeSize {
+pub(super) fn lines(added: usize, removed: usize) -> ChangeSize {
     ChangeSize::Lines(LineStats::new(added, removed))
 }
 
-fn file<'a>(changes: &'a ChangeSet, path: &str) -> &'a ChangedFile {
+pub(super) fn file<'a>(changes: &'a ChangeSet, path: &str) -> &'a ChangedFile {
     changes
         .get(Path::new(path))
         .unwrap_or_else(|| panic!("{path} is missing from {changes:#?}"))
 }
 
-fn paths(changes: &ChangeSet) -> Vec<String> {
+pub(super) fn paths(changes: &ChangeSet) -> Vec<String> {
     changes
         .files
         .iter()

@@ -21,7 +21,7 @@ use anyhow::Result;
 
 use super::{
     App, BufferKind, EditorCommand, Mode, PromptKind, Rect, directory_tree::wrap_words,
-    review_comparison::ChosenComparison,
+    review_comparison::ChosenComparison, review_snapshots::ReviewSnapshots,
 };
 use crate::{
     changes_tree::{ChangesRow, ChangesRowKind, ChangesTree, FileHunks},
@@ -66,6 +66,8 @@ pub(super) struct ReviewChanges {
     pub(super) tree: ChangesTree,
     /// What the tree compares, and the choice of something else.
     pub(super) compared: ChosenComparison,
+    /// The snapshots of the working tree that the person took.
+    pub(super) snapshots: ReviewSnapshots,
     repository: Option<Repository>,
     /// A file to select when the changes have been read.
     select: Option<PathBuf>,
@@ -130,6 +132,7 @@ impl App {
             self.review.changes.reading.clear();
             self.review.changes.repository = repository;
             self.forget_review_comparison();
+            self.review.changes.snapshots.forget_all();
         }
     }
 
@@ -599,6 +602,9 @@ impl App {
             }
             (ChangesComparison::Commit(commit), _) => {
                 format!("The commit {} changes no files", short_commit(commit))
+            }
+            (ChangesComparison::SinceSnapshot(snapshot), _) => {
+                format!("No changes since {} ({})", snapshot.name(), snapshot.time)
             }
         }
     }

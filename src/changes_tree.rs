@@ -571,6 +571,7 @@ mod tests {
         files.sort_by(|left, right| left.path.cmp(&right.path));
         ChangeSet {
             base: None,
+            snapshot: None,
             new_side: crate::git::NewSide::WorkingTree,
             files,
             omitted: 0,

@@ -45,6 +45,32 @@ pub enum ChangesComparison {
     SinceBranch(String),
     /// A commit, by its full object ID, with its first parent.
     Commit(String),
+    /// A snapshot of the working tree, taken earlier in the session, with
+    /// the working tree as it is now.
+    SinceSnapshot(ComparedSnapshot),
+}
+
+/// A snapshot of the working tree as a comparison names it.
+///
+/// The files are in a tree that no reference names. The number and the time
+/// are the session's and say which snapshot it is to the person. Only the
+/// object ID reaches Git.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct ComparedSnapshot {
+    /// Counted from 1 in the order the snapshots were taken.
+    pub number: usize,
+    /// The time of day it was taken at, such as `14:32`.
+    pub time: String,
+    /// The tree that has the files, by its full object ID.
+    pub tree: String,
+}
+
+impl ComparedSnapshot {
+    /// What a title calls the side that the snapshot is, such as
+    /// `snapshot 3`.
+    pub fn name(&self) -> String {
+        format!("snapshot {}", self.number)
+    }
 }
 
 impl ChangesComparison {
@@ -55,6 +81,9 @@ impl ChangesComparison {
             Self::Staged => "staged".to_owned(),
             Self::SinceBranch(reference) => format!("since {}", short_branch(reference)),
             Self::Commit(commit) => format!("commit {}", short_commit(commit)),
+            Self::SinceSnapshot(snapshot) => {
+                format!("since {} ({})", snapshot.name(), snapshot.time)
+            }
         }
     }
 }
@@ -78,6 +107,9 @@ pub fn short_commit(commit: &str) -> &str {
 pub enum OldSide {
     /// A commit, by its full object ID.
     Commit(String),
+    /// A snapshot of the working tree. It is a tree and no commit: it has no
+    /// parent, no message and no place in the history.
+    Snapshot(ComparedSnapshot),
     /// Nothing: before the first commit, and for a commit without a parent.
     EmptyTree,
 }
@@ -215,6 +247,9 @@ pub enum ReviewBaseSource {
     /// The path as a commit has it, for a file that no longer differs and so
     /// isn't in the change set.
     Commit(String),
+    /// The path as the tree of a snapshot has it, for the same case when the
+    /// old side is a snapshot.
+    Tree(String),
     /// The path as the index has it, for the same case when the new side is
     /// the index.
     Index,
@@ -258,8 +293,11 @@ pub struct ChangedFile {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ChangeSet {
     /// The commit on the old side, absent where that side is empty: before
-    /// the first commit, and for a commit without a parent.
+    /// the first commit, and for a commit without a parent. A snapshot is no
+    /// commit either.
     pub base: Option<String>,
+    /// The snapshot on the old side, where that side is one.
+    pub snapshot: Option<ComparedSnapshot>,
     /// What the files are compared with.
     pub new_side: NewSide,
     /// In path order, one entry for each path.
@@ -284,9 +322,10 @@ struct RawChange {
 #[derive(Debug, Default)]
 pub struct ParsedChanges {
     pub files: BTreeMap<PathBuf, ChangedFile>,
-    /// Binary files of the working tree that may have only a new time. Each
-    /// is what the index has, because the status doesn't list it, so its
-    /// entry in the index says whether it is the old content.
+    /// Binary files of the working tree that may be what the old side has.
+    /// Against a commit each is what the index has, because the status
+    /// doesn't list it, so its entry in the index says whether it is the old
+    /// content. Against a snapshot only the content of the file says.
     pub undecided: Vec<PathBuf>,
 }
 
@@ -305,6 +344,10 @@ pub struct ParsedChanges {
 ///   `HEAD` that is no change. Against another old side the caller compares
 ///   the old object with the entry of the index, see
 ///   [`ParsedChanges::undecided`].
+/// - Against a snapshot the status says nothing: a file that was changed
+///   before the snapshot was taken differs from `HEAD` and can still be what
+///   the snapshot has. The caller compares the content of every such file
+///   with the old object.
 ///
 /// The index and a commit name the object of every file, so each of their
 /// records is a change.
@@ -332,6 +375,7 @@ pub fn parse_changes(
     }
 
     let working = sides.new == NewSide::WorkingTree;
+    let snapshot = matches!(sides.old, OldSide::Snapshot(_));
     let listed = status
         .files
         .iter()
@@ -345,7 +389,9 @@ pub fn parse_changes(
             let unread = change.new_object.bytes().all(|digit| digit == b'0');
             match size {
                 None => continue,
-                Some(ChangeSize::Binary) if unread && !listed.contains(change.path.as_path()) => {
+                Some(ChangeSize::Binary)
+                    if unread && (snapshot || !listed.contains(change.path.as_path())) =>
+                {
                     if sides.old_is_head {
                         continue;
                     }
@@ -614,6 +660,14 @@ mod tests {
         ChangeSides::of_head(Some(OLD), NewSide::WorkingTree)
     }
 
+    fn snapshot() -> ComparedSnapshot {
+        ComparedSnapshot {
+            number: 3,
+            time: "14:32".to_owned(),
+            tree: NEW.to_owned(),
+        }
+    }
+
     fn sides(new: NewSide) -> ChangeSides {
         ChangeSides {
             old: OldSide::Commit(OLD.to_owned()),
@@ -861,6 +915,7 @@ mod tests {
             ChangesComparison::Staged,
             ChangesComparison::SinceBranch("refs/remotes/origin/main".into()),
             ChangesComparison::Commit(OLD.into()),
+            ChangesComparison::SinceSnapshot(snapshot()),
         ]
         .map(|comparison| comparison.label());
         assert_eq!(
@@ -869,8 +924,41 @@ mod tests {
                 "uncommitted",
                 "staged",
                 "since origin/main",
-                "commit 1111111"
+                "commit 1111111",
+                "since snapshot 3 (14:32)"
             ]
+        );
+        assert_eq!(snapshot().name(), "snapshot 3");
+    }
+
+    #[test]
+    fn against_a_snapshot_the_content_decides_every_binary_file() {
+        let output = document(&[
+            &raw("100644 100644", "M"),
+            "same time.txt",
+            &raw("100644 100644", "M"),
+            "unlisted.bin",
+            &raw("100644 100644", "M"),
+            "listed.bin",
+            "-\t-\tunlisted.bin",
+            "-\t-\tlisted.bin",
+        ]);
+        let status = status(&[("listed.bin", FileState::Unmodified, FileState::Modified)]);
+        let sides = ChangeSides {
+            old: OldSide::Snapshot(snapshot()),
+            new: NewSide::WorkingTree,
+            old_is_head: false,
+        };
+        let parsed = parse_changes(&output, &sides, &status).unwrap();
+        assert_eq!(
+            parsed.files.keys().collect::<Vec<_>>(),
+            [Path::new("listed.bin"), Path::new("unlisted.bin")]
+        );
+        // A file that the status lists was perhaps changed before the
+        // snapshot was taken, and is then what the snapshot has.
+        assert_eq!(
+            parsed.undecided,
+            [PathBuf::from("unlisted.bin"), PathBuf::from("listed.bin")]
         );
     }
 

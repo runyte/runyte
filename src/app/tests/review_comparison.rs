@@ -16,10 +16,13 @@ use crate::git::{
 const OLD: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
 const COMMIT: &str = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432";
 const STAGED: ChangesComparison = ChangesComparison::Staged;
-const UNCOMMITTED: ChangesComparison = ChangesComparison::Uncommitted;
+pub(super) const UNCOMMITTED: ChangesComparison = ChangesComparison::Uncommitted;
 
 /// A review of a repository that `git` describes, drawn `width` columns wide.
-fn review_of(width: u16, git: impl FnOnce(MemoryGitProvider) -> MemoryGitProvider) -> App {
+pub(super) fn review_of(
+    width: u16,
+    git: impl FnOnce(MemoryGitProvider) -> MemoryGitProvider,
+) -> App {
     let mut app = App::new(Config::default(), None).unwrap();
     let repository = Repository::new(app.project_root.clone());
     let git = git(MemoryGitProvider::new(repository.clone()));
@@ -31,7 +34,7 @@ fn review_of(width: u16, git: impl FnOnce(MemoryGitProvider) -> MemoryGitProvide
     app
 }
 
-fn review() -> App {
+pub(super) fn review() -> App {
     review_of(140, |git| git)
 }
 
@@ -68,37 +71,37 @@ fn stored(path: &str, new: &str) -> ChangedFile {
 }
 
 /// Makes the tree compare something else, as the answer of Git does.
-fn compare(app: &mut App, comparison: &ChangesComparison, changes: ChangeSet) {
+pub(super) fn compare(app: &mut App, comparison: &ChangesComparison, changes: ChangeSet) {
     app.compare_in_review(comparison.clone());
     app.receive_changes(comparison, Ok(changes));
     assert!(!app.status_error, "{}", app.status);
 }
 
-fn wanted(app: &App) -> Option<ChangesComparison> {
+pub(super) fn wanted(app: &App) -> Option<ChangesComparison> {
     let repository = app.git.repository().unwrap().clone();
     app.git_refresh_spec(&repository).changes
 }
 
-fn title(app: &mut App) -> String {
+pub(super) fn title(app: &mut App) -> String {
     tree(app).title
 }
 
 /// What an empty tree says, which can take more than one row.
-fn said(app: &mut App) -> String {
+pub(super) fn said(app: &mut App) -> String {
     labels(app).join(" ")
 }
 
-fn list_title(app: &App) -> &str {
+pub(super) fn list_title(app: &App) -> &str {
     app.list.as_ref().expect("a list").title.as_str()
 }
 
-fn rows(app: &App) -> Vec<String> {
+pub(super) fn rows(app: &App) -> Vec<String> {
     let list = app.list.as_ref().expect("a list");
     list.items.iter().map(|item| item.label.clone()).collect()
 }
 
 /// Takes a row of the open list, counted from the first.
-fn choose(app: &mut App, row: usize) {
+pub(super) fn choose(app: &mut App, row: usize) {
     for _ in 0..row {
         key(app, KeyCode::Char('n'), Modifiers::CONTROL);
     }
@@ -106,7 +109,7 @@ fn choose(app: &mut App, row: usize) {
 }
 
 /// Opens a file whose new text is not on disk.
-fn open_stored(app: &mut App, path: &str, width: u16) {
+pub(super) fn open_stored(app: &mut App, path: &str, width: u16) {
     app.enter_directory_tree();
     app.review.changes.tree.reveal(Path::new(path));
     key(app, KeyCode::Enter, Modifiers::NONE);
@@ -114,12 +117,12 @@ fn open_stored(app: &mut App, path: &str, width: u16) {
     draw(app, width, 40);
 }
 
-fn feedback(app: &App) -> String {
+pub(super) fn feedback(app: &App) -> String {
     let buffer = app.buffers.iter().find(|buffer| buffer.is_agent_feedback());
     buffer.map(ToString::to_string).unwrap_or_default()
 }
 
-fn select_rows(app: &mut App, first: usize, last: usize) {
+pub(super) fn select_rows(app: &mut App, first: usize, last: usize) {
     let buffer = app.active_buffer();
     let end = (buffer.line_to_offset(last) + 1).min(buffer.len_chars());
     let range = Range::new(buffer.line_to_offset(first), end);

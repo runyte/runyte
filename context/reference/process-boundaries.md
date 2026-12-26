@@ -304,6 +304,37 @@ receive object IDs only. The lists of branches and commits to choose from are re
 service as well, and no comparison adds a process, a thread or a protocol
 value. Where both texts of a diff are in Git, no file is read or watched.
 
+A snapshot of the working tree is the one thing a review writes, and only when
+the person asks for it. The Git service copies the index of the repository to a
+file in a new private directory under the temporary directory, with an ordinary
+read and write, and gives the copy the modification time of the index. With a
+newer time Git would take a file for unchanged that was edited in the second
+it was added in. The service then runs `git add --update`, `git update-index --add --remove
+--replace -z --stdin` and `git write-tree` with `GIT_INDEX_FILE` set to that
+copy. The provider sets the variable for these commands only, after it has
+removed the inherited one like every other inherited Git variable. The commands
+write objects into the object database and nothing else: the index of the
+repository, the working tree, the references and the stash stay as they are,
+also while another program holds `index.lock`. No reference is made for the
+tree, so Git's garbage collection removes the objects later. The directory with
+the copy is removed on every path, also after a failure.
+
+The paths of untracked files reach `update-index`, `check-attr` and
+`hash-object` through standard input, so no name is read as an option or a
+pattern. Before anything is written, Runyte lists the untracked files, leaves
+out embedded repositories, files over 4 MiB, files whose path has a `filter`
+attribute, files under `.runyte/` and files that are no regular files, and
+refuses the snapshot above 2,000 files or 64 MiB. Git still runs the content
+filter of a tracked file, as `git add` does. The writing commands get
+`core.safecrlf=false`, `core.splitIndex=false` and `core.fsmonitor=false`, so
+that no line ending stops them, no shared index file is written into the
+repository and no file system monitor is started. A comparison with a snapshot
+names the tree by its object ID, checks first with `cat-file -e` that Git still
+has it, and uses one `hash-object --stdin-paths` without `-w` to tell whether
+files outside the index still have the content of the snapshot. The service
+does not count a snapshot as a mutation, because no read reports anything
+different after it, and never shares one request between two callers.
+
 ## Choosing a tier
 
 - Third-party code belongs in a plugin or a context client, according to who
