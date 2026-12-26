@@ -1123,10 +1123,19 @@ fn project_aligned_rows(
         if rows.len() == height {
             break;
         }
-        match diff.alignment.row_at(diff.side, aligned) {
-            // Past the last line there is nothing left to show, and the rows
-            // below are the frontend's own blank area rather than filler.
-            Some(row) if row >= buffer.len_lines() => break,
+        // A text that does not end with a line break has no row after its
+        // last line. Where the other side goes on, that place is filler like
+        // the rows below it.
+        let row = diff
+            .alignment
+            .row_at(diff.side, aligned)
+            .filter(|row| *row < buffer.len_lines());
+        // From the bottom of the alignment on there is nothing left to show,
+        // and the rows below are the frontend's own blank area, not filler.
+        if row.is_none() && aligned >= diff.alignment.height() {
+            break;
+        }
+        match row {
             Some(row) => rows.push(PreparedRow {
                 document_row: Some(row),
                 segment: None,

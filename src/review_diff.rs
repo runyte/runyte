@@ -102,12 +102,22 @@ impl ReviewComparison {
 
     /// The line on the other side that stands level with a line.
     pub fn facing_line(&self, side: Side, line: usize) -> usize {
+        let other = side.opposite();
+        let (lines, other_lines) = (self.alignment.lines(side), self.alignment.lines(other));
+        // Further past its last line a side faces what the other has past
+        // its own.
+        if line > lines {
+            return other_lines + (line - lines);
+        }
+        let height = self.alignment.height();
         let mut aligned = self.alignment.aligned_row(side, line);
         loop {
-            match self.alignment.row_at(side.opposite(), aligned) {
-                Some(row) => return row,
-                None if aligned == 0 => return 0,
-                None => aligned -= 1,
+            match self.alignment.row_at(other, aligned) {
+                // The row after the other side's last line is not a line, and
+                // stands for one only where both sides end together.
+                Some(row) if row < other_lines || aligned >= height => return row,
+                _ if aligned == 0 => return 0,
+                _ => aligned -= 1,
             }
         }
     }
@@ -361,6 +371,31 @@ mod tests {
             "@@ -1,7 +1,7 @@\n 1\n 2\n 3\n-4\n+four\n 5\n 6\n 7\n\
              @@ -13,7 +13,6 @@\n 13\n 14\n 15\n-16\n 17\n 18\n 19\n"
         );
+    }
+
+    /// A line faces a line: where the other side ended higher up, its last
+    /// one, and never the row after it. The row after the last line of the
+    /// shorter side faces the line it is shown beside.
+    #[test]
+    fn a_line_past_the_other_sides_end_faces_its_last_line() {
+        let compare =
+            |left: &str, right: &str| ReviewComparison::new(left.into(), right.into(), None);
+        let appended = compare("a\nb\n", "a\nb\nc\nd\n");
+        assert_eq!(appended.facing_line(Side::Right, 1), 1);
+        assert_eq!(appended.facing_line(Side::Right, 2), 1);
+        assert_eq!(appended.facing_line(Side::Right, 3), 1);
+        assert_eq!(appended.facing_line(Side::Right, 4), 1);
+        assert_eq!(appended.facing_line(Side::Left, 2), 2);
+        let added = compare("", "a\nb\n");
+        assert_eq!(added.facing_line(Side::Right, 1), 0);
+        assert_eq!(added.facing_line(Side::Left, 0), 0);
+        let removed = compare("a\nb\n", "");
+        assert_eq!(removed.facing_line(Side::Left, 1), 0);
+        assert_eq!(removed.facing_line(Side::Right, 0), 0);
+        // Where both sides end together, the rows after them face each other.
+        let changed = compare("a\nb\n", "a\nB\n");
+        assert_eq!(changed.facing_line(Side::Left, 2), 2);
+        assert_eq!(changed.facing_line(Side::Right, 3), 3);
     }
 
     #[test]
