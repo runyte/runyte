@@ -108,6 +108,7 @@ fn only_metadata_that_cannot_be_assigned_leads_to_an_in_place_write() {
     for assignable in [
         io::Error::from_raw_os_error(libc::EACCES),
         io::Error::from_raw_os_error(libc::EINVAL),
+        io::Error::from_raw_os_error(libc::EOVERFLOW),
         io::Error::from_raw_os_error(libc::EOPNOTSUPP),
         io::Error::new(io::ErrorKind::Unsupported, "no ACL support"),
     ] {
@@ -138,8 +139,8 @@ fn only_metadata_that_cannot_be_assigned_leads_to_an_in_place_write() {
     }
 }
 
-/// The second save injects nothing: the ACL of a file that cannot be read
-/// cannot be copied. It is skipped for root, who can read the file anyway.
+/// The second save injects nothing: on Linux the ACL of a file that cannot be
+/// read cannot be copied. It is skipped for root, who can read the file anyway.
 #[test]
 fn a_forced_save_needs_no_read_permission() {
     let fixture = Fixture::new();

@@ -28,13 +28,14 @@ use crate::path_safety::{open_regular_file, open_regular_file_read_write};
 /// Whether copying failed because this process may not or cannot assign the
 /// metadata, rather than for want of a resource.
 pub(super) fn replacement_cannot_carry_metadata(error: &io::Error) -> bool {
-    // EINVAL is an owner or group with no mapping in the user namespace.
+    // EINVAL and EOVERFLOW: no mapping in the user namespace or the filesystem.
     error.kind() == io::ErrorKind::Unsupported
         || error.raw_os_error().is_some_and(|code| {
             [
                 libc::EPERM,
                 libc::EACCES,
                 libc::EINVAL,
+                libc::EOVERFLOW,
                 libc::ENOTSUP,
                 libc::EOPNOTSUPP,
             ]
