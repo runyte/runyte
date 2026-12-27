@@ -2155,7 +2155,7 @@ impl App {
                         self.action_warning("Save refused", message);
                     }
                 } else {
-                    self.error_from("Runyte", "Save failed", error.to_string());
+                    self.error_from("Runyte", "Save failed", format!("{error:#}"));
                 }
                 Ok(SaveDisposition::NotWritten)
             }

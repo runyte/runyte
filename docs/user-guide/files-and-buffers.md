@@ -223,6 +223,18 @@ Different spellings of the same path share one buffer. A save-as refuses a
 path that another open buffer already owns. Close that buffer first if you
 really want to take over the path.
 
+A save normally puts a new file in place of the old one. On Linux and macOS
+that new file sometimes can't get the same owner or group, for example when a
+colleague owns the file and you may write to it through a shared group. Runyte
+then writes into the existing file. Its owner, group and permissions stay as
+they are, and `:write!` doesn't change them either.
+
+Such a save doesn't happen all at once, so another program reading the file
+at that moment can see only part of it. Runyte first stores a private copy of
+your text next to the file and removes it when the save is done. If the save
+fails partway, the file may be incomplete. The message then tells you where the
+copy is, and your buffer stays modified.
+
 #### Line endings
 
 Runyte keeps each file's line endings. A file where most lines end in CRLF is

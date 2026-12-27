@@ -19,6 +19,7 @@ impl App {
             .ok()
             .and_then(|saved| saved.as_ref())
             .and_then(|saved| saved.warning.clone());
+        let detail = result.as_ref().err().cloned().or_else(|| warning.clone());
         match result {
             Ok(None) => JobState::Cancelled,
             Ok(Some(saved)) if !cancelled => {
@@ -44,9 +45,9 @@ impl App {
                 self.buffers[buffer].mark_write_uncertain();
                 self.action_warning(
                     "Document write outcome unknown",
-                    warning.map_or_else(
+                    detail.map_or_else(
                         || "The write may have committed; inspect disk and reload before retrying".to_owned(),
-                        |warning| format!("The write may have committed; inspect disk and reload before retrying. {warning}"),
+                        |detail| format!("The write may have committed; inspect disk and reload before retrying. {detail}"),
                     ),
                 );
                 JobState::OutcomeUnknown
