@@ -203,3 +203,22 @@ fn cancelled_committed_write_marks_even_clean_documents_uncertain() {
         "baseline\n"
     );
 }
+
+#[test]
+fn a_captured_save_that_may_have_written_reports_why_and_stays_modified() {
+    let (_fixture, mut app, buffer) = DocumentFixture::new("uncertain-document-save");
+    app.apply_to_buffer(buffer, &Transaction::insert(0, "saved "));
+
+    assert_eq!(
+        app.finish_plugin_document_save(buffer, true, Err("copy retained at /recovery".into())),
+        JobState::OutcomeUnknown
+    );
+
+    assert!(app.status.contains("may have committed"), "{}", app.status);
+    assert!(
+        app.status.contains("copy retained at /recovery"),
+        "{}",
+        app.status
+    );
+    assert!(app.buffers[buffer].dirty);
+}

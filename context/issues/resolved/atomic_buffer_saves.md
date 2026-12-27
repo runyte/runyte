@@ -50,6 +50,12 @@ without discarding the replacement contents.
 
 Known limitation: Unix targets without one of the implemented native ACL mechanisms refuse atomic replacement of an existing file rather than risk silently dropping its access controls. Concurrent Windows pathname readers may encounter transient errors before save completion; the bounded characterization is not a guarantee for every filesystem or process policy.
 
+Update 2026-12-27: since [#394](https://github.com/runyte/runyte/issues/394), an
+existing Unix file whose owner, group, mode or ACL cannot be given to the
+replacement is written in place, with a private recovery copy beside it. This
+includes the targets without a native ACL mechanism described above. That write
+is not atomic.
+
 ## Report
 
 Normal file saves wrote directly to the destination with fs::write.
