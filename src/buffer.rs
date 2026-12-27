@@ -1135,32 +1135,33 @@ fn atomic_write_with_identity(
     if let Some(metadata) = metadata.as_ref() {
         #[cfg(unix)]
         let recovery_uid = std::os::unix::fs::MetadataExt::uid(&file.metadata()?);
-        let preserved = (steps.preserve_metadata)(&file, &destination, metadata);
-        // The replacement cannot carry the destination's owner, group or ACL,
-        // so installing it would change who can reach the file. Writing into
-        // the existing file keeps them. This is weaker than a rename: other
-        // processes can read partial contents, and a writer that changes the
-        // file after the last check is not noticed.
-        #[cfg(unix)]
-        if preserved.is_err() {
-            return in_place::InPlaceSave {
-                path,
-                destination: &destination,
-                parent,
-                metadata,
-                expected_identity,
-                policy,
-                contents,
+        if let Err(error) = (steps.preserve_metadata)(&file, &destination, metadata) {
+            // The replacement cannot carry the destination's owner, group or
+            // ACL, so installing it would change who can reach the file.
+            // Writing into the existing file keeps them. This is weaker than a
+            // rename: other processes can read partial contents, and a writer
+            // that changes the file after the last check is not noticed.
+            #[cfg(unix)]
+            if in_place::replacement_cannot_carry_metadata(&error) {
+                return in_place::InPlaceSave {
+                    path,
+                    destination: &destination,
+                    parent,
+                    metadata,
+                    expected_identity,
+                    policy,
+                    contents,
+                    cause: error,
+                }
+                .run(temporary, file, recovery_uid, &mut steps);
             }
-            .run(temporary, file, recovery_uid, &mut steps);
+            return Err(error).with_context(|| {
+                format!(
+                    "failed to preserve access metadata while writing {}",
+                    path.display()
+                )
+            });
         }
-        #[cfg(not(unix))]
-        preserved.with_context(|| {
-            format!(
-                "failed to preserve access metadata while writing {}",
-                path.display()
-            )
-        })?;
     }
     file.sync_all()
         .with_context(|| format!("failed to sync {}", path.display()))?;
@@ -4798,9 +4799,10 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
 
+    /// Grants this user an extra ACL entry and returns the attribute bytes, or
+    /// nothing on a filesystem without POSIX ACLs.
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    #[test]
-    fn atomic_replacement_preserves_a_posix_access_acl() {
+    pub(in crate::buffer) fn set_posix_access_acl(file: &File) -> Option<Vec<u8>> {
         use std::os::fd::AsRawFd;
 
         fn entry(bytes: &mut Vec<u8>, tag: u16, permissions: u16, id: u32) {
@@ -4809,18 +4811,6 @@ mod tests {
             bytes.extend_from_slice(&id.to_le_bytes());
         }
 
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "runyte-buffer-atomic-acl-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory).unwrap();
-        let path = directory.join("shared.txt");
-        fs::write(&path, "original").unwrap();
-        let file = File::open(&path).unwrap();
         let mut acl = 2_u32.to_le_bytes().to_vec();
         entry(&mut acl, 0x01, 0o6, u32::MAX);
         // SAFETY: getuid has no preconditions.
@@ -4841,10 +4831,34 @@ mod tests {
             )
         };
         if set != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EOPNOTSUPP) {
-            fs::remove_dir_all(directory).unwrap();
-            return;
+            return None;
         }
         assert_eq!(set, 0, "{}", io::Error::last_os_error());
+        Some(acl)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn atomic_replacement_preserves_a_posix_access_acl() {
+        use std::os::fd::AsRawFd;
+
+        const ACL_NAME: &[u8] = b"system.posix_acl_access\0";
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "runyte-buffer-atomic-acl-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("shared.txt");
+        fs::write(&path, "original").unwrap();
+        let file = File::open(&path).unwrap();
+        let Some(acl) = set_posix_access_acl(&file) else {
+            fs::remove_dir_all(directory).unwrap();
+            return;
+        };
         drop(file);
 
         assert_eq!(

@@ -104,6 +104,102 @@ fn a_file_whose_metadata_cannot_be_copied_is_written_in_place() {
 }
 
 #[test]
+fn only_metadata_that_cannot_be_assigned_leads_to_an_in_place_write() {
+    for assignable in [
+        io::Error::from_raw_os_error(libc::EACCES),
+        io::Error::from_raw_os_error(libc::EINVAL),
+        io::Error::from_raw_os_error(libc::EOPNOTSUPP),
+        io::Error::new(io::ErrorKind::Unsupported, "no ACL support"),
+    ] {
+        assert!(
+            in_place::replacement_cannot_carry_metadata(&assignable),
+            "{assignable}"
+        );
+    }
+
+    for code in [libc::ENOSPC, libc::EDQUOT, libc::EIO, libc::EMFILE] {
+        let fixture = Fixture::new();
+        let steps = SaveSteps {
+            preserve_metadata: Box::new(move |_, _, _| Err(io::Error::from_raw_os_error(code))),
+            write_in_place: Box::new(|_, _| panic!("a resource error must not start a write")),
+            ..SaveSteps::native()
+        };
+
+        let error = save(&fixture.path, "new\n", ReplacePolicy::Force, steps).unwrap_err();
+
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("failed to preserve access metadata")
+                && message.contains(&io::Error::from_raw_os_error(code).to_string()),
+            "{message}"
+        );
+        assert_eq!(fixture.contents(), ORIGINAL);
+        assert!(fixture.recovery_copies().is_empty());
+    }
+}
+
+/// The second save injects nothing: the ACL of a file that cannot be read
+/// cannot be copied. It is skipped for root, who can read the file anyway.
+#[test]
+fn a_forced_save_needs_no_read_permission() {
+    let fixture = Fixture::new();
+    fs::set_permissions(&fixture.path, fs::Permissions::from_mode(0o200)).unwrap();
+    let before = fs::metadata(&fixture.path).unwrap();
+    let readable = File::open(&fixture.path).is_ok();
+
+    let status = save(
+        &fixture.path,
+        "new\n",
+        ReplacePolicy::Force,
+        refused_metadata(),
+    )
+    .unwrap();
+
+    assert_eq!(status.finish(), SaveOutcome::Durable);
+    assert_eq!(fs::metadata(&fixture.path).unwrap().ino(), before.ino());
+    if !readable {
+        save(
+            &fixture.path,
+            "native\n",
+            ReplacePolicy::Force,
+            SaveSteps::native(),
+        )
+        .unwrap();
+    }
+    let after = fs::metadata(&fixture.path).unwrap();
+    assert_eq!(after.mode(), before.mode());
+    fs::set_permissions(&fixture.path, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(
+        fixture.contents(),
+        if readable { "new\n" } else { "native\n" }
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn a_recovery_copy_carries_no_acl_from_a_partly_copied_destination() {
+    let fixture = Fixture::new();
+    let mut supported = false;
+    let steps = SaveSteps {
+        preserve_metadata: Box::new(|temporary, _, _| {
+            supported = crate::buffer::tests::set_posix_access_acl(temporary).is_some();
+            Err(io::Error::from_raw_os_error(libc::EPERM))
+        }),
+        write_in_place: Box::new(|_, _| Err(io::Error::other("injected write failure"))),
+        ..SaveSteps::native()
+    };
+
+    let error = save(&fixture.path, "new\n", ReplacePolicy::Force, steps).unwrap_err();
+
+    if !supported {
+        return;
+    }
+    fixture.assert_recoverable(&error, "new\n");
+    let copy = File::open(&fixture.recovery_copies()[0]).unwrap();
+    assert_eq!(file_acl_digest(&copy).unwrap(), None);
+}
+
+#[test]
 fn shorter_contents_leave_no_old_tail() {
     let fixture = Fixture::new();
     save(
@@ -227,7 +323,7 @@ fn a_failed_write_keeps_a_private_copy_of_the_new_contents() {
         // Fails after the destination's wider mode reached the temporary.
         preserve_metadata: Box::new(|temporary, _, metadata| {
             temporary.set_permissions(metadata.permissions())?;
-            Err(io::Error::other("injected ACL failure"))
+            Err(io::Error::from_raw_os_error(libc::EPERM))
         }),
         write_in_place: Box::new(|file, contents| {
             file.write_all(&contents[..4])?;
@@ -265,10 +361,10 @@ fn nothing_is_written_without_a_durable_recovery_copy() {
 
     let error = save(&fixture.path, "new\n", ReplacePolicy::Force, steps).unwrap_err();
 
-    assert!(
-        format!("{error:#}").contains("injected sync failure"),
-        "{error:#}"
-    );
+    let message = format!("{error:#}");
+    assert!(message.contains("injected sync failure"), "{message}");
+    let cause = io::Error::from_raw_os_error(libc::EPERM).to_string();
+    assert_eq!(message.matches(&cause).count(), 1, "{message}");
     assert!(!is_incomplete_write(&error));
     assert_eq!(fixture.contents(), ORIGINAL);
     assert!(fixture.recovery_copies().is_empty());

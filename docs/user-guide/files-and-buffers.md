@@ -233,7 +233,7 @@ Such a save doesn't happen all at once, so another program reading the file
 at that moment can see only part of it. Runyte first stores a private copy of
 your text next to the file and removes it when the save is done. If the save
 fails partway, the file may be incomplete. The message then tells you where the
-copy is, and your buffer stays modified.
+copy is, and your text is still in the buffer.
 
 #### Line endings
 

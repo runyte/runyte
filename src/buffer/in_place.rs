@@ -23,7 +23,24 @@ use super::{
     AtomicWriteStatus, DiskState, IncompleteWrite, ReplacePolicy, SaveConflict, SaveSteps,
     SaveTemporary, ensure_target_unmoved,
 };
-use crate::path_safety::open_regular_file_read_write;
+use crate::path_safety::{open_regular_file, open_regular_file_read_write};
+
+/// Whether copying failed because this process may not or cannot assign the
+/// metadata, rather than for want of a resource.
+pub(super) fn replacement_cannot_carry_metadata(error: &io::Error) -> bool {
+    // EINVAL is an owner or group with no mapping in the user namespace.
+    error.kind() == io::ErrorKind::Unsupported
+        || error.raw_os_error().is_some_and(|code| {
+            [
+                libc::EPERM,
+                libc::EACCES,
+                libc::EINVAL,
+                libc::ENOTSUP,
+                libc::EOPNOTSUPP,
+            ]
+            .contains(&code)
+        })
+}
 
 pub(super) struct InPlaceSave<'a> {
     pub path: &'a Path,
@@ -34,6 +51,8 @@ pub(super) struct InPlaceSave<'a> {
     pub expected_identity: Option<&'a Path>,
     pub policy: ReplacePolicy<'a>,
     pub contents: &'a [u8],
+    /// Why a replacement could not carry the destination's metadata.
+    pub cause: io::Error,
 }
 
 impl InPlaceSave<'_> {
@@ -54,12 +73,7 @@ impl InPlaceSave<'_> {
         make_private(&recovery_file, recovery_uid)
             .and_then(|()| recovery_file.sync_all())
             .and_then(|()| (steps.sync_directory)(self.parent))
-            .with_context(|| {
-                format!(
-                    "failed to store a recovery copy before writing {}; the file was not changed",
-                    path.display()
-                )
-            })?;
+            .with_context(|| self.refusal("no recovery copy could be stored"))?;
         drop(recovery_file);
         ensure_target_unmoved(path, self.destination, self.expected_identity)?;
         let mut file = self.open_unchanged()?;
@@ -100,11 +114,25 @@ impl InPlaceSave<'_> {
         Ok(status)
     }
 
+    fn refusal(&self, problem: &str) -> String {
+        format!(
+            "failed to preserve access metadata while writing {} ({}), and {problem} to write it in place",
+            self.path.display(),
+            self.cause
+        )
+    }
+
     /// Opens the destination and checks, through the descriptor that will be
     /// written, that it is still the file this save started from.
     fn open_unchanged(&self) -> Result<File> {
-        let mut file = open_regular_file_read_write(self.destination)
-            .with_context(|| format!("failed to open {} for writing", self.path.display()))?;
+        // A forced save compares no contents, so it needs no read permission.
+        let opened = match self.policy {
+            ReplacePolicy::Expected(_) => open_regular_file_read_write(self.destination),
+            ReplacePolicy::Force | ReplacePolicy::NoReplace => {
+                open_regular_file(self.destination, true)
+            }
+        };
+        let mut file = opened.with_context(|| self.refusal("the file could not be opened"))?;
         let inspect = || format!("failed to inspect {}", self.path.display());
         let metadata = file.metadata().with_context(inspect)?;
         let same_file =
@@ -147,9 +175,9 @@ fn make_private(file: &File, uid: u32) -> io::Result<()> {
             return Err(io::Error::last_os_error());
         }
     }
-    if file.metadata()?.permissions().mode() & 0o7777 != 0o600 {
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-    }
+    // Applied even when the mode already reads 0600: on some platforms chmod
+    // also resets inherited ACL entries.
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
     clear_acl(file)
 }
 
@@ -199,7 +227,8 @@ fn clear_acl(file: &File) -> io::Result<()> {
     target_os = "ios"
 )))]
 fn clear_acl(_file: &File) -> io::Result<()> {
-    // Mode 0600 already masks the entries of a POSIX access ACL.
+    // Mode 0600 masks the entries of a POSIX.1e access ACL. Other ACL kinds
+    // are left as chmod leaves them.
     Ok(())
 }
 
