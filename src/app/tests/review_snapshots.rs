@@ -13,6 +13,7 @@ use crate::app::review_snapshots::MAX_SNAPSHOTS;
 use crate::git::{
     ChangeSet, ChangedFile, ChangesComparison, ComparedSnapshot, FileState, GitError,
     MemoryGitProvider, Repository, ReviewBaseSource, SnapshotOmissions, WorkingTreeSnapshot,
+    Worktree,
 };
 use chrono::{DateTime, Duration as Span, Local, TimeZone};
 
@@ -64,10 +65,15 @@ fn take(app: &mut App) {
     assert!(!app.status_error, "{}", app.status);
 }
 
-/// The snapshots that the session remembers, by number.
+/// The snapshots of the reviewed worktree that the session remembers, by
+/// number.
 fn remembered(app: &App) -> Vec<usize> {
+    let Some(reviewed) = app.reviewed_repository() else {
+        return Vec::new();
+    };
     let snapshots = &app.review.changes.snapshots;
-    snapshots.taken().map(|snapshot| snapshot.number).collect()
+    let taken = snapshots.taken(reviewed.workdir());
+    taken.map(|snapshot| snapshot.number).collect()
 }
 
 fn compared(number: usize, time: &str) -> ComparedSnapshot {
@@ -100,7 +106,10 @@ fn offered(app: &mut App) -> Vec<String> {
         rows[..4],
         ["Uncommitted", "Staged", "Since a branch…", "One commit…"]
     );
-    rows[4..].to_vec()
+    // The row that leads to the other worktrees is the last one.
+    let (last, snapshots) = rows[4..].split_last().expect("a row for the worktrees");
+    assert_eq!(last, "Another worktree…");
+    snapshots.to_vec()
 }
 
 fn gone(number: usize) -> GitError {
@@ -164,7 +173,7 @@ fn the_notice_says_what_a_snapshot_leaves_out() {
     );
     app.choose_review_comparison();
     let list = app.list.as_ref().expect("a list");
-    let details = list.items[4..]
+    let details = list.items[4..6]
         .iter()
         .map(|item| item.detail.as_str())
         .collect::<Vec<_>>();
@@ -337,6 +346,91 @@ fn another_repository_forgets_the_snapshots() {
     take(&mut app);
     assert_eq!(app.status, "took snapshot 1 (14:32)");
     assert_eq!(offered(&mut app), ["Since snapshot 1 (14:32)"]);
+}
+
+/// A worktree of the project's repository as Git lists it.
+fn listed(app: &App, path: &Path) -> Worktree {
+    let project = app.git.repository().expect("a repository");
+    Worktree {
+        path: path.to_path_buf(),
+        head: Some(HEAD.to_owned()),
+        branch: Some("refs/heads/topic".to_owned()),
+        detached: false,
+        bare: false,
+        locked: None,
+        prunable: None,
+        missing: false,
+        common_dir: project.common_dir().to_path_buf(),
+    }
+}
+
+#[test]
+fn each_worktree_has_its_own_snapshots() {
+    let mut app = review_with(MAX_SNAPSHOTS + 4);
+    let own = app.git.repository().unwrap().workdir().to_path_buf();
+    let other = own.join(".agents").join("worktrees").join("diff-trailing");
+    take(&mut app);
+    assert_eq!(app.status, "took snapshot 1 (14:32)");
+
+    // The key takes a snapshot of the worktree that the review reads, and
+    // the numbers go on across the worktrees.
+    app.review_worktree(listed(&app, &other));
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(offered(&mut app), [""; 0]);
+    take(&mut app);
+    assert_eq!(app.status, "took snapshot 2 (14:32)");
+    take(&mut app);
+    assert_eq!(remembered(&app), [2, 3]);
+    assert_eq!(
+        offered(&mut app),
+        ["Since snapshot 3 (14:32)", "Since snapshot 2 (14:32)"]
+    );
+    // The worktree is compared with a snapshot of its own.
+    let second = since(2, "14:32");
+    app.compare_in_review(second.clone());
+    let reviewed = app.reviewed_worktree().unwrap().clone();
+    app.receive_review_changes(
+        &reviewed,
+        &second,
+        Ok(since_snapshot(2, "14:32", Vec::new())),
+    );
+    assert!(!app.status_error, "{}", app.status);
+    assert_eq!(
+        title(&mut app),
+        "[changes: diff-trailing · since snapshot 2 (14:32)]"
+    );
+
+    // The project's own worktree is offered its own, and the others stay.
+    app.review_worktree(listed(&app, &own));
+    assert_eq!(remembered(&app), [1]);
+    assert_eq!(offered(&mut app), ["Since snapshot 1 (14:32)"]);
+    app.review_worktree(listed(&app, &other));
+    assert_eq!(remembered(&app), [2, 3]);
+
+    // Five are remembered of each worktree.
+    for _ in 0..MAX_SNAPSHOTS {
+        take(&mut app);
+    }
+    assert_eq!(remembered(&app), [4, 5, 6, 7, 8]);
+    app.review_worktree(listed(&app, &own));
+    assert_eq!(remembered(&app), [1]);
+
+    // A snapshot that Git has written after the review went elsewhere is
+    // one of its own worktree, and the notice names that worktree.
+    app.receive_review_snapshot(&other, written(9));
+    assert_eq!(app.status, "took snapshot 9 (14:32) of diff-trailing");
+    assert_eq!(remembered(&app), [1]);
+    app.review_worktree(listed(&app, &other));
+    assert_eq!(remembered(&app), [5, 6, 7, 8, 9]);
+
+    // Another repository forgets the snapshots of every worktree.
+    app.git
+        .attach(Some(Repository::new(app.project_root.join("other"))));
+    assert_eq!(offered(&mut app), [""; 0]);
+    assert_eq!(app.reviewed_worktree(), None);
+    let snapshots = &app.review.changes.snapshots;
+    assert_eq!(snapshots.taken(&own).count(), 0);
+    assert_eq!(snapshots.taken(&other).count(), 0);
 }
 
 #[test]

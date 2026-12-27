@@ -129,7 +129,7 @@ pub(super) fn select_rows(app: &mut App, first: usize, last: usize) {
     app.active_mut().replace_selection(Selection::single(range));
 }
 
-fn commit(digit: char, subject: &str) -> CommitSearchEntry {
+pub(super) fn commit(digit: char, subject: &str) -> CommitSearchEntry {
     let oid = digit.to_string().repeat(40);
     CommitSearchEntry {
         summary: CommitSummary {
@@ -156,7 +156,13 @@ fn the_tree_key_lists_what_can_be_compared() {
     assert_eq!(list_title(&app), "Compare · now: uncommitted");
     assert_eq!(
         rows(&app),
-        ["Uncommitted", "Staged", "Since a branch…", "One commit…"]
+        [
+            "Uncommitted",
+            "Staged",
+            "Since a branch…",
+            "One commit…",
+            "Another worktree…"
+        ]
     );
     key(&mut app, KeyCode::Escape, Modifiers::NONE);
     assert!(app.list.is_none());
@@ -178,7 +184,8 @@ fn the_default_branch_of_the_origin_is_offered_by_name() {
             "Staged",
             "Since origin/main",
             "Since another branch…",
-            "One commit…"
+            "One commit…",
+            "Another worktree…"
         ]
     );
     choose(&mut app, 2);

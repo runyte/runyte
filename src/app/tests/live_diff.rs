@@ -14,7 +14,7 @@ use crate::{
 const OLD: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n";
 pub(super) const NEW: &str = "one\ntwo\nthree\nfour\nfive\nSIX\nseven\neight\nnine\nten\n";
 
-fn changed(path: &str) -> ChangedFile {
+pub(super) fn changed(path: &str) -> ChangedFile {
     ChangedFile {
         path: path.into(),
         original_path: None,
@@ -27,7 +27,7 @@ fn changed(path: &str) -> ChangedFile {
     }
 }
 
-fn set(base: &str, files: Vec<ChangedFile>) -> ChangeSet {
+pub(super) fn set(base: &str, files: Vec<ChangedFile>) -> ChangeSet {
     ChangeSet {
         base: Some(base.into()),
         snapshot: None,
@@ -435,7 +435,7 @@ fn unique_suffix() -> String {
     format!("{}-{next}", std::process::id())
 }
 
-fn wait_for_text(app: &mut App, expected: &str) {
+pub(super) fn wait_for_text(app: &mut App, expected: &str) {
     let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while text(app) != expected {
         assert!(std::time::Instant::now() < limit, "{:?}", text(app));

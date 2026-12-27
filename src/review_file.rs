@@ -114,9 +114,15 @@ fn check(target: &ReviewTarget, path: &Path) -> Result<(), ReviewContent> {
 
 enum Message {
     Watch(u64, Option<ReviewTarget>),
+    /// Follow nothing, and say when the directory is no longer watched.
+    Release(mpsc::SyncSender<()>),
     Changed,
     Stop,
 }
+
+/// The longest that [`ReviewFileWatch::release`] waits for the worker, which
+/// may be reading a file at that moment.
+const RELEASE_WAIT: Duration = Duration::from_millis(500);
 
 /// The worker's two ends: what it is told, and what it read, with the
 /// generation of the request it answers.
@@ -161,6 +167,23 @@ impl ReviewFileWatch {
         }
         if let Some((messages, _)) = &self.worker {
             let _ = messages.send(Message::Watch(self.generation, target));
+        }
+    }
+
+    /// Follows no file, and returns when the worker has dropped the watcher
+    /// of the directory, so that the directory can be removed. The watcher
+    /// closes its handle on a thread of its own, a moment after it is
+    /// dropped. The wait has a limit, and a worker that takes longer drops
+    /// the watcher a little later.
+    pub fn release(&mut self) {
+        self.generation += 1;
+        self.target = None;
+        let Some((messages, _)) = &self.worker else {
+            return;
+        };
+        let (done, released) = mpsc::sync_channel(1);
+        if messages.send(Message::Release(done)).is_ok() {
+            let _ = released.recv_timeout(RELEASE_WAIT);
         }
     }
 
@@ -291,6 +314,13 @@ fn run_worker(
                 followed = target.map(|target| Followed::new(generation, target, &own));
                 continue;
             }
+            Ok(Message::Release(done)) => {
+                // A dropped watcher closes its handle on the directory, on
+                // a thread of its own.
+                followed = None;
+                let _ = done.send(());
+                continue;
+            }
             Ok(Message::Changed) => {
                 if let Some(file) = &mut followed {
                     file.note_change(Instant::now());
@@ -413,6 +443,34 @@ mod tests {
     }
 
     const SOON: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn a_released_watch_lets_go_of_its_directory() {
+        let fixture = Fixture::new();
+        fixture.write("directory/text", "one");
+        let mut watch = ReviewFileWatch::new(Arc::default());
+        // Releasing a watch that follows nothing waits for nothing.
+        watch.release();
+        watch.watch(Some(fixture.target("directory/text")));
+        assert_eq!(next(&mut watch, SOON), Some(text("one")));
+
+        watch.release();
+        assert_eq!(watch.target(), None);
+        // The directory can go, and nothing more is said about its file.
+        fs::remove_dir_all(fixture.0.join("tree")).unwrap();
+        let end = Instant::now() + SOON;
+        while fixture.0.join("tree").exists() {
+            assert!(Instant::now() < end, "the directory is still there");
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(next(&mut watch, Duration::from_millis(300)), None);
+
+        // The watch follows another file afterwards.
+        fs::create_dir_all(fixture.0.join("tree")).unwrap();
+        fixture.write("text", "two");
+        watch.watch(Some(fixture.target("text")));
+        assert_eq!(next(&mut watch, SOON), Some(text("two")));
+    }
 
     #[test]
     fn only_bounded_text_files_of_the_tree_are_read() {

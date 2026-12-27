@@ -12,6 +12,9 @@
 //! thread, and a list opens when its answer arrives. The snapshots of the
 //! working tree come from the session, which remembers the ones that the
 //! person took.
+//!
+//! All of it is about the worktree that the review reads. The branches and
+//! commits are listed in that worktree, and a comparison is of its files.
 
 use super::{App, ListAction, ListPicker, PickerItem};
 use crate::git::{
@@ -19,8 +22,8 @@ use crate::git::{
     GitOperation, GitRequestId,
 };
 
-/// The most characters of a comparison's name that a title shows. A branch
-/// can have a much longer name than a sidebar has columns.
+/// The most characters of a name that a title shows. A branch can have a
+/// much longer name than a sidebar has columns, and so can a directory.
 const LABEL_CHARACTERS: usize = 60;
 
 /// What a row of the lists of comparisons stands for.
@@ -31,13 +34,16 @@ pub(super) enum ReviewChoice {
     Branches,
     /// Goes on to the list of commits.
     Commits,
+    /// Goes on to the list of worktrees, to review another one.
+    Worktrees,
 }
 
 /// What a review compares, and the choice of something else.
 #[derive(Default)]
 pub(super) struct ChosenComparison {
-    /// What the changes tree shows. It is kept until the session ends, or
-    /// until the project has another repository.
+    /// What the changes tree shows. It is kept until the session ends, until
+    /// the review reads another worktree, or until the project has another
+    /// repository.
     current: ChangesComparison,
     /// A choice whose changes haven't been read yet.
     wanted: Option<ChangesComparison>,
@@ -49,6 +55,15 @@ pub(super) struct ChosenComparison {
 }
 
 impl ChosenComparison {
+    /// The comparison that a review of another worktree starts with. Its
+    /// changes haven't been read, and nothing was chosen in its place.
+    pub(super) fn starting_with(current: ChangesComparison) -> Self {
+        Self {
+            current,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn current(&self) -> &ChangesComparison {
         &self.current
     }
@@ -65,12 +80,16 @@ impl ChosenComparison {
 }
 
 /// The name of a comparison, cut where it is longer than a title has room.
-fn label(comparison: &ChangesComparison) -> String {
-    let label = comparison.label();
-    if label.chars().count() <= LABEL_CHARACTERS {
-        return label;
+pub(super) fn label(comparison: &ChangesComparison) -> String {
+    shortened(comparison.label())
+}
+
+/// A name for a title, cut where it is longer than a title has room.
+pub(super) fn shortened(name: String) -> String {
+    if name.chars().count() <= LABEL_CHARACTERS {
+        return name;
     }
-    let mut short = label.chars().take(LABEL_CHARACTERS - 1).collect::<String>();
+    let mut short = name.chars().take(LABEL_CHARACTERS - 1).collect::<String>();
     short.push('…');
     short
 }
@@ -98,7 +117,7 @@ impl App {
             self.action_failed("open the agent review first");
             return;
         }
-        let Some(repository) = self.git.repository().cloned() else {
+        let Some(repository) = self.reviewed_repository().cloned() else {
             self.action_failed("this project has no Git repository");
             return;
         };
@@ -167,6 +186,16 @@ impl App {
                 ReviewChoice::Compare(ChangesComparison::SinceSnapshot(compared)),
             ));
         }
+        // The comparisons above are of one worktree. This row leads to the
+        // others, each of which starts with a comparison of its own.
+        rows.push((
+            "Another worktree…".to_owned(),
+            match self.reviewed_worktree_name() {
+                Some(worktree) => format!("choose the worktree to review · now: {worktree}"),
+                None => "choose the worktree to review".to_owned(),
+            },
+            ReviewChoice::Worktrees,
+        ));
         let (items, actions) = rows
             .into_iter()
             .enumerate()
@@ -192,6 +221,7 @@ impl App {
             ReviewChoice::Compare(comparison) => self.compare_in_review(comparison),
             ReviewChoice::Branches => self.open_review_branch_list(),
             ReviewChoice::Commits => self.request_review_commits(),
+            ReviewChoice::Worktrees => self.choose_review_worktree(),
         }
     }
 
@@ -219,7 +249,7 @@ impl App {
 
     /// Asks Git for the newest commits, to choose one from.
     fn request_review_commits(&mut self) {
-        let Some(repository) = self.git.repository().cloned() else {
+        let Some(repository) = self.reviewed_repository().cloned() else {
             self.action_failed("this project has no Git repository");
             return;
         };
@@ -300,11 +330,12 @@ impl App {
         let compared = &mut self.review.changes.compared;
         compared.wanted = (compared.current != comparison).then_some(comparison);
         // Without the Git service, in tests, the changes are given directly.
-        let _ = self.request_git_refresh();
+        self.read_review_changes();
     }
 
-    /// Takes the changes that a refresh read for `comparison`, or why they
-    /// couldn't be read.
+    /// Takes the changes that Git read of the reviewed worktree for
+    /// `comparison`, or why they couldn't be read. A refresh reads those of
+    /// the project's own worktree, and a read of its own those of another.
     ///
     /// The changes of a new choice make it the current comparison. Without
     /// them the choice is dropped, with the reason, and what the tree shows
@@ -361,7 +392,7 @@ impl App {
                     self.action_failed(format!("{error}. The comparison is: uncommitted"));
                     self.review_comparison_changed();
                     self.review.changes.tree.clear();
-                    let _ = self.request_git_refresh();
+                    self.read_review_changes();
                 }
                 changes => self.apply_change_set(changes),
             }

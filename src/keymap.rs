@@ -2545,6 +2545,7 @@ mod tests {
                 ("d".to_owned(), "compare"),
                 ("n".to_owned(), "branch"),
                 ("D".to_owned(), "remove"),
+                ("r".to_owned(), "review"),
             ]
         );
         assert_eq!(
