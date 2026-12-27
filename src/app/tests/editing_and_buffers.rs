@@ -4655,3 +4655,22 @@ fn insert_indentation_preserves_seams_between_tab_stops_on_each_row() {
     press(&mut app, 'Z');
     assert_eq!(text(&app), " Z\tabc\n Z\tabc");
 }
+
+#[test]
+fn a_failed_save_shows_the_operating_systems_reason() {
+    let root = temporary("failed-save-reason");
+    fs::create_dir_all(&root).unwrap();
+    let mut app = App::new(Config::default(), None).unwrap();
+    seed(&mut app, "text");
+
+    app.save(Some(root.join("missing/notes.txt")), false)
+        .unwrap();
+
+    assert!(
+        app.status.contains("failed to create temporary file") && app.status.contains("os error"),
+        "{}",
+        app.status
+    );
+    assert!(app.status_error);
+    fs::remove_dir_all(root).unwrap();
+}
