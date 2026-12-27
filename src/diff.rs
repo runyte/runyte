@@ -163,11 +163,7 @@ impl Alignment {
         let old_lines = self.lines(side);
         let start = start.min(old_lines);
         let end = start.saturating_add(removed).min(old_lines);
-        let at = if old_lines == 0 {
-            0
-        } else {
-            self.aligned_row(side, start)
-        };
+        let at = self.aligned_row(side, start);
         let until = self.aligned_row(side, end);
         let mut runs = Vec::with_capacity(self.runs.len() + 4);
         let (mut left_row, mut right_row, mut aligned) = (0, 0, 0);
@@ -340,24 +336,47 @@ impl Alignment {
         }
     }
 
+    /// The aligned row directly below one side's last line.
+    ///
+    /// This is the bottom of the alignment unless the texts end differently:
+    /// where the other side has lines after this side's last one, it is the
+    /// first of the filler rows that face them.
+    pub fn end(&self, side: Side) -> usize {
+        match self.lines(side) {
+            0 => 0,
+            lines => self.aligned_row(side, lines - 1) + 1,
+        }
+    }
+
     /// Where one side's row sits in the aligned row space.
     ///
-    /// Rows past the end of that side keep counting upwards from the bottom of
-    /// the alignment, so a caller need not special-case a caret sitting on the
-    /// last line of the shorter text.
+    /// The row after a side's last line is the one a buffer has after a final
+    /// line break, and the only row of an empty buffer. It sits directly below
+    /// that last line, so a caret on it stays beside the text around it when
+    /// the other side goes on for longer. Rows further past the end count
+    /// upwards from the bottom of the alignment, where both sides have run
+    /// out.
     pub fn aligned_row(&self, side: Side, row: usize) -> usize {
         match self.run_at(side, row) {
             Some(run) => run.aligned + (row - run.side(side).start),
-            None => self.height + row.saturating_sub(self.lines(side)),
+            None => match row.saturating_sub(self.lines(side)) {
+                0 => self.end(side),
+                past => self.height + past,
+            },
         }
     }
 
     /// The row one side shows at an aligned row, or `None` for a filler.
     pub fn row_at(&self, side: Side, aligned: usize) -> Option<usize> {
+        if aligned == self.end(side) {
+            return Some(self.lines(side));
+        }
         if aligned >= self.height {
-            // Past the alignment both sides have run out together, so the
-            // overflow is the same on each and the row is a real one.
-            return Some(self.lines(side) + (aligned - self.height));
+            // At the bottom itself a side that ended higher up has shown its
+            // last row already and has none to show. Past it both sides have
+            // run out, so the overflow is the same on each and the row is a
+            // real one.
+            return (aligned > self.height).then(|| self.lines(side) + (aligned - self.height));
         }
         let index = self
             .runs
@@ -691,13 +710,95 @@ mod tests {
         );
     }
 
-    /// Rows past the end of a side keep counting, so a caret on the last line
-    /// of the shorter text still has an aligned position.
+    /// Rows past the end of both sides keep counting from the bottom.
     #[test]
     fn rows_past_the_end_of_a_side_keep_counting() {
         let alignment = align_text("a\n", "a\n");
         assert_eq!(alignment.aligned_row(Side::Left, 5), 5);
         assert_eq!(alignment.row_at(Side::Left, 5), Some(5));
+    }
+
+    /// An empty text still has one row, and it stands beside the first line
+    /// of the other text instead of below the last one.
+    #[test]
+    fn the_row_of_an_empty_side_faces_the_first_line_of_the_other() {
+        for (left, right, empty) in [
+            ("", "a\nb\nc\n", Side::Left),
+            ("a\nb\nc\n", "", Side::Right),
+        ] {
+            let alignment = align_text(left, right);
+            let full = empty.opposite();
+            assert_eq!(alignment.end(empty), 0);
+            assert_eq!(alignment.aligned_row(empty, 0), 0);
+            assert_eq!(alignment.row_at(empty, 0), Some(0));
+            // Nothing of the empty side faces the rest of the other text.
+            for aligned in 1..=3 {
+                assert_eq!(alignment.row_at(empty, aligned), None, "{aligned}");
+            }
+            // The full side is where it was, its row after the last line too.
+            assert_eq!(alignment.end(full), 3);
+            for row in 0..=3 {
+                assert_eq!(alignment.aligned_row(full, row), row);
+                assert_eq!(alignment.row_at(full, row), Some(row));
+            }
+        }
+    }
+
+    /// The row after the last line of the shorter text stands directly below
+    /// that line, on the first filler row, whether the longer text ends with
+    /// lines of its own or with a longer replacement.
+    #[test]
+    fn the_row_after_the_shorter_side_stands_below_its_last_line() {
+        for right in ["a\nb\nc\nd\n", "a\nB1\nB2\nB3\n"] {
+            let alignment = align_text("a\nb\n", right);
+            assert_eq!(alignment.height(), 4);
+            assert_eq!(alignment.end(Side::Left), 2);
+            assert_eq!(alignment.aligned_row(Side::Left, 2), 2);
+            assert_eq!(alignment.row_at(Side::Left, 2), Some(2));
+            assert_eq!(alignment.row_at(Side::Left, 3), None);
+            assert_eq!(alignment.row_at(Side::Left, 4), None);
+            assert_eq!(alignment.aligned_row(Side::Right, 4), 4);
+            assert_eq!(alignment.row_at(Side::Right, 4), Some(4));
+            // Past the end of both, the two sides count together again.
+            assert_eq!(alignment.aligned_row(Side::Left, 3), 5);
+            assert_eq!(alignment.row_at(Side::Left, 5), Some(3));
+            assert_eq!(alignment.aligned_row(Side::Right, 5), 5);
+            assert_eq!(alignment.row_at(Side::Right, 5), Some(5));
+        }
+    }
+
+    /// Every row has one aligned row of its own, in order, also past the end.
+    #[test]
+    fn rows_at_and_past_the_end_map_back_to_themselves_in_order() {
+        let texts = [
+            "",
+            "a\n",
+            "a\nb\n",
+            "b\na\n",
+            "x\na\ny\nb\nz\n",
+            "x\ny\nz\n",
+        ];
+        for left in texts {
+            for right in texts {
+                let alignment = align_text(left, right);
+                for side in [Side::Left, Side::Right] {
+                    let mut above = None;
+                    for row in 0..alignment.lines(side) + 3 {
+                        let aligned = alignment.aligned_row(side, row);
+                        assert_eq!(
+                            alignment.row_at(side, aligned),
+                            Some(row),
+                            "left={left:?} right={right:?} {side:?} {row}"
+                        );
+                        assert!(
+                            above < Some(aligned),
+                            "left={left:?} right={right:?} {side:?} {row}"
+                        );
+                        above = Some(aligned);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -720,6 +821,9 @@ mod tests {
             align_text("a\nb\nc\nd\ne\n", "a\nx\nb\nD\ne\nf\n"),
             align_text("", "a\nb\n"),
             align_text("a\nb\n", ""),
+            align_text("a\nb\n", "a\nb\nc\nd\n"),
+            align_text("a\nb\n", "a\nB1\nB2\nB3\n"),
+            align_text("a\nB1\nB2\nB3\n", "a\nb\n"),
         ] {
             for side in [Side::Left, Side::Right] {
                 for start in 0..=original.lines(side) {
@@ -736,12 +840,19 @@ mod tests {
                                 original.lines(side.opposite())
                             );
                             for check in [Side::Left, Side::Right] {
-                                for row in 0..alignment.lines(check) {
+                                let mut above = None;
+                                for row in 0..alignment.lines(check) + 3 {
+                                    let aligned = alignment.aligned_row(check, row);
                                     assert_eq!(
-                                        alignment.row_at(check, alignment.aligned_row(check, row)),
+                                        alignment.row_at(check, aligned),
                                         Some(row),
                                         "{side:?} {start} {removed} {inserted} {check:?} {row}"
                                     );
+                                    assert!(
+                                        above < Some(aligned),
+                                        "{side:?} {start} {removed} {inserted} {check:?} {row}"
+                                    );
+                                    above = Some(aligned);
                                 }
                             }
                         }

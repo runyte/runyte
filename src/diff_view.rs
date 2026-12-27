@@ -331,7 +331,7 @@ impl DiffSession {
     /// The row of `side` that sits level with `row` of the other side.
     ///
     /// A row facing filler has no counterpart, so the answer is the nearest
-    /// real row at or above it: a follower pane scrolled to a filler would
+    /// row at or above it: a follower pane scrolled to a filler would
     /// otherwise have nowhere to be.
     pub fn facing_row(&self, from: Side, row: usize) -> usize {
         let aligned = self.alignment.aligned_row(from, row);
@@ -339,9 +339,18 @@ impl DiffSession {
     }
 
     /// The nearest row of `side` at or above an aligned row.
+    ///
+    /// Below the side's last line this is the row after that line, which only
+    /// a buffer that ends with a line break has; a caller that scrolls to the
+    /// answer keeps it inside the buffer.
     pub fn row_at_or_above(&self, side: Side, aligned: usize) -> usize {
         if let Some(row) = self.alignment.row_at(side, aligned) {
             return row;
+        }
+        // Below a side's last line the nearest row is the one after that
+        // line, which stands on the first of the filler rows there.
+        if aligned > self.alignment.end(side) {
+            return self.alignment.lines(side);
         }
         // Filler follows the real rows of its run. Side ranges are contiguous,
         // so an empty range's end also names the first row after all preceding
