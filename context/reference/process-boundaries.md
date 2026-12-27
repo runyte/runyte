@@ -335,6 +335,18 @@ files outside the index still have the content of the snapshot. The service
 does not count a snapshot as a mutation, because no read reports anything
 different after it, and never shares one request between two callers.
 
+A review of another worktree of the same repository adds no process, thread or
+protocol value. Its changes are read by the Git service with the same commands
+as those of the project's worktree, run in that worktree, as a request of its
+own beside the refresh of the project. No file system monitor is started for
+that worktree. The file of the open diff is read and watched by the same worker
+thread, which is given the root of that worktree and never follows links or
+leaves it. When Runyte is about to ask Git to remove the reviewed worktree, the
+review goes back to the project's own worktree first, and the interface thread
+waits once, for at most half a second, until that worker has stopped watching
+the directory. The watcher closes its handle on a thread of its own, a moment
+later. A handle inside the directory can keep Git from removing it on Windows.
+
 ## Choosing a tier
 
 - Third-party code belongs in a plugin or a context client, according to who

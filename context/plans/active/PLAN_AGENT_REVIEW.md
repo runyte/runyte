@@ -2,7 +2,9 @@
 
 Status: active. Tracking issue:
 [#373](https://github.com/runyte/runyte/issues/373). Steps 1 to 8 are
-implemented.
+implemented. Step 9, reviewing another worktree
+([#404](https://github.com/runyte/runyte/issues/404)), is built in its first
+round.
 
 `:agent-review`, with the alias `:review`, switches to a second pane
 arrangement for the same workspace. It has room for a tree of changes, the diff
@@ -43,6 +45,7 @@ the person chooses, and the agent's terminal. The same command goes back.
 | 6 | [#379](https://github.com/runyte/runyte/issues/379) | Hunks in the tree |
 | 7 | [#380](https://github.com/runyte/runyte/issues/380) | Other comparisons |
 | 8 | [#381](https://github.com/runyte/runyte/issues/381) | Snapshots |
+| 9 | [#404](https://github.com/runyte/runyte/issues/404) | Another worktree of the repository as what the review reads |
 
 Steps 1 to 4 are the first usable version. They are built on one integration
 branch, `feat/agent-review`, and proposed for `main` together, because a command
@@ -538,6 +541,69 @@ changed since. It is taken only when the person asks, with
   `git hash-object --stdin-paths`, which writes nothing, and compared with the
   object of the snapshot: equal is no change, different is a modified file.
 
+## 9. Another worktree
+
+A person often works in one worktree while agents work in others of the same
+repository, for example below `.agents/worktrees/`. The review can read one of
+those from the session the person is in, so that the work is read before it is
+merged, without a session for each worktree.
+
+- **Reviewed worktree.** The review has a target: the worktree of the project,
+  which is the default, or another worktree of the same repository, with the
+  same common directory. One accessor, `reviewed_repository`, names the
+  repository that the review reads, and the tree, the hunks, the diff, the
+  lists of branches and commits, the unsaved mark and the snapshot use it. The
+  project's repository, its Git buffers and its panes are unchanged. Choosing
+  a target drops what belongs to the worktree before: the tree, the hunks that
+  were read, the comparison, the open diff and the lines remembered for each
+  file. When the project has another repository, the target is the project's
+  worktree again.
+- **Reading.** The refresh of the project reads the changes of the project's
+  own worktree, as before. For another worktree the Git service has an
+  operation of its own, `GitOperation::ReviewChanges`, with the worktree and
+  the comparison. It is asked for whenever the changes of the review would be
+  read: with every refresh of the project, manual or automatic, and when the
+  person chooses a worktree or a comparison. The refresh of the project then
+  asks for no changes. An answer is shown only if it is for the worktree and
+  the comparison that the review has at that moment, and it never becomes
+  state of the project.
+- **Following.** The tree is as current as that of the project's worktree:
+  the automatic refresh, which is due at least every
+  `git.refresh_interval_seconds` while a review is visible, reads the reviewed
+  worktree too, and `:git-refresh` reads it at once. The open diff follows the
+  file on disk through the review's own watcher, which watches the directory
+  of that one file wherever it is.
+- **Entry.** `agent-review-worktree` on `Space a w` lists the worktrees that
+  have files, by path and branch, marks the reviewed one and opens the review
+  if it is closed. The project's own worktree is in the list and is the way
+  back. The last row of the list of comparisons, `Another worktree…`, opens
+  the same list. In the worktree list, `git-review-worktree` on `Tab r`
+  reviews the worktree on the selected row.
+- **First comparison.** Another worktree starts with everything since the
+  branch that the project has checked out, by its full reference name. It
+  starts with uncommitted changes when the project has no branch checked out
+  or the worktree has that same branch checked out, and the status line says
+  why. The project's own worktree starts with uncommitted changes. The choice
+  is not remembered for a worktree.
+- **Title.** `[changes: diff-trailing · since main]`, with the last part of
+  the worktree's path. The project's own worktree has the title it had.
+- **Feedback.** A quoted file is named relative to the project where the
+  file is inside the project's directory, as before this step. A file of the
+  reviewed worktree outside that directory is named by its whole path, with
+  `/` between the parts. The agent in the project's session can open either.
+- **Snapshots.** `Space a p` takes a snapshot of the reviewed worktree. The
+  session remembers the five newest of each worktree, offers those of the
+  reviewed one, and keeps the others. The numbers count across the worktrees.
+- **Terminal.** The terminal below the diff stays when the target changes.
+- **Privacy.** A diff is private when its file is, and the file is now the
+  one in the reviewed worktree. No file is private for being outside the
+  project, before or after this step. `Space a e` opens the file as any file
+  is opened, so a file outside the workspace is not tracked in Git and gets no
+  language server, as before.
+
+Not in the first round: change counts for each worktree in the list, a
+comparison of two branches without a worktree, and MCP tools.
+
 ## Verification
 
 Each step has tests in the same change. The important ones:
@@ -574,6 +640,13 @@ Each step has tests in the same change. The important ones:
   repository, a snapshot that is gone, and the labels.
 - **Feedback**: quoting from both sides and forms, fences, no `Enter`, refusal
   without bracketed paste, the choice of recipient, and an exited recipient.
+- **Another worktree**: the first comparison and the title; the refresh of
+  the project without the review's changes, and the operation that reads them
+  beside it; an answer for a worktree or a comparison that the review has
+  left; the way back; the diff, the opened file, the unsaved mark and the
+  privacy of a file in the other worktree, on disk; the quoted path inside and
+  outside the project; snapshots of two worktrees; the terminal; a project
+  without a branch; a worktree whose directory is gone.
 - **Interface**: both editions draw the sidebar and all states, at narrow, short
   and wide sizes. Protocol round trips and limits cover the new values.
 - **By hand**: a real agent in a small pane changes files during a review, on
@@ -597,8 +670,8 @@ changelog. Later steps update the same pages.
 - Several review diffs at once, in splits or numbered panes. This can follow the
   first version if one diff turns out to be too few.
 - Staging or discarding from the changes tree. The changed-file list does this.
-- Changes in another worktree. The tree's title names the checkout, and that
-  worktree has its own session.
+- Several worktrees at once. Step 9 reads one worktree at a time, the
+  project's or another one.
 - General named arrangements or tabs.
 
 ## Decisions
@@ -618,6 +691,16 @@ changelog. Later steps update the same pages.
   ownership and buffer use simple.
 - 2026-12-25: Reading changes must never write the index, since agents use Git at
   the same time.
+
+- 2026-12-27: The review can read another worktree of the same repository
+  from the session of the project, one at a time (step 9). The project's Git
+  state stays that of its own worktree, and the reviewed worktree is read by an
+  operation of its own.
+- 2026-12-27: Another worktree starts with everything since the branch of the
+  project, because the work of an agent is reviewed as a whole before it is
+  merged, committed or not.
+- 2026-12-27: Feedback names a file of another worktree by a path that the
+  agent in the project's session can open.
 
 ### Changes made while building
 
@@ -901,3 +984,71 @@ changelog. Later steps update the same pages.
   is dropped.
 - 2026-12-26: The protocol, the desktop crates and the snapshot types of the
   sidebar are unchanged.
+- 2026-12-27: Step 9 starts no file system monitor for the reviewed worktree.
+  The dirty signal of a monitor and the fallback refresh are limited by the
+  same `git.refresh_interval_seconds`, and the fallback is due at every
+  interval while a review is visible. A monitor of the other worktree would
+  therefore not make its tree more current. The read of the reviewed worktree
+  is asked for with every refresh of the project instead. The cost is one more
+  Git read (status, `HEAD` and the comparison) for each refresh while another
+  worktree is reviewed, and the project's refresh reads no changes for the
+  review then.
+- 2026-12-27: A read of the reviewed worktree that fails is an answer, not a
+  failed request: its reason is shown in the tree, as for the project's own
+  worktree, and no error notice is raised at every refresh.
+- 2026-12-27: Results of the review's reads (changes, old texts, lists of
+  branches and commits) are accepted for the reviewed worktree, although it is
+  not the repository of the project. A snapshot is accepted for every worktree
+  of the project's repository: one that arrives after the review has gone to
+  another worktree is remembered for its own worktree, and the notice names
+  that worktree.
+- 2026-12-27: The key in the worktree list is the row action `Tab r`
+  (`git-review-worktree`), not a plain `r`. The other actions of a row in that
+  list are under `Tab` as well, they are declared once for every preset, and a
+  plain `r` is the Vim preset's replace key there.
+- 2026-12-27: There are two actions. `agent-review-worktree` opens the list
+  from anywhere, and `git-review-worktree` reviews the row of the worktree
+  list. Neither has a colon command.
+- 2026-12-27: The list names a worktree by its path, with the branch,
+  `detached` or `unknown head` beside it. The project's worktree is marked
+  `this project`, and the reviewed one `current`. Choosing the reviewed one
+  again changes nothing and says so.
+- 2026-12-27: A diff that was open for another worktree is closed when the
+  target changes, and the review remembers which worktree its diff buffers
+  were about, so that a file of the same name in another worktree doesn't
+  resume them.
+- 2026-12-27: A file of the reviewed worktree is quoted by the step's path
+  rule also when it was opened with `Space a e`, while that worktree is
+  reviewed. Every other file is named from the root of the project, as before.
+- 2026-12-27: The path rule looks at the project's directory and not at the
+  repository. A first version named a nested worktree from the root of the
+  repository, which a session in a subdirectory of the repository can't
+  resolve, and named the project's own files by whole paths when the reviewed
+  worktree enclosed the project. Now a path inside the project's directory is
+  always relative to it, and only a file of the reviewed worktree outside it
+  is absolute.
+- 2026-12-27: Removing the reviewed worktree, with the row action of the
+  worktree list or with a branch whose checkout goes with it, makes the
+  review read the project's own worktree again. This happens after the
+  confirmation, where the removal is handed to Git, and the status line says
+  so. The file of an open diff is no longer followed from then on, and the
+  review's file watch confirms that its worker stopped watching the directory
+  before Git is asked: on Windows a handle inside the directory can keep Git
+  from removing it. The watcher closes its handle on its own thread, a moment
+  after it is stopped. A list of comparisons or of worktrees that is open for
+  the review closes, because it offers what is about to go. The review stays
+  with the project's own worktree if the removal is refused or fails. The
+  panes of a review that isn't shown at that moment are put right when it is
+  shown again.
+- 2026-12-27: A read of another worktree that is cancelled leaves the
+  project's Git state as it is: nothing is marked stale and no refresh
+  follows. The commits and comparison choices of a worktree that the review
+  no longer waits for are dropped, and never open the project's own lists.
+  The read of the reviewed worktree is only asked for when the refresh of
+  the project was queued.
+- 2026-12-27: The name of a worktree's directory is shown with its control
+  characters written out, in the title, the notices and the lists alike.
+- 2026-12-27: The whole path of a file outside the project's directory is
+  written in the usual form of the system. A Windows path in its long form
+  (`\\?\C:\…`) is quoted as `C:/…`, which other programs take.
+- 2026-12-27: Step 9 changes neither the protocol nor the desktop crates.
