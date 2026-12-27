@@ -117,6 +117,42 @@ the first is provenance, and Cargo does not read the lock of a path dependency.
 Drop this change when GPUI itself requires a Taffy release without the affected
 `grid`.
 
+## D-Bus crates on Linux
+
+GPUI 0.2.2 reaches D-Bus through `zbus` 5, by way of `ashpd` 0.11 (desktop
+portals) and `oo7` 0.5 (the desktop keyring). RUSTSEC-2026-0724 affects every
+`zbus` release before 6.9.0: a message with a header field that `zbus` does not
+know cuts the program off from the bus.
+
+- `Cargo.toml`: `ashpd` is raised from 0.11 to 0.14.3, the first line of
+  releases built on `zbus` 6. Its `async-std` feature no longer exists; the
+  `async-io` feature takes its place, and the portals GPUI uses are named as
+  features (`file_chooser`, `open_uri`, `settings`). With `async-io`, `zbus`
+  drives a connection from a helper thread of its own, so the calls still work
+  under GPUI's executors.
+- `Cargo.toml`: `oo7` is removed. Its releases built on `zbus` 6 (0.7.x)
+  require Rust 1.95, the desktop crates declare 1.92, and Runyte stores no
+  credentials through GPUI.
+- `src/platform/linux/platform.rs`: `write_credentials`, `read_credentials` and
+  `delete_credentials` return an error that says credential storage is not
+  supported. Nothing in Runyte calls them.
+- `src/platform/linux/platform.rs`: `ashpd` 0.14 has its own `Uri` type in
+  place of `url::Url`. A URI to open is checked by `ashpd::Uri::parse`, which
+  only rejects an empty string, one without a colon and one that starts with a
+  colon. The URI is no longer normalised: the portal, and the opener programs
+  tried after it, receive the string as given. A URI that the file chooser
+  returns is turned into a path by `portal_file_path`, which parses it with
+  the same `url` crate as before, reached through `http_client::Url`. One that
+  names no local file is left out, as before; one that does not parse is left
+  out too, where it used to fail the whole answer.
+
+GPUI 0.3.0 does not help here: its Linux platform crate requires `ashpd` 0.13,
+which is still built on `zbus` 5. Drop this change when GPUI itself requires
+`ashpd` and `oo7` releases built on a `zbus` without the advisory; restore the
+keyring calls then if Runyte has come to need them. As with Taffy,
+`Cargo.toml.orig` and the packaged `Cargo.lock` still name the original
+versions.
+
 ## Build hygiene
 
 - `src/taffy.rs`: two float literals are written as `f32`. The compiler already
