@@ -11,8 +11,19 @@ use anyhow::{Result, bail};
 /// FIFO cannot wait for a peer before its descriptor's type can be checked.
 /// Checking the opened object also handles pathname replacement during open.
 pub(crate) fn open_regular_file(path: &Path, write: bool) -> std::io::Result<std::fs::File> {
+    open_regular_file_with(path, !write, write)
+}
+
+/// Opens an existing regular file for checking and rewriting its contents
+/// through one descriptor. The file is neither created nor truncated.
+#[cfg(unix)]
+pub(crate) fn open_regular_file_read_write(path: &Path) -> std::io::Result<std::fs::File> {
+    open_regular_file_with(path, true, true)
+}
+
+fn open_regular_file_with(path: &Path, read: bool, write: bool) -> std::io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
-    options.read(!write).write(write);
+    options.read(read).write(write);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

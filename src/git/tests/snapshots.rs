@@ -822,6 +822,93 @@ fn a_linked_worktree_is_snapshotted_through_its_own_index() {
     fixture.run(&["worktree", "remove", "--force", checkout.to_str().unwrap()]);
 }
 
+/// A review of another worktree names it by the path that Git lists and the
+/// common directory of the project, without asking Git about that directory.
+#[test]
+fn another_worktree_is_read_by_the_path_that_git_lists() {
+    let fixture = Fixture::with(&[("a.txt", b"1\n"), ("b.txt", b"1\n")]);
+    let linked = Scratch::new();
+    let checkout = linked.0.join("checkout");
+    fixture.run(&[
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "linked",
+        checkout.to_str().unwrap(),
+    ]);
+    let run_linked = |arguments: &[&str]| run(&checkout, arguments);
+    // The branch of the worktree has a commit, and the project's branch
+    // gets one after the worktree left it.
+    fs::write(checkout.join("a.txt"), "1\ncommitted\n").unwrap();
+    run_linked(&["commit", "-qam", "linked"]);
+    fixture.write("b.txt", b"1\nmain\n");
+    fixture.commit();
+    fs::write(checkout.join("b.txt"), "1\nunstaged\n").unwrap();
+    fs::write(checkout.join("new.txt"), "new\n").unwrap();
+
+    let listed = fixture.git.worktrees(&fixture.repository).unwrap();
+    let branch = |name: &str| {
+        let reference = format!("refs/heads/{name}");
+        let found = listed
+            .iter()
+            .find(|worktree| worktree.branch.as_deref() == Some(reference.as_str()));
+        found.unwrap_or_else(|| panic!("{name} is missing from {listed:#?}"))
+    };
+    // The project's own worktree is known by its path.
+    assert_eq!(branch("main").path, fixture.repository.workdir());
+    let other =
+        Repository::with_common_dir(&branch("linked").path, fixture.repository.common_dir());
+    let compared = |comparison: &ChangesComparison| {
+        let status = fixture.git.status(&other).unwrap();
+        let head = fixture.git.head_oid(&other).unwrap();
+        let sides = fixture
+            .git
+            .resolve_comparison(&other, comparison, head.as_deref())
+            .unwrap();
+        fixture.git.change_set(&other, &status, &sides).unwrap()
+    };
+
+    // Everything that the worktree adds to the project's branch: its
+    // commit, and what isn't committed. The later commit of the project's
+    // branch is no change of the worktree.
+    let since_main = ChangesComparison::SinceBranch("refs/heads/main".to_owned());
+    let changes = compared(&since_main);
+    assert_eq!(paths(&changes), ["a.txt", "b.txt", "new.txt"]);
+    assert_eq!(changes.base, Some(fixture.rev("main~1")));
+    let committed = file(&changes, "a.txt");
+    assert_eq!(
+        (committed.state, committed.size),
+        (FileState::Modified, lines(1, 0))
+    );
+    assert_eq!(file(&changes, "b.txt").size, lines(1, 0));
+    let old = committed.old_object.clone().unwrap();
+    let base = fixture
+        .git
+        .review_base(
+            &other,
+            Path::new("a.txt"),
+            &ReviewBaseSource::Object(old),
+            true,
+            1000,
+        )
+        .unwrap();
+    assert_eq!(base, text("1\n"));
+
+    // A snapshot is of the worktree's files and index, not the project's.
+    let scratch = Scratch::new();
+    let taken = fixture.git.take_snapshot_in(&other, &scratch.0).unwrap();
+    assert_eq!(scratch.entries(), 0);
+    let held = held(&fixture, &taken.tree);
+    assert_eq!(held["a.txt"], b"1\ncommitted\n");
+    assert_eq!(held["b.txt"], b"1\nunstaged\n");
+    assert_eq!(held["new.txt"], b"new\n");
+    fs::write(checkout.join("new.txt"), "new\nlater\n").unwrap();
+    assert_eq!(paths(&compared(&since(&taken))), ["new.txt"]);
+    // Git forgets the checkout before its directory goes away.
+    fixture.run(&["worktree", "remove", "--force", checkout.to_str().unwrap()]);
+}
+
 /// Keeps Git from reading a file, the way another program can, until the
 /// returned value goes away.
 #[cfg(unix)]

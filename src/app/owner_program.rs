@@ -342,7 +342,8 @@ impl App {
                 | ListAction::GitCommit(_)
                 | ListAction::CheckoutGitBranch(_)
                 | ListAction::WorktreeGitBranch(_)
-                | ListAction::ReviewComparison(_),
+                | ListAction::ReviewComparison(_)
+                | ListAction::ReviewWorktree(_),
             )
             | None => false,
             #[cfg(any(unix, windows))]

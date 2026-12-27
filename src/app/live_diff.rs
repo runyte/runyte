@@ -215,6 +215,9 @@ pub(super) struct ReviewDiff {
     /// The form the person chose.
     form: Option<DiffForm>,
     places: HashMap<PathBuf, Place>,
+    /// The worktree of the file that the buffers were last about. A path
+    /// under one worktree can also be a path under another that holds it.
+    about: Option<Repository>,
     /// Counts the opened files, so a comparison of an earlier one is dropped.
     generation: u64,
 }
@@ -243,6 +246,12 @@ impl ReviewDiff {
     #[cfg(test)]
     pub(super) fn stop_watching(&mut self) {
         self.watch = None;
+    }
+
+    /// Whether a place in some file is remembered.
+    #[cfg(test)]
+    pub(super) fn remembers_a_place(&self) -> bool {
+        !self.places.is_empty()
     }
 
     /// Whether a file on disk is followed.
@@ -360,12 +369,18 @@ impl App {
 
     pub(super) fn receive_review_base(&mut self, operation: &GitOperation, base: ReviewBase) {
         if let GitOperation::ReviewBase {
+            repository,
             path,
             source,
             against_file,
             ..
         } = operation
         {
+            // The same path and place name another text in a worktree that
+            // the review no longer reads.
+            if self.reviewed_repository() != Some(repository) {
+                return;
+            }
             // The diff and the hunks of the tree each know what they asked.
             self.receive_hunk_base(path, source, *against_file, &base);
             let diff = &mut self.review.diff;
@@ -388,7 +403,7 @@ impl App {
     /// Shows the diff of a file. `start` is a line to go to. Without one the
     /// diff opens where the reader was in the file, or at its first change.
     pub(super) fn open_review_diff(&mut self, path: PathBuf, start: Option<(Side, usize)>) {
-        let Some(repository) = self.git.repository().cloned() else {
+        let Some(repository) = self.reviewed_repository().cloned() else {
             self.action_failed("this project has no Git repository");
             return;
         };
@@ -437,6 +452,7 @@ impl App {
         let place = start.or_else(|| self.review.diff.places.get(&path).copied());
         let diff = &mut self.review.diff;
         diff.generation += 1;
+        diff.about = Some(repository.clone());
         let mut open = OpenDiff {
             repository,
             path,
@@ -562,7 +578,7 @@ impl App {
     pub(super) fn review_diff_texts(&self, path: &Path) -> Option<(Arc<str>, Arc<str>)> {
         let open = self.review.diff.open.as_ref()?;
         let shown = open.shown.as_ref()?;
-        (open.path == path && self.git.repository() == Some(&open.repository))
+        (open.path == path && self.reviewed_repository() == Some(&open.repository))
             .then(|| shown.texts())
     }
 
@@ -690,7 +706,7 @@ impl App {
         let Some(open) = &self.review.diff.open else {
             return;
         };
-        let moved = self.git.repository() != Some(&open.repository);
+        let moved = self.reviewed_repository() != Some(&open.repository);
         if !self.follow_review_panes() {
             return;
         }
@@ -1331,6 +1347,12 @@ impl App {
 
     fn save_review_place(&mut self) {
         self.note_review_place();
+        // A place in a file of a worktree that the review no longer reads
+        // is none in the file of that name which it reads now.
+        let open = self.review.diff.open.as_ref();
+        if self.reviewed_repository() != open.map(|open| &open.repository) {
+            return;
+        }
         let diff = &mut self.review.diff;
         if let Some(open) = &diff.open
             && let Some(place) = open.place
@@ -1725,6 +1747,21 @@ impl App {
         })
     }
 
+    /// Stops following the file of the diff and stops watching its directory
+    /// before this returns, so that the directory can be removed. The diff
+    /// itself is closed by whoever changes what the review reads.
+    pub(super) fn release_review_file(&mut self) {
+        if let Some(watch) = &mut self.review.diff.watch {
+            watch.release();
+        }
+    }
+
+    /// Forgets where the reader was in each file. The same path is another
+    /// file in another worktree.
+    pub(super) fn forget_review_places(&mut self) {
+        self.review.diff.places.clear();
+    }
+
     /// Follows the file again when a jump or the buffer list leads back to a
     /// diff that has ended.
     pub(super) fn resume_review_diff(&mut self) {
@@ -1740,9 +1777,10 @@ impl App {
         if self.review.diff.open.is_some() {
             return;
         }
+        // A diff of a worktree that the review no longer reads stays ended.
         let relative = self
-            .git
-            .repository()
+            .reviewed_repository()
+            .filter(|repository| self.review.diff.about.as_ref() == Some(*repository))
             .and_then(|repository| path.strip_prefix(repository.workdir()).ok())
             .map(git_spelling);
         let caret = self.cursor_position();

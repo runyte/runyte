@@ -302,6 +302,7 @@ unusable worktrees say so on their row.
 | `Enter` | Switch to this worktree's persistent session, starting it if needed |
 | `Tab n` | Name a new branch at this worktree's tip and create a worktree for it |
 | `Tab d` | Compare this worktree's tip with yours |
+| `Tab r` | Show this worktree's changes in the [agent review](agent-review.md#reviewing-another-worktree) |
 | `Tab D` | Remove this worktree and its session, keeping the branch |
 
 Switching needs the [`mux` run mode](workspaces-and-persistent-sessions.md#workspaces-and-persistent-sessions):

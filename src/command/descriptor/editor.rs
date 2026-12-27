@@ -1360,9 +1360,20 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
         | C::AgentReviewOpenFile
         | C::AgentReviewTerminal
         | C::AgentReviewHideTerminal
-        | C::AgentReviewCompare => ActionPolicy {
+        | C::AgentReviewCompare
+        | C::AgentReviewWorktree => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Pane, View],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
+        // The review opens for the worktree if it isn't open, with the focus
+        // in its changes, and Git reads them off the interface thread.
+        C::ReviewWorktree => ActionPolicy {
+            global_binding_modes: NONE,
+            effects: &[Background, Pane, View, Mode],
             count: CountBehavior::Reject,
             operands: OperandArity::Zero,
             requires_writable_buffer: false,

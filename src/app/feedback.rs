@@ -12,7 +12,7 @@ use std::path::Path;
 
 use super::{App, Axis, Buffer, BufferKind, GeneratedViewIdentity, TerminalId, TerminalSession};
 use crate::{
-    feedback::{Quote, append, paste_text, relative_path},
+    feedback::{Quote, append, paste_text},
     selection::Selection,
     text::{LineEnding, Transaction},
 };
@@ -209,7 +209,7 @@ impl App {
         text: &str,
     ) -> String {
         Quote {
-            path: &relative_path(&self.project_root, path),
+            path: &self.quoted_path(path),
             first,
             last,
             source,

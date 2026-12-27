@@ -29,8 +29,8 @@ use crate::{
     fs_plan::EntryKind,
     git::{
         ChangeSet, ChangeSize, ChangedEntry, ChangedFile, ChangesComparison, GitError,
-        GitOperation, NewSide, Repository, ReviewBase, ReviewBaseSource, short_branch,
-        short_commit,
+        GitOperation, GitRequestId, NewSide, Repository, ReviewBase, ReviewBaseSource,
+        short_branch, short_commit,
     },
     review_hunks::{HunkReader, HunkRequest, NewText},
     snapshot::{DirectoryTreeRowSnapshot, DirectoryTreeSnapshot, RowSize, escape_tree_controls},
@@ -60,15 +60,21 @@ struct HunkRead {
     submitted: bool,
 }
 
-/// The changed files of a review, for the repository they were read from.
+/// The changed files of a review, for the worktree they were read from.
 #[derive(Default)]
 pub(super) struct ReviewChanges {
     pub(super) tree: ChangesTree,
     /// What the tree compares, and the choice of something else.
     pub(super) compared: ChosenComparison,
-    /// The snapshots of the working tree that the person took.
+    /// The snapshots of the working trees that the person took.
     pub(super) snapshots: ReviewSnapshots,
+    /// The repository of the project that all of this belongs to.
     repository: Option<Repository>,
+    /// Another worktree of that repository, which the review reads in place
+    /// of the one that the project is in. `None` reads the project's own.
+    worktree: Option<Repository>,
+    /// The request for the worktrees to choose one from.
+    pub(super) worktrees: Option<GitRequestId>,
     /// A file to select when the changes have been read.
     select: Option<PathBuf>,
     /// Lists the hunks of expanded files. It starts with the first of them.
@@ -124,6 +130,58 @@ impl App {
         }
     }
 
+    /// The repository that the review reads: the worktree that the person
+    /// chose, and the one that the project is in until they choose another.
+    ///
+    /// Everything that the review reads or names goes through here: the
+    /// changes, the hunks, the texts of a diff, the file that a diff follows
+    /// and the snapshots. A worktree that was chosen for a repository that
+    /// the project has left is not read.
+    pub(super) fn reviewed_repository(&self) -> Option<&Repository> {
+        let project = self.git.repository()?;
+        Some(self.reviewed_worktree().unwrap_or(project))
+    }
+
+    /// The worktree that the review reads, if it is another one than the
+    /// project's own.
+    pub(super) fn reviewed_worktree(&self) -> Option<&Repository> {
+        let changes = &self.review.changes;
+        let current = changes.repository.as_ref() == self.git.repository();
+        changes.worktree.as_ref().filter(|_| current)
+    }
+
+    /// Makes the review read another worktree, or the project's own with
+    /// `None`, and says whether that is a change.
+    ///
+    /// What was read from the worktree before is put away: the rows of the
+    /// tree, the hunks that are being listed, the comparison and the open
+    /// diff. The snapshots of each worktree stay, and so does the terminal.
+    pub(super) fn set_reviewed_worktree(
+        &mut self,
+        worktree: Option<Repository>,
+        comparison: ChangesComparison,
+    ) -> bool {
+        self.forget_changes_of_another_repository();
+        let changes = &mut self.review.changes;
+        if changes.worktree == worktree {
+            return false;
+        }
+        changes.worktree = worktree;
+        changes.tree.clear();
+        changes.reading.clear();
+        changes.select = None;
+        changes.compared = ChosenComparison::starting_with(comparison);
+        // The open diff is of a file in the worktree before. The panes of a
+        // review that isn't shown are put right when it is shown again,
+        // which notices that the worktree is another one.
+        self.settle_review_diff();
+        if self.reviewing() {
+            self.close_review_diff();
+        }
+        self.forget_review_places();
+        true
+    }
+
     pub(super) fn forget_changes_of_another_repository(&mut self) {
         let repository = self.git.repository();
         if self.review.changes.repository.as_ref() != repository {
@@ -131,6 +189,9 @@ impl App {
             self.review.changes.tree.clear();
             self.review.changes.reading.clear();
             self.review.changes.repository = repository;
+            // A worktree of the repository before is none of this one.
+            self.review.changes.worktree = None;
+            self.review.changes.worktrees = None;
             self.forget_review_comparison();
             self.review.changes.snapshots.forget_all();
         }
@@ -144,7 +205,7 @@ impl App {
         if self.review.changes.tree.hunks(path).is_none() {
             return;
         }
-        if self.review.changes.repository.is_none() {
+        if self.reviewed_repository().is_none() {
             return;
         }
         let file = self.reviewed_file(path);
@@ -185,7 +246,7 @@ impl App {
 
     /// Asks Git for one text of a file whose hunks are being listed.
     fn ask_for_hunk_text(&mut self, path: &Path, source: ReviewBaseSource, against_file: bool) {
-        let Some(repository) = self.review.changes.repository.clone() else {
+        let Some(repository) = self.reviewed_repository().cloned() else {
             return;
         };
         let operation = GitOperation::ReviewBase {
@@ -259,11 +320,11 @@ impl App {
     /// Gives the two texts of a file to the worker, once Git has answered
     /// for each that it was asked for.
     fn submit_known_hunk_texts(&mut self, path: &Path) {
-        let changes = &mut self.review.changes;
-        let Some(root) = changes.repository.as_ref().map(Repository::workdir) else {
+        let Some(root) = self.reviewed_repository().map(Repository::workdir) else {
             return;
         };
         let root = root.to_path_buf();
+        let changes = &mut self.review.changes;
         let Some(read) = changes.reading.get_mut(path) else {
             return;
         };
@@ -347,7 +408,10 @@ impl App {
             .active_buffer()
             .path
             .as_deref()
-            .and_then(|path| path.strip_prefix(self.git.repository()?.workdir()).ok())
+            .and_then(|path| {
+                path.strip_prefix(self.reviewed_repository()?.workdir())
+                    .ok()
+            })
             .map(Path::to_path_buf);
     }
 
@@ -650,14 +714,21 @@ impl App {
             jump_active: jumping,
             area,
             focused,
-            title: format!(
-                "[changes: {}]",
-                escape_tree_controls(&self.review.changes.compared.label())
-            ),
+            title: self.changes_tree_title(),
             total_rows,
             selected: tree.selected(),
             rows,
             legend: self.tree_legend(area),
+        }
+    }
+
+    /// The title names the comparison, after the worktree if the review
+    /// reads another one than the project's own.
+    fn changes_tree_title(&self) -> String {
+        let compared = escape_tree_controls(&self.review.changes.compared.label());
+        match self.reviewed_worktree_name() {
+            Some(worktree) => format!("[changes: {worktree} · {compared}]"),
+            None => format!("[changes: {compared}]"),
         }
     }
 
@@ -719,7 +790,7 @@ impl App {
     }
 
     fn has_unsaved_edits(&self, path: &Path) -> bool {
-        let Some(repository) = &self.review.changes.repository else {
+        let Some(repository) = self.reviewed_repository() else {
             return false;
         };
         let path = repository.workdir().join(path);

@@ -8,6 +8,8 @@
 //! edit size rather than document size.
 
 mod filesystem;
+#[cfg(unix)]
+mod in_place;
 pub(crate) use filesystem::{FilesystemInput, FilesystemUpdate};
 mod provider;
 pub(crate) use provider::{
@@ -1036,13 +1038,7 @@ fn atomic_write(
     contents: &[u8],
     policy: ReplacePolicy<'_>,
 ) -> Result<AtomicWriteStatus> {
-    atomic_write_with(
-        path,
-        contents,
-        policy,
-        |file, contents| file.write_all(contents),
-        sync_parent,
-    )
+    atomic_write_with_identity(path, contents, policy, None, SaveSteps::native())
 }
 
 fn atomic_write_checked(
@@ -1056,19 +1052,50 @@ fn atomic_write_checked(
         contents,
         policy,
         Some(expected_identity),
-        |file, contents| file.write_all(contents),
-        sync_parent,
+        SaveSteps::native(),
     )
 }
 
-fn atomic_write_with(
+type WriteStep<'a> = Box<dyn FnMut(&mut File, &[u8]) -> io::Result<()> + 'a>;
+type MetadataStep<'a> = Box<dyn FnMut(&File, &Path, &fs::Metadata) -> io::Result<()> + 'a>;
+type SyncStep<'a> = Box<dyn FnMut(&Path) -> io::Result<()> + 'a>;
+
+/// The filesystem operations of one save that a test can make fail, or use to
+/// change the destination at a chosen moment.
+struct SaveSteps<'a> {
+    write_contents: WriteStep<'a>,
+    preserve_metadata: MetadataStep<'a>,
+    #[cfg(unix)]
+    write_in_place: WriteStep<'a>,
+    sync_directory: SyncStep<'a>,
+}
+
+impl SaveSteps<'_> {
+    fn native() -> Self {
+        Self {
+            write_contents: Box::new(|file, contents| file.write_all(contents)),
+            preserve_metadata: Box::new(preserve_destination_metadata),
+            #[cfg(unix)]
+            write_in_place: Box::new(in_place::overwrite),
+            sync_directory: Box::new(sync_parent),
+        }
+    }
+}
+
+#[cfg(test)]
+fn atomic_write_with<'a>(
     path: &Path,
     contents: &[u8],
     policy: ReplacePolicy<'_>,
-    write_contents: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
-    sync_directory: impl FnOnce(&Path) -> io::Result<()>,
+    write_contents: impl FnMut(&mut File, &[u8]) -> io::Result<()> + 'a,
+    sync_directory: impl FnMut(&Path) -> io::Result<()> + 'a,
 ) -> Result<AtomicWriteStatus> {
-    atomic_write_with_identity(path, contents, policy, None, write_contents, sync_directory)
+    let steps = SaveSteps {
+        write_contents: Box::new(write_contents),
+        sync_directory: Box::new(sync_directory),
+        ..SaveSteps::native()
+    };
+    atomic_write_with_identity(path, contents, policy, None, steps)
 }
 
 fn atomic_write_with_identity(
@@ -1076,8 +1103,7 @@ fn atomic_write_with_identity(
     contents: &[u8],
     policy: ReplacePolicy<'_>,
     expected_identity: Option<&Path>,
-    write_contents: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
-    sync_directory: impl FnOnce(&Path) -> io::Result<()>,
+    mut steps: SaveSteps<'_>,
 ) -> Result<AtomicWriteStatus> {
     if let Some(expected) = expected_identity {
         ensure!(
@@ -1104,34 +1130,44 @@ fn atomic_write_with_identity(
     // Drop the writer before pathname cleanup on every early return. Windows
     // cannot unlink this exclusively opened temporary while its handle lives.
     let mut file = file;
-    write_contents(&mut file, contents)
+    (steps.write_contents)(&mut file, contents)
         .with_context(|| format!("failed to write {}", path.display()))?;
     if let Some(metadata) = metadata.as_ref() {
-        preserve_destination_metadata(&file, &destination, metadata).with_context(|| {
-            format!(
-                "failed to preserve access metadata while writing {}",
-                path.display()
-            )
-        })?;
+        #[cfg(unix)]
+        let recovery_uid = std::os::unix::fs::MetadataExt::uid(&file.metadata()?);
+        if let Err(error) = (steps.preserve_metadata)(&file, &destination, metadata) {
+            // The replacement cannot carry the destination's owner, group or
+            // ACL, so installing it would change who can reach the file.
+            // Writing into the existing file keeps them. This is weaker than a
+            // rename: other processes can read partial contents, and a writer
+            // that changes the file after the last check is not noticed.
+            #[cfg(unix)]
+            if in_place::replacement_cannot_carry_metadata(&error) {
+                return in_place::InPlaceSave {
+                    path,
+                    destination: &destination,
+                    parent,
+                    metadata,
+                    expected_identity,
+                    policy,
+                    contents,
+                    cause: error,
+                }
+                .run(temporary, file, recovery_uid, &mut steps);
+            }
+            return Err(error).with_context(|| {
+                format!(
+                    "failed to preserve access metadata while writing {}",
+                    path.display()
+                )
+            });
+        }
     }
     file.sync_all()
         .with_context(|| format!("failed to sync {}", path.display()))?;
     let installed_state = DiskState::from_contents(&file, &file.metadata()?, contents)?;
     drop(file);
-    let latest_destination = resolve_write_target(path, 0)?;
-    ensure!(
-        latest_destination == destination,
-        "{} changed its symbolic-link target while it was being saved; the replacement was not \
-         installed",
-        path.display()
-    );
-    if let Some(expected) = expected_identity {
-        ensure!(
-            crate::path_safety::path_identity(path)?.as_path() == expected,
-            "{} changed its resolved identity while it was being saved; the replacement was not installed",
-            path.display()
-        );
-    }
+    ensure_target_unmoved(path, &destination, expected_identity)?;
     let replacement_warning = match replace_file(temporary.path(), &destination, policy) {
         Ok(warning) => warning,
         Err(error) => {
@@ -1149,7 +1185,7 @@ fn atomic_write_with_identity(
     if let Some(warning) = replacement_warning {
         warnings.push(warning);
     }
-    if let Err(error) = sync_directory(parent) {
+    if let Err(error) = (steps.sync_directory)(parent) {
         warnings.push(format!(
             "{} was saved, but its directory entry could not be synced: {error}",
             path.display()
@@ -1165,6 +1201,27 @@ fn atomic_write_with_identity(
     }
 }
 
+fn ensure_target_unmoved(
+    path: &Path,
+    destination: &Path,
+    expected_identity: Option<&Path>,
+) -> Result<()> {
+    ensure!(
+        resolve_write_target(path, 0)? == destination,
+        "{} changed its symbolic-link target while it was being saved; the replacement was not \
+         installed",
+        path.display()
+    );
+    if let Some(expected) = expected_identity {
+        ensure!(
+            crate::path_safety::path_identity(path)?.as_path() == expected,
+            "{} changed its resolved identity while it was being saved; the replacement was not installed",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 fn ensure_disk_unchanged(path: &Path, expected: Option<&DiskState>) -> Result<()> {
     let Some(expected) = expected else {
         return Ok(());
@@ -1174,17 +1231,22 @@ fn ensure_disk_unchanged(path: &Path, expected: Option<&DiskState>) -> Result<()
     if let Some(current) = DiskState::inspect(path)?
         && &current != expected
     {
-        return Err(SaveConflict(format!(
-            "{} changed on disk since it was read; use :write! to overwrite it or :reload to discard this buffer",
-            path.display()
-        ))
-        .into());
+        return Err(SaveConflict::changed_on_disk(path).into());
     }
     Ok(())
 }
 
 #[derive(Debug)]
 struct SaveConflict(String);
+
+impl SaveConflict {
+    fn changed_on_disk(path: &Path) -> Self {
+        Self(format!(
+            "{} changed on disk since it was read; use :write! to overwrite it or :reload to discard this buffer",
+            path.display()
+        ))
+    }
+}
 
 impl std::fmt::Display for SaveConflict {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1196,6 +1258,21 @@ impl std::error::Error for SaveConflict {}
 
 pub(crate) fn is_save_conflict(error: &anyhow::Error) -> bool {
     error.downcast_ref::<SaveConflict>().is_some()
+}
+
+/// A save that failed after it may have changed the destination.
+#[derive(Debug)]
+#[cfg_attr(not(unix), allow(dead_code))] // Only an in-place save reports it.
+struct IncompleteWrite(String);
+
+impl std::fmt::Display for IncompleteWrite {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+pub(crate) fn is_incomplete_write(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<IncompleteWrite>().is_some()
 }
 
 fn resolve_write_target(path: &Path, depth: usize) -> Result<PathBuf> {
@@ -1290,6 +1367,24 @@ fn preserve_destination_metadata(
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
+fn remove_access_acl(file: &File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+
+    const ACL_NAME: &[u8] = b"system.posix_acl_access\0";
+    // SAFETY: the descriptor is live and ACL_NAME is NUL terminated.
+    if unsafe { libc::fremovexattr(file.as_raw_fd(), ACL_NAME.as_ptr().cast()) } != 0 {
+        let error = io::Error::last_os_error();
+        if !matches!(
+            error.raw_os_error(),
+            Some(libc::ENODATA) | Some(libc::EOPNOTSUPP)
+        ) {
+            return Err(error);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn preserve_posix_acl(temporary: &File, destination: &Path) -> io::Result<()> {
     use std::os::fd::AsRawFd;
 
@@ -1312,19 +1407,7 @@ fn preserve_posix_acl(temporary: &File, destination: &Path) -> io::Result<()> {
         ) {
             // A default directory ACL may have been inherited by the private
             // temporary. Remove it when the destination has no access ACL.
-            // SAFETY: the descriptor and name are valid.
-            let removed =
-                unsafe { libc::fremovexattr(temporary.as_raw_fd(), ACL_NAME.as_ptr().cast()) };
-            if removed != 0 {
-                let remove_error = io::Error::last_os_error();
-                if !matches!(
-                    remove_error.raw_os_error(),
-                    Some(libc::ENODATA) | Some(libc::EOPNOTSUPP)
-                ) {
-                    return Err(remove_error);
-                }
-            }
-            return Ok(());
+            return remove_access_acl(temporary);
         }
         return Err(error);
     }
@@ -3677,7 +3760,17 @@ impl Buffer {
             (false, Some(state)) => ReplacePolicy::Expected(state),
             (false, None) => ReplacePolicy::NoReplace,
         };
-        let mut write_status = write(path, self.text.to_string().as_bytes(), policy)?;
+        let mut write_status = match write(path, self.text.to_string().as_bytes(), policy) {
+            Ok(status) => status,
+            Err(error) => {
+                // The disk can already read back as this text without being
+                // durable, and that must not make the buffer clean.
+                if is_incomplete_write(&error) {
+                    self.mark_write_uncertain();
+                }
+                return Err(error);
+            }
+        };
         match DiskState::inspect(path) {
             Ok(Some(current)) if current.same_contents(&write_status.installed_state) => {
                 self.disk_state = Some(current);
@@ -3761,7 +3854,15 @@ impl Buffer {
         }
         // Write before changing the buffer identity. A failed save-as must
         // remain attached to its original path and language-derived services.
-        let mut write_status = write(&path, self.text.to_string().as_bytes())?;
+        let mut write_status = match write(&path, self.text.to_string().as_bytes()) {
+            Ok(status) => status,
+            Err(error) => {
+                if is_incomplete_write(&error) && self.has_path_identity(&path) {
+                    self.mark_write_uncertain();
+                }
+                return Err(error);
+            }
+        };
         self.path = Some(path);
         self.kind = BufferKind::File;
         self.directory = None;
@@ -4698,9 +4799,10 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
 
+    /// Grants this user an extra ACL entry and returns the attribute bytes, or
+    /// nothing on a filesystem without POSIX ACLs.
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    #[test]
-    fn atomic_replacement_preserves_a_posix_access_acl() {
+    pub(in crate::buffer) fn set_posix_access_acl(file: &File) -> Option<Vec<u8>> {
         use std::os::fd::AsRawFd;
 
         fn entry(bytes: &mut Vec<u8>, tag: u16, permissions: u16, id: u32) {
@@ -4709,18 +4811,6 @@ mod tests {
             bytes.extend_from_slice(&id.to_le_bytes());
         }
 
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "runyte-buffer-atomic-acl-{}-{unique}",
-            std::process::id()
-        ));
-        fs::create_dir(&directory).unwrap();
-        let path = directory.join("shared.txt");
-        fs::write(&path, "original").unwrap();
-        let file = File::open(&path).unwrap();
         let mut acl = 2_u32.to_le_bytes().to_vec();
         entry(&mut acl, 0x01, 0o6, u32::MAX);
         // SAFETY: getuid has no preconditions.
@@ -4741,10 +4831,34 @@ mod tests {
             )
         };
         if set != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::EOPNOTSUPP) {
-            fs::remove_dir_all(directory).unwrap();
-            return;
+            return None;
         }
         assert_eq!(set, 0, "{}", io::Error::last_os_error());
+        Some(acl)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn atomic_replacement_preserves_a_posix_access_acl() {
+        use std::os::fd::AsRawFd;
+
+        const ACL_NAME: &[u8] = b"system.posix_acl_access\0";
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "runyte-buffer-atomic-acl-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let path = directory.join("shared.txt");
+        fs::write(&path, "original").unwrap();
+        let file = File::open(&path).unwrap();
+        let Some(acl) = set_posix_access_acl(&file) else {
+            fs::remove_dir_all(directory).unwrap();
+            return;
+        };
         drop(file);
 
         assert_eq!(
@@ -5174,12 +5288,14 @@ mod tests {
             b"replacement\n",
             ReplacePolicy::Force,
             Some(&expected_identity),
-            |file, contents| {
-                file.write_all(contents)?;
-                fs::remove_file(&link)?;
-                symlink(&second, &link)
+            SaveSteps {
+                write_contents: Box::new(|file, contents| {
+                    file.write_all(contents)?;
+                    fs::remove_file(&link)?;
+                    symlink(&second, &link)
+                }),
+                ..SaveSteps::native()
             },
-            sync_parent,
         )
         .unwrap_err();
 

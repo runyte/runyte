@@ -999,6 +999,7 @@ editor_commands! {
     AgentReviewHideTerminal => ("agent-review-hide-terminal", "Hide or show the terminal below the reviewed diff"),
     AgentReviewCompare => ("agent-review-compare", "Choose what the changes tree compares"),
     AgentReviewSnapshot => ("agent-review-snapshot", "Take a snapshot of the working tree to compare later changes with"),
+    AgentReviewWorktree => ("agent-review-worktree", "Choose the worktree whose changes the agent review shows"),
     AgentFeedback => ("agent-feedback", "Quote the selected lines into the feedback for a terminal"),
     AgentFeedbackSend => ("agent-feedback-send", "Paste the feedback into a terminal without pressing Enter"),
     AgentFeedbackShow => ("agent-feedback-show", "Show or hide the feedback for a terminal"),
@@ -1123,6 +1124,7 @@ editor_commands! {
         "Create a new branch and worktree from this checkout; attach in persistent mode"
     ),
     RemoveWorktree => ("git-remove-worktree", "Remove the worktree on this row, leaving its branch"),
+    ReviewWorktree => ("git-review-worktree", "Show the changes of the worktree on this row in the agent review"),
     NextGitNetworkPage => ("git-network-next-page", "Show the next commit network page"),
     PreviousGitNetworkPage => ("git-network-previous-page", "Show the previous commit network page"),
     NextGitLogPage => ("git-log-next-page", "Show the next page of the Git log"),
@@ -1687,6 +1689,7 @@ impl EditorCommand {
             | Self::AgentReviewHideTerminal
             | Self::AgentReviewCompare
             | Self::AgentReviewSnapshot
+            | Self::AgentReviewWorktree
             | Self::AgentFeedback
             | Self::AgentFeedbackSend
             | Self::AgentFeedbackShow
@@ -1867,7 +1870,8 @@ impl EditorCommand {
             Self::OpenWorktree
             | Self::CreateWorktree
             | Self::CreateNewWorktree
-            | Self::RemoveWorktree => CommandCategory::Git,
+            | Self::RemoveWorktree
+            | Self::ReviewWorktree => CommandCategory::Git,
             Self::NextGitNetworkPage
             | Self::PreviousGitNetworkPage
             | Self::NextGitLogPage

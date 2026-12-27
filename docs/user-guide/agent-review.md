@@ -34,6 +34,7 @@ mode.
 | `Space a f` | Show or hide the feedback |
 | `Space a s` | Paste the feedback into a terminal |
 | `Space a p` | Take a [snapshot](#snapshots) of the working tree |
+| `Space a w` | Choose the [worktree](#reviewing-another-worktree) to review |
 
 `Ctrl-w r` also works while you type in a terminal.
 
@@ -59,13 +60,67 @@ The tree is as current as the rest of Runyte's Git information: it follows
 again at once. When you open the review from a changed file, its row is
 selected.
 
-Changes that are only in a submodule's own files are not listed, and neither
-are changes in another worktree. That worktree has its own session.
+Changes that are only in a submodule's own files are not listed. The changes
+of another worktree are listed when you
+[review that worktree](#reviewing-another-worktree).
+
+#### Reviewing another worktree
+
+The review reads the worktree your session is in. It can read another
+**worktree** of the same repository in its place, for example the one an agent
+works in. Your session, its Git information and your own panes stay as they
+are.
+
+| Key | Action |
+| --- | --- |
+| `Space a w` | List the worktrees and choose the one to review |
+| `c` in the tree, then `Another worktree…` | Open the same list |
+| `Tab r` in the [worktree list](git.md#worktrees) | Review the worktree on the selected row |
+
+`Space a w` opens the list from anywhere. When you choose a row, the review
+reads that worktree, and it opens if it isn't open. `Tab r` does the same for
+the selected row of the worktree list, without a list in between.
+
+The list names each worktree by its directory and its branch, and marks the
+one you review as `current`. Your own worktree is in the list, marked
+`this project`. Choose it to go back. A bare worktree and one whose directory
+is missing are left out.
+
+The title of the tree names the worktree by the last part of its directory,
+for example `[changes: diff-trailing · since main]`. The title has no name
+while you review your own worktree.
+
+Everything in the review is then about that worktree: the changed files and
+their hunks, the diff, the file that `Space a e` opens, the `[+]` mark, the
+choices under `c` and the snapshots. The terminal below the diff stays.
+
+| You choose | The review starts with |
+| --- | --- |
+| Another worktree | Everything since the branch your session has checked out, for example `since main` |
+| Another worktree, while your session has no branch checked out | Uncommitted |
+| Another worktree that has the same branch checked out as your session | Uncommitted |
+| Your own worktree | Uncommitted |
+
+Runyte says why when another worktree starts with uncommitted changes. `c`
+chooses another comparison. Runyte doesn't keep that choice for the worktree:
+when you choose the worktree again, it starts as the table says.
+
+The tree is read as often as it is for your own worktree, and `:git-refresh`
+reads it at once. The open diff follows the file on disk in that worktree.
+
+If the worktree can't be read, for example because its directory was removed,
+the tree says why. Press `Space a w` and choose another one.
+
+When you [remove the worktree](git.md#removing-a-worktree) that you review,
+the review reads your own worktree again before Git removes the directory, and
+Runyte says so. The review stays with your own worktree if the removal fails.
 
 #### What the review compares
 
 `c` in the tree lists what to compare. The title of the tree names the current
-choice, for example `[changes: since main]`.
+choice, for example `[changes: since main]`. The comparisons are of the
+worktree you review: its last commit, its index, its branch and its files on
+disk.
 
 | Choice | Old side | New side |
 | --- | --- | --- |
@@ -85,10 +140,12 @@ When Git knows the default branch of `origin`, the list offers it by name, for
 example `Since origin/main`. The row below it, `Since another branch…`, lists
 every local and remote branch. Without a default branch that row is
 `Since a branch…`. `One commit…` lists the commits of the current branch,
-newest first, up to 5,000. Type in either list to narrow it.
+newest first, up to 5,000. Type in either list to narrow it. The last row,
+`Another worktree…`, lists the [worktrees](#reviewing-another-worktree).
 
-The choice stays until the session ends, also while you are in your own panes.
-The tree shows what it has until the changes of the new choice are read.
+The choice stays until the session ends or you review another worktree, also
+while you are in your own panes. The tree shows what it has until the changes
+of the new choice are read.
 
 Some comparisons can't be made. Two branches without a common commit have no
 place where one left the other, and two branches that were merged both ways can
@@ -107,10 +164,14 @@ so that you can see later what changed after it. Take one before you give an
 agent its next task. When the task is done, the comparison with the snapshot
 shows that task alone, without the earlier work that isn't committed yet.
 
-`Space a p` takes a snapshot while the review is open. Runyte says which one it
-is, for example `took snapshot 3 (14:32)`, and the tree keeps the comparison it
-has. `c` then offers the snapshot as `Since snapshot 3 (14:32)`. Runyte never
-takes a snapshot by itself.
+`Space a p` takes a snapshot of the worktree you review, while the review is
+open. Runyte says which one it is, for example `took snapshot 3 (14:32)`, and
+the tree keeps the comparison it has. `c` then offers the snapshot as
+`Since snapshot 3 (14:32)`. Runyte never takes a snapshot by itself.
+
+Each worktree has its own snapshots. `c` offers the ones of the worktree you
+review, and Runyte keeps the others while you review elsewhere. The numbers
+count every snapshot of the session, so a number names one snapshot.
 
 A snapshot holds every tracked file as it is on disk, and the untracked files
 that Git doesn't ignore. Whether a change was staged makes no difference. Some
@@ -160,7 +221,8 @@ your files, the index, your branches nor the stash.
 
 Runyte itself only remembers which snapshots you took, and only in memory:
 
-- the five newest of a repository, so a sixth forgets the oldest
+- the five newest of each worktree, so a sixth forgets the oldest of that
+  worktree
 - for a week at most
 - until the session ends, or the project has another repository
 
@@ -276,6 +338,13 @@ aren't saved. Deleted
 lines of a unified diff are quoted from the old file. A selection with lines of
 both files is quoted as it stands, as a `diff` block.
 
+The path above the lines is one that the agent in your session can open:
+
+| The file is | The path |
+| --- | --- |
+| Inside the directory of your project | Relative to that directory, for example `src/x.rs`. A worktree inside your project is named this way too: `.agents/worktrees/diff-trailing/src/x.rs`. |
+| In a worktree that you review, outside the directory of your project | The full path, with `/` between its parts |
+
 There is one feedback buffer. Each `Space a c` adds an entry at its end, and
 you can edit all of it. In the review it takes the place of the terminal below
 the diff. In your own panes it opens in a split. `:q` puts it away and keeps
@@ -320,7 +389,7 @@ terminal, that terminal is shown below the diff.
 An agent with a [grant](agent-access-to-workspace-context.md) sees the panes
 that are visible, so during a review it sees those of the review. A diff is
 private in the same cases as its file, and the feedback buffer is private once
-it quotes such a file.
+it quotes such a file. This is the same for a file of another worktree.
 
 <!-- navigation -->
 [Contents](README.md) · [Previous: MCP server](agent-access-to-workspace-context.md) · [Next: Plugins](plugins.md)

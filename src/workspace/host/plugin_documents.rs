@@ -172,7 +172,12 @@ impl WorkspaceHost {
             if cancelled.load(Ordering::SeqCst) {
                 Ok(None)
             } else {
-                work.run(&root).map(Some).map_err(|e| e.to_string())
+                work.run(&root).map(Some).map_err(|error| {
+                    if crate::buffer::is_incomplete_write(&error) {
+                        cancelled.store(true, Ordering::SeqCst);
+                    }
+                    format!("{error:#}")
+                })
             }
         });
         runtime.spawn(async move {

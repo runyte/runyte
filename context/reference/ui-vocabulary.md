@@ -1057,16 +1057,25 @@ names it: `[changes: uncommitted]`, `[changes: staged]`,
 `[changes: since snapshot 3 (14:32)]`. A comparison that Git can't make is
 **refused** with the reason, and the current one stays.
 
+The **reviewed worktree** is the worktree whose changes a review reads: the
+one of the project, or another worktree of the same repository chosen with
+`agent-review-worktree` or, in the worktree list, `git-review-worktree`. The
+tree, the hunks, the diff, the comparison and the snapshots are of the reviewed
+worktree. The title names another worktree by the last part of its path:
+`[changes: diff-trailing · since main]`. The project's Git state is always that
+of its own worktree.
+
 A **snapshot** is the working tree as it was when the person ran
 `agent-review-snapshot`: every tracked file as it was on disk, and the
 untracked files that Git doesn't ignore. It is a tree object that no reference
 names, so Git's garbage collection removes it in time. A snapshot is named by
 its **number**, which counts the snapshots of the repository in the session,
+across its worktrees,
 and the time it was taken: `snapshot 3`, `Since snapshot 3 (14:32)`. Untracked
 files that it doesn't hold are **left out**, and the notice of the snapshot
 counts them. The session **remembers** a snapshot while it offers it as a
-comparison, and **forgets** it after a week, when five newer ones exist, or in
-another repository. A snapshot whose objects Git has removed is **gone**: the
+comparison, and **forgets** it after a week, when five newer ones of the same
+worktree exist, or in another repository. A snapshot whose objects Git has removed is **gone**: the
 tree then compares uncommitted changes again.
 
 The **diff area** shows the diff of one file, side by side or unified, or a
