@@ -399,6 +399,14 @@ pub(crate) fn binding_yaml_from(
     );
     let mut section = Mapping::new();
     section.insert(Value::String("bind".into()), Value::Mapping(modes.clone()));
+    // The copy names its macro and leaves the definition where it is, so the
+    // check has to know it. The keymap has the variables already.
+    if let Some(crate::keymap::macros::Binding::Named(name)) = &binding.macro_binding
+        && let Some(definition) = map.macros.get(name)
+    {
+        let macros = Mapping::from_iter([(name.clone().into(), definition.yaml())]);
+        section.insert("macros".into(), macros.into());
+    }
     let compiled = crate::keymap::configured::compile_section(&Value::Mapping(section), map);
     if !compiled.errors.is_empty() {
         return Err(format!(
