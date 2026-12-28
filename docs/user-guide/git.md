@@ -523,13 +523,16 @@ is no fetch-everything action.
 
 The offer reads like
 `main and origin/main have both moved on. Press Enter to replay 2 local commits on top of the 1 on origin/main`.
-`Esc` leaves the branch as it was.
+`Esc` leaves the branch as it was. If you press any key before the offer
+opens, it doesn't open, and a message asks you to pull again.
 
 The replay is a rebase, so there is no merge commit. It rewrites your
 commits, which is why it asks. The old ones stay in the reflog. If the rebase
 conflicts, Runyte aborts it, so the working tree is as it was, and says so.
 Finish such a pull in your usual Git tool. Pull never stashes your changes, even
-with `merge.autoStash` or `rebase.autoStash` set.
+with `merge.autoStash` or `rebase.autoStash` set. If a buffer from the
+repository has unsaved changes when you accept, the replay is refused. Save it
+and pull again.
 
 #### Push (`Tab P`)
 
@@ -563,9 +566,10 @@ or another file, the page you asked for doesn't open over it. A message says
 so, and you can ask for the page again. Moving the cursor doesn't stop a page,
 except in a mode that types text, such as Insert.
 
-The question to delete a branch or to remove a worktree is stricter. If you
-press any key before it opens, it doesn't open and nothing is deleted. A
-message tells you to ask for the deletion again.
+The questions to delete a branch, to remove a worktree and to replay your
+commits after a pull are stricter. If you press any key before one opens, it
+doesn't open and nothing is deleted or replayed. A message tells you to ask
+again.
 
 Git never asks for anything. Network operations give up after two minutes,
 and a login that needs a password fails with a message instead of waiting

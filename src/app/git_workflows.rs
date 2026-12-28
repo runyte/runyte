@@ -118,6 +118,9 @@ pub(super) struct GitWorkflowState {
     /// message. Commit availability comes from the refreshed index, never the
     /// status cache that happened to exist when the command was entered.
     commit_open_request: Option<(GitRequestId, super::git_merges::RequestOrigin)>,
+    /// The newest pull, which may end in a question, and where it was asked
+    /// for. The place is gone once another client has attached.
+    pull_request: Option<(GitRequestId, Option<super::git_merges::RequestOrigin>)>,
     /// Only this unchanged message may be retired by the matching commit.
     commit_messages: HashMap<GitRequestId, CommitMessageRequest>,
     /// Which file each row of the changed-file list stands for, indexed by
@@ -186,6 +189,7 @@ impl Default for GitWorkflowState {
             page_request: None,
             awaited_refreshes: HashSet::new(),
             commit_open_request: None,
+            pull_request: None,
             commit_messages: HashMap::new(),
             status_entries: Vec::new(),
             status_counts: Vec::new(),
@@ -1195,6 +1199,7 @@ impl App {
                     }
                     Err(error) => {
                         self.git_state.commit_messages.remove(&id);
+                        self.git_state.pull_request.take_if(|(pull, _)| *pull == id);
                         self.network_request_failed(id);
                         self.merge_request_failed(id);
                         // The one boundary that has the operation, the request
@@ -1909,6 +1914,11 @@ impl App {
     ) {
         let (request, state) = completion;
         let commit_message = request.and_then(|id| self.git_state.commit_messages.remove(&id));
+        let pull = self
+            .git_state
+            .pull_request
+            .take_if(|(id, _)| Some(*id) == request)
+            .map(|(_, origin)| origin);
         let created_worktree = match &mutation {
             GitMutation::CreateWorktree(request) => Some(request.destination.clone()),
             _ => None,
@@ -2017,7 +2027,16 @@ impl App {
             && !uncertain
             && matches!(error, crate::git::GitError::Diverged { .. })
         {
-            self.report_pull_failure(error);
+            let refusal = match &pull {
+                Some(Some(origin)) => self.rebase_question_refusal(origin),
+                Some(None) => Some("because a client has attached since"),
+                // The service refuses a second pull while one runs. This one
+                // ended before the newer one was asked for, which will ask.
+                None if self.git_state.pull_request.is_some() => return,
+                // Such a refused pull took this one's place here.
+                None => Some("because of other input"),
+            };
+            self.report_pull_failure(error, refusal, action);
             return;
         }
         #[cfg(unix)]
@@ -5598,19 +5617,23 @@ impl App {
         self.finish_branch_switch(&repository, &branch, outcome);
     }
 
-    pub(super) fn repository_buffers_clean(
-        &mut self,
-        repository: &Repository,
-        action: &str,
-    ) -> bool {
-        if self.buffers.iter().enumerate().any(|(index, buffer)| {
+    fn has_unsaved_buffers(&self, repository: &Repository) -> bool {
+        self.buffers.iter().enumerate().any(|(index, buffer)| {
             !self.closed_buffers.contains(&index)
                 && buffer.dirty
                 && buffer
                     .path
                     .as_deref()
                     .is_some_and(|path| repository.contains(path))
-        }) {
+        })
+    }
+
+    pub(super) fn repository_buffers_clean(
+        &mut self,
+        repository: &Repository,
+        action: &str,
+    ) -> bool {
+        if self.has_unsaved_buffers(repository) {
             self.action_failed(format!("cannot {action} with unsaved file-buffer changes"));
             return false;
         }
@@ -5755,24 +5778,18 @@ impl App {
         };
         // A pull rewrites files under open buffers, and the resync below
         // reloads them, so unwritten edits would be lost rather than merged.
-        if self.buffers.iter().enumerate().any(|(index, buffer)| {
-            !self.closed_buffers.contains(&index)
-                && buffer.dirty
-                && buffer
-                    .path
-                    .as_deref()
-                    .is_some_and(|path| repository.contains(path))
-        }) {
-            self.action_failed("cannot pull with unsaved file-buffer changes");
+        if !self.repository_buffers_clean(&repository, "pull") {
             return;
         }
         if self.ports.git_service.is_some() {
             let refresh = self.git_refresh_spec(&repository);
-            let _ = self.request_git(GitOperation::Mutate {
+            if let Some(id) = self.request_git(GitOperation::Mutate {
                 repository,
                 mutation: GitMutation::Pull,
                 refresh,
-            });
+            }) {
+                self.git_state.pull_request = Some((id, Some(self.request_origin())));
+            }
             return;
         }
         let Some(provider) = self.ports.git.as_deref() else {
@@ -5782,7 +5799,7 @@ impl App {
         let summary = match provider.pull(&repository) {
             Ok(summary) => summary,
             Err(error) => {
-                self.report_pull_failure(&error);
+                self.report_pull_failure(&error, None, None);
                 return;
             }
         };
@@ -5799,12 +5816,25 @@ impl App {
         self.finish_branch_switch(&repository, &branch, outcome);
     }
 
+    /// Whoever attaches now has not asked for what Git is still doing, so its
+    /// end must not take their keys.
+    pub(super) fn forget_waiting_client(&mut self) {
+        if let Some((_, origin)) = self.git_state.pull_request.as_mut() {
+            *origin = None;
+        }
+    }
+
     /// Turns a refused pull into either an offer or an error.
     ///
     /// Divergence is the one refusal with a next step, so it opens the
-    /// confirmation that carries it out. Everything else is reported the way
-    /// every other Git failure is.
-    fn report_pull_failure(&mut self, error: &crate::git::GitError) {
+    /// confirmation that carries it out, unless `refusal` says why it must not
+    /// open. Everything else is reported the way every other Git failure is.
+    fn report_pull_failure(
+        &mut self,
+        error: &crate::git::GitError,
+        refusal: Option<&str>,
+        action: Option<u64>,
+    ) {
         if let crate::git::GitError::Diverged {
             branch,
             upstream,
@@ -5812,6 +5842,10 @@ impl App {
             behind,
         } = error
         {
+            if let Some(reason) = refusal {
+                self.report_unopened_rebase(action, branch, upstream, reason);
+                return;
+            }
             let confirmation = PullRebaseConfirmation {
                 branch: branch.clone(),
                 upstream: upstream.clone(),
@@ -5829,14 +5863,21 @@ impl App {
     /// Replays the current branch's unpushed commits onto its upstream, after
     /// a refused pull reported the drift and the reader accepted the offer.
     ///
-    /// This rewrites files under open buffers exactly as a pull does, and the
-    /// pull that led here already refused unsaved changes, so the reload path
-    /// is the same one.
+    /// This rewrites files under open buffers exactly as a pull does. The pull
+    /// that led here refused unsaved changes before it started, but a buffer
+    /// can have changed while it ran or while the question was open, so they
+    /// are refused again.
     pub(super) fn rebase_onto_upstream(&mut self) {
         let Some(repository) = self.git.repository().cloned() else {
             self.action_failed(self.git_project_refusal());
             return;
         };
+        if self.has_unsaved_buffers(&repository) {
+            self.action_failed(
+                "cannot rebase with unsaved file-buffer changes; save them and pull again",
+            );
+            return;
+        }
         if self.ports.git_service.is_some() {
             let refresh = self.git_refresh_spec(&repository);
             let _ = self.request_git(GitOperation::Mutate {
