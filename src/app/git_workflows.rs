@@ -3166,7 +3166,9 @@ impl App {
         self.update_git_index_result(diff, true);
     }
 
-    pub(super) fn update_git_index_result(&mut self, diff: String, create: bool) {
+    /// Brings the page up to date, and with `show` also opens it in the active
+    /// pane. A refresh that nobody asked for leaves a hidden page hidden.
+    pub(super) fn update_git_index_result(&mut self, diff: String, show: bool) {
         let staged = self.git.status().map_or_else(Vec::new, |status| {
             status
                 .files
@@ -3204,8 +3206,14 @@ impl App {
             .index_buffer
             .filter(|buffer| !self.closed_buffers.contains(buffer))
         {
+            // Every pane that shows the page keeps its row.
             self.replace_virtual_preserving_row(buffer, &text);
-        } else if create {
+            let in_front = self.active_terminal().is_none() && self.active().buffer == buffer;
+            if !show || in_front {
+                return;
+            }
+        }
+        if show {
             let buffer = self.open_virtual_diff(
                 GeneratedViewIdentity::GitIndex,
                 "[git index]".to_owned(),
