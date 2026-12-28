@@ -153,6 +153,11 @@ keyring calls then if Runyte has come to need them. As with Taffy,
 `Cargo.toml.orig` and the packaged `Cargo.lock` still name the original
 versions.
 
+`zbus` 6.9.0 requires `libc` 0.2.191 or later, which `xattr` 0.2.3 does not
+compile against on Linux. GPUI brings `xattr` through its HTTP client, so the
+workspace builds `xattr` from the patched copy in `vendor/xattr`; see
+`vendor/xattr/RUNYTE-PATCH.md`.
+
 ## Build hygiene
 
 - `src/taffy.rs`: two float literals are written as `f32`. The compiler already
