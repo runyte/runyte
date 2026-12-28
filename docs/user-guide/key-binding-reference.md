@@ -1441,6 +1441,7 @@ Advice shows at the info level, in a notification of its own, and doesn't stop
 | --- | --- |
 | A variable of yours that nothing uses | `Leadr: Ctrl-x`, a misspelled `Leader` |
 | A key of yours that hides a menu its table inherits | `g: save` in `text-normal` hides the Goto menu there |
+| A longer key of yours that hides a key its table inherits, or has from the Vim preset or a preset file | `x x: save` in `text-normal` hides `x` there |
 | A key of yours that a preset entry hides in a table that inherits or borrows it | `Ctrl-u` in `typing`, where `text-typing` has its own |
 | A preset entry that your variables leave out of one table | `Leader: F12 x` leaves out the `Leader` entry of `list` |
 | A control table entry that a nearer table's built-in entry hides | `Tab` in `prompt`, which `picker` has too |

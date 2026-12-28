@@ -392,9 +392,12 @@ fn compile_selected(
             );
             // The same for advice about the file's own keys.
             compiled.advice.retain(|line| !own_advice.contains(line));
+            // Which actions its longer keys take away depends on what the
+            // person's keys leave of both.
             advice.extend(
                 own_advice
                     .into_iter()
+                    .chain(keys_the_person_replaces(&compiled.keymap, true))
                     .map(|line| format!("{}: {line}", file.path())),
             );
             compiled
@@ -434,8 +437,9 @@ const WHOLE_SECTION: &str = "keys section rejected: ";
 
 /// Compiles a preset file over the preset it builds on, as if it were the
 /// whole configuration, so its mistakes leave out no more than a person's own
-/// would. Returns what is left of it, to go under the person's keys, and what
-/// was wrong with it.
+/// would. Returns what is left of it, to go under the person's keys, what was
+/// wrong with it, and the advice about it, without the actions its longer keys
+/// take away.
 fn compile_preset(
     config: &crate::config::Config,
     file: &crate::config::PresetFile,
@@ -466,7 +470,10 @@ fn compile_preset(
         &settled.compiled.keymap,
     );
     renamed.append(&mut settled.compiled.errors);
-    (overlay, renamed, settled.compiled.advice)
+    let replaced = keys_the_person_replaces(&settled.compiled.keymap, false);
+    let mut advice = settled.compiled.advice;
+    advice.retain(|line| !replaced.contains(line));
+    (overlay, renamed, advice)
 }
 
 pub(crate) fn motion_shorthand_diagnostic(
@@ -1368,6 +1375,7 @@ fn compile_checked(section: &Value, built_in: &Keymap, flow: &mut FlowCheck) -> 
         &[section.get("bind"), controls],
     ));
     advice.extend(menus_the_person_hides(&keymap, &preset_exact));
+    advice.extend(keys_the_person_replaces(&keymap, false));
     advice.extend(keys_the_preset_hides(&keymap));
     let keymap = match complete {
         Some(complete) => {
@@ -1994,6 +2002,43 @@ fn menus_the_person_hides(
     }
     reports.sort();
     reports.dedup();
+    reports
+}
+
+/// The reports of the actions that longer keys of the person's took away, or
+/// with `from_file` those of a preset file. One for each action, which can be
+/// lost in other tables than the longer key's, where they borrow that one.
+fn keys_the_person_replaces(keymap: &Keymap, from_file: bool) -> Vec<String> {
+    let Some(tables) = &keymap.overrides.1 else {
+        return Vec::new();
+    };
+    let mut reports = tables
+        .replaced
+        .iter()
+        .filter(|one| one.from_file == from_file && !one.lost_in.is_empty())
+        .map(|one| {
+            let what = if one.from == one.table {
+                format!("the preset's own {} ({})", one.sequence, one.description)
+            } else {
+                format!(
+                    "the key {} ({}) of table {}",
+                    one.sequence, one.description, one.from
+                )
+            };
+            let place = match one.lost_in.split_first() {
+                Some((first, [])) if *first == one.table => HIDDEN_MENU.to_owned(),
+                Some((first, others)) if *first == one.table => {
+                    format!("{HIDDEN_MENU} and in {}", named_list(others))
+                }
+                _ => format!(" is hidden in {}", named_list(&one.lost_in)),
+            };
+            format!(
+                "{}: {what}{place}",
+                super::table_section::key_path(&one.table, &one.by)
+            )
+        })
+        .collect::<Vec<_>>();
+    reports.sort();
     reports
 }
 

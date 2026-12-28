@@ -106,10 +106,17 @@ pub fn yaml(map: &Keymap) -> Result<String, String> {
         // A removal of a preset entry written with a variable is already
         // written as the preset wrote it; the same keys spelled out a second
         // time would be a duplicate entry.
-        for sequence in sequences
-            .iter()
-            .filter(|sequence| !tombstones.contains(&(owner.as_str(), *sequence)))
-        {
+        // One that a longer key replaced is replaced again on loading, and
+        // written out it would read as a null of the person's.
+        let replaced = |sequence: &super::KeySequence| {
+            tables
+                .replaced
+                .iter()
+                .any(|one| one.table == *owner && one.sequence == *sequence)
+        };
+        for sequence in sequences.iter().filter(|sequence| {
+            !tombstones.contains(&(owner.as_str(), *sequence)) && !replaced(sequence)
+        }) {
             bind.entry(owner.clone())
                 .or_default()
                 .insert(sequence.to_string(), Value::Null);
