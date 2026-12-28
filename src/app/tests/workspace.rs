@@ -1272,6 +1272,10 @@ fn stale_async_worktree_removal_preflights_never_open_a_confirmation() {
     });
     assert!(app.git_worktree_removal.is_none());
     assert!(app.git_state.worktree_removal_request.is_none());
+    assert_eq!(
+        app.status,
+        "the question to remove the worktree did not open because the view changed; ask for the removal again"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1323,6 +1327,10 @@ fn stale_initial_session_inspection_never_opens_a_worktree_confirmation() {
 
     assert!(app.git_worktree_removal.is_none());
     assert!(app.pending_worktree_removal.is_none());
+    assert_eq!(
+        app.status,
+        "the question to remove the worktree did not open because the view changed; ask for the removal again"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 

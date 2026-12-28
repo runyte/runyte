@@ -1142,7 +1142,12 @@ impl App {
                     let _ = self.request_commit_open_refresh(origin);
                 }
                 let log_view_request = self.git_state.log_requests.remove(&id);
-                if !self.accept_deletion_preflight(id, &operation, result.as_ref().as_ref().ok()) {
+                if !self.accept_deletion_preflight(
+                    id,
+                    &operation,
+                    result.as_ref().as_ref().ok(),
+                    state,
+                ) {
                     return;
                 }
                 if !detached
@@ -1323,67 +1328,87 @@ impl App {
         }
     }
 
+    /// Whether an answer that a deletion waits for may go on to its question.
+    /// If other input came first it may not, and a message says so. A request
+    /// that a newer one has replaced, or that was cancelled, ends in silence.
     fn accept_deletion_preflight(
         &mut self,
         id: GitRequestId,
         operation: &GitOperation,
         response: Option<&GitResponse>,
+        state: GitServiceState,
     ) -> bool {
-        match operation {
+        let (branch, generation, same_row, answered) = match operation {
             GitOperation::PrepareBranchDeletion { branch, .. } => {
-                let Some(pending) = self.git_state.branch_deletion_request.as_ref() else {
+                let Some(pending) = self
+                    .git_state
+                    .branch_deletion_request
+                    .take_if(|pending| pending.id == id)
+                else {
                     return false;
                 };
-                if pending.id != id {
-                    return false;
-                }
-                let pending = self.git_state.branch_deletion_request.take().unwrap();
-                pending.target == *branch
-                    && pending.interaction_generation == self.next_action_id
-                    && self.active().buffer == pending.source_buffer
-                    && self.selected_branch_name().as_deref() == Some(branch)
-                    && response.is_none_or(|response| {
-                        matches!(response, GitResponse::PreparedBranchDeletion(plan) if plan.branch == *branch)
-                    })
+                (
+                    true,
+                    pending.interaction_generation,
+                    self.active().buffer == pending.source_buffer
+                        && self.selected_branch_name().as_deref() == Some(branch),
+                    pending.target == *branch
+                        && response.is_none_or(|response| {
+                            matches!(response, GitResponse::PreparedBranchDeletion(plan) if plan.branch == *branch)
+                        }),
+                )
             }
             GitOperation::PrepareWorktreeRemoval { path, .. } => {
+                let answers = response.is_none_or(|response| {
+                    matches!(response, GitResponse::PreparedWorktreeRemoval(plan) if plan.path == *path)
+                });
                 // The same operation serves two views. A cascade's removal is
                 // reviewed while a branch row is under the cursor, so it is
                 // matched against the branch list rather than the worktree one.
-                if let Some(pending) = self.git_state.branch_cascade.as_ref()
-                    && pending.id == id
+                if let Some(pending) = self
+                    .git_state
+                    .branch_cascade
+                    .as_ref()
+                    .filter(|pending| pending.id == id)
                 {
-                    let pending = self.git_state.branch_cascade.take().unwrap();
-                    let valid = pending.target.worktree == *path
-                        && pending.interaction_generation == self.next_action_id
-                        && self.active().buffer == pending.source_buffer
-                        && self.selected_branch_name().as_deref()
-                            == Some(pending.target.branch.as_str())
-                        && response.is_none_or(|response| {
-                            matches!(response, GitResponse::PreparedWorktreeRemoval(plan) if plan.path == *path)
-                        });
-                    if valid {
-                        self.git_state.branch_cascade = Some(pending);
-                    }
-                    return valid;
+                    (
+                        true,
+                        pending.interaction_generation,
+                        self.active().buffer == pending.source_buffer
+                            && self.selected_branch_name().as_deref()
+                                == Some(pending.target.branch.as_str()),
+                        pending.target.worktree == *path && answers,
+                    )
+                } else {
+                    let Some(pending) = self
+                        .git_state
+                        .worktree_removal_request
+                        .take_if(|pending| pending.id == id)
+                    else {
+                        return false;
+                    };
+                    (
+                        false,
+                        pending.interaction_generation,
+                        self.active().buffer == pending.source_buffer
+                            && self.selected_worktree_path().as_deref() == Some(path),
+                        pending.target == *path && answers,
+                    )
                 }
-                let Some(pending) = self.git_state.worktree_removal_request.as_ref() else {
-                    return false;
-                };
-                if pending.id != id {
-                    return false;
-                }
-                let pending = self.git_state.worktree_removal_request.take().unwrap();
-                pending.target == *path
-                    && pending.interaction_generation == self.next_action_id
-                    && self.active().buffer == pending.source_buffer
-                    && self.selected_worktree_path().as_deref() == Some(path)
-                    && response.is_none_or(|response| {
-                        matches!(response, GitResponse::PreparedWorktreeRemoval(plan) if plan.path == *path)
-                    })
             }
-            _ => true,
+            _ => return true,
+        };
+        let undisturbed = same_row && generation == self.next_action_id;
+        if undisturbed && answered {
+            return true;
         }
+        self.git_state
+            .branch_cascade
+            .take_if(|pending| pending.id == id);
+        if !undisturbed && state != GitServiceState::Cancelled {
+            self.report_unopened_deletion(branch, same_row);
+        }
+        false
     }
 
     pub(super) fn apply_git_response(
@@ -3733,10 +3758,9 @@ impl App {
             || self.selected_worktree_path().as_deref() == Some(path.as_path()),
             |branch| self.selected_branch_name().as_deref() == Some(branch.branch.as_str()),
         );
-        if pending.source_buffer != self.active().buffer
-            || pending.interaction_generation != self.next_action_id
-            || !still_selected
-        {
+        let same_row = still_selected && pending.source_buffer == self.active().buffer;
+        if !same_row || pending.interaction_generation != self.next_action_id {
+            self.report_unopened_deletion(pending.branch.is_some(), same_row);
             return;
         }
         let row = match result {
@@ -4167,10 +4191,9 @@ impl App {
                 }
                 None => self.selected_worktree_path().as_deref() == Some(plan.path.as_path()),
             };
-            if self.active().buffer != source_buffer
-                || self.next_action_id != interaction_generation
-                || !still_selected
-            {
+            let same_row = still_selected && self.active().buffer == source_buffer;
+            if !same_row || self.next_action_id != interaction_generation {
+                self.report_unopened_deletion(branch.is_some(), same_row);
                 return;
             }
         }
