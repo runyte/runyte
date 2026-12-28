@@ -23,16 +23,19 @@ fn project(label: &str) -> (App, TestRuntimeRoot) {
 /// `crates/runyte-native`).
 #[test]
 fn shift_p_deletes_permanently_at_the_filesystem_confirmation() {
-    let (mut app, root) = project("confirmation-option-shift-p");
-    super::control_router::filesystem(&mut app, &root);
-    assert!(app.fs_confirmation.is_some());
-    app.handle_input(InputEvent::Key(KeyStroke::new(
-        KeyCode::Char('P'),
-        Modifiers::SHIFT,
-    )))
-    .unwrap();
-    assert!(app.fs_confirmation.is_none(), "{}", app.status);
-    assert_eq!(app.status, "applied 1 filesystem operation");
+    // The trash of this fixture leaves the file, so only `P` removes it.
+    for (input, kept) in [
+        (KeyStroke::plain(KeyCode::Enter), true),
+        (KeyStroke::new(KeyCode::Char('P'), Modifiers::SHIFT), false),
+    ] {
+        let (mut app, root) = project("confirmation-option-shift-p");
+        super::control_router::filesystem(&mut app, &root);
+        assert!(app.fs_confirmation.is_some());
+        app.handle_input(InputEvent::Key(input)).unwrap();
+        assert!(app.fs_confirmation.is_none(), "{}", app.status);
+        assert_eq!(app.status, "applied 1 filesystem operation");
+        assert_eq!(root.join("files/file.txt").exists(), kept, "{input:?}");
+    }
 }
 
 /// The option keys are entries: rebound, they answer and the prompt names
