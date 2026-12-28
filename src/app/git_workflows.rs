@@ -1338,7 +1338,7 @@ impl App {
         response: Option<&GitResponse>,
         state: GitServiceState,
     ) -> bool {
-        let (branch, generation, same_row, answered) = match operation {
+        let (branch, generation, source_buffer, same_row, answered) = match operation {
             GitOperation::PrepareBranchDeletion { branch, .. } => {
                 let Some(pending) = self
                     .git_state
@@ -1350,6 +1350,7 @@ impl App {
                 (
                     true,
                     pending.interaction_generation,
+                    pending.source_buffer,
                     self.active().buffer == pending.source_buffer
                         && self.selected_branch_name().as_deref() == Some(branch),
                     pending.target == *branch
@@ -1374,6 +1375,7 @@ impl App {
                     (
                         true,
                         pending.interaction_generation,
+                        pending.source_buffer,
                         self.active().buffer == pending.source_buffer
                             && self.selected_branch_name().as_deref()
                                 == Some(pending.target.branch.as_str()),
@@ -1390,6 +1392,7 @@ impl App {
                     (
                         false,
                         pending.interaction_generation,
+                        pending.source_buffer,
                         self.active().buffer == pending.source_buffer
                             && self.selected_worktree_path().as_deref() == Some(path),
                         pending.target == *path && answers,
@@ -1406,7 +1409,7 @@ impl App {
             .branch_cascade
             .take_if(|pending| pending.id == id);
         if !undisturbed && state != GitServiceState::Cancelled {
-            self.report_unopened_deletion(branch, same_row);
+            self.report_unopened_deletion(branch, source_buffer, same_row);
         }
         false
     }
@@ -3621,6 +3624,7 @@ impl App {
                 repository,
                 path: worktree.path,
             }) {
+                self.replace_pending_deletions();
                 self.git_state.worktree_removal_request = Some(DeletionPreflight {
                     id,
                     source_buffer,
@@ -3760,7 +3764,11 @@ impl App {
         );
         let same_row = still_selected && pending.source_buffer == self.active().buffer;
         if !same_row || pending.interaction_generation != self.next_action_id {
-            self.report_unopened_deletion(pending.branch.is_some(), same_row);
+            self.report_unopened_deletion(
+                pending.branch.is_some(),
+                pending.source_buffer,
+                same_row,
+            );
             return;
         }
         let row = match result {
@@ -4193,7 +4201,7 @@ impl App {
             };
             let same_row = still_selected && self.active().buffer == source_buffer;
             if !same_row || self.next_action_id != interaction_generation {
-                self.report_unopened_deletion(branch.is_some(), same_row);
+                self.report_unopened_deletion(branch.is_some(), source_buffer, same_row);
                 return;
             }
         }
@@ -5925,6 +5933,18 @@ impl App {
         }
     }
 
+    /// Forgets every deletion that still waits for an answer of Git, of either
+    /// list, because a newer one has been accepted. Their answers then find no
+    /// request and end in silence, and nothing half-built is left for the newer
+    /// one to pick up as its own. The second request of a cascade belongs to the
+    /// same deletion and must not come through here.
+    fn replace_pending_deletions(&mut self) {
+        self.git_state.branch_deletion_request = None;
+        self.git_state.worktree_removal_request = None;
+        self.git_state.branch_cascade = None;
+        self.git_state.branch_cascade_worktree = None;
+    }
+
     /// Asks whether to delete the branch the active branch-list row names.
     pub(super) fn delete_selected_branch(&mut self) {
         let Some(branch) = self.selected_branch() else {
@@ -5980,11 +6000,6 @@ impl App {
         let Some(repository) = self.git.repository().cloned() else {
             return;
         };
-        // Every deletion starts from a clean cascade. A preflight discarded
-        // because the view moved on leaves its half-built state behind, and an
-        // unrelated deletion must not pick it up as its own.
-        self.git_state.branch_cascade = None;
-        self.git_state.branch_cascade_worktree = None;
         self.git_state.branch_cascade_summary = None;
         let checkout = branch.checkouts.first().cloned();
         if self.ports.git_service.is_some() {
@@ -5998,6 +6013,7 @@ impl App {
                     repository,
                     path: worktree.clone(),
                 }) {
+                    self.replace_pending_deletions();
                     self.git_state.branch_cascade = Some(DeletionPreflight {
                         id,
                         source_buffer,
@@ -6016,6 +6032,7 @@ impl App {
                 branch: branch.name,
                 cascade_checkout: None,
             }) {
+                self.replace_pending_deletions();
                 self.git_state.branch_deletion_request = Some(DeletionPreflight {
                     id,
                     source_buffer,
@@ -6025,6 +6042,7 @@ impl App {
             }
             return;
         }
+        self.replace_pending_deletions();
         let Some(provider) = self.ports.git.as_deref() else {
             return;
         };

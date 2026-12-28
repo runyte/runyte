@@ -58,12 +58,16 @@ fn asked(fixture: &MergeFixture, list: &str, row: &str) -> (App, Receiver<GitOpe
     reply(fixture, &mut app, &operations);
     while operations.try_recv().is_ok() {}
     app.git_state.action_origins_mut().clear();
+    ask(&mut app, row);
+    (app, operations)
+}
+
+fn ask(app: &mut App, row: &str) {
     let text = app.active_buffer().to_string();
     let row = text.lines().position(|line| line.contains(row)).unwrap();
     let offset = app.active_buffer().line_to_offset(row);
     app.active_mut().replace_selection(Selection::point(offset));
-    context_action(&mut app, 'D');
-    (app, operations)
+    context_action(app, 'D');
 }
 
 fn assert_unasked(app: &App, what: &str, case: &str) {
@@ -140,6 +144,135 @@ fn the_second_answer_of_a_cascade_says_that_the_question_did_not_open() {
     press(&mut app, 'h');
     reply(&fixture, &mut app, &operations);
     assert_unasked(&app, "delete the branch", "cascade");
+}
+
+/// A newer request takes the place of an older one of any kind, whichever of
+/// them Git answers first.
+#[test]
+fn a_replaced_deletion_says_nothing_and_leaves_the_newer_question() {
+    let fixture = MergeFixture::new(true, false);
+    fixture.git(&["branch", "plain"]);
+    linked(&fixture);
+    let plain = ("git-branches", "plain");
+    let cascade = ("git-branches", "feature");
+    let removal = ("git-worktrees", "linked-tree");
+    // The older request, whether its checkout has been reviewed, the newer one.
+    for (older, second_stage, newer) in [
+        (plain, false, cascade),
+        (plain, false, removal),
+        (cascade, false, plain),
+        (cascade, false, removal),
+        (cascade, true, cascade),
+        (cascade, true, plain),
+        (cascade, true, removal),
+        (removal, false, plain),
+        (removal, false, cascade),
+    ] {
+        for fails in [false, true] {
+            for newest_first in [false, true] {
+                let case = format!("{older:?} {second_stage} {newer:?} {fails} {newest_first}");
+                // Both lists are open, so that going to the other asks nothing.
+                let (mut app, operations) = git_app(&fixture);
+                let mut lists = BTreeMap::new();
+                for list in ["git-branches", "git-worktrees"] {
+                    run_command(&mut app, list);
+                    reply(&fixture, &mut app, &operations);
+                    while operations.try_recv().is_ok() {}
+                    app.git_state.action_origins_mut().clear();
+                    lists.insert(list, app.active().buffer);
+                }
+                app.active_mut().retarget(lists[older.0]);
+                ask(&mut app, older.1);
+                if second_stage {
+                    reply(&fixture, &mut app, &operations);
+                }
+                let old_id = *app.git_state.action_origins_mut().keys().next().unwrap();
+                let old = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+                app.active_mut().retarget(lists[newer.0]);
+                ask(&mut app, newer.1);
+                let late = |app: &mut App| {
+                    let before = (
+                        app.status.clone(),
+                        app.displayed_status_message().to_owned(),
+                    );
+                    let result = if fails {
+                        Err(refused("git"))
+                    } else {
+                        Ok(git_says(&fixture, &old))
+                    };
+                    app.apply_git_service_event(GitServiceEvent::Completed {
+                        id: old_id,
+                        operation: old.clone(),
+                        state: if fails {
+                            GitServiceState::Failed
+                        } else {
+                            GitServiceState::Completed
+                        },
+                        result: Box::new(result),
+                        coalesced: false,
+                    });
+                    let after = (
+                        app.status.clone(),
+                        app.displayed_status_message().to_owned(),
+                    );
+                    assert_eq!(after, before, "{case}");
+                    assert_eq!(app.unread_notification_counts().warnings, 0, "{case}");
+                };
+                if !newest_first {
+                    late(&mut app);
+                    assert!(app.git_branch_deletion.is_none(), "{case}");
+                    assert!(app.git_worktree_removal.is_none(), "{case}");
+                } else {
+                    // Only the newer answer is left for `reply`.
+                    app.git_state.action_origins_mut().remove(&old_id);
+                }
+                reply(&fixture, &mut app, &operations);
+                if newer == cascade {
+                    reply(&fixture, &mut app, &operations);
+                }
+                if newest_first {
+                    late(&mut app);
+                }
+                assert!(operations.try_recv().is_err(), "{case}");
+                // Windows asks its session service, which is missing here.
+                if cfg!(windows) && newer != plain {
+                    continue;
+                }
+                if newer == removal {
+                    assert!(app.git_branch_deletion.is_none(), "{case}");
+                    assert!(app.git_worktree_removal.is_some(), "{case}");
+                } else {
+                    let asked = app.git_branch_deletion.as_ref().expect(&case);
+                    assert_eq!(asked.plan.branch, newer.1, "{case}");
+                    assert_eq!(asked.cascade.is_some(), newer == cascade, "{case}");
+                    assert!(app.git_worktree_removal.is_none(), "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// The reason names what happened: a key, another row or another view.
+#[test]
+fn an_unopened_deletion_question_names_the_reason() {
+    let fixture = MergeFixture::new(true, false);
+    type Case = (fn(&mut App), &'static str);
+    let cases: [Case; 3] = [
+        (|app| press(app, 'l'), "of other input"),
+        (|app| press(app, 'k'), "the cursor is on another row"),
+        (|app| app.open_scratch_buffer(), "the view changed"),
+    ];
+    for (act, reason) in cases {
+        let (mut app, operations) = asked(&fixture, "git-branches", "feature");
+        act(&mut app);
+        reply(&fixture, &mut app, &operations);
+        assert_eq!(
+            app.status,
+            format!(
+                "the question to delete the branch did not open because {reason}; ask for the deletion again"
+            )
+        );
+    }
 }
 
 #[test]

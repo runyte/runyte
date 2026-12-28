@@ -515,9 +515,15 @@ impl App {
 
     /// Says that the question to delete a branch, or else to remove a worktree,
     /// has not been asked. Any input since the request stops it, because a key
-    /// meant for something else must not answer it. `same_row` is whether the
-    /// row it was asked for is still under the cursor.
-    pub(super) fn report_unopened_deletion(&mut self, branch: bool, same_row: bool) {
+    /// meant for something else must not answer it. It was asked for from
+    /// `source_buffer`, and `same_row` is whether its row is still under the
+    /// cursor there.
+    pub(super) fn report_unopened_deletion(
+        &mut self,
+        branch: bool,
+        source_buffer: usize,
+        same_row: bool,
+    ) {
         let (question, again) = if branch {
             ("delete the branch", "deletion")
         } else {
@@ -525,6 +531,8 @@ impl App {
         };
         let because = if same_row {
             "of other input"
+        } else if self.active().buffer == source_buffer {
+            "the cursor is on another row"
         } else {
             "the view changed"
         };
