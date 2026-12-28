@@ -65,11 +65,24 @@ Underline-colour SGR 58 sequences are consumed as whole extended colours,
 including semicolon and colon forms. Separate underline colours are not yet
 represented by terminal cells; they are ignored without allowing RGB channels
 to change foreground, background or attributes. This matters when nesting
-Runyte with focus mode, whose renderer emits underline colours alongside text
-colours. Both the outer emulator and inner editor must be updated to avoid the
-older emulator's colour corruption. Regressions are
-`unsupported_underline_colours_do_not_change_other_rendition` and
-`focus_colors_survive_backend_output_inside_another_terminal`.
+Runyte with focus mode: releases up to 0.6.0 give every faded cell an
+underline colour, written with semicolons. Runyte's emulator, before it
+consumed SGR 58, read the channels of such a colour as attributes of their own.
+
+The frame output writes every underline colour in the colon form
+(`58:2::R:G:B`, `58:5:N`), whatever the terminal. Windows Terminal reads the
+numbers of the semicolon form as separate attributes: `2` as faint and a
+channel as whatever attribute has that number. With sequences printed directly,
+Windows Terminal 1.25 shows the colon form correctly and tmux 3.6 reads both
+forms. A terminal that does not read colon-separated parameters at all may
+misread the colon form too; none has been tested. The focus fade blends an
+underline colour only when a cell has one of its own, which no cell of the
+terminal edition has today; an underline without one follows the faded text
+colour. Regressions are
+`unsupported_underline_colours_do_not_change_other_rendition`,
+`focus_colors_survive_backend_output_inside_another_terminal`,
+`underline_colors_are_written_with_colons` and
+`only_a_whole_underline_color_is_rewritten`.
 
 ## Unix PTY descriptor ownership
 
