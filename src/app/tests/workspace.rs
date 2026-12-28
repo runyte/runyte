@@ -4861,6 +4861,33 @@ fn configured_session_inventory_actions_preserve_incarnation_and_dynamic_report_
     );
 }
 
+/// The desktop window opens links with this press, and the strip has none.
+#[cfg(unix)]
+#[test]
+fn a_link_press_on_the_session_strip_activates_the_session() {
+    let (mut app, geometry, click) = clickable_session_strip();
+    app.native_media = true;
+    let target = app.workspace_rows[2].selection();
+    let view = app.prepare_view(geometry);
+    app.handle_pointer(
+        PointerEvent {
+            modifiers: if cfg!(target_os = "macos") {
+                Modifiers::SUPER
+            } else {
+                Modifiers::CONTROL
+            },
+            ..click
+        },
+        &view,
+    )
+    .unwrap();
+    assert_eq!(
+        app.take_workspace_switch().unwrap().target,
+        WorkspaceSwitchTarget::Selected(target)
+    );
+    assert!(app.pointer_link_pressed.is_none());
+}
+
 #[cfg(unix)]
 #[test]
 fn remapped_session_strip_activation_keeps_the_presented_target() {
