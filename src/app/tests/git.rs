@@ -5295,7 +5295,7 @@ fn every_key_the_changed_file_list_advertises_does_what_it_says() {
 
 /// Builds a project whose index holds one staged file, keeping a handle on
 /// the fake so a test can ask what it was told.
-fn staged_project(name: &str) -> (PathBuf, App, Rc<crate::git::MemoryGitProvider>) {
+pub(super) fn staged_project(name: &str) -> (PathBuf, App, Rc<crate::git::MemoryGitProvider>) {
     staged_project_with(name, |provider| provider)
 }
 

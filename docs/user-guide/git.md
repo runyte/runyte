@@ -160,7 +160,11 @@ The commit takes exactly what is in the index, including staging done outside
 the editor. Comment lines are not part of the message, so a message line can't
 start with `#`. If Git refuses the commit (no identity set, a hook says no),
 the message stays in the buffer so you can fix the problem and save again.
-Afterwards the pane goes back to where you started.
+Afterwards the pane goes back to where you started. If something else is using
+your keys by then, such as Insert or Select mode in the message, a prompt or the
+finder over it, or a half-typed key sequence, the message stays open and the
+message line says so. `:c` closes it and goes back; use `:c!` if you have edited
+it since. Saving it again commits only if you have changed the message.
 
 Hooks run in the background, so a slow `pre-commit` doesn't freeze the editor.
 A signing key that needs a password prompt fails, because there is no
@@ -288,8 +292,10 @@ can't be deleted here.
 `Tab w` asks where to put a new worktree for the selected branch. A branch
 already checked out somewhere is refused, and the message names the path. On
 an untracked remote branch, Runyte creates the local tracking branch directly
-in the new worktree. In `mux`, you switch to the new worktree at once. In `ide`,
-you stay where you are.
+in the new worktree. In `mux`, you switch to the new worktree when Git has
+created it. If you have started something else by then, such as a prompt or
+another file, you stay where you are, and a message says to open it from the
+worktree list. In `ide`, you always stay where you are.
 
 ### Worktrees
 

@@ -40,7 +40,16 @@ struct CommitMessageRequest {
     revision: u64,
     pane: usize,
     binding: u64,
+    /// The buffer that the message was opened over.
     origin: Option<usize>,
+    submitted: super::git_merges::RequestOrigin,
+}
+
+/// The commit that a message which is still open was last made into.
+struct CommittedMessage {
+    text: String,
+    /// What Git said of it, or else its subject.
+    name: String,
 }
 
 #[cfg(all(test, windows))]
@@ -123,6 +132,15 @@ pub(super) struct GitWorkflowState {
     pull_request: Option<(GitRequestId, Option<super::git_merges::RequestOrigin>)>,
     /// Only this unchanged message may be retired by the matching commit.
     commit_messages: HashMap<GitRequestId, CommitMessageRequest>,
+    /// Messages that are committed and still open, because someone was typing
+    /// in them or over them.
+    committed_messages: HashMap<usize, CommittedMessage>,
+    /// Open messages whose last commit was cancelled while Git ran. It may
+    /// have been made before a later hook was stopped.
+    uncertain_messages: HashSet<usize>,
+    /// The newest worktree asked for, and where. Its session opens once Git
+    /// has created it.
+    worktree_creation: Option<(GitRequestId, super::git_merges::RequestOrigin)>,
     /// Which file each row of the changed-file list stands for, indexed by
     /// document row. Replaced whenever the list's text is.
     status_entries: Vec<Option<crate::git::StatusEntry>>,
@@ -191,6 +209,9 @@ impl Default for GitWorkflowState {
             commit_open_request: None,
             pull_request: None,
             commit_messages: HashMap::new(),
+            committed_messages: HashMap::new(),
+            uncertain_messages: HashSet::new(),
+            worktree_creation: None,
             status_entries: Vec::new(),
             status_counts: Vec::new(),
             branch_rows: Vec::new(),
@@ -1200,6 +1221,9 @@ impl App {
                     Err(error) => {
                         self.git_state.commit_messages.remove(&id);
                         self.git_state.pull_request.take_if(|(pull, _)| *pull == id);
+                        self.git_state
+                            .worktree_creation
+                            .take_if(|(creation, _)| *creation == id);
                         self.network_request_failed(id);
                         self.merge_request_failed(id);
                         // The one boundary that has the operation, the request
@@ -1923,6 +1947,11 @@ impl App {
             GitMutation::CreateWorktree(request) => Some(request.destination.clone()),
             _ => None,
         };
+        let creation = self
+            .git_state
+            .worktree_creation
+            .take_if(|(id, _)| Some(*id) == request)
+            .map(|(_, origin)| origin);
         // Captured before the message match consumes `mutation`, so a cascade
         // waiting on this removal can be answered by either outcome below.
         #[cfg(any(unix, windows))]
@@ -1995,6 +2024,18 @@ impl App {
                 !self.closed_buffers.contains(&message.buffer)
                     && self.buffers[message.buffer].revision() != message.revision
             });
+        let mut kept_message =
+            newer_message_edits.then_some("newer edits were kept in the commit-message buffer");
+        if let Some(message) = commit_message.as_ref().filter(|_| newer_message_edits) {
+            self.note_committed_message(message.buffer, &mutation, summary.as_deref());
+        }
+        if let Some(message) = &commit_message
+            && failure.is_some()
+            && state == GitServiceState::CompletedWithUncertainState
+            && !self.closed_buffers.contains(&message.buffer)
+        {
+            self.git_state.uncertain_messages.insert(message.buffer);
+        }
         if matches!(mutation, GitMutation::CommitMerge { .. }) && failure.is_none() {
             self.merge_ui.commit = None;
             self.merge_ui.commit_buffer = None;
@@ -2007,14 +2048,23 @@ impl App {
             && !self.closed_buffers.contains(&message.buffer)
             && self.buffers[message.buffer].revision() == message.revision
         {
-            let return_to_origin = self.active_pane == message.pane
-                && self.active().buffer == message.buffer
-                && self.active().binding_generation == message.binding;
-            let _ = self.buffers[message.buffer].discard_changes_to("");
-            self.close_buffer(message.buffer);
-            if return_to_origin {
-                self.commit_origin = message.origin;
-                self.return_from_commit();
+            if self.commit_message_stays(&message) {
+                self.buffers[message.buffer].mark_saved();
+                self.note_committed_message(message.buffer, &mutation, summary.as_deref());
+                kept_message =
+                    Some("the message stayed open while keys went elsewhere; close it with :c");
+            } else {
+                // Someone who has left the message, and perhaps come back,
+                // is not taken to where it was started.
+                let return_to_origin = self.active_pane == message.pane
+                    && self.active().buffer == message.buffer
+                    && self.active().binding_generation == message.binding;
+                let _ = self.buffers[message.buffer].discard_changes_to("");
+                self.close_buffer(message.buffer);
+                if return_to_origin {
+                    self.commit_origin = message.origin;
+                    self.return_from_commit();
+                }
             }
         }
         let uncertain = state == GitServiceState::CompletedWithUncertainState;
@@ -2030,8 +2080,10 @@ impl App {
             let refusal = match &pull {
                 Some(Some(origin)) => self.rebase_question_refusal(origin),
                 Some(None) => Some("because a client has attached since"),
-                // The service refuses a second pull while one runs. This one
-                // ended before the newer one was asked for, which will ask.
+                // The newer pull speaks for itself. In the same repository it
+                // started after this one ended, since the service refuses a
+                // second one while the first runs, and it finds the same. In
+                // another repository, nothing is said of this one.
                 None if self.git_state.pull_request.is_some() => return,
                 // Such a refused pull took this one's place here.
                 None => Some("because of other input"),
@@ -2192,8 +2244,9 @@ impl App {
                 }
                 GitMutation::PartialStage(_) => "hunk staged".to_owned(),
             });
-        if newer_message_edits {
-            message.push_str("; newer edits were kept in the commit-message buffer");
+        if let Some(kept) = kept_message {
+            message.push_str("; ");
+            message.push_str(kept);
         }
         // An echo that names no command only tells how far a confirmed change
         // was. Git's own words still go to the notifications then.
@@ -2207,11 +2260,14 @@ impl App {
         {
             self.info_from("Git", "Git operation completed", summary);
         }
+        if kept_message.is_some() && !updated_echo {
+            self.show_result_over_echo(action, &message);
+        }
         self.status(message);
         if state == GitServiceState::Completed
             && let Some(destination) = created_worktree
         {
-            self.attach_created_worktree(destination);
+            self.enter_created_worktree(destination, creation, action);
         }
         // Only a plainly completed removal takes the cascade further. An
         // uncertain outcome has not established that the directory is gone,
@@ -4649,11 +4705,13 @@ impl App {
         if self.ports.git_service.is_some() {
             let mut refresh = self.git_refresh_spec(&repository);
             refresh.worktrees = true;
-            let _ = self.request_git(GitOperation::Mutate {
+            if let Some(id) = self.request_git(GitOperation::Mutate {
                 repository,
                 mutation: GitMutation::CreateWorktree(request),
                 refresh,
-            });
+            }) {
+                self.git_state.worktree_creation = Some((id, self.request_origin()));
+            }
             return;
         }
         let Some(provider) = self.ports.git.as_deref() else {
@@ -4669,6 +4727,33 @@ impl App {
             }
             Err(error) => self.error_from("Git", "Git operation failed", error.to_string()),
         }
+    }
+
+    /// Opens the session of a worktree that Git took its time to create, or
+    /// says how to open it if that would move someone who is doing something
+    /// else. Without an origin nobody waits for this one: a newer worktree was
+    /// asked for, or another client has attached.
+    fn enter_created_worktree(
+        &mut self,
+        destination: PathBuf,
+        origin: Option<super::git_merges::RequestOrigin>,
+        action: Option<u64>,
+    ) {
+        if !self.persistent_session {
+            return;
+        }
+        let refusal = origin.as_ref().map(|origin| self.page_refusal(origin));
+        let created = format!("created worktree at {}", destination.display());
+        let message = match refusal {
+            Some(None) => return self.attach_created_worktree(destination),
+            Some(Some(reason)) => {
+                format!("{created}; its session did not open {reason}; open it from :git-worktrees")
+            }
+            None => format!("{created}; open its session from :git-worktrees"),
+        };
+        self.info_from("Git", "Worktree created", message.clone());
+        self.show_result_over_echo(action, &message);
+        self.status(message);
     }
 
     /// Moves a persistent client into a worktree only after Git has
@@ -5817,11 +5902,12 @@ impl App {
     }
 
     /// Whoever attaches now has not asked for what Git is still doing, so its
-    /// end must not take their keys.
+    /// end must not take their keys or move them.
     pub(super) fn forget_waiting_client(&mut self) {
         if let Some((_, origin)) = self.git_state.pull_request.as_mut() {
             *origin = None;
         }
+        self.git_state.worktree_creation = None;
     }
 
     /// Turns a refused pull into either an offer or an error.
@@ -6999,6 +7085,12 @@ impl App {
             // An abandoned message is replaced rather than resumed: it was
             // written about a different set of staged files.
             Some(existing) => {
+                self.git_state.committed_messages.remove(&existing);
+                self.git_state.uncertain_messages.remove(&existing);
+                // A commit still running is not of this text.
+                self.git_state
+                    .commit_messages
+                    .retain(|_, message| message.buffer != existing);
                 if let Err(error) = self.buffers[existing].discard_changes_to(&text) {
                     self.error_from("Git", "Git operation failed", error.to_string());
                     return;
@@ -7012,7 +7104,10 @@ impl App {
             }
         };
         self.push_jump();
-        self.commit_origin = Some(self.active().buffer).filter(|origin| *origin != buffer);
+        // From inside a message that stayed open, keep where it was started.
+        if self.active().buffer != buffer {
+            self.commit_origin = Some(self.active().buffer);
+        }
         let pane = self.active_mut();
         pane.retarget(buffer);
         pane.replace_selection(Selection::point(0));
@@ -7050,6 +7145,17 @@ impl App {
         let message = commit_message_body(&self.buffers[buffer_id].to_string());
         if message.is_empty() {
             self.action_failed("a commit needs a message; write one above the comments");
+            return;
+        }
+        if let Some(committed) = self.git_state.committed_messages.get(&buffer_id)
+            && committed.text == message
+        {
+            let name = committed.name.clone();
+            // The text is in the commit, so closing it loses nothing.
+            self.buffers[buffer_id].mark_saved();
+            self.action_failed(format!(
+                "already committed: {name}; close it with :c, then :git-commit starts another"
+            ));
             return;
         }
         if self.commit_reviewed_merge(buffer_id, message.clone()) {
@@ -7111,8 +7217,87 @@ impl App {
                 pane: self.active_pane,
                 binding: self.active().binding_generation,
                 origin: self.commit_origin,
+                submitted: self.request_origin(),
             },
         );
+    }
+
+    /// Whether a committed message stays open, because it is in front and
+    /// closing it would move whoever is typing in it or over it. It does not
+    /// matter in which pane, or whether they had left it in between.
+    fn commit_message_stays(&self, message: &CommitMessageRequest) -> bool {
+        self.active_terminal().is_none()
+            && self.active().buffer == message.buffer
+            && self.answer_would_take_keys(&message.submitted)
+    }
+
+    fn note_committed_message(
+        &mut self,
+        buffer: usize,
+        mutation: &GitMutation,
+        summary: Option<&str>,
+    ) {
+        let (GitMutation::Commit { message } | GitMutation::CommitMerge { message, .. }) = mutation
+        else {
+            return;
+        };
+        let first_line = |text: &str| {
+            text.lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .map(str::to_owned)
+        };
+        let name = summary
+            .and_then(first_line)
+            .or_else(|| first_line(message))
+            .unwrap_or_default();
+        self.git_state.uncertain_messages.remove(&buffer);
+        self.git_state.committed_messages.insert(
+            buffer,
+            CommittedMessage {
+                text: message.clone(),
+                name,
+            },
+        );
+    }
+
+    /// What closing this commit message now means for its commit.
+    pub(super) fn commit_message_outcome(&self, buffer: usize) -> String {
+        let state = &self.git_state;
+        if state
+            .commit_messages
+            .values()
+            .any(|message| message.buffer == buffer)
+        {
+            return "closed the commit message; its commit is still running".into();
+        }
+        let uncertain = state.uncertain_messages.contains(&buffer);
+        let Some(committed) = state.committed_messages.get(&buffer) else {
+            return if uncertain {
+                "closed the commit message; its commit was cancelled but may have been made; see :git-log"
+            } else {
+                "commit cancelled; nothing was committed and the index is unchanged"
+            }
+            .into();
+        };
+        let edited = commit_message_body(&self.buffers[buffer].to_string()) != committed.text;
+        format!(
+            "closed the commit message; already committed: {}{}",
+            committed.name,
+            if uncertain {
+                "; a later commit was cancelled but may have been made; see :git-log"
+            } else if edited {
+                "; later edits were not committed"
+            } else {
+                ""
+            }
+        )
+    }
+
+    pub(super) fn report_closed_commit_message(&mut self, buffer: usize, outcome: String) {
+        self.git_state.committed_messages.remove(&buffer);
+        self.git_state.uncertain_messages.remove(&buffer);
+        self.status(outcome);
     }
 
     /// Abandons a commit message without committing anything.
@@ -7130,10 +7315,11 @@ impl App {
             }
             self.merge_ui.commit_buffer = None;
         }
+        let outcome = self.commit_message_outcome(buffer_id);
         let _ = self.buffers[buffer_id].discard_changes_to("");
         self.close_buffer(buffer_id);
         self.return_from_commit();
-        self.status("commit cancelled; nothing was committed and the index is unchanged");
+        self.report_closed_commit_message(buffer_id, outcome);
     }
 
     /// Returns the pane to the buffer a commit message was opened over.
