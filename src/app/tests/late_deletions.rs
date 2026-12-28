@@ -8,7 +8,7 @@ use super::git_merges::MergeFixture;
 use super::late_answers::{answer, git_app, refused, run_command};
 use super::*;
 use crate::git::GitProvider;
-use std::sync::mpsc::Receiver;
+use std::{cell::RefCell, sync::mpsc::Receiver};
 
 const UNASKED: &str = "did not open";
 
@@ -153,102 +153,142 @@ fn a_replaced_deletion_says_nothing_and_leaves_the_newer_question() {
     let fixture = MergeFixture::new(true, false);
     fixture.git(&["branch", "plain"]);
     linked(&fixture);
+    // Nothing changes the repository, so Git says everything only once.
+    let said = RefCell::new(BTreeMap::new());
+    let git_says = |operation: &GitOperation| -> GitResponse {
+        said.borrow_mut()
+            .entry(format!("{operation:?}"))
+            .or_insert_with(|| git_says(&fixture, operation))
+            .clone()
+    };
+    let reply = |app: &mut App, operations: &Receiver<GitOperation>| {
+        answer(app, operations, |operation| Ok(git_says(operation)));
+    };
     let plain = ("git-branches", "plain");
     let cascade = ("git-branches", "feature");
     let removal = ("git-worktrees", "linked-tree");
-    // The older request, whether its checkout has been reviewed, the newer one.
-    for (older, second_stage, newer) in [
-        (plain, false, cascade),
-        (plain, false, removal),
-        (cascade, false, plain),
-        (cascade, false, removal),
-        (cascade, true, cascade),
-        (cascade, true, plain),
-        (cascade, true, removal),
-        (removal, false, plain),
-        (removal, false, cascade),
+    // The older request, whether its checkout has been reviewed, the newer one,
+    // whether the older one fails, and whether the newer one is answered first.
+    // Every case starts an editor of its own, so these are not all of them:
+    // each pair in the order that can go wrong, then a failure in each place an
+    // older request waits in, and an answer that finds the question open.
+    for (older, second_stage, newer, fails, newest_first) in [
+        (plain, false, cascade, false, false),
+        (plain, false, removal, false, false),
+        (cascade, false, plain, false, false),
+        (cascade, false, removal, false, true),
+        (cascade, true, cascade, false, false),
+        (cascade, true, plain, false, false),
+        (cascade, true, removal, false, false),
+        (removal, false, plain, false, false),
+        (removal, false, cascade, false, false),
+        (plain, false, cascade, true, false),
+        (cascade, false, removal, true, false),
+        (removal, false, plain, true, false),
+        (plain, false, cascade, false, true),
     ] {
-        for fails in [false, true] {
-            for newest_first in [false, true] {
-                let case = format!("{older:?} {second_stage} {newer:?} {fails} {newest_first}");
-                // Both lists are open, so that going to the other asks nothing.
-                let (mut app, operations) = git_app(&fixture);
-                let mut lists = BTreeMap::new();
-                for list in ["git-branches", "git-worktrees"] {
-                    run_command(&mut app, list);
-                    reply(&fixture, &mut app, &operations);
-                    while operations.try_recv().is_ok() {}
-                    app.git_state.action_origins_mut().clear();
-                    lists.insert(list, app.active().buffer);
-                }
-                app.active_mut().retarget(lists[older.0]);
-                ask(&mut app, older.1);
-                if second_stage {
-                    reply(&fixture, &mut app, &operations);
-                }
-                let old_id = *app.git_state.action_origins_mut().keys().next().unwrap();
-                let old = operations.recv_timeout(Duration::from_secs(1)).unwrap();
-                app.active_mut().retarget(lists[newer.0]);
-                ask(&mut app, newer.1);
-                let late = |app: &mut App| {
-                    let before = (
-                        app.status.clone(),
-                        app.displayed_status_message().to_owned(),
-                    );
-                    let result = if fails {
-                        Err(refused("git"))
-                    } else {
-                        Ok(git_says(&fixture, &old))
-                    };
-                    app.apply_git_service_event(GitServiceEvent::Completed {
-                        id: old_id,
-                        operation: old.clone(),
-                        state: if fails {
-                            GitServiceState::Failed
-                        } else {
-                            GitServiceState::Completed
-                        },
-                        result: Box::new(result),
-                        coalesced: false,
-                    });
-                    let after = (
-                        app.status.clone(),
-                        app.displayed_status_message().to_owned(),
-                    );
-                    assert_eq!(after, before, "{case}");
-                    assert_eq!(app.unread_notification_counts().warnings, 0, "{case}");
-                };
-                if !newest_first {
-                    late(&mut app);
-                    assert!(app.git_branch_deletion.is_none(), "{case}");
-                    assert!(app.git_worktree_removal.is_none(), "{case}");
-                } else {
-                    // Only the newer answer is left for `reply`.
-                    app.git_state.action_origins_mut().remove(&old_id);
-                }
-                reply(&fixture, &mut app, &operations);
-                if newer == cascade {
-                    reply(&fixture, &mut app, &operations);
-                }
-                if newest_first {
-                    late(&mut app);
-                }
-                assert!(operations.try_recv().is_err(), "{case}");
-                // Windows asks its session service, which is missing here.
-                if cfg!(windows) && newer != plain {
-                    continue;
-                }
-                if newer == removal {
-                    assert!(app.git_branch_deletion.is_none(), "{case}");
-                    assert!(app.git_worktree_removal.is_some(), "{case}");
-                } else {
-                    let asked = app.git_branch_deletion.as_ref().expect(&case);
-                    assert_eq!(asked.plan.branch, newer.1, "{case}");
-                    assert_eq!(asked.cascade.is_some(), newer == cascade, "{case}");
-                    assert!(app.git_worktree_removal.is_none(), "{case}");
-                }
-            }
+        let case = format!("{older:?} {second_stage} {newer:?} {fails} {newest_first}");
+        // Both lists are open, so that going to the other asks nothing.
+        let (mut app, operations) = git_app(&fixture);
+        let mut lists = BTreeMap::new();
+        for list in ["git-branches", "git-worktrees"] {
+            run_command(&mut app, list);
+            reply(&mut app, &operations);
+            while operations.try_recv().is_ok() {}
+            app.git_state.action_origins_mut().clear();
+            lists.insert(list, app.active().buffer);
         }
+        app.active_mut().retarget(lists[older.0]);
+        ask(&mut app, older.1);
+        if second_stage {
+            reply(&mut app, &operations);
+        }
+        let old_id = *app.git_state.action_origins_mut().keys().next().unwrap();
+        let old = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+        app.active_mut().retarget(lists[newer.0]);
+        ask(&mut app, newer.1);
+        let late = |app: &mut App| {
+            let before = (
+                app.status.clone(),
+                app.displayed_status_message().to_owned(),
+            );
+            let result = if fails {
+                Err(refused("git"))
+            } else {
+                Ok(git_says(&old))
+            };
+            app.apply_git_service_event(GitServiceEvent::Completed {
+                id: old_id,
+                operation: old.clone(),
+                state: if fails {
+                    GitServiceState::Failed
+                } else {
+                    GitServiceState::Completed
+                },
+                result: Box::new(result),
+                coalesced: false,
+            });
+            let after = (
+                app.status.clone(),
+                app.displayed_status_message().to_owned(),
+            );
+            assert_eq!(after, before, "{case}");
+            assert_eq!(app.unread_notification_counts().warnings, 0, "{case}");
+        };
+        if !newest_first {
+            late(&mut app);
+            assert!(app.git_branch_deletion.is_none(), "{case}");
+            assert!(app.git_worktree_removal.is_none(), "{case}");
+        } else {
+            // Only the newer answer is left for `reply`.
+            app.git_state.action_origins_mut().remove(&old_id);
+        }
+        reply(&mut app, &operations);
+        if newer == cascade {
+            reply(&mut app, &operations);
+        }
+        if newest_first {
+            late(&mut app);
+        }
+        assert!(operations.try_recv().is_err(), "{case}");
+        // Windows asks its session service, which is missing here.
+        if cfg!(windows) && newer != plain {
+            continue;
+        }
+        if newer == removal {
+            assert!(app.git_branch_deletion.is_none(), "{case}");
+            assert!(app.git_worktree_removal.is_some(), "{case}");
+        } else {
+            let asked = app.git_branch_deletion.as_ref().expect(&case);
+            assert_eq!(asked.plan.branch, newer.1, "{case}");
+            assert_eq!(asked.cascade.is_some(), newer == cascade, "{case}");
+            assert!(app.git_worktree_removal.is_none(), "{case}");
+        }
+    }
+}
+
+/// The failed review of a checkout leaves its cascade behind, which must not
+/// take the answer of a later removal for the review it waits for.
+#[test]
+fn a_removal_after_a_failed_cascade_asks_for_the_worktree() {
+    let fixture = MergeFixture::new(true, false);
+    linked(&fixture);
+    let (mut app, operations) = asked(&fixture, "git-branches", "feature");
+    answer(&mut app, &operations, |_| Err(refused("git worktree")));
+    assert!(app.status.contains("refused"), "{:?}", app.status);
+    assert!(app.git_branch_deletion.is_none());
+    run_command(&mut app, "git-worktrees");
+    reply(&fixture, &mut app, &operations);
+    while operations.try_recv().is_ok() {}
+    app.git_state.action_origins_mut().clear();
+    ask(&mut app, "linked-tree");
+    reply(&fixture, &mut app, &operations);
+    assert!(operations.try_recv().is_err(), "the branch was reviewed");
+    assert!(app.git_branch_deletion.is_none());
+    assert!(!app.status.contains(UNASKED), "{:?}", app.status);
+    // Windows asks its session service, which is missing here.
+    if !cfg!(windows) {
+        assert!(app.git_worktree_removal.is_some(), "{:?}", app.status);
     }
 }
 
