@@ -149,6 +149,117 @@ fn a_frame_without_a_cursor_keeps_the_bytes_crossterm_writes() {
 }
 
 #[test]
+fn underline_colors_are_written_with_colons() {
+    use ratatui::style::{Color, Modifier};
+
+    // Crossterm writes no colours under NO_COLOR and decides that once per
+    // process, so the test then runs in a child without the variable.
+    if std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()) {
+        let root = crate::test_support::TestRuntimeRoot::new("underline-color").unwrap();
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        crate::test_support::isolate_user_paths(&mut command, root.path());
+        let output = command
+            .env_remove("NO_COLOR")
+            .args([
+                "--exact",
+                "tui::frame_backend::tests::underline_colors_are_written_with_colons",
+                "--nocapture",
+            ])
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        // A name that matches no test would pass without running anything.
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let colors = [Color::Rgb(62, 84, 14), Color::Indexed(100), Color::Reset];
+    let cells: Vec<Cell> = colors
+        .iter()
+        .map(|color| {
+            let mut cell = Cell::default();
+            cell.set_symbol("u");
+            cell.modifier = Modifier::UNDERLINED;
+            cell.underline_color = *color;
+            cell
+        })
+        .collect();
+    let content = || (0u16..).zip(&cells).map(|(x, cell)| (x, 0, cell));
+    let mut crossterm = Vec::new();
+    CrosstermBackend::new(&mut crossterm)
+        .draw(content())
+        .unwrap();
+    let crossterm = String::from_utf8(crossterm).unwrap();
+    for semicolons in ["\x1b[58;2;62;84;14m", "\x1b[58;5;100m"] {
+        assert!(crossterm.contains(semicolons), "{crossterm:?}");
+    }
+
+    let screen = Screen::default();
+    let mut backend = FrameBackend::new(screen.clone());
+    frame(&mut backend, &[(0, 0, "a")], None).unwrap();
+    screen.take();
+    backend.draw(content()).unwrap();
+    backend.hide_cursor().unwrap();
+    backend.flush().unwrap();
+    let expected = crossterm
+        .replace("\x1b[58;2;62;84;14m", "\x1b[58:2::62:84:14m")
+        .replace("\x1b[58;5;100m", "\x1b[58:5:100m");
+    assert!(!expected.contains("\x1b[58;"), "{expected:?}");
+    assert_eq!(screen.take_one(), format!("{expected}{HIDE}"));
+
+    // The emulator of a terminal pane reads both forms alike.
+    for written in [&crossterm, &expected] {
+        let mut emulator = Emulator::new(8, 2);
+        emulator.feed(written.as_bytes());
+        let line = emulator.grid().line(0).unwrap();
+        for cell in &line[..3] {
+            assert_eq!(cell.character, 'u');
+            assert_eq!(
+                cell.attributes,
+                crate::terminal::grid::Attributes::UNDERLINE
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_whole_underline_color_is_rewritten() {
+    for (written, expected) in [
+        // Text that only looks like the parameters.
+        ("58;2;1;2;3m", "58;2;1;2;3m"),
+        // Other attributes, also in the sequence of an underline colour.
+        ("\x1b[38;2;58;2;3m", "\x1b[38;2;58;2;3m"),
+        ("\x1b[58;2;1;2;3;4m", "\x1b[58;2;1;2;3;4m"),
+        ("\x1b[58;2;1;2m", "\x1b[58;2;1;2m"),
+        ("\x1b[58;5;1;2m", "\x1b[58;5;1;2m"),
+        ("\x1b[58;6;1m", "\x1b[58;6;1m"),
+        ("\x1b[58;2;;2;3m", "\x1b[58;2;;2;3m"),
+        ("\x1b[58;2;1;2;3H", "\x1b[58;2;1;2;3H"),
+        // A sequence that does not end.
+        ("\x1b[58;2;1;2;3", "\x1b[58;2;1;2;3"),
+        ("\x1b[58;", "\x1b[58;"),
+        ("\x1b", "\x1b"),
+        // Several in one frame, next to each other and to text.
+        (
+            "a\x1b[58;2;1;2;3m\x1b[58;5;7mb\x1b[59m\x1b[58;2;255;0;255mc",
+            "a\x1b[58:2::1:2:3m\x1b[58:5:7mb\x1b[59m\x1b[58:2::255:0:255mc",
+        ),
+    ] {
+        let mut bytes = written.as_bytes().to_vec();
+        separate_underline_colors_with_colons(&mut bytes, 0);
+        assert_eq!(String::from_utf8(bytes).unwrap(), expected);
+    }
+
+    // Bytes of an earlier call are left as they are.
+    let mut bytes = b"\x1b[58;5;1m\x1b[58;5;2m".to_vec();
+    separate_underline_colors_with_colons(&mut bytes, 9);
+    assert_eq!(bytes, b"\x1b[58;5;1m\x1b[58:5:2m");
+}
+
+#[test]
 fn calls_outside_a_frame_reach_the_terminal_at_once() {
     let screen = Screen::default();
     let mut backend = FrameBackend::new(screen.clone());

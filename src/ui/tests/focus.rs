@@ -143,9 +143,15 @@ fn focus_preserves_active_terminals_and_fades_inactive_terminal_colors() {
         .clone();
     assert_eq!(faded[(body.x, body.y)].fg, theme.inactive_background);
     assert_eq!(faded[(body.x, body.y)].bg, theme.inactive_background);
+    // The underline has no colour of its own and follows the faded text.
+    assert!(
+        faded[(body.x, body.y + 1)]
+            .modifier
+            .contains(Modifier::UNDERLINED)
+    );
     assert_eq!(
         faded[(body.x, body.y + 1)].underline_color,
-        theme.inactive_background
+        ratatui::style::Color::Reset
     );
     assert_eq!(faded[(body.x, body.y + 1)].symbol(), "w");
 }
@@ -214,7 +220,9 @@ fn focus_bakes_dim_lightness_for_black_white_and_saturated_colors() {
 
 #[test]
 fn focus_colors_survive_backend_output_inside_another_terminal() {
-    use ratatui::backend::{Backend, CrosstermBackend};
+    use crate::terminal::grid::Attributes;
+    use crate::tui::frame_backend::FrameBackend;
+    use ratatui::backend::Backend;
     use ratatui::style::Color;
 
     // Crossterm suppresses colours under NO_COLOR. Run this boundary test
@@ -232,10 +240,11 @@ fn focus_colors_survive_backend_output_inside_another_terminal() {
             ])
             .output()
             .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        // A name that matches no test would pass without running anything.
         assert!(
-            output.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&output.stdout),
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
             String::from_utf8_lossy(&output.stderr)
         );
         return;
@@ -254,8 +263,14 @@ fn focus_colors_survive_backend_output_inside_another_terminal() {
             cell.set_symbol("x");
             cell.fg = Color::Rgb(200, 220, 240);
             cell.bg = Color::Rgb(40, 60, 80);
+            cell.modifier.insert(Modifier::UNDERLINED);
             // These faded channels are also valid, destructive SGR commands.
             cell.underline_color = Color::Rgb(62, 84, 14);
+            // Text without an underline colour of its own gets none.
+            let plain = &mut frame.buffer_mut()[(body.x + 1, body.y)];
+            plain.set_symbol("y");
+            plain.fg = Color::Rgb(200, 220, 240);
+            plain.bg = Color::Rgb(40, 60, 80);
             // Pinned at 50% so the faded channels stay the SGR codes above.
             let focus = FocusConfig {
                 inactive_opacity: 50,
@@ -266,26 +281,34 @@ fn focus_colors_survive_backend_output_inside_another_terminal() {
         .unwrap()
         .buffer
         .clone();
-    let expected = &rendered[(body.x, body.y)];
+    assert_eq!(rendered[(body.x + 1, body.y)].underline_color, Color::Reset);
     let mut bytes = Vec::new();
-    CrosstermBackend::new(&mut bytes)
-        .draw(std::iter::once((body.x, body.y, expected)))
+    let mut backend = FrameBackend::new(&mut bytes);
+    backend
+        .draw((body.x..body.x + 2).map(|x| (x, body.y, &rendered[(x, body.y)])))
         .unwrap();
+    Backend::flush(&mut backend).unwrap();
+    // The one underline colour of the frame is written with colons. A
+    // terminal that does not know the semicolon form reads it as faint (2),
+    // red text (31), a green ground (42) and reverse (7).
+    let written = String::from_utf8(bytes.clone()).unwrap();
+    assert_eq!(written.matches("\x1b[58").count(), 1, "{written:?}");
+    assert!(written.contains("\x1b[58:2::31:42:7m"), "{written:?}");
     let mut emulator = crate::terminal::emulator::Emulator::new(30, 12);
     emulator.feed(&bytes);
-    let actual = &emulator.grid().line(usize::from(body.y)).unwrap()[usize::from(body.x)];
-    assert_eq!(
-        actual.foreground,
-        crate::terminal::grid::Color::Rgb(100, 110, 120)
-    );
-    assert_eq!(
-        actual.background,
-        crate::terminal::grid::Color::Rgb(20, 30, 40)
-    );
-    assert_eq!(
-        actual.attributes,
-        crate::terminal::grid::Attributes::default()
-    );
+    let line = emulator.grid().line(usize::from(body.y)).unwrap();
+    for (offset, attributes) in [(0, Attributes::UNDERLINE), (1, Attributes::NONE)] {
+        let actual = &line[usize::from(body.x) + offset];
+        assert_eq!(
+            actual.foreground,
+            crate::terminal::grid::Color::Rgb(100, 110, 120)
+        );
+        assert_eq!(
+            actual.background,
+            crate::terminal::grid::Color::Rgb(20, 30, 40)
+        );
+        assert_eq!(actual.attributes, attributes);
+    }
 }
 
 #[test]
