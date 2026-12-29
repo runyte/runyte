@@ -27,6 +27,13 @@ successful formatting results explicitly name `std::fmt::Error` so Stylo can
 compile alongside GPUI's structured logging dependencies. Provenance and removal
 conditions are in `vendor/stylo_derive/RUNYTE-PATCH.md`.
 
+`vendor/xattr` contains version 0.2.3 by Steven Allen under MIT OR Apache-2.0
+(<https://github.com/Stebalien/xattr>), with both upstream license texts. The
+two modified files carry a modification notice. One change lets the crate
+compile with current `libc` releases on Linux; the other replaces a deprecated
+type alias on macOS. `vendor/xattr/RUNYTE-PATCH.md` records both and the
+removal condition.
+
 ## Built-in color themes
 
 Runyte incorporates palette values from the projects below into the built-in
