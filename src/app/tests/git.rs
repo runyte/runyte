@@ -3853,6 +3853,10 @@ fn stale_async_branch_deletion_preflights_never_open_a_confirmation() {
     });
     assert!(app.git_branch_deletion.is_none());
     assert!(app.git_state.branch_deletion_request.is_none());
+    assert_eq!(
+        app.status,
+        "the question to delete the branch did not open because the view changed; ask for the deletion again"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
