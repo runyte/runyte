@@ -505,8 +505,44 @@ impl App {
     /// Says that an answer was dropped. Whatever has the keys has put its own
     /// echo on the message line, which would hide the reason.
     fn report_unopened(&mut self, origin: &RequestOrigin, title: &str, reason: &str) {
+        self.report_unopened_by(origin.action, title, reason);
+    }
+
+    fn report_unopened_by(&mut self, action: Option<u64>, title: &str, reason: &str) {
         self.action_warning(title, reason);
-        self.show_failure_over_echo(origin.action, reason);
+        self.show_failure_over_echo(action, reason);
+    }
+
+    /// Says that the question to delete a branch, or else to remove a worktree,
+    /// has not been asked. Any input since the request stops it, because a key
+    /// meant for something else must not answer it. It was asked for from
+    /// `source_buffer`, and `same_row` is whether its row is still under the
+    /// cursor there.
+    pub(super) fn report_unopened_deletion(
+        &mut self,
+        branch: bool,
+        source_buffer: usize,
+        same_row: bool,
+    ) {
+        let (question, again) = if branch {
+            ("delete the branch", "deletion")
+        } else {
+            ("remove the worktree", "removal")
+        };
+        let because = if same_row {
+            "of other input"
+        } else if self.active().buffer == source_buffer {
+            "the cursor is on another row"
+        } else {
+            "the view changed"
+        };
+        self.report_unopened_by(
+            self.active_action_id,
+            "Deletion question did not open",
+            &format!(
+                "the question to {question} did not open because {because}; ask for the {again} again"
+            ),
+        );
     }
 
     pub(super) fn merge_scope(&self) -> Option<crate::keymap::BindingScope> {
