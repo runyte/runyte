@@ -12,7 +12,15 @@
 //! the cursor hidden and shown around the change.
 //!
 //! A frame without a cursor, before and after, needs none of this and keeps
-//! the bytes Crossterm writes for it.
+//! the bytes Crossterm writes for it, except for underline colours.
+//!
+//! Crossterm separates the parameters of an underline colour with semicolons
+//! (`58;2;R;G;B`). A terminal that does not know this form reads the numbers
+//! after `58` as attributes of their own: Windows Terminal takes `2` as faint
+//! and a colour component as whatever attribute has that number. The form with
+//! colons (`58:2::R:G:B`, `58:5:N`) marks them as parts of one attribute, so a
+//! terminal that reads such parameters but has no underline colours should
+//! ignore the attribute as a whole. Every frame is written in that form.
 
 #[cfg(test)]
 #[path = "tests/frame_backend.rs"]
@@ -124,6 +132,50 @@ impl<W: Write> FrameBackend<W> {
     }
 }
 
+/// Rewrites the underline colours Crossterm wrote in `bytes[start..]`, each a
+/// sequence of its own, from `58;2;R;G;B` to `58:2::R:G:B` and from `58;5;N`
+/// to `58:5:N`. `start` is at most the length of `bytes`.
+fn separate_underline_colors_with_colons(bytes: &mut Vec<u8>, start: usize) {
+    const PREFIX: &[u8] = b"\x1b[58;";
+    let mut at = start;
+    while let Some(escape) = bytes[at..].iter().position(|byte| *byte == b'\x1b') {
+        at += escape + 1;
+        if !bytes[at - 1..].starts_with(PREFIX) {
+            continue;
+        }
+        let parameters = at - 1 + PREFIX.len();
+        let Some(length) = bytes[parameters..]
+            .iter()
+            .position(|byte| !byte.is_ascii_digit() && *byte != b';')
+        else {
+            return;
+        };
+        let end = parameters + length;
+        let mut fields = bytes[parameters..end].split(|byte| *byte == b';');
+        let form = fields.next();
+        let components = fields.clone().count();
+        let known = match form {
+            Some(b"5") => components == 1,
+            Some(b"2") => components == 3,
+            _ => false,
+        };
+        if bytes[end] != b'm' || !known || fields.any(<[u8]>::is_empty) {
+            continue;
+        }
+        let rgb = components == 3;
+        for byte in &mut bytes[parameters - 1..end] {
+            if *byte == b';' {
+                *byte = b':';
+            }
+        }
+        if rgb {
+            // The field left empty after the `2` is the colour space
+            // identifier, which terminals ignore.
+            bytes.insert(parameters + 1, b':');
+        }
+    }
+}
+
 impl<W: Write> Backend for FrameBackend<W> {
     type Error = io::Error;
 
@@ -141,7 +193,10 @@ impl<W: Write> Backend for FrameBackend<W> {
             }
         });
         frame.changed |= changed;
-        CrosstermBackend::new(&mut self.cells).draw(content)
+        let start = self.cells.len();
+        CrosstermBackend::new(&mut self.cells).draw(content)?;
+        separate_underline_colors_with_colons(&mut self.cells, start);
+        Ok(())
     }
 
     fn hide_cursor(&mut self) -> io::Result<()> {
