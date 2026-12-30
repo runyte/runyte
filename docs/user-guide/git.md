@@ -160,7 +160,11 @@ The commit takes exactly what is in the index, including staging done outside
 the editor. Comment lines are not part of the message, so a message line can't
 start with `#`. If Git refuses the commit (no identity set, a hook says no),
 the message stays in the buffer so you can fix the problem and save again.
-Afterwards the pane goes back to where you started.
+Afterwards the pane goes back to where you started. If something else is using
+your keys by then, such as Insert or Select mode in the message, a prompt or the
+finder over it, or a half-typed key sequence, the message stays open and the
+message line says so. `:c` closes it and goes back; use `:c!` if you have edited
+it since. Saving it again commits only if you have changed the message.
 
 Hooks run in the background, so a slow `pre-commit` doesn't freeze the editor.
 A signing key that needs a password prompt fails, because there is no
@@ -288,8 +292,10 @@ can't be deleted here.
 `Tab w` asks where to put a new worktree for the selected branch. A branch
 already checked out somewhere is refused, and the message names the path. On
 an untracked remote branch, Runyte creates the local tracking branch directly
-in the new worktree. In `mux`, you switch to the new worktree at once. In `ide`,
-you stay where you are.
+in the new worktree. In `mux`, you switch to the new worktree when Git has
+created it. If you have started something else by then, such as a prompt or
+another file, you stay where you are, and a message says to open it from the
+worktree list. In `ide`, you always stay where you are.
 
 ### Worktrees
 
@@ -524,13 +530,16 @@ is no fetch-everything action.
 
 The offer reads like
 `main and origin/main have both moved on. Press Enter to replay 2 local commits on top of the 1 on origin/main`.
-`Esc` leaves the branch as it was.
+`Esc` leaves the branch as it was. If you press any key before the offer
+opens, it doesn't open, and a message asks you to pull again.
 
 The replay is a rebase, so there is no merge commit. It rewrites your
 commits, which is why it asks. The old ones stay in the reflog. If the rebase
 conflicts, Runyte aborts it, so the working tree is as it was, and says so.
 Finish such a pull in your usual Git tool. Pull never stashes your changes, even
-with `merge.autoStash` or `rebase.autoStash` set.
+with `merge.autoStash` or `rebase.autoStash` set. If a buffer from the
+repository has unsaved changes when you accept, the replay is refused. Save it
+and pull again.
 
 #### Push (`Tab P`)
 
@@ -564,9 +573,10 @@ or another file, the page you asked for doesn't open over it. A message says
 so, and you can ask for the page again. Moving the cursor doesn't stop a page,
 except in a mode that types text, such as Insert.
 
-The question to delete a branch or to remove a worktree is stricter. If you
-press any key before it opens, it doesn't open and nothing is deleted. A
-message tells you to ask for the deletion again.
+The questions to delete a branch, to remove a worktree and to replay your
+commits after a pull are stricter. If you press any key before one opens, it
+doesn't open and nothing is deleted or replayed. A message tells you to ask
+again.
 
 Git never asks for anything. Network operations give up after two minutes,
 and a login that needs a password fails with a message instead of waiting

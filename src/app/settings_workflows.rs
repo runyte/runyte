@@ -1358,24 +1358,34 @@ impl App {
     /// Puts the failure of `action` on the message line even when a later
     /// action has its echo there. A failure already shown stays.
     pub(super) fn show_failure_over_echo(&mut self, action: Option<u64>, message: &str) {
+        self.show_over_echo(action, message, true);
+    }
+
+    /// Like [`Self::show_failure_over_echo`], for `action` having worked in a
+    /// way that someone has to know about.
+    pub(super) fn show_result_over_echo(&mut self, action: Option<u64>, message: &str) {
+        self.show_over_echo(action, message, false);
+    }
+
+    fn show_over_echo(&mut self, action: Option<u64>, message: &str, is_error: bool) {
         let Some(id) = action else {
             return;
         };
-        let failure = ActionFeedback {
+        let feedback = ActionFeedback {
             id,
             spelling: String::new(),
             text: message.to_owned(),
-            is_error: true,
+            is_error,
         };
         if self.mode == Mode::Command {
-            self.reason_after_prompt = Some(failure.clone());
+            self.reason_after_prompt = Some(feedback.clone());
         }
         if !self
             .action_feedback
             .as_ref()
             .is_some_and(|feedback| feedback.is_error)
         {
-            self.action_feedback = Some(failure);
+            self.action_feedback = Some(feedback);
         }
     }
 
