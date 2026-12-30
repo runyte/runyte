@@ -218,6 +218,7 @@ mod late_answers;
 mod late_changes;
 mod late_deletions;
 mod late_git_pages;
+mod late_results;
 #[cfg(unix)]
 mod late_sessions;
 mod line_endings;

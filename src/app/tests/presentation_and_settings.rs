@@ -1837,48 +1837,49 @@ fn asynchronous_git_success_updates_its_echo_and_retains_multiline_output() {
 #[test]
 #[cfg(not(windows))]
 fn successful_worktree_creation_attaches_only_in_persistent_mode() {
-    let destination = PathBuf::from("/repository/linked");
-    let mutation = || {
-        GitMutation::CreateWorktree(WorktreeCreate {
-            destination: destination.clone(),
-            start: "main".to_owned(),
-            new_branch: Some("linked".to_owned()),
-            upstream: None,
-        })
-    };
-    let mut standalone = App::new(Config::default(), None).unwrap();
-
-    standalone.apply_git_mutation_result(
-        mutation(),
-        Vec::new(),
-        None,
-        None,
-        GitServiceState::Completed,
-        None,
-    );
-
-    assert!(standalone.take_workspace_switch().is_none());
-    assert!(!standalone.should_quit);
-    assert!(standalone.status.contains("created worktree"));
-
-    let mut persistent = App::new(Config::default(), None).unwrap();
-    persistent.enable_persistent_session();
-    persistent.apply_git_mutation_result(
-        mutation(),
-        Vec::new(),
-        None,
-        None,
-        GitServiceState::Completed,
-        None,
-    );
-
-    assert!(persistent.should_quit);
-    assert_eq!(
-        persistent
-            .take_workspace_switch()
-            .map(|request| switch_target_path(&request).to_path_buf()),
-        Some(destination)
-    );
+    let fixture = super::git_merges::MergeFixture::new(false, false);
+    for persistent in [false, true] {
+        let (mut app, operations) = fixture.app();
+        if persistent {
+            app.enable_persistent_session();
+        }
+        while operations.try_recv().is_ok() {}
+        app.git_state.action_origins_mut().clear();
+        context_action(&mut app, 'w');
+        type_text(&mut app, "linked");
+        key(&mut app, KeyCode::Enter, Modifiers::NONE);
+        let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+        let GitOperation::Mutate {
+            repository,
+            mutation,
+            ..
+        } = &operation
+        else {
+            panic!("expected a new worktree, got {operation:?}")
+        };
+        let response = GitResponse::Mutation {
+            mutation: mutation.clone(),
+            applied_paths: Vec::new(),
+            summary: None,
+            failure: None,
+            snapshot: Box::new(Ok(super::git_discovery::empty_snapshot(repository, 1))),
+        };
+        let id = *app.git_state.action_origins_mut().keys().next().unwrap();
+        app.apply_git_service_event(GitServiceEvent::Completed {
+            id,
+            operation,
+            result: Box::new(Ok(response)),
+            state: GitServiceState::Completed,
+            coalesced: false,
+        });
+        assert!(app.status.contains("created worktree"), "{}", app.status);
+        assert_eq!(app.should_quit, persistent);
+        assert_eq!(
+            app.take_workspace_switch()
+                .map(|request| switch_target_path(&request).to_path_buf()),
+            persistent.then(|| fixture.0.join("linked"))
+        );
+    }
 }
 
 #[test]

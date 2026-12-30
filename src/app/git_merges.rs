@@ -49,6 +49,9 @@ pub(super) struct RequestOrigin {
     mode: (Mode, Option<String>),
     /// The action that asked.
     action: Option<u64>,
+    /// The number the next action gets, to tell later input by when no action
+    /// asked.
+    next_action: u64,
 }
 impl RequestOrigin {
     pub(super) fn matches(&self, app: &App) -> bool {
@@ -80,7 +83,10 @@ impl RequestOrigin {
 
     /// Whether there has been no input since the request.
     fn is_latest_input(&self, app: &App) -> bool {
-        self.action.is_some_and(|id| app.is_latest_action(id))
+        self.action
+            .map_or(self.next_action == app.next_action_id, |id| {
+                app.is_latest_action(id)
+            })
     }
 }
 
@@ -362,6 +368,7 @@ impl App {
             tree_focused: self.directory_tree.focused,
             mode: self.entered_mode(),
             action: self.active_action_id,
+            next_action: self.next_action_id,
         }
     }
 
@@ -541,6 +548,35 @@ impl App {
             "Deletion question did not open",
             &format!(
                 "the question to {question} did not open because {because}; ask for the {again} again"
+            ),
+        );
+    }
+
+    /// Why the question to rebase after a pull asked for at `origin` must not
+    /// open now. As with a deletion, any input since the request stops it:
+    /// the key that accepts it also opens a row of the list it was asked from.
+    pub(super) fn rebase_question_refusal(&self, origin: &RequestOrigin) -> Option<&'static str> {
+        if !origin.same_view(self) {
+            Some("because the view changed")
+        } else if !origin.is_latest_input(self) || self.answer_would_take_keys(origin) {
+            Some("because of other input")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn report_unopened_rebase(
+        &mut self,
+        action: Option<u64>,
+        branch: &str,
+        upstream: &str,
+        reason: &str,
+    ) {
+        self.report_unopened_by(
+            action,
+            "Rebase question did not open",
+            &format!(
+                "{branch} and {upstream} have both moved on; the question to replay your commits did not open {reason}; pull again"
             ),
         );
     }
