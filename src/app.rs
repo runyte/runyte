@@ -290,6 +290,8 @@ mod file_workflows;
 mod list_close;
 mod live_diff;
 mod review_comparison;
+mod review_snapshots;
+mod review_worktree;
 pub(crate) use file_workflows::{ProviderSavePreview, ProviderSavePreviewLimit};
 mod action_discovery;
 mod action_menus;
@@ -4626,6 +4628,8 @@ enum ListAction {
     FeedbackRecipient(TerminalId),
     /// Something for the changes tree to compare, or a list to choose it from.
     ReviewComparison(review_comparison::ReviewChoice),
+    /// A worktree for the agent review to read.
+    ReviewWorktree(Box<Worktree>),
     LspTrust {
         allowed: bool,
         remember: bool,

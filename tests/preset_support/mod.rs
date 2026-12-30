@@ -74,6 +74,7 @@ pub fn assert_registry(map: &Keymap, fast: bool, platform: &str) {
                 || line.contains("PreviousDestination")
                 || line.contains("AgentReview")
                 || line.contains("AgentFeedback")
+                || line.contains("Editor(ReviewWorktree)")
                 || line.contains("scope: ChangesTree")
                 || line.contains("description: \"Agent\"")
                 || (line.contains("Editor(OpenTerminal)") && line.contains("role: Compatibility"))
@@ -187,6 +188,8 @@ pub fn assert_preferred(mut rows: Vec<String>) {
             "agent-review-terminal",
             "agent-review-hide-terminal",
             "agent-review-compare",
+            "agent-review-snapshot",
+            "agent-review-worktree",
             "agent-feedback",
             "agent-feedback-send",
             "agent-feedback-show",

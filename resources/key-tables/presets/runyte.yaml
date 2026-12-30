@@ -427,6 +427,8 @@ key-tables:
       Agent c: agent-feedback
       Agent s: agent-feedback-send
       Agent f: agent-feedback-show
+      Agent p: agent-review-snapshot
+      Agent w: agent-review-worktree
       Terminals: {menu: Terminals}
       Terminals t: terminal-open-list
       Terminals n: terminal-open
@@ -2712,6 +2714,12 @@ context-actions:
     name: remove
     target: git-remove-worktree
     description: Remove the worktree on this row, leaving its branch
+    context: row
+  - scope: git-worktrees
+    key: r
+    name: review
+    target: git-review-worktree
+    description: Show the changes of the worktree on this row in the agent review
     context: row
   - scope: git-stash
     key: a

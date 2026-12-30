@@ -278,6 +278,8 @@ pub(crate) const TREE_PASSES: &[C] = &[
     C::AgentReviewTerminal,
     C::AgentReviewHideTerminal,
     C::AgentReviewCompare,
+    C::AgentReviewSnapshot,
+    C::AgentReviewWorktree,
     C::AgentFeedback,
     C::AgentFeedbackSend,
     C::AgentFeedbackShow,

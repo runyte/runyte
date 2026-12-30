@@ -31,6 +31,9 @@ use super::{
 use crate::workspace::windows_endpoint::ProjectLease;
 use crate::workspace::{BufferId, BufferRevision};
 
+/// What the progress of [`GitOperation::ReviewSnapshot`] is called.
+pub const SNAPSHOT_LABEL: &str = "take snapshot of working tree";
+
 const REQUEST_CAPACITY: usize = 64;
 const EVENT_CAPACITY: usize = 128;
 const MAX_WORKERS: usize = 4;
@@ -319,6 +322,30 @@ pub enum GitOperation {
     ReviewChoices {
         repository: Repository,
     },
+    /// Writes the working tree as a tree object for an agent review to
+    /// compare with later.
+    ///
+    /// This writes to the repository: objects in its object database, which
+    /// no reference names. It changes nothing that a read reports, neither
+    /// the index nor the working tree, a reference or the stash. So it is no
+    /// [`Self::Mutate`]: the generation of the repository stays, and no
+    /// refresh follows. It is never shared with another request, and one
+    /// that is cancelled can leave objects behind, which Git's garbage
+    /// collection removes like the others.
+    ReviewSnapshot {
+        repository: Repository,
+    },
+    /// The files that differ in a worktree that an agent review reads in
+    /// place of the one that the project is in.
+    ///
+    /// A refresh reads the changes of the project's own worktree with the
+    /// rest of its state. This reads those of another worktree and nothing
+    /// else, so its answer is never state of the project. The commits that
+    /// the comparison means are looked up here, as a refresh does.
+    ReviewChanges {
+        repository: Repository,
+        comparison: super::ChangesComparison,
+    },
     RevisionFile {
         repository: Repository,
         comparison: Box<super::RevisionComparison>,
@@ -447,6 +474,8 @@ impl GitOperation {
             | Self::RevisionFile { repository, .. }
             | Self::ReviewBase { repository, .. }
             | Self::ReviewChoices { repository }
+            | Self::ReviewSnapshot { repository }
+            | Self::ReviewChanges { repository, .. }
             | Self::FileComparison { repository, .. }
             | Self::Branches { repository }
             | Self::Worktrees { repository }
@@ -466,6 +495,11 @@ impl GitOperation {
         }
     }
 
+    /// Whether the operation can change what a read of the repository
+    /// reports: the index, the working tree, references or the stash.
+    ///
+    /// [`Self::ReviewSnapshot`] is not one, although it writes: its objects
+    /// are named by nothing, so no read is stale after it.
     pub fn is_mutation(&self) -> bool {
         matches!(self, Self::Mutate { .. })
     }
@@ -496,6 +530,8 @@ impl GitOperation {
                 | Self::RevisionFile { .. }
                 | Self::ReviewBase { .. }
                 | Self::ReviewChoices { .. }
+                | Self::ReviewSnapshot { .. }
+                | Self::ReviewChanges { .. }
                 | Self::FileComparison { .. }
                 | Self::SearchCommits { .. }
                 | Self::PreparePartial { .. }
@@ -529,6 +565,8 @@ impl GitOperation {
             Self::RevisionFile { .. } => "read committed diff",
             Self::ReviewBase { .. } => "read reviewed file",
             Self::ReviewChoices { .. } => "list branches to compare with",
+            Self::ReviewSnapshot { .. } => SNAPSHOT_LABEL,
+            Self::ReviewChanges { .. } => "read changes of reviewed worktree",
             Self::Branches { .. } => "list branches",
             Self::Worktrees { .. } => "list worktrees",
             Self::PrepareBranchDeletion { .. } => "review branch deletion",
@@ -558,6 +596,15 @@ impl GitOperation {
             | Self::RevisionFile { .. }
             | Self::ReviewBase { .. }
             | Self::ReviewChoices { .. } => None,
+            // It writes, so each request does its own work.
+            Self::ReviewSnapshot { .. } => None,
+            Self::ReviewChanges {
+                repository,
+                comparison,
+            } => Some(ReadKey::ReviewChanges(
+                repository.workdir().to_path_buf(),
+                comparison.clone(),
+            )),
             Self::Discover { start } => Some(ReadKey::Discover(start.clone())),
             Self::Status { repository } => {
                 Some(ReadKey::Status(repository.workdir().to_path_buf()))
@@ -686,6 +733,10 @@ pub enum GitResponse {
     RevisionFile(super::RevisionFileView),
     ReviewBase(super::ReviewBase),
     ReviewChoices(super::ComparisonChoices),
+    ReviewSnapshot(super::WorkingTreeSnapshot),
+    /// Its own result inside the answer: why the changes can't be read is
+    /// something to show in place of them.
+    ReviewChanges(Result<super::ChangeSet>),
     Discovered(Option<Repository>),
     Status(RepositoryStatus),
     StagedContent {
@@ -1042,6 +1093,7 @@ enum ReadKey {
     CommitDetail(PathBuf, String),
     Blame(PathBuf, BlameRequest, BlameSource),
     Refresh(PathBuf, String),
+    ReviewChanges(PathBuf, super::ChangesComparison),
 }
 
 fn refresh_key(spec: &RefreshSpec) -> String {
@@ -1549,6 +1601,16 @@ fn execute(
         GitOperation::ReviewChoices { repository } => provider
             .comparison_choices(repository)
             .map(GitResponse::ReviewChoices),
+        GitOperation::ReviewSnapshot { repository } => provider
+            .snapshot_working_tree(repository)
+            .map(GitResponse::ReviewSnapshot),
+        // A worktree that is gone or can't be read is a reason to show.
+        GitOperation::ReviewChanges {
+            repository,
+            comparison,
+        } => Ok(GitResponse::ReviewChanges(review_changes(
+            provider, repository, comparison,
+        ))),
         GitOperation::Discover { start } => provider.discover(start).map(GitResponse::Discovered),
         GitOperation::Status { repository } => provider.status(repository).map(GitResponse::Status),
         GitOperation::StagedContent { repository, path } => provider
@@ -1840,6 +1902,23 @@ fn mutation_response(
         failure: result.failure,
         snapshot: Box::new(refresh(provider, repository, spec, generation)),
     }
+}
+
+/// The files that differ in one worktree, from one status of it and the
+/// commits that the comparison means now.
+fn review_changes(
+    provider: &dyn GitProvider,
+    repository: &Repository,
+    comparison: &super::ChangesComparison,
+) -> Result<super::ChangeSet> {
+    let status = provider.status(repository)?;
+    let head = if matches!(status.head, super::Head::Unborn(_)) {
+        None
+    } else {
+        provider.head_oid(repository)?
+    };
+    let sides = provider.resolve_comparison(repository, comparison, head.as_deref())?;
+    provider.change_set(repository, &status, &sides)
 }
 
 fn refresh(
@@ -2283,6 +2362,86 @@ mod tests {
         ));
         assert_eq!(snapshot.requested, spec);
         assert_eq!(snapshot.status.head, Head::Branch("main".to_owned()));
+    }
+
+    #[test]
+    fn a_snapshot_of_the_working_tree_is_a_write_that_no_read_sees() {
+        let repository = Repository::new("/repository");
+        let operation = GitOperation::ReviewSnapshot {
+            repository: repository.clone(),
+        };
+        // It changes nothing that a read reports, so no refresh follows and
+        // the generation stays. It writes, so it is never joined with
+        // another request.
+        assert!(!operation.is_mutation());
+        assert_eq!(operation.read_key(), None);
+        assert!(!operation.refreshes_ambient_snapshot());
+        assert_eq!(operation.label(), SNAPSHOT_LABEL);
+        assert_eq!(operation.repository(), Some(&repository));
+
+        let taken = crate::git::WorkingTreeSnapshot {
+            tree: "1".repeat(40),
+            head: None,
+            omitted: crate::git::SnapshotOmissions::default(),
+        };
+        let provider = MemoryGitProvider::new(repository).with_snapshot(Ok(taken.clone()));
+        let generation = RepositoryGeneration::default();
+        let execute = |provider: &MemoryGitProvider| {
+            execute(
+                provider,
+                &operation,
+                generation,
+                #[cfg(windows)]
+                None,
+            )
+        };
+        assert!(matches!(
+            execute(&provider),
+            Ok(GitResponse::ReviewSnapshot(answer)) if answer == taken
+        ));
+        // The provider had one answer.
+        assert!(execute(&provider).is_err());
+    }
+
+    #[test]
+    fn the_changes_of_a_reviewed_worktree_are_a_read_of_their_own() {
+        let worktree = Repository::with_common_dir("/elsewhere/feature", "/repository/.git");
+        let comparison = crate::git::ChangesComparison::SinceBranch("refs/heads/main".into());
+        let operation = GitOperation::ReviewChanges {
+            repository: worktree.clone(),
+            comparison: comparison.clone(),
+        };
+        // It reads one worktree and is no state of the project, so a failure
+        // leaves no snapshot stale and nothing follows it.
+        assert!(!operation.is_mutation());
+        assert!(!operation.refreshes_ambient_snapshot());
+        assert_ne!(operation.label(), "refresh repository");
+        assert_eq!(operation.repository(), Some(&worktree));
+        // It waits in the queue of its repository, with the other worktrees.
+        assert_eq!(operation.target(), PathBuf::from("/repository/.git"));
+        // Two requests for the same worktree and comparison share one read.
+        assert_eq!(operation.read_key(), operation.clone().read_key());
+        let other = GitOperation::ReviewChanges {
+            repository: Repository::with_common_dir("/elsewhere/other", "/repository/.git"),
+            comparison,
+        };
+        assert_ne!(operation.read_key(), other.read_key());
+        let uncommitted = GitOperation::ReviewChanges {
+            repository: worktree.clone(),
+            comparison: crate::git::ChangesComparison::Uncommitted,
+        };
+        assert_ne!(operation.read_key(), uncommitted.read_key());
+
+        // Why the changes can't be read is the answer, not a failed request.
+        let provider = MemoryGitProvider::new(Repository::new("/repository"));
+        let answer = execute(
+            &provider,
+            &uncommitted,
+            RepositoryGeneration::default(),
+            #[cfg(windows)]
+            None,
+        );
+        assert!(matches!(answer, Ok(GitResponse::ReviewChanges(Err(_)))));
     }
 
     #[test]

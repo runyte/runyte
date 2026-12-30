@@ -257,6 +257,8 @@ mod prompt_input;
 mod provider_documents;
 mod register_prefix;
 mod review_comparison;
+mod review_snapshots;
+mod review_worktree;
 mod search_and_pickers;
 mod search_region_boundaries;
 mod search_region_cost;

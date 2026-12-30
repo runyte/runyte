@@ -268,6 +268,7 @@ git-status | u | git-unstage | Row
 git-worktrees | D | git-remove-worktree | Row
 git-worktrees | d | git-compare | Row
 git-worktrees | n | git-create-new-worktree | Row
+git-worktrees | r | git-review-worktree | Row
 settings | f | override-setting-pattern | Row
 settings | l | override-setting-language | Row
 settings | r | remove-setting-override | Row
@@ -362,9 +363,11 @@ Ctrl-Space a d => agent-review-form # Switch the reviewed diff between side by s
 Ctrl-Space a e => agent-review-open-file # Open the reviewed file at this line
 Ctrl-Space a f => agent-feedback-show # Show or hide the feedback for a terminal
 Ctrl-Space a h => agent-review-hide-terminal # Hide or show the terminal below the reviewed diff
+Ctrl-Space a p => agent-review-snapshot # Take a snapshot of the working tree to compare later changes with
 Ctrl-Space a r => agent-review # Switch between your panes and the review of changes
 Ctrl-Space a s => agent-feedback-send # Paste the feedback into a terminal without pressing Enter
 Ctrl-Space a t => agent-review-terminal # Choose the terminal below the reviewed diff
+Ctrl-Space a w => agent-review-worktree # Choose the worktree whose changes the agent review shows
 Ctrl-Space b b => open-buffer-picker # Open the buffer picker
 Ctrl-Space b c => close # Close the active buffer without changing the pane layout
 Ctrl-Space b d => diff-disk # Compare the active file buffer with a fresh disk observation

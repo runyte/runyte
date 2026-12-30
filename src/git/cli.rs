@@ -18,6 +18,7 @@ mod conflicts;
 mod fetch;
 mod merge;
 mod network;
+mod snapshots;
 
 use std::{
     ffi::{OsStr, OsString},
@@ -704,6 +705,9 @@ pub struct GitCliProvider {
     max_output_bytes: usize,
     cancellation: Option<Arc<AtomicBool>>,
     local_read_timeout: std::time::Duration,
+    /// An index file of Runyte's own that the commands of this provider use
+    /// in place of the repository's. Only [`Self::with_index_file`] sets it.
+    index_file: Option<PathBuf>,
     #[cfg(test)]
     pipe_reader_gate: Option<Arc<TestPipeReaderGate>>,
     #[cfg(test)]
@@ -717,6 +721,7 @@ impl GitCliProvider {
             max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
             cancellation: None,
             local_read_timeout: LOCAL_READ_TIMEOUT,
+            index_file: None,
             #[cfg(test)]
             pipe_reader_gate: None,
             #[cfg(test)]
@@ -798,6 +803,22 @@ impl GitCliProvider {
     fn uncancellable(&self) -> Self {
         Self {
             cancellation: None,
+            ..self.clone()
+        }
+    }
+
+    /// The same provider, whose commands read and write `index` in place of
+    /// the index of the repository.
+    ///
+    /// Every command drops an inherited `GIT_INDEX_FILE`, because it would
+    /// point Runyte at an index that somebody else chose. This is the one
+    /// way to name another index: a file that Runyte made itself, for the
+    /// commands that write a snapshot of the working tree. The index of the
+    /// repository is never written through it.
+    #[must_use]
+    fn with_index_file(&self, index: &Path) -> Self {
+        Self {
+            index_file: Some(index.to_path_buf()),
             ..self.clone()
         }
     }
@@ -1069,6 +1090,19 @@ impl GitCliProvider {
         input: &[u8],
         limit: usize,
     ) -> Result<Vec<u8>> {
+        self.run_with_input_until(directory, arguments, input, limit, self.local_read_timeout)
+    }
+
+    /// Runs Git with `input` as its standard input, and stops it when
+    /// `timeout` has passed.
+    fn run_with_input_until<S: AsRef<OsStr>>(
+        &self,
+        directory: &Path,
+        arguments: &[S],
+        input: &[u8],
+        limit: usize,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<u8>> {
         let described = self.describe(arguments);
         let pipe_finalizer = self.pipe_finalizer(directory)?;
         let (mut child, child_exit) = self.spawn(directory, arguments, false, true)?;
@@ -1112,11 +1146,11 @@ impl GitCliProvider {
                     limit,
                 });
             }
-            if started.elapsed() >= self.local_read_timeout {
+            if started.elapsed() >= timeout {
                 stop_child_tree(&mut child);
                 return Err(GitError::TimedOut {
                     command: described,
-                    seconds: self.local_read_timeout.as_secs(),
+                    seconds: timeout.as_secs(),
                 });
             }
             std::thread::sleep(NETWORK_POLL_INTERVAL);
@@ -1280,6 +1314,11 @@ impl GitCliProvider {
             // Nothing here can answer a prompt, and a blocked credential
             // helper would hang the editor rather than fail it.
             .env("GIT_TERMINAL_PROMPT", "0");
+        // After the inherited one is gone: an index that Runyte made for
+        // this command, and never one that the environment named.
+        if let Some(index) = &self.index_file {
+            command.env("GIT_INDEX_FILE", index);
+        }
         if network {
             // `GIT_TERMINAL_PROMPT` governs Git's own prompts, not SSH's: a key
             // with a passphrase and no agent would still stop and ask on the
@@ -2396,6 +2435,10 @@ impl GitProvider for GitCliProvider {
 
     fn comparison_choices(&self, repository: &Repository) -> Result<super::ComparisonChoices> {
         self.read_comparison_choices(repository)
+    }
+
+    fn snapshot_working_tree(&self, repository: &Repository) -> Result<super::WorkingTreeSnapshot> {
+        self.take_snapshot(repository)
     }
 
     fn review_base(
@@ -4231,6 +4274,10 @@ mod paths_windows;
 #[path = "tests/changes.rs"]
 mod changes_tests;
 
+#[cfg(test)]
+#[path = "tests/snapshots.rs"]
+mod snapshot_tests;
+
 #[cfg(all(test, unix))]
 #[path = "tests/discovery.rs"]
 mod discovery_tests;
@@ -4380,6 +4427,9 @@ mod tests {
             Some(&Some(OsString::from("0")))
         );
 
+        // No ordinary command names an index of its own.
+        assert!(provider.index_file.is_none());
+
         let mut command = Command::new("git");
         remove_inherited_config_entries(
             &mut command,
@@ -4396,6 +4446,40 @@ mod tests {
         assert_eq!(removed.get(OsStr::new("GIT_CONFIG_KEY_0")), Some(&None));
         assert_eq!(removed.get(OsStr::new("GIT_CONFIG_VALUE_0")), Some(&None));
         assert!(!removed.contains_key(OsStr::new("GIT_CONFIG_OTHER")));
+    }
+
+    #[test]
+    fn only_an_explicit_index_file_reaches_a_command() {
+        let provider = GitCliProvider::new("git");
+        let index = Path::new("scratch").join("index");
+        let writer = provider.with_index_file(&index);
+        let environment = |provider: &GitCliProvider| {
+            provider
+                .command(Path::new("."), &["write-tree"], false, false)
+                .get_envs()
+                .map(|(name, value)| (name.to_owned(), value.map(OsStr::to_owned)))
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        // The explicit file takes the place of the removal, and of nothing
+        // else: the rest of the inherited authority is still dropped.
+        let explicit = environment(&writer);
+        assert_eq!(
+            explicit.get(OsStr::new("GIT_INDEX_FILE")),
+            Some(&Some(index.clone().into_os_string()))
+        );
+        for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY"] {
+            assert_eq!(explicit.get(OsStr::new(name)), Some(&None), "{name}");
+        }
+        // The provider it was made from still removes the variable, whatever
+        // the environment of the process has.
+        let ordinary = environment(&provider);
+        assert_eq!(ordinary.get(OsStr::new("GIT_INDEX_FILE")), Some(&None));
+        // What cancels the one cancels the other.
+        let cancelled = Arc::new(AtomicBool::new(true));
+        let writer = provider
+            .with_cancellation(Arc::clone(&cancelled))
+            .with_index_file(&index);
+        assert!(writer.is_cancelled());
     }
 
     #[cfg(unix)]

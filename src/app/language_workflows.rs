@@ -3950,6 +3950,7 @@ impl App {
             Some(ListAction::ReviewTerminal(terminal)) => self.choose_review_terminal(terminal),
             Some(ListAction::FeedbackRecipient(terminal)) => self.send_feedback_to(terminal),
             Some(ListAction::ReviewComparison(choice)) => self.accept_review_choice(choice),
+            Some(ListAction::ReviewWorktree(worktree)) => self.review_worktree(*worktree),
             Some(ListAction::PluginCommand {
                 command,
                 buffer,

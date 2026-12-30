@@ -433,10 +433,13 @@ impl App {
     }
 
     /// Reads the repository again for a command, which hears when that fails.
-    fn request_awaited_refresh(&mut self, repository: Repository, spec: RefreshSpec) {
-        if let Some(id) = self.request_git(GitOperation::Refresh { repository, spec }) {
+    /// Says whether the read was queued.
+    fn request_awaited_refresh(&mut self, repository: Repository, spec: RefreshSpec) -> bool {
+        let request = self.request_git(GitOperation::Refresh { repository, spec });
+        if let Some(id) = request {
             self.git_state.awaited_refreshes.insert(id);
         }
+        request.is_some()
     }
 
     pub(super) fn request_git_for_action(
@@ -740,8 +743,8 @@ impl App {
             stashes: self.panes.iter().any(|(pane, value)| {
                 visible_panes.contains(pane) && self.buffers[value.buffer].is_git_stash()
             }),
-            changes: self
-                .reviewing()
+            // The changes of another worktree are a read of their own.
+            changes: (self.reviewing() && self.reviewed_worktree().is_none())
                 .then(|| self.review.changes.compared.to_read().clone()),
         }
     }
@@ -751,8 +754,15 @@ impl App {
             return false;
         };
         let spec = self.git_refresh_spec(&repository);
-        self.request_git(GitOperation::Refresh { repository, spec })
-            .is_some()
+        let requested = self
+            .request_git(GitOperation::Refresh { repository, spec })
+            .is_some();
+        // A review of another worktree is read whenever the project is. A
+        // refresh that could not be queued has said so, and once is enough.
+        if requested {
+            self.request_review_changes();
+        }
+        requested
     }
 
     pub(crate) fn automatic_git_refresh_interval_seconds(&self) -> usize {
@@ -1017,7 +1027,13 @@ impl App {
             return None;
         }
         let repository = self.git.repository().cloned()?;
-        self.request_git(GitOperation::Refresh { repository, spec })
+        let request = self.request_git(GitOperation::Refresh { repository, spec });
+        // The automatic refresh is what keeps the changes tree current. A
+        // review of another worktree follows it with a read of its own.
+        if request.is_some() {
+            self.request_review_changes();
+        }
+        request
     }
 
     pub(crate) fn git_snapshot_generation(&self) -> RepositoryGeneration {
@@ -1055,6 +1071,8 @@ impl App {
                     || self.git_state.index_open_requests.contains(&id)
                     || self.git_state.awaited_refreshes.contains(&id)
             }
+            // It follows a refresh, which no action waits for either.
+            GitOperation::ReviewChanges { .. } => false,
             _ => true,
         }
     }
@@ -1111,10 +1129,16 @@ impl App {
                 // the repository attached now to open a commit on its
                 // account. Only its bookkeeping is finished. A mutation
                 // already happened, so its result is still reported.
-                let detached = !operation.is_mutation()
+                //
+                // An agent review can read another worktree of the attached
+                // repository. Its reads are for that worktree, and they are
+                // taken while the review still reads it.
+                let elsewhere = !operation.is_mutation()
                     && operation
                         .repository()
                         .is_some_and(|repository| self.git.repository() != Some(repository));
+                let reviewed = elsewhere && self.review_reads(&operation);
+                let detached = elsewhere && !reviewed;
                 let mut requested_views = RequestedGitViews {
                     index: self.git_state.index_open_requests.remove(&id),
                     commit: self
@@ -1150,7 +1174,10 @@ impl App {
                 ) {
                     return;
                 }
+                // A read of another worktree for the review says nothing
+                // about the state of the project's own, which stays as it is.
                 if !detached
+                    && !reviewed
                     && matches!(
                         state,
                         GitServiceState::Cancelled | GitServiceState::CompletedWithUncertainState
@@ -1309,7 +1336,20 @@ impl App {
                             if matches!(operation, GitOperation::Mutate { .. }) {
                                 self.mark_action_feedback_failed(action, &message);
                             }
-                            self.error_from("Git", "Git operation failed", message);
+                            // A snapshot that holds too much is refused
+                            // before Git writes anything. Nothing failed.
+                            let refused_snapshot = matches!(
+                                (&operation, &error),
+                                (
+                                    GitOperation::ReviewSnapshot { .. },
+                                    crate::git::GitError::Refused { .. }
+                                )
+                            );
+                            if refused_snapshot {
+                                self.action_failed(message);
+                            } else {
+                                self.error_from("Git", "Git operation failed", message);
+                            }
                             #[cfg(windows)]
                             if let GitOperation::Mutate {
                                 mutation: GitMutation::DeleteBranch { plan, .. },
@@ -1510,8 +1550,26 @@ impl App {
             }
             GitResponse::ReviewBase(base) => self.receive_review_base(&operation, base),
             GitResponse::ReviewChoices(choices) => {
-                if self.page_may_open(page_origin, |_| false) {
+                // The choices of a worktree that the review has left would
+                // name its branch as the current one.
+                if operation.repository() == self.reviewed_repository()
+                    && self.page_may_open(page_origin, |_| false)
+                {
                     self.open_review_comparison_list(choices);
+                }
+            }
+            GitResponse::ReviewSnapshot(snapshot) => {
+                if let Some(repository) = operation.repository() {
+                    self.receive_review_snapshot(repository.workdir(), snapshot);
+                }
+            }
+            GitResponse::ReviewChanges(changes) => {
+                if let GitOperation::ReviewChanges {
+                    repository,
+                    comparison,
+                } = &operation
+                {
+                    self.receive_review_changes(repository, comparison, changes);
                 }
             }
             GitResponse::RevisionFile(view) => {
@@ -1568,13 +1626,18 @@ impl App {
                 if let Some(repository) = repository {
                     let spec = self.git_refresh_spec(&repository);
                     self.git_state.automatic_discovery_pending = false;
-                    if origin == DiscoveryOrigin::Explicit {
-                        self.request_awaited_refresh(repository.clone(), spec.clone());
+                    let refreshed = if origin == DiscoveryOrigin::Explicit {
+                        self.request_awaited_refresh(repository.clone(), spec.clone())
                     } else {
-                        let _ = self.request_git(GitOperation::Refresh {
+                        let refresh = GitOperation::Refresh {
                             repository: repository.clone(),
                             spec: spec.clone(),
-                        });
+                        };
+                        self.request_git(refresh).is_some()
+                    };
+                    // `:git-refresh` reads a reviewed worktree at once too.
+                    if refreshed {
+                        self.request_review_changes();
                     }
                     if origin != DiscoveryOrigin::Initial && !unchanged {
                         // Files opened while the project was outside Git never
@@ -1627,6 +1690,13 @@ impl App {
                 }
             }
             GitResponse::Worktrees(worktrees) => {
+                // The same worktrees are listed to open one and to review one.
+                if self.review_awaits_worktrees(request) {
+                    if self.page_may_open(page_origin, |_| false) {
+                        self.open_review_worktree_list(worktrees);
+                    }
+                    return;
+                }
                 let activate = self.page_may_open(page_origin, Buffer::is_git_worktrees)
                     && !self.active_buffer().is_git_worktrees();
                 self.open_git_worktrees_result(worktrees, activate);
@@ -1668,6 +1738,12 @@ impl App {
             GitResponse::SearchCommits(result) => {
                 // The same commits are listed to open one and to compare one.
                 let compared = self.review_awaits_commits(request);
+                // The commits of another worktree were asked for by a review
+                // alone. One that no longer waits for them has gone on, and
+                // they are not the commits that the project searches.
+                if !compared && operation.repository() != self.git.repository() {
+                    return;
+                }
                 if self.page_may_open(page_origin, |_| false) {
                     if compared {
                         self.open_review_commit_list(result);
@@ -1829,7 +1905,11 @@ impl App {
         }
         self.refresh_git_status_buffer();
         self.check_network_roots();
-        if let (Some(changes), Some(comparison)) = (snapshot.changes, &snapshot.requested.changes) {
+        // Changes of the project's worktree that were asked for before the
+        // review went on to another worktree are none of that one.
+        if let (Some(changes), Some(comparison)) = (snapshot.changes, &snapshot.requested.changes)
+            && self.reviewed_worktree().is_none()
+        {
             self.receive_changes(comparison, changes);
         }
         if let Some(branches) = snapshot.branches {
@@ -3889,6 +3969,13 @@ impl App {
             self.action_failed("Git repository changed during worktree removal");
             return;
         };
+        let authorization = teardown.authorization;
+        let plan = teardown.plan.clone();
+        // An agent review that reads this worktree goes back to the
+        // project's own before Git is asked to remove the directory, and
+        // lets go of the file that its diff follows there.
+        let left_review =
+            self.ports.git_service.is_some() && self.stop_reviewing_removed_worktree(&path);
         let Some(service) = self.ports.git_service.as_ref() else {
             self.native_worktree_teardown = None;
             self.action_failed("Git service stopped during worktree removal");
@@ -3897,8 +3984,6 @@ impl App {
         let mut refresh = self.git_refresh_spec(&repository);
         refresh.worktrees = true;
         refresh.branches = true;
-        let authorization = teardown.authorization;
-        let plan = teardown.plan.clone();
         let operation = GitOperation::Mutate {
             repository,
             mutation: GitMutation::RemoveWorktree {
@@ -3918,7 +4003,11 @@ impl App {
                     teardown.stopped_session = stopped_session;
                     teardown.stage = NativeWorktreeStage::Removing;
                 }
-                self.status("removing worktree…");
+                self.status(if left_review {
+                    "removing worktree…; the review reads this project's worktree again"
+                } else {
+                    "removing worktree…"
+                });
             }
             Err(error) => {
                 self.native_worktree_teardown = None;
@@ -4087,6 +4176,10 @@ impl App {
         authorization: DeletionAuthorization,
     ) -> Option<GitRequestId> {
         let repository = self.git.repository().cloned()?;
+        // An agent review that reads this worktree goes back to the
+        // project's own before Git is asked to remove the directory, and
+        // lets go of the file that its diff follows there.
+        self.stop_reviewing_removed_worktree(&plan.path);
         if self.ports.git_service.is_some() {
             let mut refresh = self.git_refresh_spec(&repository);
             // Removal changes both the worktree registry and every branch's

@@ -36,6 +36,8 @@ const fn editor(command: EditorCommand) -> Option<&'static str> {
         C::AgentReviewForm => "Switch between side by side and unified",
         C::AgentReviewHideTerminal => "Hide or show the terminal below",
         C::AgentReviewCompare => "Choose what the tree compares",
+        C::AgentReviewSnapshot => "Take a snapshot to compare with",
+        C::AgentReviewWorktree => "Choose the worktree to review",
         C::AgentFeedback => "Quote selected lines as feedback",
         C::AgentFeedbackSend => "Paste the feedback into a terminal",
         C::AgentFeedbackShow => "Show or hide the feedback",
