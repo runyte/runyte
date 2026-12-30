@@ -361,6 +361,7 @@ F12 a d => agent-review-form # Switch the reviewed diff between side by side and
 F12 a e => agent-review-open-file # Open the reviewed file at this line
 F12 a f => agent-feedback-show # Show or hide the feedback for a terminal
 F12 a h => agent-review-hide-terminal # Hide or show the terminal below the reviewed diff
+F12 a p => agent-review-snapshot # Take a snapshot of the working tree to compare later changes with
 F12 a r => agent-review # Switch between your panes and the review of changes
 F12 a s => agent-feedback-send # Paste the feedback into a terminal without pressing Enter
 F12 a t => agent-review-terminal # Choose the terminal below the reviewed diff

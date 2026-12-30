@@ -187,6 +187,7 @@ pub fn assert_preferred(mut rows: Vec<String>) {
             "agent-review-terminal",
             "agent-review-hide-terminal",
             "agent-review-compare",
+            "agent-review-snapshot",
             "agent-feedback",
             "agent-feedback-send",
             "agent-feedback-show",

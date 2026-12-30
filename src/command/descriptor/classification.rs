@@ -305,7 +305,8 @@ pub(super) const fn editor_classification(command: EditorCommand) -> ActionClass
         | C::ListMacros
         | C::ShellPipe
         | C::MatchBracket
-        | C::MatchPair => ActionClassification {
+        | C::MatchPair
+        | C::AgentReviewSnapshot => ActionClassification {
             semantic: SemanticClass::Atomic,
             pending_split: None,
         },

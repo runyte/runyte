@@ -24,8 +24,8 @@ use crate::{
     diff_view::{DiffSession, DiffSide, MAX_DIFF_BYTES},
     feedback::{UnifiedSelection, unified_selection},
     git::{
-        ChangedEntry, ChangedFile, FileState, GitOperation, NewSide, Repository, ReviewBase,
-        ReviewBaseSource,
+        ChangedEntry, ChangedFile, ComparedSnapshot, FileState, GitOperation, NewSide, Repository,
+        ReviewBase, ReviewBaseSource,
     },
     review_diff::{ReviewComparison, TextDifference},
     review_file::{ReviewContent, ReviewFileWatch, ReviewTarget},
@@ -94,7 +94,10 @@ struct OpenDiff {
     original_path: Option<PathBuf>,
     entry: ChangedEntry,
     mode_changed: bool,
+    /// The commit of the old side, if that side is one.
     base: Option<String>,
+    /// The snapshot of the working tree that is the old side, if it is one.
+    snapshot: Option<ComparedSnapshot>,
     source: Option<ReviewBaseSource>,
     /// Whether the text of `source` still has to be asked for.
     ask: bool,
@@ -143,6 +146,7 @@ impl OpenDiff {
         self.entry = file.entry;
         self.mode_changed = file.mode_changed;
         self.base.clone_from(&file.base);
+        self.snapshot.clone_from(&file.snapshot);
         // Git gives the old text another way for a file than for a text of
         // its own, so a text that was read for the one isn't kept for the
         // other.
@@ -167,14 +171,22 @@ impl OpenDiff {
         self.new_side == NewSide::WorkingTree
     }
 
-    /// The commit of the old side as a title names it.
-    fn base_label(&self) -> &str {
-        match (&self.base, &self.new_side) {
-            (Some(base), _) => short(base),
+    /// The old side as a title names it: a commit by its short ID, and a
+    /// snapshot by its number.
+    fn base_label(&self) -> String {
+        match (&self.snapshot, &self.base, &self.new_side) {
+            (Some(snapshot), ..) => snapshot.name(),
+            (None, Some(base), _) => short(base).to_owned(),
             // A commit without a parent is compared with nothing.
-            (None, NewSide::Commit(_)) => "no parent",
-            (None, _) => "no commit",
+            (None, None, NewSide::Commit(_)) => "no parent".to_owned(),
+            (None, None, _) => "no commit".to_owned(),
         }
+    }
+
+    /// Whether the old side is something with a name: a commit or a
+    /// snapshot.
+    fn has_base(&self) -> bool {
+        self.base.is_some() || self.snapshot.is_some()
     }
 }
 
@@ -184,6 +196,7 @@ pub(super) struct ReviewedFile {
     pub(super) entry: ChangedEntry,
     mode_changed: bool,
     base: Option<String>,
+    snapshot: Option<ComparedSnapshot>,
     /// Where the old text is in Git. `None` where there was no file.
     pub(super) source: Option<ReviewBaseSource>,
     pub(super) new_side: NewSide,
@@ -431,6 +444,7 @@ impl App {
             entry: ChangedEntry::File,
             mode_changed: false,
             base: None,
+            snapshot: None,
             source: None,
             ask: true,
             new_side: NewSide::WorkingTree,
@@ -468,6 +482,7 @@ impl App {
     pub(super) fn reviewed_file(&self, path: &Path) -> ReviewedFile {
         let changes = self.review.changes.tree.changes();
         let base = changes.and_then(|changes| changes.base.clone());
+        let snapshot = changes.and_then(|changes| changes.snapshot.clone());
         let new_side = changes.map_or(NewSide::WorkingTree, |changes| changes.new_side.clone());
         let listed =
             changes.and_then(|changes| changes.files.iter().find(|file| file.path == path));
@@ -485,6 +500,7 @@ impl App {
                 entry: *entry,
                 mode_changed: *mode_changed,
                 base,
+                snapshot,
                 source: old_object.clone().map(ReviewBaseSource::Object),
                 new_source: match new_side {
                     NewSide::WorkingTree => None,
@@ -503,8 +519,14 @@ impl App {
                 original_path: None,
                 entry: ChangedEntry::File,
                 mode_changed: false,
-                source: base.clone().map(ReviewBaseSource::Commit),
+                // A snapshot is a tree and no commit, and has the file under
+                // the same path.
+                source: match &snapshot {
+                    Some(snapshot) => Some(ReviewBaseSource::Tree(snapshot.tree.clone())),
+                    None => base.clone().map(ReviewBaseSource::Commit),
+                },
                 base,
+                snapshot,
                 new_source: match &new_side {
                     NewSide::WorkingTree => None,
                     NewSide::Index => Some(ReviewBaseSource::Index),
@@ -773,20 +795,20 @@ impl App {
             TextDifference::None if open.mode_changed => {
                 Some("Only the file mode changed.".to_owned())
             }
-            TextDifference::None => Some(match (&open.new_side, open.base.as_deref()) {
+            TextDifference::None => Some(match (&open.new_side, open.has_base()) {
                 (NewSide::Commit(commit), _) => {
                     format!("The commit {} doesn't change this file.", short(commit))
                 }
-                (NewSide::Index, Some(base)) => {
+                (NewSide::Index, true) => {
                     format!(
                         "The staged text of this file doesn't differ from {}.",
-                        short(base)
+                        open.base_label()
                     )
                 }
-                (NewSide::WorkingTree, Some(base)) => {
-                    format!("This file no longer differs from {}.", short(base))
+                (NewSide::WorkingTree, true) => {
+                    format!("This file no longer differs from {}.", open.base_label())
                 }
-                (NewSide::Index | NewSide::WorkingTree, None) => {
+                (NewSide::Index | NewSide::WorkingTree, false) => {
                     "This file has no text.".to_owned()
                 }
             }),
@@ -1227,10 +1249,10 @@ impl App {
             },
             None => "",
         };
-        let left = match (&open.base, open.old_absent) {
+        let left = match (open.has_base(), open.old_absent) {
             // Without a commit to name, the title says that there is none.
-            (None, true) => format!("[{base}]"),
-            (Some(_), true) => format!("[not in {base}]"),
+            (false, true) => format!("[{base}]"),
+            (true, true) => format!("[not in {base}]"),
             (_, false) => format!("[{base} {old_path}]"),
         };
         let right = match (open.shape, &open.new_side) {
@@ -1655,9 +1677,11 @@ impl App {
             return None;
         };
         // The labels name the two texts that are shown.
-        let commit = match &open.base {
-            Some(base) => format!("commit {}", short(base)),
-            None => open.base_label().to_owned(),
+        let commit = match (&open.snapshot, &open.base) {
+            (None, Some(base)) => format!("commit {}", short(base)),
+            // A snapshot by its number, and a side without a commit by what
+            // the title says in its place.
+            _ => open.base_label(),
         };
         let new = match &open.new_side {
             NewSide::WorkingTree => "working tree".to_owned(),

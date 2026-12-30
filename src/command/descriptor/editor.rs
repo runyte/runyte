@@ -1368,6 +1368,16 @@ pub(super) const fn editor_policy(command: C) -> ActionPolicy {
             requires_writable_buffer: false,
             buffer_mutation: BufferMutation::Unchanged,
         },
+        // Git writes the snapshot off the interface thread, and the notice
+        // of it is all that the action shows.
+        C::AgentReviewSnapshot => ActionPolicy {
+            global_binding_modes: NORMAL_SELECT,
+            effects: &[Background, View],
+            count: CountBehavior::Reject,
+            operands: OperandArity::Zero,
+            requires_writable_buffer: false,
+            buffer_mutation: BufferMutation::Unchanged,
+        },
         C::AgentFeedback => ActionPolicy {
             global_binding_modes: NORMAL_SELECT,
             effects: &[Pane, View, Text],

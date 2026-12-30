@@ -31,6 +31,9 @@ use super::{
 use crate::workspace::windows_endpoint::ProjectLease;
 use crate::workspace::{BufferId, BufferRevision};
 
+/// What the progress of [`GitOperation::ReviewSnapshot`] is called.
+pub const SNAPSHOT_LABEL: &str = "take snapshot of working tree";
+
 const REQUEST_CAPACITY: usize = 64;
 const EVENT_CAPACITY: usize = 128;
 const MAX_WORKERS: usize = 4;
@@ -319,6 +322,19 @@ pub enum GitOperation {
     ReviewChoices {
         repository: Repository,
     },
+    /// Writes the working tree as a tree object for an agent review to
+    /// compare with later.
+    ///
+    /// This writes to the repository: objects in its object database, which
+    /// no reference names. It changes nothing that a read reports, neither
+    /// the index nor the working tree, a reference or the stash. So it is no
+    /// [`Self::Mutate`]: the generation of the repository stays, and no
+    /// refresh follows. It is never shared with another request, and one
+    /// that is cancelled can leave objects behind, which Git's garbage
+    /// collection removes like the others.
+    ReviewSnapshot {
+        repository: Repository,
+    },
     RevisionFile {
         repository: Repository,
         comparison: Box<super::RevisionComparison>,
@@ -447,6 +463,7 @@ impl GitOperation {
             | Self::RevisionFile { repository, .. }
             | Self::ReviewBase { repository, .. }
             | Self::ReviewChoices { repository }
+            | Self::ReviewSnapshot { repository }
             | Self::FileComparison { repository, .. }
             | Self::Branches { repository }
             | Self::Worktrees { repository }
@@ -466,6 +483,11 @@ impl GitOperation {
         }
     }
 
+    /// Whether the operation can change what a read of the repository
+    /// reports: the index, the working tree, references or the stash.
+    ///
+    /// [`Self::ReviewSnapshot`] is not one, although it writes: its objects
+    /// are named by nothing, so no read is stale after it.
     pub fn is_mutation(&self) -> bool {
         matches!(self, Self::Mutate { .. })
     }
@@ -496,6 +518,7 @@ impl GitOperation {
                 | Self::RevisionFile { .. }
                 | Self::ReviewBase { .. }
                 | Self::ReviewChoices { .. }
+                | Self::ReviewSnapshot { .. }
                 | Self::FileComparison { .. }
                 | Self::SearchCommits { .. }
                 | Self::PreparePartial { .. }
@@ -529,6 +552,7 @@ impl GitOperation {
             Self::RevisionFile { .. } => "read committed diff",
             Self::ReviewBase { .. } => "read reviewed file",
             Self::ReviewChoices { .. } => "list branches to compare with",
+            Self::ReviewSnapshot { .. } => SNAPSHOT_LABEL,
             Self::Branches { .. } => "list branches",
             Self::Worktrees { .. } => "list worktrees",
             Self::PrepareBranchDeletion { .. } => "review branch deletion",
@@ -558,6 +582,8 @@ impl GitOperation {
             | Self::RevisionFile { .. }
             | Self::ReviewBase { .. }
             | Self::ReviewChoices { .. } => None,
+            // It writes, so each request does its own work.
+            Self::ReviewSnapshot { .. } => None,
             Self::Discover { start } => Some(ReadKey::Discover(start.clone())),
             Self::Status { repository } => {
                 Some(ReadKey::Status(repository.workdir().to_path_buf()))
@@ -686,6 +712,7 @@ pub enum GitResponse {
     RevisionFile(super::RevisionFileView),
     ReviewBase(super::ReviewBase),
     ReviewChoices(super::ComparisonChoices),
+    ReviewSnapshot(super::WorkingTreeSnapshot),
     Discovered(Option<Repository>),
     Status(RepositoryStatus),
     StagedContent {
@@ -1549,6 +1576,9 @@ fn execute(
         GitOperation::ReviewChoices { repository } => provider
             .comparison_choices(repository)
             .map(GitResponse::ReviewChoices),
+        GitOperation::ReviewSnapshot { repository } => provider
+            .snapshot_working_tree(repository)
+            .map(GitResponse::ReviewSnapshot),
         GitOperation::Discover { start } => provider.discover(start).map(GitResponse::Discovered),
         GitOperation::Status { repository } => provider.status(repository).map(GitResponse::Status),
         GitOperation::StagedContent { repository, path } => provider
@@ -2283,6 +2313,45 @@ mod tests {
         ));
         assert_eq!(snapshot.requested, spec);
         assert_eq!(snapshot.status.head, Head::Branch("main".to_owned()));
+    }
+
+    #[test]
+    fn a_snapshot_of_the_working_tree_is_a_write_that_no_read_sees() {
+        let repository = Repository::new("/repository");
+        let operation = GitOperation::ReviewSnapshot {
+            repository: repository.clone(),
+        };
+        // It changes nothing that a read reports, so no refresh follows and
+        // the generation stays. It writes, so it is never joined with
+        // another request.
+        assert!(!operation.is_mutation());
+        assert_eq!(operation.read_key(), None);
+        assert!(!operation.refreshes_ambient_snapshot());
+        assert_eq!(operation.label(), SNAPSHOT_LABEL);
+        assert_eq!(operation.repository(), Some(&repository));
+
+        let taken = crate::git::WorkingTreeSnapshot {
+            tree: "1".repeat(40),
+            head: None,
+            omitted: crate::git::SnapshotOmissions::default(),
+        };
+        let provider = MemoryGitProvider::new(repository).with_snapshot(Ok(taken.clone()));
+        let generation = RepositoryGeneration::default();
+        let execute = |provider: &MemoryGitProvider| {
+            execute(
+                provider,
+                &operation,
+                generation,
+                #[cfg(windows)]
+                None,
+            )
+        };
+        assert!(matches!(
+            execute(&provider),
+            Ok(GitResponse::ReviewSnapshot(answer)) if answer == taken
+        ));
+        // The provider had one answer.
+        assert!(execute(&provider).is_err());
     }
 
     #[test]

@@ -32,6 +32,7 @@ pub mod network;
 pub mod patch;
 pub(crate) mod repository_lock;
 pub mod service;
+pub mod snapshots;
 pub mod stash;
 pub mod stats;
 pub mod status;
@@ -44,8 +45,8 @@ pub(crate) use branch_view::display_path;
 pub use branch_view::{BranchRow, branch_rows};
 pub use changes::{
     ChangeSet, ChangeSides, ChangeSize, ChangedEntry, ChangedFile, ChangesComparison,
-    ComparedBranch, ComparisonChoices, MAX_UNTRACKED_CHANGES, NewSide, OldSide, ReviewBase,
-    ReviewBaseSource, short_branch, short_commit,
+    ComparedBranch, ComparedSnapshot, ComparisonChoices, MAX_UNTRACKED_CHANGES, NewSide, OldSide,
+    ReviewBase, ReviewBaseSource, short_branch, short_commit,
 };
 pub use cli::GitCliProvider;
 pub use comparison::{ComparisonTarget, RevisionComparison, RevisionFile, RevisionFileView};
@@ -72,6 +73,7 @@ pub use service::{
     GitServiceHandle, GitServiceProgress, GitServiceState, RefreshSpec, RepositoryGeneration,
     RepositorySnapshot,
 };
+pub use snapshots::{SnapshotOmissions, WorkingTreeSnapshot};
 pub use stash::{MAX_STASH_ENTRIES, StashEntry, StashMutation, StashScope, parse_stashes};
 pub use stats::{LineStats, StatusStats, count_new_lines, parse_numstat};
 pub use tracker::GitTracker;
@@ -856,12 +858,26 @@ pub trait GitProvider {
         match comparison {
             ChangesComparison::Uncommitted => Ok(ChangeSides::of_head(head, NewSide::WorkingTree)),
             ChangesComparison::Staged => Ok(ChangeSides::of_head(head, NewSide::Index)),
-            ChangesComparison::SinceBranch(_) | ChangesComparison::Commit(_) => {
-                Err(GitError::Unavailable {
-                    detail: "this Git provider cannot look up commits to compare".to_owned(),
-                })
-            }
+            ChangesComparison::SinceBranch(_)
+            | ChangesComparison::Commit(_)
+            | ChangesComparison::SinceSnapshot(_) => Err(GitError::Unavailable {
+                detail: "this Git provider cannot look up commits to compare".to_owned(),
+            }),
         }
+    }
+
+    /// Writes the working tree to the object database as a tree that no
+    /// reference names, and returns its object ID.
+    ///
+    /// The tree has the tracked files as they are on disk and the files that
+    /// Git neither tracks nor ignores, within the limits of
+    /// [`snapshots`]. The index, the working tree, the references and the
+    /// stash stay as they are. With more untracked files than a snapshot
+    /// holds it is [`GitError::Refused`], and then nothing was written.
+    fn snapshot_working_tree(&self, _repository: &Repository) -> Result<WorkingTreeSnapshot> {
+        Err(GitError::Unavailable {
+            detail: "this Git provider cannot take a snapshot of the working tree".to_owned(),
+        })
     }
 
     /// Which files differ between the two sides, with one entry for each
@@ -1412,6 +1428,9 @@ pub struct MemoryGitProvider {
     objects: std::collections::HashMap<String, String>,
     /// The branch that the origin's `HEAD` names, as a full reference.
     default_branch: Option<String>,
+    /// What `snapshot_working_tree` answers with, one for each call. Without
+    /// any left it refuses.
+    snapshots: std::cell::RefCell<std::collections::VecDeque<Result<WorkingTreeSnapshot>>>,
     calls: std::cell::Cell<usize>,
 }
 
@@ -1450,8 +1469,17 @@ impl MemoryGitProvider {
             refuse_commits: false,
             objects: std::collections::HashMap::new(),
             default_branch: None,
+            snapshots: std::cell::RefCell::new(std::collections::VecDeque::new()),
             calls: std::cell::Cell::new(0),
         }
+    }
+
+    /// Gives the answer to one more request for a snapshot of the working
+    /// tree.
+    #[must_use]
+    pub fn with_snapshot(self, snapshot: Result<WorkingTreeSnapshot>) -> Self {
+        self.snapshots.borrow_mut().push_back(snapshot);
+        self
     }
 
     /// Gives the text that an object or a commit has for every path.
@@ -1736,7 +1764,9 @@ impl GitProvider for MemoryGitProvider {
     ) -> Result<ReviewBase> {
         let staged = self.staged.borrow();
         let content = match source {
-            ReviewBaseSource::Object(identity) | ReviewBaseSource::Commit(identity) => {
+            ReviewBaseSource::Object(identity)
+            | ReviewBaseSource::Commit(identity)
+            | ReviewBaseSource::Tree(identity) => {
                 if let Some(text) = self.objects.get(identity) {
                     return Ok(ReviewBase::Text(text.clone()));
                 }
@@ -1749,6 +1779,11 @@ impl GitProvider for MemoryGitProvider {
             Some(BaseContent::Binary) => ReviewBase::Binary,
             Some(BaseContent::Absent) | None => ReviewBase::Absent,
         })
+    }
+
+    fn snapshot_working_tree(&self, _repository: &Repository) -> Result<WorkingTreeSnapshot> {
+        let answer = self.snapshots.borrow_mut().pop_front();
+        answer.unwrap_or_else(|| self.refuse())
     }
 
     fn comparison_choices(&self, _repository: &Repository) -> Result<ComparisonChoices> {
