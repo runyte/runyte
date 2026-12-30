@@ -7,16 +7,17 @@ use std::{future::Future, io, pin::Pin, time::Duration};
 use anyhow::{Context, Result};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use tokio::{
+    net::windows::named_pipe::NamedPipeServer,
     sync::{mpsc, oneshot},
     task::JoinHandle,
-    time::{Instant, sleep_until},
+    time::{Instant, sleep_until, timeout},
 };
 
 use super::ServerEvent;
 use crate::workspace::{
     transport_shared::serve_connection_with_peer,
     windows_endpoint::{EndpointMetadata, NameStore, PreparedEndpoint},
-    windows_pipe::{Listener, RenameSender, RenameTicket},
+    windows_pipe::{Connection, Listener, RenameSender, RenameTicket},
 };
 
 const EVENT_CAPACITY: usize = 64;
@@ -157,6 +158,36 @@ impl Drop for LocalServer {
     }
 }
 
+/// Waits for a client, then accepts it. The listener refuses a client whose
+/// accept finishes after the deadline. A budget counted from when the listener
+/// began to wait could run out just as a client connected, and that client
+/// would then be refused, so the budget starts when this task sees the client. If
+/// this future is dropped after that, `accept_by` keeps the deadline for the
+/// next call; it is cleared whenever `accept` returns.
+async fn accept_next(
+    listener: &mut Listener,
+    accept_by: &mut Option<Instant>,
+) -> io::Result<Connection<NamedPipeServer>> {
+    let deadline = match *accept_by {
+        Some(deadline) => deadline,
+        None => {
+            // Ask again from time to time. A connect that fails in the
+            // background may not wake this wait; asking anew issues the
+            // connect again.
+            loop {
+                if let Ok(ready) = timeout(ACCEPT_BUDGET, listener.ready()).await {
+                    ready?;
+                    break;
+                }
+            }
+            *accept_by.insert(Instant::now() + ACCEPT_BUDGET)
+        }
+    };
+    let accepted = listener.accept(deadline).await;
+    *accept_by = None;
+    accepted
+}
+
 struct Owner {
     // Declaration order is the cancellation/unwind boundary. Keep this owner
     // intact: every future/stream drops BEFORE Listener retires its publication.
@@ -180,6 +211,7 @@ impl Owner {
         let mut publication_failure = self.listener.publication_failure();
         let mut next_id = 1_u64;
         let mut retry_at = None;
+        let mut accept_by = None;
         let mut admitting = *admission.borrow_and_update();
         loop {
             tokio::select! {
@@ -204,7 +236,7 @@ impl Owner {
                 _ = sleep_until(retry_at.unwrap_or_else(Instant::now)), if retry_at.is_some() => {
                     retry_at = None;
                 }
-                accepted = self.listener.accept(Instant::now() + ACCEPT_BUDGET), if admitting && retry_at.is_none() => {
+                accepted = accept_next(&mut self.listener, &mut accept_by), if admitting && retry_at.is_none() => {
                     match accepted {
                         Ok(stream) => {
                             let id = next_id;

@@ -347,6 +347,69 @@ fn cancelled_and_timed_out_accept_retains_pending_for_the_next_client() {
 }
 
 #[test]
+fn ready_waits_without_a_deadline_and_leaves_the_client_to_accept() {
+    runtime().block_on(async {
+        let (_root, endpoint) = fixture();
+        let mut listener = Listener::bind(endpoint.prepare(None).unwrap()).unwrap();
+        let pending = listener.pending().unwrap().as_raw_handle();
+        let mut waiting = Box::pin(listener.ready());
+        poll_pending(&mut waiting).await;
+        drop(waiting);
+        assert_eq!(listener.pending().unwrap().as_raw_handle(), pending);
+        assert!(listener.retiring.is_none());
+
+        let mut client = connect(listener.metadata(), deadline()).await.unwrap();
+        client.write_all(b"same peer").await.unwrap();
+        timeout_at(deadline(), listener.ready())
+            .await
+            .unwrap()
+            .unwrap();
+        // Waiting admitted nothing: the client is still on the pending
+        // instance, and waiting again returns at once.
+        assert_eq!(listener.pending().unwrap().as_raw_handle(), pending);
+        assert_eq!(listener.slots.available_permits(), MAX_CONNECTIONS);
+        let mut again = Box::pin(listener.ready());
+        poll_fn(|cx| {
+            assert!(matches!(again.as_mut().poll(cx), Poll::Ready(Ok(()))));
+            Poll::Ready(())
+        })
+        .await;
+        drop(again);
+        let mut accepted = listener.accept(deadline()).await.unwrap();
+        assert_ne!(listener.pending().unwrap().as_raw_handle(), pending);
+        let mut bytes = [0; 9];
+        timeout_at(deadline(), accepted.read_exact(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(&bytes, b"same peer");
+    });
+}
+
+#[test]
+fn ready_returns_at_once_for_a_refusal_that_accept_has_to_finish() {
+    runtime().block_on(async {
+        let (_root, endpoint) = fixture();
+        let mut listener = Listener::bind(endpoint.prepare(None).unwrap()).unwrap();
+        let pending = listener.pending().unwrap().as_raw_handle();
+        // No client is connected, so only the recorded refusal ends the wait.
+        listener.retiring = Some(io::Error::other("recorded refusal"));
+        let mut waiting = Box::pin(listener.ready());
+        poll_fn(|cx| {
+            assert!(matches!(waiting.as_mut().poll(cx), Poll::Ready(Ok(()))));
+            Poll::Ready(())
+        })
+        .await;
+        drop(waiting);
+        assert!(listener.retiring.is_some());
+        let error = listener.accept(deadline()).await.unwrap_err();
+        assert_eq!(error.to_string(), "recorded refusal");
+        assert!(listener.retiring.is_none());
+        assert_ne!(listener.pending().unwrap().as_raw_handle(), pending);
+    });
+}
+
+#[test]
 fn cancelled_missing_and_busy_connects_release_without_background_workers() {
     runtime().block_on(async {
         let (_root, endpoint) = fixture();
@@ -567,6 +630,10 @@ fn replacement_failure_closes_refused_stream_and_permanently_refuses_accept() {
                 io::ErrorKind::NotConnected
             );
         }
+        assert_eq!(
+            listener.ready().await.unwrap_err().kind(),
+            io::ErrorKind::NotConnected
+        );
         assert_eq!(listener.slots.available_permits(), MAX_CONNECTIONS);
         let mut byte = [0];
         let closed = timeout_at(deadline(), client.read(&mut byte))
