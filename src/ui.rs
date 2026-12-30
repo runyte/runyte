@@ -3011,7 +3011,12 @@ fn apply_focus(
             // result would darken the target ground again in the frontend.
             let dim = cell.modifier.contains(Modifier::DIM);
             let reversed = cell.modifier.contains(Modifier::REVERSED);
-            cell.underline_color = blend(cell.underline_color, cell.fg, false);
+            // An underline without a colour of its own follows the text
+            // colour, which fades below. Giving it one would write a colour
+            // sequence wherever the faded text colour changes.
+            if cell.underline_color != ratatui::style::Color::Reset {
+                cell.underline_color = blend(cell.underline_color, cell.fg, false);
+            }
             cell.fg = blend(cell.fg, theme.foreground, dim && !reversed);
             cell.bg = blend(cell.bg, ground, dim && reversed);
             cell.modifier.remove(Modifier::DIM);
