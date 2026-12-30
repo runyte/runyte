@@ -1272,6 +1272,10 @@ fn stale_async_worktree_removal_preflights_never_open_a_confirmation() {
     });
     assert!(app.git_worktree_removal.is_none());
     assert!(app.git_state.worktree_removal_request.is_none());
+    assert_eq!(
+        app.status,
+        "the question to remove the worktree did not open because the view changed; ask for the removal again"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1323,6 +1327,10 @@ fn stale_initial_session_inspection_never_opens_a_worktree_confirmation() {
 
     assert!(app.git_worktree_removal.is_none());
     assert!(app.pending_worktree_removal.is_none());
+    assert_eq!(
+        app.status,
+        "the question to remove the worktree did not open because the view changed; ask for the removal again"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -4851,6 +4859,33 @@ fn configured_session_inventory_actions_preserve_incarnation_and_dynamic_report_
         visit.destination,
         OpenDestination::Terminal(TerminalId::from_raw(7))
     );
+}
+
+/// The desktop window opens links with this press, and the strip has none.
+#[cfg(unix)]
+#[test]
+fn a_link_press_on_the_session_strip_activates_the_session() {
+    let (mut app, geometry, click) = clickable_session_strip();
+    app.native_media = true;
+    let target = app.workspace_rows[2].selection();
+    let view = app.prepare_view(geometry);
+    app.handle_pointer(
+        PointerEvent {
+            modifiers: if cfg!(target_os = "macos") {
+                Modifiers::SUPER
+            } else {
+                Modifiers::CONTROL
+            },
+            ..click
+        },
+        &view,
+    )
+    .unwrap();
+    assert_eq!(
+        app.take_workspace_switch().unwrap().target,
+        WorkspaceSwitchTarget::Selected(target)
+    );
+    assert!(app.pointer_link_pressed.is_none());
 }
 
 #[cfg(unix)]
