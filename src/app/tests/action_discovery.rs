@@ -239,6 +239,37 @@ fn binding_yaml_accepts_a_key_bound_in_a_mode_and_its_custom_child() {
 }
 
 #[test]
+fn a_binding_that_runs_a_macro_or_is_written_with_a_variable_can_be_copied() {
+    let source = "editor: {scratch_markdown: false}\nkeys:\n  variables: {Go: F7}\n  macros:\n    hi: ihi\n    named: {keys: 'ihi<Esc>', description: Say hi}\n    other: iother\nkey-tables:\n  text-normal:\n    bind:\n      F6: {macro: hi}\n      F8: {macro: named}\n      F9: {macro-keys: 'ihi<Esc>'}\n      Go: {macro: hi}\n";
+    for preset in ["", "  preset: vim\n"] {
+        let source = source.replace("keys:\n  variables", &format!("keys:\n{preset}  variables"));
+        let config: Config = serde_yaml::from_str(&source).unwrap();
+        for (number, written, value) in [
+            (6, "F6", "macro: hi"),
+            (7, "Go", "macro: hi"),
+            (8, "F8", "macro: named"),
+            (9, "F9", "macro-keys: ihi<Esc>"),
+        ] {
+            let mut app = App::new(config.clone(), None).unwrap();
+            let clipboard = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+            app.set_system_clipboard(Box::new(MemoryClipboard(clipboard.clone())));
+            app.execute_command(discovery::DESCRIBE_KEY).unwrap();
+            key(&mut app, KeyCode::Function(number), Modifiers::NONE);
+            let text = app.active_buffer().text().to_string();
+            assert!(text.contains("Copy with :"), "{text}");
+            app.execute_command(discovery::COPY_BINDING).unwrap();
+            // Only the binding, without the definition of its macro.
+            assert_eq!(
+                *clipboard.lock().unwrap(),
+                format!(
+                    "key-tables:\n  text-normal:\n    bind:\n      {written}:\n        {value}\n"
+                ),
+            );
+        }
+    }
+}
+
+#[test]
 fn default_help_keys_start_discovery_without_executing_inspected_input() {
     let mut app = app();
     seed(&mut app, "abc");

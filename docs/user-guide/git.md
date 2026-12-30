@@ -564,6 +564,10 @@ or another file, the page you asked for doesn't open over it. A message says
 so, and you can ask for the page again. Moving the cursor doesn't stop a page,
 except in a mode that types text, such as Insert.
 
+The question to delete a branch or to remove a worktree is stricter. If you
+press any key before it opens, it doesn't open and nothing is deleted. A
+message tells you to ask for the deletion again.
+
 Git never asks for anything. Network operations give up after two minutes,
 and a login that needs a password fails with a message instead of waiting
 behind a prompt you can't see. `ssh` runs in batch mode unless you set

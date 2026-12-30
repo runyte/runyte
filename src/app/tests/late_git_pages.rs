@@ -612,6 +612,7 @@ fn a_git_page_that_someone_went_to_meanwhile_says_nothing() {
         "git-log",
         "git-network",
         "git-diff",
+        "git-index",
         "a commit in the log",
         "a comparison",
     ] {
@@ -643,6 +644,71 @@ fn a_git_page_that_someone_went_to_meanwhile_says_nothing() {
             assert_eq!(warnings, usize::from(!goes_there), "{name}");
         }
     }
+}
+
+/// Hidden, the page is shown again, and the refreshes nobody asked for leave
+/// it hidden.
+#[test]
+fn git_index_shows_its_hidden_page_again_only_when_asked() {
+    let page = PAGES.iter().find(|page| page.name == "git-index").unwrap();
+    let fixture = changed();
+    let (mut app, operations) = before(&fixture, page);
+    let file = app.active().buffer;
+    run_command(&mut app, "git-index");
+    reply(&fixture, &mut app, &operations);
+    let index = app.active().buffer;
+    assert!((page.is_open)(&app));
+    press(&mut app, 'j');
+    // Another pane keeps its place in the page.
+    app.split(Axis::Horizontal, None).unwrap();
+    let kept = app
+        .panes
+        .keys()
+        .copied()
+        .find(|pane| *pane != app.active_pane)
+        .unwrap();
+    let place = app.panes[&kept].selection.clone();
+    key(&mut app, KeyCode::Char('o'), Modifiers::CONTROL);
+    assert_eq!(app.active().buffer, file);
+    settle(&mut app, &operations);
+
+    fs::write(fixture.0.join("added"), "added\n").unwrap();
+    fixture.git(&["add", "added"]);
+    let repository = fixture.repository();
+    let mut snapshot = empty_snapshot(&repository, 1);
+    snapshot.status = fixture.provider().status(&repository).unwrap();
+    snapshot.staged_diff = Some("refreshed\n".to_owned());
+    app.apply_repository_snapshot(snapshot, true, false);
+    assert_eq!(app.active().buffer, file);
+    assert!(app.buffers[index].to_string().contains("refreshed"));
+
+    // Typing elsewhere, only the text is brought up to date.
+    run_command(&mut app, "git-index");
+    type_text(&mut app, ":ab");
+    reply(&fixture, &mut app, &operations);
+    assert_eq!(app.active().buffer, file);
+    assert_eq!(app.command, "ab");
+    assert!(app.status.contains("the Git page did not open"));
+    assert!(app.buffers[index].to_string().contains("+added"));
+    key(&mut app, KeyCode::Escape, Modifiers::NONE);
+    settle(&mut app, &operations);
+
+    run_command(&mut app, "git-index");
+    reply(&fixture, &mut app, &operations);
+    assert_eq!(app.active().buffer, index, "{:?}", app.status);
+    assert_eq!(app.panes[&kept].selection, place);
+    assert_eq!(app.unread_notification_counts().warnings, 1);
+    key(&mut app, KeyCode::Char('o'), Modifiers::CONTROL);
+    assert_eq!(app.active().buffer, file);
+    // In front already, the page keeps the cursor where it is.
+    key(&mut app, KeyCode::Char('i'), Modifiers::CONTROL);
+    assert_eq!(app.active().buffer, index);
+    press(&mut app, 'j');
+    let place = app.active().selection.clone();
+    settle(&mut app, &operations);
+    run_command(&mut app, "git-index");
+    reply(&fixture, &mut app, &operations);
+    assert_eq!(app.active().selection, place);
 }
 
 /// The cursor stays where it has moved to while Git was reading.
