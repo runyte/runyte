@@ -256,6 +256,60 @@ fn native_hello_requests_and_disconnect_preserve_retained_peer_identity() {
 }
 
 #[test]
+fn client_arriving_as_an_idle_accept_budget_would_end_is_admitted() {
+    runtime().block_on(async {
+        let (_root, endpoint) = fixture();
+        let mut server = LocalServer::bind(endpoint.prepare(None).unwrap()).unwrap();
+        // Let the owner start to wait for a client.
+        tokio::task::yield_now().await;
+        let waiting_since = std::time::Instant::now();
+        tokio::time::sleep(ACCEPT_BUDGET - Duration::from_millis(100)).await;
+        // This thread also runs the owner. Hold it past the moment a budget
+        // counted from `waiting_since` would end, so that the owner next runs
+        // with that moment behind it and the client already connected. If the
+        // sleep above overruns on a loaded machine, the owner passes that
+        // moment alone and the test only shows less.
+        std::thread::sleep(
+            (ACCEPT_BUDGET + Duration::from_millis(20)).saturating_sub(waiting_since.elapsed()),
+        );
+        let (peer, id, responses, _proof) = admitted(&mut server).await;
+        drop((peer, responses));
+        assert!(matches!(
+            next(&mut server).await,
+            ServerEvent::Disconnected { id: found } if found == id
+        ));
+        timeout_at(deadline(), server.shutdown())
+            .await
+            .unwrap()
+            .unwrap();
+    });
+}
+
+#[test]
+fn kept_accept_deadline_that_has_passed_gives_the_waiting_client_a_new_budget() {
+    runtime().block_on(async {
+        let (_root, endpoint) = fixture();
+        let mut listener = Listener::bind(endpoint.prepare(None).unwrap()).unwrap();
+        let _client = windows_pipe::connect(listener.metadata(), deadline())
+            .await
+            .unwrap();
+        // A deadline kept from a dropped call has passed. The call ends
+        // before it looks at the client, which therefore is not refused.
+        let mut accept_by = Some(Instant::now());
+        let error = accept_next(&mut listener, &mut accept_by)
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(accept_by.is_none());
+        let accepted = timeout_at(deadline(), accept_next(&mut listener, &mut accept_by))
+            .await
+            .unwrap();
+        assert!(accepted.is_ok());
+        assert!(accept_by.is_none());
+    });
+}
+
+#[test]
 fn invalid_native_hello_is_refused_before_host_admission() {
     runtime().block_on(async {
         let (_root, endpoint) = fixture();

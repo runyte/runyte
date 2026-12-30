@@ -140,6 +140,23 @@ impl Listener {
         self.pending.is_some()
     }
 
+    /// Waits until `accept` has something to do: a client on the pending
+    /// instance, or a refusal to finish. It takes no deadline, so the budget
+    /// that `accept` is given can start when the client arrives and not when
+    /// the listener began to wait. Cancellation loses nothing. At saturation
+    /// it still waits for a client on the pending instance, which `accept`
+    /// then leaves there until a slot is free. Fails only when the listener
+    /// is unusable.
+    pub async fn ready(&mut self) -> io::Result<()> {
+        if self.retiring.is_some() {
+            return Ok(());
+        }
+        if let Err(error) = self.pending()?.connect().await {
+            self.retiring = Some(error);
+        }
+        Ok(())
+    }
+
     /// Cancellation retains the pending instance and any recorded refusal.
     /// Saturation returns WouldBlock before connecting or authenticating it;
     /// one waiting client may remain connected until an admission slot is free.
