@@ -284,7 +284,8 @@ pub(super) fn combined(
 }
 
 /// The tables of both without the keys that were rejected, and without the
-/// keys of `base` that those of the file take the place of. The second part is
+/// keys of `base` that those of the file take the place of. One that begins a
+/// longer key of the file stays: it is back if the person removes that key. The second part is
 /// the mode and spelling of each key from the file.
 fn combined_bind(
     base: Option<&Value>,
@@ -301,6 +302,11 @@ fn combined_bind(
             }
         }
     }
+    let replaced = keymap
+        .overrides
+        .1
+        .as_ref()
+        .map_or(&[][..], |tables| tables.replaced.as_slice());
     let mut combined = Mapping::new();
     let mut file_keys = std::collections::HashSet::new();
     for (tables, from_base) in [(own, false), (base, true)] {
@@ -340,6 +346,13 @@ fn combined_bind(
                 // needs a key that can be read.
                 let kept = used.contains(&(from_base, name, source))
                     || menu().is_some()
+                    || (from_base
+                        && replaced.iter().any(|one| {
+                            one.table == name
+                                && one.from == name
+                                && super::actions::sequence_for(source, keymap).as_ref()
+                                    == Some(&one.sequence)
+                        }))
                     || (value.is_null()
                         && super::actions::sequence_for(source, keymap).is_some_and(|sequence| {
                             !over
@@ -1287,6 +1300,7 @@ fn compile_for_platform(
         definitions: document.modes.clone(),
         buffer_types: document.buffer_types.clone(),
         removed: HashMap::new(),
+        replaced: Vec::new(),
         plugin_modes: Default::default(),
         person: None,
     };

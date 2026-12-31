@@ -485,6 +485,30 @@ longer keys that start with it depends on what you write:
 | `Space g: save` | Is gone, because `Space g` runs an action now. The `Key bindings` notification says which menu your key hides. |
 | `Space g l: null` | Loses one key, `Space g l` |
 
+It works the other way round too. A key either runs an action or starts longer keys, so
+a longer key in your mode hides a shorter one that the mode inherits:
+
+| You write in your mode | The parent's `x` |
+| --- | --- |
+| `x x: save` | Does nothing in your mode, because `x` waits for the next key now. The `Key bindings` notification says which key yours hides. |
+| `Esc x: save` | Not possible while `Esc` runs something. Your key is reported and left out, and `Esc` stays. |
+
+These keys stay, as `Esc` does, also when you bound them yourself:
+
+- a key that opens the command palette,
+- a key that only goes back to Normal, with nothing else but steps that change the
+  selection or move the caret,
+- a key that runs the same steps as `Esc` does there, such as one that closes a list.
+
+A key that does more, such as copying before it goes back to Normal, is hidden like any
+other. So is a key that runs a macro, whatever the macro does.
+
+To have a key like `Esc x` anyway, write `Esc: null` beside it. Make sure that another key
+still takes you out of the mode.
+
+The modes that inherit yours get the longer key too. With the Runyte preset, `x x` in
+`text-normal` works in Select as well.
+
 To bring back a key you removed in a parent, bind it again in the mode where you
 want it.
 

@@ -35,6 +35,48 @@ key, however you spell it. It also removes the preset's keys that it is a prefix
 of, or that are a prefix of it. For example, binding `Z` alone in `vim-normal`
 removes the preset's `Z Z` and `Z Q`. The preset's other keys in that mode stay.
 
+A longer key also takes the place of a key that Runyte binds in a table yours inherits.
+This gives `x x` to undo, and `x` alone now waits for the next key. The `Key bindings`
+notification says which keys yours hides:
+
+```yaml
+keys:
+  preset: vim
+key-tables:
+  vim-normal:
+    bind:
+      x x: undo
+```
+
+Vim's operators are such keys too. With `d d` in `vim-normal`, `d` no longer waits for a
+motion, so `d w` is gone.
+
+A key that only [takes you out of a mode or opens the command
+palette](key-binding-advanced.md#how-null-and-inheritance-combine) stays, such as `:`, or
+`v` in Visual. Your longer key is reported and left out.
+
+A shorter key can meet a longer one in a table that inherits yours. The directory tree and the
+changes tree have a `g g` of their own, so `g` in `vim-normal` needs a `null` in both.
+Their own `g` menus stay:
+
+```yaml
+keys:
+  preset: vim
+key-tables:
+  vim-normal:
+    bind:
+      g: undo
+  directory-tree-normal:
+    bind:
+      g: null
+  changes-tree-normal:
+    bind:
+      g: null
+```
+
+Without the two `null` lines your `g` is left out, and the `Key bindings` notification
+names the tables that need them.
+
 A `null` removes only that exact key. `Z: null` in `vim-normal` keeps `Z Z` and
 `Z Q`. To remove a menu, give each key in it `null`.
 

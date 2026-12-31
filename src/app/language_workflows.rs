@@ -3534,11 +3534,13 @@ impl App {
         if self.refuse_running_merge_message(buffer) {
             return;
         }
-        let commit_message = self.buffers[buffer].is_commit_message();
+        let outcome = self.buffers[buffer]
+            .is_commit_message()
+            .then(|| self.commit_message_outcome(buffer));
         self.close_buffer(buffer);
-        if commit_message {
+        if let Some(outcome) = outcome {
             self.return_from_commit();
-            self.status("commit cancelled; nothing was committed and the index is unchanged");
+            self.report_closed_commit_message(buffer, outcome);
         }
     }
 

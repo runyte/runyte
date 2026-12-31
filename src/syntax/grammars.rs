@@ -1229,7 +1229,7 @@ pub(super) const BUILTIN_LANGUAGES: &[LanguageDefinition] = &[
         filename_prefixes: &[],
         shebangs: &[],
         line_comment: Some("#"),
-        grammar: tree_sitter_yaml::LANGUAGE,
+        grammar: super::scanner_guard::YAML,
         queries: LanguageQueries {
             highlights: QuerySource::new(&[upstream(
                 tree_sitter_yaml::HIGHLIGHTS_QUERY,

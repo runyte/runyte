@@ -221,10 +221,14 @@ pub(super) fn with_input_policy(
                         let prefix = KeySequence::new(keys.iter().copied());
                         // The table both keys are written in, where there is
                         // one, rather than the first table that reads them.
-                        let table = effective
+                        let shorter = effective
                             .iter()
                             .map(|&other| &bindings[other])
                             .filter(|other| other.sequence == prefix)
+                            .collect::<Vec<_>>();
+                        let table = shorter
+                            .iter()
+                            .copied()
                             .flat_map(Binding::owners)
                             .find(|owner| binding.owned_by(owner));
                         let found = if table.is_some() {
@@ -232,17 +236,31 @@ pub(super) fn with_input_policy(
                         } else {
                             &mut across_tables
                         };
-                        let table = table.unwrap_or(mode.name());
+                        let message = match table {
+                            Some(table) => format!(
+                                "{prefix} is executable and prefixes {} in table {table}",
+                                binding.sequence,
+                            ),
+                            None => {
+                                let owner = |binding: &Binding| {
+                                    binding
+                                        .owner_in(&tables.graph, id)
+                                        .unwrap_or(mode.name())
+                                        .to_owned()
+                                };
+                                across_tables_message(
+                                    (&prefix, &owner(shorter[0])),
+                                    (&binding.sequence, &owner(binding)),
+                                )
+                            }
+                        };
                         found.push(Violation {
                             named_mode: Some(id),
                             kind: ViolationKind::ExactAndPrefix,
                             mode: Mode::Normal,
                             scope: binding.scope,
                             sequences: vec![prefix.clone(), binding.sequence.clone()],
-                            message: format!(
-                                "{prefix} is executable and prefixes {} in table {table}",
-                                binding.sequence,
-                            ),
+                            message,
                         });
                     }
                 }
@@ -397,12 +415,34 @@ pub(super) fn with_input_policy(
                         mode,
                         scope,
                         sequences: vec![binding.sequence.clone(), longer.clone()],
-                        message: format!(
-                            "{} is executable and prefixes {} in {}",
-                            binding.sequence,
-                            longer,
-                            place(mode, scope, &pair)
-                        ),
+                        message: overrides
+                            .1
+                            .as_ref()
+                            .and_then(|tables| {
+                                let id = tables.mode_for(mode, scope)?;
+                                let owner = |binding: &Binding| {
+                                    Some(binding.owner_in(&tables.graph, id)?.to_owned())
+                                };
+                                let (shorter, longer) =
+                                    (owner(binding)?, owner(longer_binding.copied()?)?);
+                                (shorter != longer).then_some((shorter, longer))
+                            })
+                            .map_or_else(
+                                || {
+                                    format!(
+                                        "{} is executable and prefixes {} in {}",
+                                        binding.sequence,
+                                        longer,
+                                        place(mode, scope, &pair)
+                                    )
+                                },
+                                |owners| {
+                                    across_tables_message(
+                                        (&binding.sequence, &owners.0),
+                                        (longer, &owners.1),
+                                    )
+                                },
+                            ),
                     });
                 }
             }
@@ -595,6 +635,14 @@ pub fn assert_valid(keymap: &super::Keymap) {
             .collect::<Vec<_>>()
             .join("; ")
     );
+}
+
+/// A key and a longer one that begins with it, in two tables a mode reads.
+fn across_tables_message(shorter: (&KeySequence, &str), longer: (&KeySequence, &str)) -> String {
+    format!(
+        "{} is executable in table {} and prefixes {} in table {}",
+        shorter.0, shorter.1, longer.0, longer.1
+    )
 }
 
 /// Where a conflict is, as a person reads it: the table its keys are written
