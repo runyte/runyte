@@ -15,6 +15,7 @@ mod background;
 mod grammars;
 mod line_indent;
 mod parse_error;
+mod scanner_guard;
 pub use line_indent::{LineIndents, MAX_REINDENT_ROWS};
 mod yaml_locations;
 pub(crate) use yaml_locations::mapping_lines as yaml_mapping_lines;

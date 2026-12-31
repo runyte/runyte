@@ -39,20 +39,18 @@ pub(crate) fn mapping_locations(source: &str) -> BTreeMap<Vec<String>, usize> {
 }
 
 /// Every line of each key path in `source`, in order: more than one where a
-/// mapping repeats a key.
+/// mapping repeats a key. Keys after nesting that is deeper than the grammar's
+/// scanner can save may be missing.
 pub(crate) fn mapping_lines(source: &str) -> BTreeMap<Vec<String>, Vec<usize>> {
     let mut result = BTreeMap::new();
     if source.len() > MAX_BYTES {
         return result;
     }
+    let Ok(grammar) = tree_house_bindings::Grammar::try_from(super::scanner_guard::YAML) else {
+        return result;
+    };
     let mut parser = Parser::new();
-    if parser
-        .set_grammar(
-            tree_house_bindings::Grammar::try_from(tree_sitter_yaml::LANGUAGE)
-                .expect("bundled YAML grammar ABI"),
-        )
-        .is_err()
-    {
+    if parser.set_grammar(grammar).is_err() {
         return result;
     }
     let rope = ropey::Rope::from_str(source);
@@ -183,6 +181,14 @@ mod tests {
                 ("last", 10),
             ],
         );
+    }
+
+    #[test]
+    fn a_key_before_deep_nesting_has_its_line() {
+        for depth in [253, 254, 2_000] {
+            let source = format!("a: 1\nb:\n  {}x\n", "- ".repeat(depth));
+            assert_eq!(mapping_locations(&source)[&vec!["a".to_owned()]], 1);
+        }
     }
 
     #[test]
