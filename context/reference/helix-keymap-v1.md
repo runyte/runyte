@@ -614,6 +614,14 @@ never restart stopped sessions or take over an occupied attachment.
 - A pending key sequence is `KeySequence` data of arbitrary length.
 - Exact, prefix, exact-and-prefix, invalid, Escape, and Backspace states are
   deterministic.
+- A table's own key wins over what the table inherits, in both directions: a
+  shorter key hides the longer ones it begins, and a longer key of the
+  configuration hides the shorter action it begins with, in every preset,
+  and advice says which. The same holds for a layered preset's own shorter key
+  in that table. A key that opens the command palette, that only goes back
+  to Normal, or that runs what `Esc` runs there is not hidden: the longer key
+  is refused alone. Macros are not looked into. Any other two such keys in one
+  table are a conflict.
 - Planned and unsupported bindings use the same registry and command metadata
   as implemented bindings.
 - Pickers, prompts, menus, confirmations and the other controls are not

@@ -327,6 +327,9 @@ key-tables:
       Ctrl-w l: pane-focus-right   # error, Ctrl-w already runs an action
 ```
 
+That is a conflict because both keys are in the same table. When the shorter key is
+only inherited, [the longer one hides it](key-binding-advanced.md#how-null-and-inheritance-combine).
+
 To keep one of them, give it a key of its own, for example `Alt-l: pane-focus-right`.
 
 If you also change the [window key](#leaders), with `Window: Ctrl-a` under

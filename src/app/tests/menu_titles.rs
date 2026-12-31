@@ -445,6 +445,22 @@ fn a_title_wider_than_a_hint_row_is_shortened_by_cells() {
     );
 }
 
+/// A null in both trees lets `vim-normal` bind the key their own menu starts
+/// with, and keeps that menu.
+#[test]
+fn a_null_in_both_trees_lets_vim_normal_bind_g() {
+    let keymap = clean(
+        "keys: {preset: vim}\nkey-tables: {vim-normal: {bind: {g: undo}}, directory-tree-normal: {bind: {g: null}}, changes-tree-normal: {bind: {g: null}}}",
+    );
+    assert_eq!(runs(&keymap, "text-normal", "g").as_deref(), Some("undo"));
+    for tree in ["directory-tree-normal", "changes-tree-normal"] {
+        assert_eq!(runs(&keymap, tree, "g"), None, "{tree}");
+        for keys in ["g g", "g e"] {
+            assert!(runs(&keymap, tree, keys).is_some(), "{tree} {keys}");
+        }
+    }
+}
+
 /// A null on a prefix removes its title and keeps the keys after it, with a
 /// layered preset as without one.
 #[test]
