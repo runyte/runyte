@@ -16,9 +16,37 @@ pub(super) struct Tables {
     pub buffer_types: BufferTypes,
     /// Exact tombstones block the same inherited key, not descendants.
     pub removed: HashMap<String, HashSet<KeySequence>>,
+    /// Those of `removed` that nobody wrote: a longer key took their place.
+    pub replaced: Vec<Replaced>,
     pub plugin_modes: HashSet<String>,
     /// The person's own sections, once they can affect the modes.
     pub person: Option<std::sync::Arc<Person>>,
+}
+
+/// An action a longer key took away from a table, because the longer key
+/// begins with the action's keys.
+#[derive(Clone, Debug)]
+pub(super) struct Replaced {
+    /// The table of the longer key.
+    pub table: String,
+    pub sequence: KeySequence,
+    /// The longer key, as its table spells it.
+    pub by: String,
+    /// The table the action came from: another one, or `table` itself for a
+    /// layered preset's own key there.
+    pub from: String,
+    pub description: String,
+    /// The tables that lost the action, `table` first if it did, without those
+    /// that inherit one of them. Empty when a longer key of another table took it already.
+    pub lost_in: Vec<String>,
+    /// Whether the longer key is a preset file's rather than the person's.
+    pub from_file: bool,
+}
+
+/// Whether the person wrote `binding`, in their configuration or in a preset
+/// file.
+fn is_persons(binding: &Binding) -> bool {
+    binding.configured_actions && (!binding.from_preset || binding.from_preset_file)
 }
 
 /// What the person wrote, which tells their modes, buffer types and keys from
@@ -600,6 +628,7 @@ pub(super) fn configure_graph(
         definitions,
         buffer_types: starts,
         removed: tables.removed.clone(),
+        replaced: tables.replaced.clone(),
         plugin_modes: tables.plugin_modes.clone(),
         person: tables.person.clone(),
     }));
@@ -685,6 +714,15 @@ pub(super) fn apply(
         };
         let tables = candidate.overrides.1.as_ref().expect("named graph");
         let mut effective_tables = EffectiveIndices::new(tables, &candidate.bindings);
+        let conflicts = conflicts(&violations, &mut effective_tables);
+        // The longer key is refused for every mode as soon as the shorter one
+        // is a way out of one, as in [`replace_inherited_prefixes`].
+        let kept = conflicts
+            .iter()
+            .flatten()
+            .filter(|conflict| conflict.way_out)
+            .map(|conflict| (conflict.longer_table, &conflict.shorter.sequence))
+            .collect::<HashSet<_>>();
         let mut rejected = false;
         // Without the person's keys that are rejected here, a preset's key may
         // no longer be in conflict. It is dropped only if none of them is.
@@ -696,7 +734,7 @@ pub(super) fn apply(
             from_preset,
         } in applied
         {
-            let violation = violations.iter().find(|violation| {
+            let mut concerns = |violation: &super::validate::Violation| {
                 violation.sequences.contains(&sequence)
                     && violation
                         .named_mode
@@ -719,12 +757,42 @@ pub(super) fn apply(
                                     .then_some(name)
                             }) == Some(owner.as_str())
                         })
-            });
-            if let Some(violation) = violation {
+            };
+            // A way out is not the one to go when the person's longer key
+            // meets it, and it says best why the longer key is refused.
+            let mut found = None;
+            for (index, violation) in violations.iter().enumerate() {
+                let way_out = conflicts[index]
+                    .as_ref()
+                    .is_some_and(|conflict| conflict.way_out);
+                let longer = violation.sequences.last() == Some(&sequence);
+                if found.is_some() && !(way_out && longer) {
+                    continue;
+                }
+                let excused = !longer
+                    && conflicts[index].as_ref().is_some_and(|conflict| {
+                        is_persons(conflict.longer)
+                            && kept.contains(&(conflict.longer_table, &conflict.shorter.sequence))
+                    });
+                if !excused && concerns(violation) {
+                    found = Some(index);
+                    if way_out && longer {
+                        break;
+                    }
+                }
+            }
+            if let Some(found) = found {
+                let violation = &violations[found];
                 let message = format!(
-                    "{}: {}",
+                    "{}: {}{}",
                     super::table_section::key_path(&owner, &source),
-                    violation.message
+                    violation.message,
+                    conflicts[found]
+                        .as_ref()
+                        .filter(|_| !from_preset)
+                        .map_or_else(String::new, |conflict| {
+                            conflict.remedy(&owner, &sequence, &conflicts)
+                        })
                 );
                 if from_preset {
                     presets.push(((owner, source), message));
@@ -956,16 +1024,26 @@ fn apply_candidate(
             // does over the built-in keys. A null binds nothing, so it takes
             // the place of the same key alone, as it does over the built-in
             // keys: the keys of a menu stay when its prefix is nulled.
-            if from_preset
-                && (dropped.contains(&(name.into(), source.into()))
-                    || actions::sequence_for(source, &base).is_some_and(|sequence| {
-                        own_removed.contains(&sequence)
-                            || own
-                                .iter()
-                                .any(|own| own.starts_with(&sequence) || sequence.starts_with(own))
-                    }))
-            {
-                continue;
+            if from_preset {
+                if dropped.contains(&(name.into(), source.into())) {
+                    continue;
+                }
+                // One that begins a key of the person's goes on, since it may be
+                // a way out: [`replace_inherited_prefixes`] decides. The
+                // built-in key it covers in the same table would come back.
+                let covers_built_in = |sequence: &KeySequence| {
+                    base.bindings
+                        .iter()
+                        .any(|binding| binding.owned_by(name) && binding.sequence == *sequence)
+                };
+                if actions::sequence_for(source, &base).is_some_and(|sequence| {
+                    own_removed.contains(&sequence)
+                        || own.iter().any(|own| sequence.starts_with(own))
+                        || (own.iter().any(|own| own.starts_with(&sequence))
+                            && covers_built_in(&sequence))
+                }) {
+                    continue;
+                }
             }
             // A merge review runs only the bindings of its own tables.
             let runs = |scope: BindingScope| !scope.is_merge_review() || scope == owner_scope;
@@ -1176,6 +1254,7 @@ fn apply_candidate(
     additions
         .sort_by_cached_key(|binding| (binding.binding_mode.clone(), binding.sequence.to_string()));
     candidate.bindings.extend(additions);
+    replace_inherited_prefixes(&mut candidate);
     add_menus(&mut candidate, &base, menus, errors);
     // A table's title stays while a mode that reads the table has keys under
     // it and the table does not run it, which the person's keys can change.
@@ -1282,6 +1361,341 @@ fn apply_candidate(
         return Err(Box::new((candidate, flow)));
     }
     Ok(candidate)
+}
+
+/// Lets each longer key a person binds replace the action on the keys it begins
+/// with, where its table only inherits that action or has it from a layered
+/// preset, as if they had written `null` there. A key either runs an action or
+/// starts longer keys, and a table's own key wins over what it inherits.
+///
+/// One rule for every preset. What it leaves alone stays a conflict, which is
+/// reported: a shorter key the same table has from the person or from Runyte,
+/// and a way out of the mode or to the command palette ([`is_way_out`]), which
+/// nobody should lose without asking.
+fn replace_inherited_prefixes(candidate: &mut super::Keymap) {
+    // Nearly every configuration has no such key, which this finds out
+    // without computing a table.
+    let exact: HashSet<&[super::Key]> = candidate
+        .bindings
+        .iter()
+        .map(|binding| binding.sequence.as_slice())
+        .collect();
+    let longer = candidate
+        .bindings
+        .iter()
+        .enumerate()
+        .filter(|(_, binding)| {
+            is_persons(binding)
+                && (1..binding.sequence.len())
+                    .any(|length| exact.contains(&binding.sequence.as_slice()[..length]))
+        })
+        .map(|(index, _)| index)
+        .collect::<HashSet<_>>();
+    if longer.is_empty() {
+        return;
+    }
+    // A longer key that a still longer one of its table hides takes nothing
+    // that the other does not.
+    let hidden = longer
+        .iter()
+        .map(|&index| &candidate.bindings[index])
+        .flat_map(|binding| {
+            (1..binding.sequence.len()).map(|length| {
+                (
+                    binding.binding_mode.as_deref(),
+                    &binding.sequence.as_slice()[..length],
+                )
+            })
+        })
+        .collect::<HashSet<_>>();
+    let tables = tables_of(candidate);
+    let mut effective = EffectiveIndices::new(tables, &candidate.bindings);
+    let mut replaced = Vec::<Replaced>::new();
+    // By the longer key's table, the keys, and the action's table.
+    let mut known = HashMap::<(&str, &KeySequence, &str), usize>::new();
+    let mut lost = Vec::<Vec<ModeId>>::new();
+    let mut kept = HashSet::<(&str, &KeySequence)>::new();
+    for (mode, _) in tables.graph.modes() {
+        let read = effective.get(mode).to_vec();
+        let mut runs = HashMap::<&[super::Key], &Binding>::new();
+        for &index in &read {
+            let binding = &candidate.bindings[index];
+            runs.entry(binding.sequence.as_slice()).or_insert(binding);
+        }
+        let distance = |table: &str| {
+            tables.graph.binding_chain(mode).position(|id| {
+                tables
+                    .graph
+                    .get(id)
+                    .is_some_and(|mode| mode.name() == table)
+            })
+        };
+        // Of several longer keys, the one in the table nearest to the action
+        // is what took it.
+        let mut nearest = HashMap::<&KeySequence, (Option<usize>, usize)>::new();
+        for index in read.iter().filter(|index| longer.contains(index)) {
+            let binding = &candidate.bindings[*index];
+            let Some(table) = binding.owner_in(&tables.graph, mode) else {
+                continue;
+            };
+            if hidden.contains(&(Some(table), binding.sequence.as_slice())) {
+                continue;
+            }
+            for length in 1..binding.sequence.len() {
+                let Some(shorter) = runs.get(&binding.sequence.as_slice()[..length]).copied()
+                else {
+                    continue;
+                };
+                let layered = shorter.from_preset && !shorter.from_preset_file
+                    || shorter.from_preset && !binding.from_preset;
+                let Some(from) = shorter
+                    .owner_in(&tables.graph, mode)
+                    .filter(|&from| from != table || layered)
+                else {
+                    continue;
+                };
+                if is_way_out(tables, &candidate.bindings, &read, shorter) {
+                    kept.insert((table, &shorter.sequence));
+                    continue;
+                }
+                let one = *known
+                    .entry((table, &shorter.sequence, from))
+                    .or_insert_with(|| {
+                        replaced.push(Replaced {
+                            table: table.to_owned(),
+                            sequence: shorter.sequence.clone(),
+                            by: binding
+                                .source_paths
+                                .first()
+                                .and_then(|path| path.last())
+                                .cloned()
+                                .unwrap_or_else(|| binding.sequence.to_string()),
+                            from: from.to_owned(),
+                            description: shorter.description.to_string(),
+                            lost_in: Vec::new(),
+                            from_file: binding.from_preset,
+                        });
+                        lost.push(Vec::new());
+                        replaced.len() - 1
+                    });
+                let place = (distance(table), one);
+                let best = nearest.entry(&shorter.sequence).or_insert(place);
+                if place.0 > best.0 {
+                    *best = place;
+                }
+            }
+        }
+        for (_, one) in nearest.into_values() {
+            lost[one].push(mode);
+        }
+    }
+    for (one, modes) in replaced.iter_mut().zip(&lost) {
+        let own = tables.graph.id(&one.table);
+        let names = |id: ModeId| tables.graph.get(id).expect("same graph").name().to_owned();
+        let topmost = modes.iter().copied().filter(|&mode| {
+            Some(mode) != own
+                && !tables
+                    .graph
+                    .chain(mode)
+                    .skip(1)
+                    .any(|ancestor| modes.contains(&ancestor))
+        });
+        one.lost_in = own
+            .filter(|own| modes.contains(own))
+            .into_iter()
+            .chain(topmost)
+            .map(names)
+            .collect();
+    }
+    replaced.retain(|one| !kept.contains(&(one.table.as_str(), &one.sequence)));
+    // The preset's own rows go. Inherited ones stay for the other tables.
+    candidate.bindings.retain(|binding| {
+        !binding.from_preset
+            || !replaced.iter().any(|one| {
+                one.from == one.table
+                    && binding.sequence == one.sequence
+                    && binding.binding_mode.as_deref() == Some(one.table.as_str())
+            })
+    });
+    let overrides = &mut candidate.overrides;
+    let tables = std::sync::Arc::make_mut(overrides.1.as_mut().expect("named graph"));
+    for one in &replaced {
+        tables
+            .removed
+            .entry(one.table.clone())
+            .or_default()
+            .insert(one.sequence.clone());
+        // As for a null, so that a removed alias is not taken for a broken one.
+        let id = tables.graph.id(&one.table).expect("same graph");
+        for context in tables.contexts(id) {
+            let entries = overrides.0.entry(context).or_default();
+            if one.from == one.table {
+                entries.insert(one.sequence.clone(), false);
+            } else {
+                entries.entry(one.sequence.clone()).or_insert(false);
+            }
+        }
+    }
+    tables.replaced = replaced;
+}
+
+/// Whether `binding` is a way out of a mode whose effective table is `read`,
+/// or to the command palette. The keymap says which those are: every key that
+/// opens the palette, every key that only goes back to Normal, whatever it does
+/// to the selection on the way, and `Esc` with every key that does the same as
+/// `Esc` does in the mode, such as closing a list, a tree or a review.
+fn is_way_out(tables: &Tables, bindings: &[Binding], read: &[usize], binding: &Binding) -> bool {
+    use super::{BindingTarget, actions::Action};
+    use crate::command::{CommandCategory, InvocationParameters};
+    let targets = |binding: &Binding| {
+        std::iter::once(binding.target)
+            .chain(binding.program.iter().map(Action::target))
+            .collect::<Vec<_>>()
+    };
+    if targets(binding).contains(&BindingTarget::Editor(EditorCommand::OpenCommandPalette)) {
+        return true;
+    }
+    let escape = [super::Key::new(
+        crate::input::KeyCode::Escape,
+        crate::input::Modifiers::NONE,
+    )];
+    if binding.sequence.as_slice() == escape
+        || read
+            .iter()
+            .map(|&index| &bindings[index])
+            .filter(|other| other.sequence.as_slice() == escape)
+            .any(|other| {
+                super::program_yaml(&other.program)
+                    .is_ok_and(|yaml| super::program_yaml(&binding.program) == Ok(yaml))
+            })
+    {
+        return true;
+    }
+    // By the role, or by the name of a mode that has it.
+    let is_normal = |name: &str| {
+        tables.buffer_types.keys().any(|kind| {
+            tables
+                .graph
+                .entry_mode(kind, name)
+                .is_some_and(|target| tables.graph.starting_mode(kind) == Some(target))
+        })
+    };
+    let mut leaves = false;
+    for action in binding.program.iter() {
+        if let Action::Invocation(invocation) = action
+            && action.target() == BindingTarget::Editor(EditorCommand::ModeEnter)
+        {
+            match invocation.parameters() {
+                InvocationParameters::OptionalText(Some(name)) if is_normal(name) => leaves = true,
+                _ => return false,
+            }
+        } else if !matches!(
+            action.target().id().category(),
+            CommandCategory::Selection | CommandCategory::Movement
+        ) {
+            return false;
+        }
+    }
+    leaves
+}
+
+/// A shorter and a longer key that a mode reads both of.
+struct Conflict<'a> {
+    shorter: &'a Binding,
+    longer: &'a Binding,
+    /// The tables that supply them in that mode.
+    shorter_table: &'a str,
+    longer_table: &'a str,
+    /// Whether the shorter key is a way out of that mode, by [`is_way_out`].
+    way_out: bool,
+}
+
+/// The conflict behind each violation, for those that are one.
+fn conflicts<'a>(
+    violations: &[super::validate::Violation],
+    effective: &mut EffectiveIndices<'a>,
+) -> Vec<Option<Conflict<'a>>> {
+    let (tables, bindings) = (effective.tables(), effective.bindings());
+    let mut rows = HashMap::<ModeId, HashMap<&KeySequence, &Binding>>::new();
+    let mut ways_out = HashMap::<(ModeId, &KeySequence), bool>::new();
+    violations
+        .iter()
+        .map(|violation| {
+            if violation.kind != super::validate::ViolationKind::ExactAndPrefix {
+                return None;
+            }
+            let [shorter, longer] = violation.sequences.as_slice() else {
+                return None;
+            };
+            let mode = violation
+                .named_mode
+                .or_else(|| tables.mode_for(violation.mode, violation.scope))?;
+            let read = effective.get(mode);
+            let row = rows.entry(mode).or_insert_with(|| {
+                read.iter()
+                    .map(|&index| (&bindings[index].sequence, &bindings[index]))
+                    .collect()
+            });
+            let (shorter, longer) = (*row.get(shorter)?, *row.get(longer)?);
+            Some(Conflict {
+                shorter,
+                longer,
+                shorter_table: shorter.owner_in(&tables.graph, mode)?,
+                longer_table: longer.owner_in(&tables.graph, mode)?,
+                way_out: *ways_out
+                    .entry((mode, &shorter.sequence))
+                    .or_insert_with(|| is_way_out(tables, bindings, read, shorter)),
+            })
+        })
+        .collect()
+}
+
+impl Conflict<'_> {
+    /// What to write about it for `sequence`, one of the two keys, which the
+    /// person binds in `owner`.
+    fn remedy(&self, owner: &str, sequence: &KeySequence, all: &[Option<Self>]) -> String {
+        let shorter = &self.shorter.sequence;
+        let null = |table: &str| format!("key-tables.{table}.bind");
+        // Quoted where YAML needs it, as it does for a colon.
+        let written = serde_yaml::to_string(&shorter.to_string()).unwrap_or_default();
+        let written = written.trim_end();
+        if self.longer.sequence == *sequence {
+            if !self.way_out {
+                return String::new();
+            }
+            let stays =
+                format!("; {shorter} leads out of a mode or to the command palette, so it stays");
+            // One table of one file cannot have both a key and its null.
+            let same_file = self.shorter.configured_actions && !self.shorter.from_preset;
+            return if self.shorter_table == owner && same_file {
+                stays
+            } else {
+                format!(
+                    "{stays} unless you write {written}: null in {}",
+                    null(owner)
+                )
+            };
+        }
+        // Every table that needs it, so that the next one is not found out
+        // after the first is mended.
+        let others = all
+            .iter()
+            .flatten()
+            .filter(|other| other.shorter_table == owner && other.shorter.sequence == *shorter)
+            .map(|other| other.longer_table)
+            .collect::<std::collections::BTreeSet<_>>();
+        if others.is_empty() || others.contains(owner) {
+            return String::new();
+        }
+        let others = others.into_iter().map(null).collect::<Vec<_>>();
+        let (last, rest) = others.split_last().expect("not empty");
+        let places = if rest.is_empty() {
+            last.clone()
+        } else {
+            format!("{} and {last}", rest.join(", "))
+        };
+        format!("; to bind {shorter} here, write {written}: null in {places}")
+    }
 }
 
 /// A `{ menu: TITLE }` entry of a table, read but not yet checked against the
@@ -1884,6 +2298,7 @@ mod tests {
             definitions,
             buffer_types: Default::default(),
             removed: Default::default(),
+            replaced: Default::default(),
             plugin_modes: Default::default(),
             person: None,
         };
@@ -2327,10 +2742,10 @@ buffer-types:
     #[test]
     fn invalid_rule_keeps_independent_rules_in_other_inheritance_chains() {
         let map = compile(
-            "key-tables:\n  text-normal: {bind: {F6: move-left, 'h z': move-right}}\n  directory-normal: {bind: {'h z': move-right, h: null}}\n",
+            "key-tables:\n  text-normal: {bind: {F6: move-left, ': z': move-right}}\n  directory-normal: {bind: {'h z': move-right, h: null}}\n",
         );
         assert_eq!(map.errors.len(), 1, "{:?}", map.errors);
-        assert!(map.errors[0].contains("key-tables.text-normal.bind.h z"));
+        assert!(map.errors[0].contains("key-tables.text-normal.bind.: z"));
         assert!(
             matches!(map.keymap.lookup(Mode::Normal, &KeySequence::parse("F6").unwrap()), Lookup::Exact(binding) if binding.target == super::super::BindingTarget::Editor(crate::command::EditorCommand::MoveLeft))
         );
@@ -2344,7 +2759,7 @@ buffer-types:
         ));
         assert!(matches!(
             map.keymap
-                .lookup(Mode::Normal, &KeySequence::parse("h").unwrap()),
+                .lookup(Mode::Normal, &KeySequence::parse(":").unwrap()),
             Lookup::Exact(_)
         ));
     }
