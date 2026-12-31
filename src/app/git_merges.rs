@@ -49,6 +49,9 @@ pub(super) struct RequestOrigin {
     mode: (Mode, Option<String>),
     /// The action that asked.
     action: Option<u64>,
+    /// The number the next action gets, to tell later input by when no action
+    /// asked.
+    next_action: u64,
 }
 impl RequestOrigin {
     pub(super) fn matches(&self, app: &App) -> bool {
@@ -80,7 +83,10 @@ impl RequestOrigin {
 
     /// Whether there has been no input since the request.
     fn is_latest_input(&self, app: &App) -> bool {
-        self.action.is_some_and(|id| app.is_latest_action(id))
+        self.action
+            .map_or(self.next_action == app.next_action_id, |id| {
+                app.is_latest_action(id)
+            })
     }
 }
 
@@ -362,6 +368,7 @@ impl App {
             tree_focused: self.directory_tree.focused,
             mode: self.entered_mode(),
             action: self.active_action_id,
+            next_action: self.next_action_id,
         }
     }
 
@@ -505,8 +512,73 @@ impl App {
     /// Says that an answer was dropped. Whatever has the keys has put its own
     /// echo on the message line, which would hide the reason.
     fn report_unopened(&mut self, origin: &RequestOrigin, title: &str, reason: &str) {
+        self.report_unopened_by(origin.action, title, reason);
+    }
+
+    fn report_unopened_by(&mut self, action: Option<u64>, title: &str, reason: &str) {
         self.action_warning(title, reason);
-        self.show_failure_over_echo(origin.action, reason);
+        self.show_failure_over_echo(action, reason);
+    }
+
+    /// Says that the question to delete a branch, or else to remove a worktree,
+    /// has not been asked. Any input since the request stops it, because a key
+    /// meant for something else must not answer it. It was asked for from
+    /// `source_buffer`, and `same_row` is whether its row is still under the
+    /// cursor there.
+    pub(super) fn report_unopened_deletion(
+        &mut self,
+        branch: bool,
+        source_buffer: usize,
+        same_row: bool,
+    ) {
+        let (question, again) = if branch {
+            ("delete the branch", "deletion")
+        } else {
+            ("remove the worktree", "removal")
+        };
+        let because = if same_row {
+            "of other input"
+        } else if self.active().buffer == source_buffer {
+            "the cursor is on another row"
+        } else {
+            "the view changed"
+        };
+        self.report_unopened_by(
+            self.active_action_id,
+            "Deletion question did not open",
+            &format!(
+                "the question to {question} did not open because {because}; ask for the {again} again"
+            ),
+        );
+    }
+
+    /// Why the question to rebase after a pull asked for at `origin` must not
+    /// open now. As with a deletion, any input since the request stops it:
+    /// the key that accepts it also opens a row of the list it was asked from.
+    pub(super) fn rebase_question_refusal(&self, origin: &RequestOrigin) -> Option<&'static str> {
+        if !origin.same_view(self) {
+            Some("because the view changed")
+        } else if !origin.is_latest_input(self) || self.answer_would_take_keys(origin) {
+            Some("because of other input")
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn report_unopened_rebase(
+        &mut self,
+        action: Option<u64>,
+        branch: &str,
+        upstream: &str,
+        reason: &str,
+    ) {
+        self.report_unopened_by(
+            action,
+            "Rebase question did not open",
+            &format!(
+                "{branch} and {upstream} have both moved on; the question to replay your commits did not open {reason}; pull again"
+            ),
+        );
     }
 
     pub(super) fn merge_scope(&self) -> Option<crate::keymap::BindingScope> {

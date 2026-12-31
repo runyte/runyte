@@ -98,6 +98,94 @@ fn native_link_click_uses_clicked_pane_and_markdown_label_not_selection() {
     assert_eq!(*opened.lock().unwrap(), ["https://example.com/clicked"]);
 }
 
+/// A border resizes whatever modifier is held, the one of a link included.
+#[test]
+fn a_link_press_on_a_pane_border_resizes_and_a_link_still_opens() {
+    for style in [
+        crate::config::PaneStyle::Framed,
+        crate::config::PaneStyle::Compact,
+    ] {
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            let case = format!("{style:?} {axis:?}");
+            let (_root, mut app, opened) = fixture();
+            app.config.editor.pane_style = style;
+            seed(&mut app, "https://example.com/beside\n");
+            app.split(axis, None).unwrap();
+            let view = app.prepare_view(geometry(100));
+            let (column, row) = (0..10)
+                .flat_map(|row| (0..100).map(move |column| (column, row)))
+                .find(|(column, row)| pointer_resize_pair(&view, *column, *row).is_some())
+                .unwrap();
+            let (first, _, _) = pointer_resize_pair(&view, column, row).unwrap();
+            let event = |kind, column, row| PointerEvent {
+                kind,
+                column,
+                row,
+                modifiers: link_modifier(),
+            };
+            let down = PointerEventKind::Down(PointerButton::Left);
+            app.handle_pointer(event(down, column, row), &view).unwrap();
+            assert!(
+                matches!(app.pointer_drag, Some(PointerDrag::Resize { .. })),
+                "{case}"
+            );
+            assert!(app.pointer_link_pressed.is_none(), "{case}");
+            let (column, row) = match axis {
+                Axis::Horizontal => (column - 10, row),
+                Axis::Vertical => (column, row - 1),
+            };
+            let drag = PointerEventKind::Drag(PointerButton::Left);
+            app.handle_pointer(event(drag, column, row), &view).unwrap();
+            let up = PointerEventKind::Up(PointerButton::Left);
+            app.handle_pointer(event(up, column, row), &view).unwrap();
+            assert!(app.pointer_drag.is_none(), "{case}");
+            let resized = app.prepare_view(geometry(100));
+            assert_ne!(
+                resized.pane(first).unwrap().area,
+                view.pane(first).unwrap().area,
+                "{case}"
+            );
+            assert!(opened.lock().unwrap().is_empty(), "{case}");
+
+            let (column, row) = text_cell(&app, &resized, first, 3);
+            click(&mut app, &resized, column, row);
+            assert_eq!(
+                *opened.lock().unwrap(),
+                ["https://example.com/beside"],
+                "{case}"
+            );
+        }
+    }
+}
+
+/// A floating pane covers the border beneath it.
+#[test]
+fn a_link_in_a_floating_pane_opens_above_a_border() {
+    let (_root, mut app, opened) = fixture();
+    seed(&mut app, &"https://example.com/above ".repeat(40));
+    app.split(Axis::Horizontal, None).unwrap();
+    app.prepare_view(geometry(100));
+    app.float_active_pane();
+    let pane = app.active_pane;
+    assert!(app.is_floating(pane));
+    app.focus_placement(0);
+    app.split(Axis::Horizontal, None).unwrap();
+    app.focus_placement(pane);
+    let view = app.prepare_view(geometry(100));
+    let body = view.pane(pane).unwrap().body;
+    let (column, row) = (body.y..body.y + body.height)
+        .flat_map(|row| (body.x..body.x + body.width).map(move |column| (column, row)))
+        .find(|(column, row)| {
+            pointer_resize_pair(&view, *column, *row).is_some()
+                && app
+                    .pointer_text_offset(&view, pane, *column, *row)
+                    .is_some()
+        })
+        .unwrap();
+    click(&mut app, &view, column, row);
+    assert_eq!(opened.lock().unwrap().len(), 1);
+}
+
 #[test]
 fn native_link_click_rendered_markdown_follows_relative_path_and_heading() {
     let (root, mut app, _) = fixture();

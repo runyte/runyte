@@ -973,6 +973,8 @@ fn merge_ui_submitted_commit_survives_close_attempts_and_detach_until_result() {
         assert!(guard.is_valid());
         app.persistent_session = true;
         app.request_detach();
+        // The host lets the client go before Git answers.
+        assert!(app.take_persistent_exit_request().is_some());
         assert!(guard.is_valid());
         let request = app.merge_ui.commit_request.unwrap();
         if edit_message {

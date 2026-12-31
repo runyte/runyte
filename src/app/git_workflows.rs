@@ -40,7 +40,16 @@ struct CommitMessageRequest {
     revision: u64,
     pane: usize,
     binding: u64,
+    /// The buffer that the message was opened over.
     origin: Option<usize>,
+    submitted: super::git_merges::RequestOrigin,
+}
+
+/// The commit that a message which is still open was last made into.
+struct CommittedMessage {
+    text: String,
+    /// What Git said of it, or else its subject.
+    name: String,
 }
 
 #[cfg(all(test, windows))]
@@ -118,8 +127,20 @@ pub(super) struct GitWorkflowState {
     /// message. Commit availability comes from the refreshed index, never the
     /// status cache that happened to exist when the command was entered.
     commit_open_request: Option<(GitRequestId, super::git_merges::RequestOrigin)>,
+    /// The newest pull, which may end in a question, and where it was asked
+    /// for. The place is gone once another client has attached.
+    pull_request: Option<(GitRequestId, Option<super::git_merges::RequestOrigin>)>,
     /// Only this unchanged message may be retired by the matching commit.
     commit_messages: HashMap<GitRequestId, CommitMessageRequest>,
+    /// Messages that are committed and still open, because someone was typing
+    /// in them or over them.
+    committed_messages: HashMap<usize, CommittedMessage>,
+    /// Open messages whose last commit was cancelled while Git ran. It may
+    /// have been made before a later hook was stopped.
+    uncertain_messages: HashSet<usize>,
+    /// The newest worktree asked for, and where. Its session opens once Git
+    /// has created it.
+    worktree_creation: Option<(GitRequestId, super::git_merges::RequestOrigin)>,
     /// Which file each row of the changed-file list stands for, indexed by
     /// document row. Replaced whenever the list's text is.
     status_entries: Vec<Option<crate::git::StatusEntry>>,
@@ -186,7 +207,11 @@ impl Default for GitWorkflowState {
             page_request: None,
             awaited_refreshes: HashSet::new(),
             commit_open_request: None,
+            pull_request: None,
             commit_messages: HashMap::new(),
+            committed_messages: HashMap::new(),
+            uncertain_messages: HashSet::new(),
+            worktree_creation: None,
             status_entries: Vec::new(),
             status_counts: Vec::new(),
             branch_rows: Vec::new(),
@@ -1142,7 +1167,12 @@ impl App {
                     let _ = self.request_commit_open_refresh(origin);
                 }
                 let log_view_request = self.git_state.log_requests.remove(&id);
-                if !self.accept_deletion_preflight(id, &operation, result.as_ref().as_ref().ok()) {
+                if !self.accept_deletion_preflight(
+                    id,
+                    &operation,
+                    result.as_ref().as_ref().ok(),
+                    state,
+                ) {
                     return;
                 }
                 if !detached
@@ -1190,6 +1220,10 @@ impl App {
                     }
                     Err(error) => {
                         self.git_state.commit_messages.remove(&id);
+                        self.git_state.pull_request.take_if(|(pull, _)| *pull == id);
+                        self.git_state
+                            .worktree_creation
+                            .take_if(|(creation, _)| *creation == id);
                         self.network_request_failed(id);
                         self.merge_request_failed(id);
                         // The one boundary that has the operation, the request
@@ -1323,67 +1357,90 @@ impl App {
         }
     }
 
+    /// Whether an answer that a deletion waits for may go on to its question.
+    /// If other input came first it may not, and a message says so. A request
+    /// that a newer one has replaced, or that was cancelled, ends in silence.
     fn accept_deletion_preflight(
         &mut self,
         id: GitRequestId,
         operation: &GitOperation,
         response: Option<&GitResponse>,
+        state: GitServiceState,
     ) -> bool {
-        match operation {
+        let (branch, generation, source_buffer, same_row, answered) = match operation {
             GitOperation::PrepareBranchDeletion { branch, .. } => {
-                let Some(pending) = self.git_state.branch_deletion_request.as_ref() else {
+                let Some(pending) = self
+                    .git_state
+                    .branch_deletion_request
+                    .take_if(|pending| pending.id == id)
+                else {
                     return false;
                 };
-                if pending.id != id {
-                    return false;
-                }
-                let pending = self.git_state.branch_deletion_request.take().unwrap();
-                pending.target == *branch
-                    && pending.interaction_generation == self.next_action_id
-                    && self.active().buffer == pending.source_buffer
-                    && self.selected_branch_name().as_deref() == Some(branch)
-                    && response.is_none_or(|response| {
-                        matches!(response, GitResponse::PreparedBranchDeletion(plan) if plan.branch == *branch)
-                    })
+                (
+                    true,
+                    pending.interaction_generation,
+                    pending.source_buffer,
+                    self.active().buffer == pending.source_buffer
+                        && self.selected_branch_name().as_deref() == Some(branch),
+                    pending.target == *branch
+                        && response.is_none_or(|response| {
+                            matches!(response, GitResponse::PreparedBranchDeletion(plan) if plan.branch == *branch)
+                        }),
+                )
             }
             GitOperation::PrepareWorktreeRemoval { path, .. } => {
+                let answers = response.is_none_or(|response| {
+                    matches!(response, GitResponse::PreparedWorktreeRemoval(plan) if plan.path == *path)
+                });
                 // The same operation serves two views. A cascade's removal is
                 // reviewed while a branch row is under the cursor, so it is
                 // matched against the branch list rather than the worktree one.
-                if let Some(pending) = self.git_state.branch_cascade.as_ref()
-                    && pending.id == id
+                if let Some(pending) = self
+                    .git_state
+                    .branch_cascade
+                    .as_ref()
+                    .filter(|pending| pending.id == id)
                 {
-                    let pending = self.git_state.branch_cascade.take().unwrap();
-                    let valid = pending.target.worktree == *path
-                        && pending.interaction_generation == self.next_action_id
-                        && self.active().buffer == pending.source_buffer
-                        && self.selected_branch_name().as_deref()
-                            == Some(pending.target.branch.as_str())
-                        && response.is_none_or(|response| {
-                            matches!(response, GitResponse::PreparedWorktreeRemoval(plan) if plan.path == *path)
-                        });
-                    if valid {
-                        self.git_state.branch_cascade = Some(pending);
-                    }
-                    return valid;
+                    (
+                        true,
+                        pending.interaction_generation,
+                        pending.source_buffer,
+                        self.active().buffer == pending.source_buffer
+                            && self.selected_branch_name().as_deref()
+                                == Some(pending.target.branch.as_str()),
+                        pending.target.worktree == *path && answers,
+                    )
+                } else {
+                    let Some(pending) = self
+                        .git_state
+                        .worktree_removal_request
+                        .take_if(|pending| pending.id == id)
+                    else {
+                        return false;
+                    };
+                    (
+                        false,
+                        pending.interaction_generation,
+                        pending.source_buffer,
+                        self.active().buffer == pending.source_buffer
+                            && self.selected_worktree_path().as_deref() == Some(path),
+                        pending.target == *path && answers,
+                    )
                 }
-                let Some(pending) = self.git_state.worktree_removal_request.as_ref() else {
-                    return false;
-                };
-                if pending.id != id {
-                    return false;
-                }
-                let pending = self.git_state.worktree_removal_request.take().unwrap();
-                pending.target == *path
-                    && pending.interaction_generation == self.next_action_id
-                    && self.active().buffer == pending.source_buffer
-                    && self.selected_worktree_path().as_deref() == Some(path)
-                    && response.is_none_or(|response| {
-                        matches!(response, GitResponse::PreparedWorktreeRemoval(plan) if plan.path == *path)
-                    })
             }
-            _ => true,
+            _ => return true,
+        };
+        let undisturbed = same_row && generation == self.next_action_id;
+        if undisturbed && answered {
+            return true;
         }
+        self.git_state
+            .branch_cascade
+            .take_if(|pending| pending.id == id);
+        if !undisturbed && state != GitServiceState::Cancelled {
+            self.report_unopened_deletion(branch, source_buffer, same_row);
+        }
+        false
     }
 
     pub(super) fn apply_git_response(
@@ -1881,10 +1938,20 @@ impl App {
     ) {
         let (request, state) = completion;
         let commit_message = request.and_then(|id| self.git_state.commit_messages.remove(&id));
+        let pull = self
+            .git_state
+            .pull_request
+            .take_if(|(id, _)| Some(*id) == request)
+            .map(|(_, origin)| origin);
         let created_worktree = match &mutation {
             GitMutation::CreateWorktree(request) => Some(request.destination.clone()),
             _ => None,
         };
+        let creation = self
+            .git_state
+            .worktree_creation
+            .take_if(|(id, _)| Some(*id) == request)
+            .map(|(_, origin)| origin);
         // Captured before the message match consumes `mutation`, so a cascade
         // waiting on this removal can be answered by either outcome below.
         #[cfg(any(unix, windows))]
@@ -1957,6 +2024,18 @@ impl App {
                 !self.closed_buffers.contains(&message.buffer)
                     && self.buffers[message.buffer].revision() != message.revision
             });
+        let mut kept_message =
+            newer_message_edits.then_some("newer edits were kept in the commit-message buffer");
+        if let Some(message) = commit_message.as_ref().filter(|_| newer_message_edits) {
+            self.note_committed_message(message.buffer, &mutation, summary.as_deref());
+        }
+        if let Some(message) = &commit_message
+            && failure.is_some()
+            && state == GitServiceState::CompletedWithUncertainState
+            && !self.closed_buffers.contains(&message.buffer)
+        {
+            self.git_state.uncertain_messages.insert(message.buffer);
+        }
         if matches!(mutation, GitMutation::CommitMerge { .. }) && failure.is_none() {
             self.merge_ui.commit = None;
             self.merge_ui.commit_buffer = None;
@@ -1969,14 +2048,23 @@ impl App {
             && !self.closed_buffers.contains(&message.buffer)
             && self.buffers[message.buffer].revision() == message.revision
         {
-            let return_to_origin = self.active_pane == message.pane
-                && self.active().buffer == message.buffer
-                && self.active().binding_generation == message.binding;
-            let _ = self.buffers[message.buffer].discard_changes_to("");
-            self.close_buffer(message.buffer);
-            if return_to_origin {
-                self.commit_origin = message.origin;
-                self.return_from_commit();
+            if self.commit_message_stays(&message) {
+                self.buffers[message.buffer].mark_saved();
+                self.note_committed_message(message.buffer, &mutation, summary.as_deref());
+                kept_message =
+                    Some("the message stayed open while keys went elsewhere; close it with :c");
+            } else {
+                // Someone who has left the message, and perhaps come back,
+                // is not taken to where it was started.
+                let return_to_origin = self.active_pane == message.pane
+                    && self.active().buffer == message.buffer
+                    && self.active().binding_generation == message.binding;
+                let _ = self.buffers[message.buffer].discard_changes_to("");
+                self.close_buffer(message.buffer);
+                if return_to_origin {
+                    self.commit_origin = message.origin;
+                    self.return_from_commit();
+                }
             }
         }
         let uncertain = state == GitServiceState::CompletedWithUncertainState;
@@ -1989,7 +2077,18 @@ impl App {
             && !uncertain
             && matches!(error, crate::git::GitError::Diverged { .. })
         {
-            self.report_pull_failure(error);
+            let refusal = match &pull {
+                Some(Some(origin)) => self.rebase_question_refusal(origin),
+                Some(None) => Some("because a client has attached since"),
+                // The newer pull speaks for itself. In the same repository it
+                // started after this one ended, since the service refuses a
+                // second one while the first runs, and it finds the same. In
+                // another repository, nothing is said of this one.
+                None if self.git_state.pull_request.is_some() => return,
+                // Such a refused pull took this one's place here.
+                None => Some("because of other input"),
+            };
+            self.report_pull_failure(error, refusal, action);
             return;
         }
         #[cfg(unix)]
@@ -2145,8 +2244,9 @@ impl App {
                 }
                 GitMutation::PartialStage(_) => "hunk staged".to_owned(),
             });
-        if newer_message_edits {
-            message.push_str("; newer edits were kept in the commit-message buffer");
+        if let Some(kept) = kept_message {
+            message.push_str("; ");
+            message.push_str(kept);
         }
         // An echo that names no command only tells how far a confirmed change
         // was. Git's own words still go to the notifications then.
@@ -2160,11 +2260,14 @@ impl App {
         {
             self.info_from("Git", "Git operation completed", summary);
         }
+        if kept_message.is_some() && !updated_echo {
+            self.show_result_over_echo(action, &message);
+        }
         self.status(message);
         if state == GitServiceState::Completed
             && let Some(destination) = created_worktree
         {
-            self.attach_created_worktree(destination);
+            self.enter_created_worktree(destination, creation, action);
         }
         // Only a plainly completed removal takes the cascade further. An
         // uncertain outcome has not established that the directory is gone,
@@ -3166,7 +3269,9 @@ impl App {
         self.update_git_index_result(diff, true);
     }
 
-    pub(super) fn update_git_index_result(&mut self, diff: String, create: bool) {
+    /// Brings the page up to date, and with `show` also opens it in the active
+    /// pane. A refresh that nobody asked for leaves a hidden page hidden.
+    pub(super) fn update_git_index_result(&mut self, diff: String, show: bool) {
         let staged = self.git.status().map_or_else(Vec::new, |status| {
             status
                 .files
@@ -3204,8 +3309,14 @@ impl App {
             .index_buffer
             .filter(|buffer| !self.closed_buffers.contains(buffer))
         {
+            // Every pane that shows the page keeps its row.
             self.replace_virtual_preserving_row(buffer, &text);
-        } else if create {
+            let in_front = self.active_terminal().is_none() && self.active().buffer == buffer;
+            if !show || in_front {
+                return;
+            }
+        }
+        if show {
             let buffer = self.open_virtual_diff(
                 GeneratedViewIdentity::GitIndex,
                 "[git index]".to_owned(),
@@ -3588,6 +3699,7 @@ impl App {
                 repository,
                 path: worktree.path,
             }) {
+                self.replace_pending_deletions();
                 self.git_state.worktree_removal_request = Some(DeletionPreflight {
                     id,
                     source_buffer,
@@ -3725,10 +3837,13 @@ impl App {
             || self.selected_worktree_path().as_deref() == Some(path.as_path()),
             |branch| self.selected_branch_name().as_deref() == Some(branch.branch.as_str()),
         );
-        if pending.source_buffer != self.active().buffer
-            || pending.interaction_generation != self.next_action_id
-            || !still_selected
-        {
+        let same_row = still_selected && pending.source_buffer == self.active().buffer;
+        if !same_row || pending.interaction_generation != self.next_action_id {
+            self.report_unopened_deletion(
+                pending.branch.is_some(),
+                pending.source_buffer,
+                same_row,
+            );
             return;
         }
         let row = match result {
@@ -4159,10 +4274,9 @@ impl App {
                 }
                 None => self.selected_worktree_path().as_deref() == Some(plan.path.as_path()),
             };
-            if self.active().buffer != source_buffer
-                || self.next_action_id != interaction_generation
-                || !still_selected
-            {
+            let same_row = still_selected && self.active().buffer == source_buffer;
+            if !same_row || self.next_action_id != interaction_generation {
+                self.report_unopened_deletion(branch.is_some(), source_buffer, same_row);
                 return;
             }
         }
@@ -4591,11 +4705,13 @@ impl App {
         if self.ports.git_service.is_some() {
             let mut refresh = self.git_refresh_spec(&repository);
             refresh.worktrees = true;
-            let _ = self.request_git(GitOperation::Mutate {
+            if let Some(id) = self.request_git(GitOperation::Mutate {
                 repository,
                 mutation: GitMutation::CreateWorktree(request),
                 refresh,
-            });
+            }) {
+                self.git_state.worktree_creation = Some((id, self.request_origin()));
+            }
             return;
         }
         let Some(provider) = self.ports.git.as_deref() else {
@@ -4611,6 +4727,33 @@ impl App {
             }
             Err(error) => self.error_from("Git", "Git operation failed", error.to_string()),
         }
+    }
+
+    /// Opens the session of a worktree that Git took its time to create, or
+    /// says how to open it if that would move someone who is doing something
+    /// else. Without an origin nobody waits for this one: a newer worktree was
+    /// asked for, or another client has attached.
+    fn enter_created_worktree(
+        &mut self,
+        destination: PathBuf,
+        origin: Option<super::git_merges::RequestOrigin>,
+        action: Option<u64>,
+    ) {
+        if !self.persistent_session {
+            return;
+        }
+        let refusal = origin.as_ref().map(|origin| self.page_refusal(origin));
+        let created = format!("created worktree at {}", destination.display());
+        let message = match refusal {
+            Some(None) => return self.attach_created_worktree(destination),
+            Some(Some(reason)) => {
+                format!("{created}; its session did not open {reason}; open it from :git-worktrees")
+            }
+            None => format!("{created}; open its session from :git-worktrees"),
+        };
+        self.info_from("Git", "Worktree created", message.clone());
+        self.show_result_over_echo(action, &message);
+        self.status(message);
     }
 
     /// Moves a persistent client into a worktree only after Git has
@@ -5559,19 +5702,23 @@ impl App {
         self.finish_branch_switch(&repository, &branch, outcome);
     }
 
-    pub(super) fn repository_buffers_clean(
-        &mut self,
-        repository: &Repository,
-        action: &str,
-    ) -> bool {
-        if self.buffers.iter().enumerate().any(|(index, buffer)| {
+    fn has_unsaved_buffers(&self, repository: &Repository) -> bool {
+        self.buffers.iter().enumerate().any(|(index, buffer)| {
             !self.closed_buffers.contains(&index)
                 && buffer.dirty
                 && buffer
                     .path
                     .as_deref()
                     .is_some_and(|path| repository.contains(path))
-        }) {
+        })
+    }
+
+    pub(super) fn repository_buffers_clean(
+        &mut self,
+        repository: &Repository,
+        action: &str,
+    ) -> bool {
+        if self.has_unsaved_buffers(repository) {
             self.action_failed(format!("cannot {action} with unsaved file-buffer changes"));
             return false;
         }
@@ -5716,24 +5863,18 @@ impl App {
         };
         // A pull rewrites files under open buffers, and the resync below
         // reloads them, so unwritten edits would be lost rather than merged.
-        if self.buffers.iter().enumerate().any(|(index, buffer)| {
-            !self.closed_buffers.contains(&index)
-                && buffer.dirty
-                && buffer
-                    .path
-                    .as_deref()
-                    .is_some_and(|path| repository.contains(path))
-        }) {
-            self.action_failed("cannot pull with unsaved file-buffer changes");
+        if !self.repository_buffers_clean(&repository, "pull") {
             return;
         }
         if self.ports.git_service.is_some() {
             let refresh = self.git_refresh_spec(&repository);
-            let _ = self.request_git(GitOperation::Mutate {
+            if let Some(id) = self.request_git(GitOperation::Mutate {
                 repository,
                 mutation: GitMutation::Pull,
                 refresh,
-            });
+            }) {
+                self.git_state.pull_request = Some((id, Some(self.request_origin())));
+            }
             return;
         }
         let Some(provider) = self.ports.git.as_deref() else {
@@ -5743,7 +5884,7 @@ impl App {
         let summary = match provider.pull(&repository) {
             Ok(summary) => summary,
             Err(error) => {
-                self.report_pull_failure(&error);
+                self.report_pull_failure(&error, None, None);
                 return;
             }
         };
@@ -5760,12 +5901,26 @@ impl App {
         self.finish_branch_switch(&repository, &branch, outcome);
     }
 
+    /// Whoever attaches now has not asked for what Git is still doing, so its
+    /// end must not take their keys or move them.
+    pub(super) fn forget_waiting_client(&mut self) {
+        if let Some((_, origin)) = self.git_state.pull_request.as_mut() {
+            *origin = None;
+        }
+        self.git_state.worktree_creation = None;
+    }
+
     /// Turns a refused pull into either an offer or an error.
     ///
     /// Divergence is the one refusal with a next step, so it opens the
-    /// confirmation that carries it out. Everything else is reported the way
-    /// every other Git failure is.
-    fn report_pull_failure(&mut self, error: &crate::git::GitError) {
+    /// confirmation that carries it out, unless `refusal` says why it must not
+    /// open. Everything else is reported the way every other Git failure is.
+    fn report_pull_failure(
+        &mut self,
+        error: &crate::git::GitError,
+        refusal: Option<&str>,
+        action: Option<u64>,
+    ) {
         if let crate::git::GitError::Diverged {
             branch,
             upstream,
@@ -5773,6 +5928,10 @@ impl App {
             behind,
         } = error
         {
+            if let Some(reason) = refusal {
+                self.report_unopened_rebase(action, branch, upstream, reason);
+                return;
+            }
             let confirmation = PullRebaseConfirmation {
                 branch: branch.clone(),
                 upstream: upstream.clone(),
@@ -5790,14 +5949,21 @@ impl App {
     /// Replays the current branch's unpushed commits onto its upstream, after
     /// a refused pull reported the drift and the reader accepted the offer.
     ///
-    /// This rewrites files under open buffers exactly as a pull does, and the
-    /// pull that led here already refused unsaved changes, so the reload path
-    /// is the same one.
+    /// This rewrites files under open buffers exactly as a pull does. The pull
+    /// that led here refused unsaved changes before it started, but a buffer
+    /// can have changed while it ran or while the question was open, so they
+    /// are refused again.
     pub(super) fn rebase_onto_upstream(&mut self) {
         let Some(repository) = self.git.repository().cloned() else {
             self.action_failed(self.git_project_refusal());
             return;
         };
+        if self.has_unsaved_buffers(&repository) {
+            self.action_failed(
+                "cannot rebase with unsaved file-buffer changes; save them and pull again",
+            );
+            return;
+        }
         if self.ports.git_service.is_some() {
             let refresh = self.git_refresh_spec(&repository);
             let _ = self.request_git(GitOperation::Mutate {
@@ -5894,6 +6060,18 @@ impl App {
         }
     }
 
+    /// Forgets every deletion that still waits for an answer of Git, of either
+    /// list, because a newer one has been accepted. Their answers then find no
+    /// request and end in silence, and nothing half-built is left for the newer
+    /// one to pick up as its own. The second request of a cascade belongs to the
+    /// same deletion and must not come through here.
+    fn replace_pending_deletions(&mut self) {
+        self.git_state.branch_deletion_request = None;
+        self.git_state.worktree_removal_request = None;
+        self.git_state.branch_cascade = None;
+        self.git_state.branch_cascade_worktree = None;
+    }
+
     /// Asks whether to delete the branch the active branch-list row names.
     pub(super) fn delete_selected_branch(&mut self) {
         let Some(branch) = self.selected_branch() else {
@@ -5949,11 +6127,6 @@ impl App {
         let Some(repository) = self.git.repository().cloned() else {
             return;
         };
-        // Every deletion starts from a clean cascade. A preflight discarded
-        // because the view moved on leaves its half-built state behind, and an
-        // unrelated deletion must not pick it up as its own.
-        self.git_state.branch_cascade = None;
-        self.git_state.branch_cascade_worktree = None;
         self.git_state.branch_cascade_summary = None;
         let checkout = branch.checkouts.first().cloned();
         if self.ports.git_service.is_some() {
@@ -5967,6 +6140,7 @@ impl App {
                     repository,
                     path: worktree.clone(),
                 }) {
+                    self.replace_pending_deletions();
                     self.git_state.branch_cascade = Some(DeletionPreflight {
                         id,
                         source_buffer,
@@ -5985,6 +6159,7 @@ impl App {
                 branch: branch.name,
                 cascade_checkout: None,
             }) {
+                self.replace_pending_deletions();
                 self.git_state.branch_deletion_request = Some(DeletionPreflight {
                     id,
                     source_buffer,
@@ -5994,6 +6169,7 @@ impl App {
             }
             return;
         }
+        self.replace_pending_deletions();
         let Some(provider) = self.ports.git.as_deref() else {
             return;
         };
@@ -6909,6 +7085,12 @@ impl App {
             // An abandoned message is replaced rather than resumed: it was
             // written about a different set of staged files.
             Some(existing) => {
+                self.git_state.committed_messages.remove(&existing);
+                self.git_state.uncertain_messages.remove(&existing);
+                // A commit still running is not of this text.
+                self.git_state
+                    .commit_messages
+                    .retain(|_, message| message.buffer != existing);
                 if let Err(error) = self.buffers[existing].discard_changes_to(&text) {
                     self.error_from("Git", "Git operation failed", error.to_string());
                     return;
@@ -6922,7 +7104,10 @@ impl App {
             }
         };
         self.push_jump();
-        self.commit_origin = Some(self.active().buffer).filter(|origin| *origin != buffer);
+        // From inside a message that stayed open, keep where it was started.
+        if self.active().buffer != buffer {
+            self.commit_origin = Some(self.active().buffer);
+        }
         let pane = self.active_mut();
         pane.retarget(buffer);
         pane.replace_selection(Selection::point(0));
@@ -6960,6 +7145,17 @@ impl App {
         let message = commit_message_body(&self.buffers[buffer_id].to_string());
         if message.is_empty() {
             self.action_failed("a commit needs a message; write one above the comments");
+            return;
+        }
+        if let Some(committed) = self.git_state.committed_messages.get(&buffer_id)
+            && committed.text == message
+        {
+            let name = committed.name.clone();
+            // The text is in the commit, so closing it loses nothing.
+            self.buffers[buffer_id].mark_saved();
+            self.action_failed(format!(
+                "already committed: {name}; close it with :c, then :git-commit starts another"
+            ));
             return;
         }
         if self.commit_reviewed_merge(buffer_id, message.clone()) {
@@ -7021,8 +7217,87 @@ impl App {
                 pane: self.active_pane,
                 binding: self.active().binding_generation,
                 origin: self.commit_origin,
+                submitted: self.request_origin(),
             },
         );
+    }
+
+    /// Whether a committed message stays open, because it is in front and
+    /// closing it would move whoever is typing in it or over it. It does not
+    /// matter in which pane, or whether they had left it in between.
+    fn commit_message_stays(&self, message: &CommitMessageRequest) -> bool {
+        self.active_terminal().is_none()
+            && self.active().buffer == message.buffer
+            && self.answer_would_take_keys(&message.submitted)
+    }
+
+    fn note_committed_message(
+        &mut self,
+        buffer: usize,
+        mutation: &GitMutation,
+        summary: Option<&str>,
+    ) {
+        let (GitMutation::Commit { message } | GitMutation::CommitMerge { message, .. }) = mutation
+        else {
+            return;
+        };
+        let first_line = |text: &str| {
+            text.lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .map(str::to_owned)
+        };
+        let name = summary
+            .and_then(first_line)
+            .or_else(|| first_line(message))
+            .unwrap_or_default();
+        self.git_state.uncertain_messages.remove(&buffer);
+        self.git_state.committed_messages.insert(
+            buffer,
+            CommittedMessage {
+                text: message.clone(),
+                name,
+            },
+        );
+    }
+
+    /// What closing this commit message now means for its commit.
+    pub(super) fn commit_message_outcome(&self, buffer: usize) -> String {
+        let state = &self.git_state;
+        if state
+            .commit_messages
+            .values()
+            .any(|message| message.buffer == buffer)
+        {
+            return "closed the commit message; its commit is still running".into();
+        }
+        let uncertain = state.uncertain_messages.contains(&buffer);
+        let Some(committed) = state.committed_messages.get(&buffer) else {
+            return if uncertain {
+                "closed the commit message; its commit was cancelled but may have been made; see :git-log"
+            } else {
+                "commit cancelled; nothing was committed and the index is unchanged"
+            }
+            .into();
+        };
+        let edited = commit_message_body(&self.buffers[buffer].to_string()) != committed.text;
+        format!(
+            "closed the commit message; already committed: {}{}",
+            committed.name,
+            if uncertain {
+                "; a later commit was cancelled but may have been made; see :git-log"
+            } else if edited {
+                "; later edits were not committed"
+            } else {
+                ""
+            }
+        )
+    }
+
+    pub(super) fn report_closed_commit_message(&mut self, buffer: usize, outcome: String) {
+        self.git_state.committed_messages.remove(&buffer);
+        self.git_state.uncertain_messages.remove(&buffer);
+        self.status(outcome);
     }
 
     /// Abandons a commit message without committing anything.
@@ -7040,10 +7315,11 @@ impl App {
             }
             self.merge_ui.commit_buffer = None;
         }
+        let outcome = self.commit_message_outcome(buffer_id);
         let _ = self.buffers[buffer_id].discard_changes_to("");
         self.close_buffer(buffer_id);
         self.return_from_commit();
-        self.status("commit cancelled; nothing was committed and the index is unchanged");
+        self.report_closed_commit_message(buffer_id, outcome);
     }
 
     /// Returns the pane to the buffer a commit message was opened over.

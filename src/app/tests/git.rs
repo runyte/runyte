@@ -3853,6 +3853,10 @@ fn stale_async_branch_deletion_preflights_never_open_a_confirmation() {
     });
     assert!(app.git_branch_deletion.is_none());
     assert!(app.git_state.branch_deletion_request.is_none());
+    assert_eq!(
+        app.status,
+        "the question to delete the branch did not open because the view changed; ask for the deletion again"
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -5291,7 +5295,7 @@ fn every_key_the_changed_file_list_advertises_does_what_it_says() {
 
 /// Builds a project whose index holds one staged file, keeping a handle on
 /// the fake so a test can ask what it was told.
-fn staged_project(name: &str) -> (PathBuf, App, Rc<crate::git::MemoryGitProvider>) {
+pub(super) fn staged_project(name: &str) -> (PathBuf, App, Rc<crate::git::MemoryGitProvider>) {
     staged_project_with(name, |provider| provider)
 }
 
@@ -8121,7 +8125,43 @@ fn a_diverged_pull_from_the_git_service_opens_the_offer_rather_than_an_error() {
         ))))),
     )
     .unwrap();
+    let (service, operations) = GitServiceHandle::recording_for_test();
+    app.attach_git_service(service);
     app.git.attach(Some(Repository::new(&root)));
+    let answer = |app: &mut App, failure, state| {
+        app.execute_command("git-status").unwrap();
+        while operations.try_recv().is_ok() {}
+        app.git_state.action_origins_mut().clear();
+        context_action(app, 'p');
+        let operation = operations.recv_timeout(Duration::from_secs(1)).unwrap();
+        let GitOperation::Mutate {
+            repository,
+            mutation: GitMutation::Pull,
+            ..
+        } = &operation
+        else {
+            panic!("expected a pull, got {operation:?}")
+        };
+        let snapshot = empty_repository_snapshot(
+            repository.clone(),
+            RepositoryGeneration::default(),
+            RefreshSpec::default(),
+        );
+        let id = *app.git_state.action_origins_mut().keys().next().unwrap();
+        app.apply_git_service_event(GitServiceEvent::Completed {
+            id,
+            result: Box::new(Ok(GitResponse::Mutation {
+                mutation: GitMutation::Pull,
+                applied_paths: Vec::new(),
+                summary: None,
+                failure: Some(failure),
+                snapshot: Box::new(Ok(snapshot)),
+            })),
+            operation,
+            state,
+            coalesced: false,
+        });
+    };
     let diverged = || crate::git::GitError::Diverged {
         branch: "main".to_owned(),
         upstream: "origin/main".to_owned(),
@@ -8129,14 +8169,7 @@ fn a_diverged_pull_from_the_git_service_opens_the_offer_rather_than_an_error() {
         behind: 1,
     };
 
-    app.apply_git_mutation_result(
-        GitMutation::Pull,
-        Vec::new(),
-        None,
-        Some(diverged()),
-        GitServiceState::Failed,
-        None,
-    );
+    answer(&mut app, diverged(), GitServiceState::Failed);
 
     assert!(
         !app.status_error,
@@ -8154,13 +8187,10 @@ fn a_diverged_pull_from_the_git_service_opens_the_offer_rather_than_an_error() {
     // pull leaves state Runyte cannot describe, so there is nothing safe to
     // propose replaying on top of.
     app.git_pull_rebase = None;
-    app.apply_git_mutation_result(
-        GitMutation::Pull,
-        Vec::new(),
-        None,
-        Some(diverged()),
+    answer(
+        &mut app,
+        diverged(),
         GitServiceState::CompletedWithUncertainState,
-        None,
     );
 
     assert!(app.status_error, "{}", app.status);
