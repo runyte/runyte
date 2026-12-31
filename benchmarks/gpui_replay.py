@@ -40,7 +40,7 @@ def prepare(destination):
     for key, value in profile.items():
         contents += f'{key} = {json.dumps(value)}\n'
     contents += '\n[patch.crates-io]\n'
-    for name in ('block', 'proc-macro-error2', 'stylo_derive'):
+    for name in ('block', 'proc-macro-error2', 'stylo_derive', 'xattr'):
         contents += f'{name} = {{ path = {json.dumps(str(REPO / "vendor" / name))} }}\n'
     contents += '\n[[bin]]\nname = "runyte-scene-replay"\npath = "runyte_scene_replay.rs"\n'
     manifest.write_text(contents)

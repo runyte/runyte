@@ -1122,7 +1122,7 @@ fn atomic_write_with_identity(
         // Atomic rename is authorized by the directory, unlike an in-place
         // write. Retain the old save boundary: a readable but non-writable
         // file must not become writable merely because its parent is.
-        open_regular_file(&destination, true)
+        retry_while_in_use(|| open_regular_file(&destination, true))
             .with_context(|| format!("failed to open {} for writing", path.display()))?;
     }
     let (temporary, file) = create_save_temporary(parent)?;
@@ -1790,36 +1790,42 @@ fn replace_file(
             .chain(std::iter::once(0))
             .collect::<Vec<_>>()
     });
-    // SAFETY: both paths are owned, NUL-terminated UTF-16 buffers that remain
-    // alive for the duration of the call.
-    let replaced = if destination_exists {
-        // ReplaceFileW preserves the destination's attributes, DACL,
-        // encryption, compression, and named streams.
-        unsafe {
-            ReplaceFileW(
-                destination.as_ptr(),
-                source.as_ptr(),
-                backup_wide
-                    .as_ref()
-                    .map_or(std::ptr::null(), |backup| backup.as_ptr()),
-                0,
-                std::ptr::null(),
-                std::ptr::null(),
-            )
-        }
-    } else {
-        // Do not request replacement here: if another process creates the
-        // destination after our check, fail instead of dropping its DACL.
-        unsafe {
-            MoveFileExW(
-                source.as_ptr(),
-                destination.as_ptr(),
-                MOVEFILE_WRITE_THROUGH,
-            )
+    let replace = || {
+        // SAFETY: the paths are owned, NUL-terminated UTF-16 buffers that
+        // remain alive for the duration of the call.
+        let replaced = if destination_exists {
+            // ReplaceFileW preserves the destination's attributes, DACL,
+            // encryption, compression, and named streams.
+            unsafe {
+                ReplaceFileW(
+                    destination.as_ptr(),
+                    source.as_ptr(),
+                    backup_wide
+                        .as_ref()
+                        .map_or(std::ptr::null(), |backup| backup.as_ptr()),
+                    0,
+                    std::ptr::null(),
+                    std::ptr::null(),
+                )
+            }
+        } else {
+            // Do not request replacement here: if another process creates the
+            // destination after our check, fail instead of dropping its DACL.
+            unsafe {
+                MoveFileExW(
+                    source.as_ptr(),
+                    destination.as_ptr(),
+                    MOVEFILE_WRITE_THROUGH,
+                )
+            }
+        };
+        if replaced == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
         }
     };
-    if replaced == 0 {
-        let error = io::Error::last_os_error();
+    if let Err(error) = retry_while_in_use(replace) {
         let backup = backup
             .as_ref()
             .map_or_else(|| "[none]".into(), |path| path.display().to_string());
@@ -1880,7 +1886,7 @@ fn replace_file(
     }
     let mut warnings = Vec::new();
     if let Some(backup) = backup
-        && let Err(error) = fs::remove_file(&backup)
+        && let Err(error) = retry_while_in_use(|| fs::remove_file(&backup))
     {
         warnings.push(format!(
             "{} was saved, but its backup {} could not be removed: {error}",
@@ -1913,6 +1919,44 @@ fn replace_file(
 #[cfg(all(test, unix))]
 #[path = "buffer/tests/special_files.rs"]
 mod special_file_tests;
+
+/// How long a step of a save waits for another program to close a file. A
+/// scanner, an indexer or a reader is done with it within milliseconds.
+#[cfg(windows)]
+const IN_USE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Runs `attempt` again while it fails because another program has the file
+/// open in a way that does not share it for this use. The last attempt starts
+/// at most [`IN_USE_WAIT`] after the first. Windows refuses such an attempt
+/// before it changes anything, so the same attempt can be made again.
+#[cfg(windows)]
+fn retry_while_in_use<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+
+    let started = Instant::now();
+    let mut pause = Duration::from_millis(5);
+    loop {
+        let result = attempt();
+        let remaining = IN_USE_WAIT.saturating_sub(started.elapsed());
+        match result {
+            Err(error)
+                if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32)
+                    && !remaining.is_zero() =>
+            {
+                std::thread::sleep(pause.min(remaining));
+                pause = (pause * 2).min(Duration::from_millis(80));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Only Windows refuses a file because another program has it open.
+#[cfg(not(windows))]
+fn retry_while_in_use<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    attempt()
+}
 
 #[cfg(windows)]
 fn create_save_backup_path(destination: &Path) -> io::Result<PathBuf> {
@@ -5191,6 +5235,99 @@ mod tests {
         drop(lock);
         buffer.save(false).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "edited original\r\n");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_save_waits_for_a_reader_to_close_the_destination() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+        let save_files = |directory: &Path| {
+            fs::read_dir(directory)
+                .unwrap()
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.starts_with(".runyte-save-"))
+                .collect::<Vec<_>>()
+        };
+        // Readers share a file for reading and writing but not for renaming,
+        // which stops the replacement, or for reading alone, which stops the
+        // save where it first opens the file for writing.
+        for (name, share, stops_replacement) in [
+            (
+                "busy-save-replace",
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                true,
+            ),
+            ("busy-save-open", FILE_SHARE_READ, false),
+        ] {
+            let root = crate::test_support::TestRuntimeRoot::new(name).unwrap();
+            let path = root.join("file.txt");
+            fs::write(&path, "original\r\n").unwrap();
+            let mut buffer = Buffer::open(&path).unwrap();
+            buffer.apply(&Transaction::insert(0, "edited "));
+            let reader = OpenOptions::new()
+                .read(true)
+                .share_mode(share)
+                .open(&path)
+                .unwrap();
+            let directory = root.path().to_path_buf();
+            let closing = std::thread::spawn(move || {
+                // The replacement follows the temporary file, so hold the
+                // file until that exists and for a while longer.
+                let appears = Instant::now() + Duration::from_secs(5);
+                while stops_replacement
+                    && save_files(&directory).is_empty()
+                    && Instant::now() < appears
+                {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+                drop(reader);
+            });
+            let saved = buffer.save(false);
+            closing.join().unwrap();
+            saved.unwrap();
+            assert!(!buffer.dirty, "{name}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), "edited original\r\n");
+            assert_eq!(save_files(root.path()), Vec::<String>::new(), "{name}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_replacement_is_tried_again_only_while_a_file_is_in_use() {
+        use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION};
+        let in_use = || io::Error::from_raw_os_error(ERROR_SHARING_VIOLATION as i32);
+
+        let mut attempts = 0;
+        retry_while_in_use(|| {
+            attempts += 1;
+            if attempts < 3 { Err(in_use()) } else { Ok(()) }
+        })
+        .unwrap();
+        assert_eq!(attempts, 3);
+
+        let mut attempts = 0;
+        let error = retry_while_in_use(|| {
+            attempts += 1;
+            Err::<(), _>(io::Error::from_raw_os_error(ERROR_ACCESS_DENIED as i32))
+        })
+        .unwrap_err();
+        assert_eq!(attempts, 1);
+        assert_eq!(error.raw_os_error(), Some(ERROR_ACCESS_DENIED as i32));
+
+        let started = std::time::Instant::now();
+        let mut attempts = 0;
+        let error = retry_while_in_use(|| {
+            attempts += 1;
+            Err::<(), _>(in_use())
+        })
+        .unwrap_err();
+        assert!(attempts > 1);
+        assert!(started.elapsed() >= IN_USE_WAIT);
+        assert_eq!(error.raw_os_error(), Some(ERROR_SHARING_VIOLATION as i32));
     }
 
     #[cfg(windows)]

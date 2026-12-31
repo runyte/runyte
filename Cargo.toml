@@ -116,7 +116,11 @@ tree-sitter-sequel = "=0.3.11"
 tree-sitter-swift = "0.7.3"
 tree-sitter-typescript = "=0.23.2"
 tree-sitter-toml-ng = "0.7.0"
-tree-sitter-yaml = "0.7.2"
+# Exact, because src/syntax/scanner_guard.rs copies this grammar's language struct
+# and replaces its scanner's `serialize`. On an update, compare `TSLanguage` in the
+# grammar's `parser.h` with the mirror there, and `serialize` and `deserialize` in
+# its `scanner.c` with the sizes there. The same holds for tree-house-bindings.
+tree-sitter-yaml = "=0.7.2"
 tree-sitter-xml = "=0.7.0"
 tree-sitter-zig = "=1.1.2"
 unicode-segmentation = "1.13"
@@ -176,6 +180,7 @@ block = { path = "vendor/block" }
 proc-macro-error2 = { path = "vendor/proc-macro-error2" }
 gpui = { path = "vendor/gpui" }
 stylo_derive = { path = "vendor/stylo_derive" }
+xattr = { path = "vendor/xattr" }
 
 [[example]]
 name = "preset_startup"

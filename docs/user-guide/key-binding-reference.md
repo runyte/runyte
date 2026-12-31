@@ -1370,10 +1370,11 @@ happens when a click entry and a drag entry use the same button, is decided
 by the editor:
 
 - Border resizing comes first, then pane gestures, then what is inside the
-  pane. In the desktop window, `open-link` comes before the border and the
-  session strip: its gesture, `Ctrl`-click by default (`Cmd`-click on macOS),
-  does nothing there.
-- Opening a link comes before a terminal program's own mouse handling.
+  pane. This holds for the gesture of `open-link` too, `Ctrl`-click by default
+  (`Cmd`-click on macOS): on a border it resizes, and on the session strip it
+  switches to the session.
+- Inside a pane, opening a link comes before a terminal program's own mouse
+  handling.
 - Inside the selection, copying comes before selecting. Elsewhere the
   selection gesture can still place a caret. To always select with the right
   button, write `Any-RightDrag: select` together with `Any-RightClick: null`.

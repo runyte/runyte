@@ -1388,7 +1388,16 @@ impl App {
             self.pointer_drag = None;
             return Ok(PointerOutcome::Changed);
         }
-        if self.native_media && press(PointerAction::OpenLink) {
+        // No link is on a border or on the session strip, so a press there keeps
+        // its own meaning whatever modifiers the link gesture has.
+        let on_border = press(PointerAction::Resize)
+            && !pointer_pane(view, event.column, event.row).is_some_and(|id| self.is_floating(id))
+            && pointer_resize_pair(view, event.column, event.row).is_some();
+        let on_strip = press(PointerAction::SessionActivate)
+            && view.session_strip.is_some()
+            && event.row.checked_add(1) == Some(view.geometry.editor.y)
+            && event.column >= view.geometry.editor.x;
+        if self.native_media && press(PointerAction::OpenLink) && !on_border && !on_strip {
             let PointerEventKind::Down(button) = event.kind else {
                 unreachable!("link press")
             };
@@ -1459,11 +1468,7 @@ impl App {
         }
         self.invalidate_all_partial_guards();
         self.status_error = false;
-        if press(PointerAction::SessionActivate)
-            && let Some(strip) = &view.session_strip
-            && event.row.checked_add(1) == Some(view.geometry.editor.y)
-            && event.column >= view.geometry.editor.x
-        {
+        if on_strip && let Some(strip) = &view.session_strip {
             if self.jump.take().is_some() {
                 self.status("jump cancelled");
                 self.report_input_feedback();
@@ -1494,8 +1499,7 @@ impl App {
             }
             return Ok(PointerOutcome::Changed);
         }
-        if press(PointerAction::Resize)
-            && !pointer_pane(view, event.column, event.row).is_some_and(|id| self.is_floating(id))
+        if on_border
             && let Some((first, second, axis)) = pointer_resize_pair(view, event.column, event.row)
         {
             if self.jump.take().is_some() {
