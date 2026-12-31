@@ -250,10 +250,13 @@ fn fixture(name: &str) -> (TestRuntimeRoot, DiscoveryScope) {
 async fn answer_preview(server: &mut LocalServer) {
     tokio::time::timeout(Duration::from_secs(5), async {
         let mut responses = None;
+        let mut answered = false;
         loop {
             match server.recv().await.unwrap() {
                 ServerEvent::Connected {
-                    responses: sender, ..
+                    id,
+                    responses: sender,
+                    ..
                 } => {
                     sender
                         .send(HostResponse::Welcome {
@@ -268,15 +271,14 @@ async fn answer_preview(server: &mut LocalServer) {
                         })
                         .await
                         .unwrap();
-                    responses = Some(sender);
+                    responses = Some((id, sender));
                 }
                 ServerEvent::Request {
                     request: ClientRequest::SessionPreview,
                     ..
                 } => {
-                    responses
-                        .as_ref()
-                        .unwrap()
+                    let (_, sender) = responses.as_ref().unwrap();
+                    sender
                         .send(HostResponse::SessionPreview {
                             preview: SessionPreview {
                                 layout_panes: 1,
@@ -288,6 +290,14 @@ async fn answer_preview(server: &mut LocalServer) {
                         })
                         .await
                         .unwrap();
+                    answered = true;
+                    // As in `answer`, the sender stays until the client is
+                    // gone: dropping it closes the pipe, and the client can
+                    // then fail before it has read the preview.
+                }
+                ServerEvent::Disconnected { id }
+                    if answered && responses.as_ref().is_some_and(|(peer, _)| *peer == id) =>
+                {
                     return;
                 }
                 ServerEvent::Disconnected { .. } => {}
@@ -302,10 +312,13 @@ async fn answer_preview(server: &mut LocalServer) {
 async fn answer_inventory(server: &mut LocalServer) {
     tokio::time::timeout(Duration::from_secs(5), async {
         let mut responses = None;
+        let mut answered = false;
         loop {
             match server.recv().await.unwrap() {
                 ServerEvent::Connected {
-                    responses: sender, ..
+                    id,
+                    responses: sender,
+                    ..
                 } => {
                     sender
                         .send(HostResponse::Welcome {
@@ -320,15 +333,14 @@ async fn answer_inventory(server: &mut LocalServer) {
                         })
                         .await
                         .unwrap();
-                    responses = Some(sender);
+                    responses = Some((id, sender));
                 }
                 ServerEvent::Request {
                     request: ClientRequest::DestinationInventory,
                     ..
                 } => {
-                    responses
-                        .as_ref()
-                        .unwrap()
+                    let (_, sender) = responses.as_ref().unwrap();
+                    sender
                         .send(HostResponse::DestinationInventory {
                             incarnation: "a".repeat(64),
                             entries: vec![OpenDestinationEntry {
@@ -340,6 +352,13 @@ async fn answer_inventory(server: &mut LocalServer) {
                         })
                         .await
                         .unwrap();
+                    answered = true;
+                    // As in `answer`, the sender stays until the client is
+                    // gone.
+                }
+                ServerEvent::Disconnected { id }
+                    if answered && responses.as_ref().is_some_and(|(peer, _)| *peer == id) =>
+                {
                     return;
                 }
                 ServerEvent::Disconnected { .. } => {}
